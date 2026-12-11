@@ -13,6 +13,7 @@ import (
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
@@ -66,7 +67,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		connection, err = grpc.NewClient(
 			settings.DirectExecutorTarget,
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			observability.GRPCClientOption(),
+			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
 			grpc.WithDisableRetry(),
 		)
 		if err != nil {
@@ -111,8 +112,10 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
-		RPCTimeout:        time.Duration(settings.RPCTimeoutSeconds) * time.Second,
-		InitializeTimeout: settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
+		RPCTimeout:           time.Duration(settings.RPCTimeoutSeconds) * time.Second,
+		EffectJournalTimeout: settings.EffectJournalTimeout(),
+		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
+		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
 	})
 	return executor, executor.close, nil
 }
@@ -233,11 +236,12 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 				return fmt.Errorf("record unknown process %s outcome after %s transport failure: %w", transportFailure.ProcessID, transportFailure.Method, abandonErr)
 			}
 		}
-		message, encodeErr := executionFailureMessage(executionFailureProjection(transportFailure))
+		failure := executionFailureProjection(transportFailure)
+		message, encodeErr := executionFailureMessage(failure)
 		if encodeErr != nil {
 			return fmt.Errorf("encode observed process failure: %w", encodeErr)
 		}
-		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: executionFailureProjection(transportFailure).intentEvidence()}
+		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: failure.intentEvidence()}
 	}
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {
 		if rejected.Method == transport.MethodProcessRead {

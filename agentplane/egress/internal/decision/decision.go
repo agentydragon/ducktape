@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/google/uuid"
 )
 
@@ -14,20 +15,27 @@ import (
 type Reason string
 
 const (
-	TokenMissing          Reason = "token-missing"
-	TokenRejected         Reason = "token-rejected"
-	PodMismatch           Reason = "pod-mismatch"
-	NoBinding             Reason = "no-binding"
-	NoRule                Reason = "no-rule"
-	InvalidBody           Reason = "invalid-body"
-	PlaceholderUnresolved Reason = "placeholder-unresolved"
-	CredentialUnavailable Reason = "credential-unavailable"
+	TokenMissing                       Reason = "token-missing"
+	TokenRejected                      Reason = "token-rejected"
+	PodMismatch                        Reason = "pod-mismatch"
+	NoBinding                          Reason = "no-binding"
+	NoRule                             Reason = "no-rule"
+	InvalidBody                        Reason = "invalid-body"
+	ProtocolRuleForbidden              Reason = "protocol-rule-forbidden"
+	ProtocolContentEncodingUnsupported Reason = "protocol-content-encoding-unsupported"
+	GitPushInvalidCommands             Reason = "git-push-invalid-commands"
+	GitPushUnsupportedCapability       Reason = "git-push-unsupported-capability"
+	GitPushRefNotAllowed               Reason = "git-push-ref-not-allowed"
+	GitPushOperationNotAllowed         Reason = "git-push-operation-not-allowed"
+	GitPushFastForwardUnverified       Reason = "git-push-fast-forward-unverified"
+	PlaceholderUnresolved              Reason = "placeholder-unresolved"
+	CredentialUnavailable              Reason = "credential-unavailable"
 	// ImpersonationForbidden is a request decided by a kubernetesServiceAccount credential that
 	// carried impersonation headers of its own.
 	ImpersonationForbidden Reason = "impersonation-forbidden"
 	AddressForbidden       Reason = "address-forbidden"
-	HostUnresolved         Reason = "host-unresolved"
-	Unavailable            Reason = "unavailable"
+	HostUnresolved         Reason = diagnostics.HostUnresolved
+	Unavailable            Reason = diagnostics.Unavailable
 )
 
 type Outcome string

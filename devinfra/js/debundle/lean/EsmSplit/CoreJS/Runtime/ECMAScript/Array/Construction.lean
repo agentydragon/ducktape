@@ -1,0 +1,72 @@
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.State
+
+@[expose] public section
+
+/-! Array construction, array literal objects, and the array brand check. -/
+
+namespace CoreJS
+
+variable {W : World}
+
+/-- An Array constructor result. A numeric single argument sets the length
+without creating an indexed property; all other arguments create dense data
+properties. Keeping length separate avoids allocating billions of holes. -/
+def constructedArrayObject (length : Nat) (values : List Val) : Obj :=
+  { proto := some arrayProto, array := true,
+    props :=
+      (values.zipIdx.map fun (v, i) =>
+        (PropertyKey.str (toString i), Property.data v true true true)) ++
+        [(PropertyKey.str "length",
+            Property.data (.num (Float.ofNat length)) true false false)] }
+
+/-- `%Array%` as a function or as its own new target. The one-number form
+accepts exactly a uint32 length, including negative zero. -/
+def constructArray (args : List Val) : M W Val :=
+  match args with
+  | [.num n] =>
+    let length := (Num.truncInt n).toNat
+    if n == Float.ofNat length && length ≤ 4294967295 then
+      .obj <$> alloc (constructedArrayObject length [])
+    else
+      throwErr .range "invalid array length"
+  | _ =>
+    if args.length ≤ 4294967295 then
+      .obj <$> alloc (constructedArrayObject args.length args)
+    else
+      throwErr .range "invalid array length"
+
+/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+whose target and revocation state belong to the host. -/
+def arrayIsArray : Val → M W Val
+  | .obj a => do
+    return .bool (← getObj a).array
+  | .host name => unknown s!"cannot determine the array brand of host value {name}"
+  | _ => pure (.bool false)
+
+/-- The raw and cooked objects have Array.prototype, frozen own indices and frozen length.
+The cooked object's non-enumerable raw property points to the separately frozen raw array. -/
+def templateArrayObject (values : List Val) (raw : Option Val) : Obj :=
+  let items :=
+    values.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v false true false)
+  let length :=
+    (PropertyKey.str "length", Property.data (.num (Float.ofNat values.length)) false false false)
+  let extra := raw.toList.map fun v => (PropertyKey.str "raw", Property.data v false false false)
+  { proto := some arrayProto, array := true, frozen := true, props := items ++ [length] ++ extra }
+
+/-- Array elisions increase length without defining the corresponding index. -/
+def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=
+  let items :=
+    (values.zipIdx.filter fun (_, i) => !(holes.contains i)).map fun (v, i) =>
+      (PropertyKey.str (toString i), Property.data v true true true)
+  { proto := some arrayProto, array := true,
+    props :=
+      items ++
+        [(PropertyKey.str "length",
+            Property.data (.num (Float.ofNat values.length)) true false false)] }
+
+end CoreJS
+
+end

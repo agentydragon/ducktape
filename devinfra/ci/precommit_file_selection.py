@@ -36,8 +36,8 @@ def prepare_changed_files(
 ) -> tuple[bool, list[str] | None]:
     """Write NUL-delimited PR paths and return whether Ansible roles are required.
 
-    A failed source verification or diff raises before the workflow publishes a skip decision. For
-    non-PR events the hook checks all files, so role provisioning is always retained.
+    A failed source verification or diff raises before the workflow publishes a skip decision.
+    For non-PR events the workflow checks all playbooks and always provisions roles.
     """
     if event_name != "pull_request":
         changed_files_path.write_bytes(b"")

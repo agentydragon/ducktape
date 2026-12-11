@@ -49,17 +49,7 @@ agentplane/mcp_edge/internal/mcpserver/tools.json
 # The Python Action Service generates these golden vectors; sandbox/test_golden checks exact output.
 agentplane/action_service/sandbox/golden.json
 
-# controller-gen owns these Agentplane CRD snapshots; test_generate checks exact output.
-agentplane/crds/manifests/crd-sandboxes.yaml
-agentplane/crds/manifests/crd-sandboxtemplates.yaml
-agentplane/crds/manifests/crd-egresscredentials.yaml
-agentplane/crds/manifests/crd-identities.yaml
-agentplane/crds/manifests/crd-kubernetesrolesets.yaml
-agentplane/crds/manifests/crd-serviceaccountgrants.yaml
-agentplane/crds/manifests/crd-managedserviceaccounts.yaml
-agentplane/crds/manifests/crd-workloadcredentials.yaml
-
-# kubeconform schemas dumped from the Agentplane CRDs by `bb run //agentplane/crds:generate_bin`
+# kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel)
 cluster/schemas/**
 
 # Root kustomization.yaml - prettier mangles the resources list
@@ -84,4 +74,4 @@ secrets/claude-web-attic.yaml
 secrets/hosts/*-attic.yaml
 
 # This refusal fixture deliberately contains invalid JavaScript.
-devinfra/js/debundle/e2e/cases/realizability/await_in_static_class_field_is_rejected/static/app.js
+devinfra/js/debundle/cases/realizability/await_in_static_class_field_is_rejected/static/app.js

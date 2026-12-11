@@ -1,38 +1,35 @@
-# Original home: packages/excalidraw/scene/Scene.ts
+# Original home: packages/excalidraw/scene/Scene.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
-      var selected = class sceneImplementation {
-        ANYTHING;
-        static mapElementToScene(elementKey, scene) {
-          isIdKey(elementKey)
-            ? this.sceneMapById.set(elementKey, scene)
-            : (this.sceneMapByElement.set(elementKey, scene),
-              this.sceneMapById.set(elementKey.id, scene));
-        }
-        static getScene(elementKey) {
-          return isIdKey(elementKey)
-            ? this.sceneMapById.get(elementKey) || null
-            : this.sceneMapByElement.get(elementKey) || null;
-        }
-        getSceneNonce() {
-          STMT_LIST;
-        }
-        getNonDeletedElementsMap() {
-          STMT_LIST;
-        }
-        ANYTHING;
-        getSelectedElements(ANYTHING) {
-          STMT_LIST;
-        }
-        ANYTHING;
-        replaceAllElements(ANYTHING) {
-          STMT_LIST;
-        }
-        triggerUpdate() {
-          STMT_LIST;
-        }
-        ANYTHING;
-      };
+      var getNonDeletedElements = (allElements) => { let elementsMap=new Map,elements=[]; STMT_LIST; };
     bindings:
-      - local: selected
-        name: Scene
+      - local: getNonDeletedElements
+        name: sceneGetNonDeletedElements
+
+  - match: |
+      var hashSelectionOpts = AST_CONTAINS_STRING("includeBoundTextElement");
+    bindings: [hashSelectionOpts]
+
+  - match: |
+      var isIdKey = elementKey=>typeof elementKey=="string";
+    bindings: [isIdKey]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        validateIndicesThrottled = (0, throttle.default)(elements => { STMT_LIST; }, 1e3 * 60, {leading: !0, trailing: !1}),
+        hashSelectionOpts = AST_CONTAINS_STRING("includeBoundTextElement"), isIdKey = value => typeof value == "string",
+        _Scene = AST_CONTAINS_STRING("nonDeletedElementsMap");
+    bindings: [validateIndicesThrottled, _Scene]
+
+  - match: |
+      var Scene = _Scene, Scene_default = Scene,
+        mutateElement = (element, updates, informMutation = !0, options) => {
+          let didChange = !1, {points, fixedSegments, fileId, startBinding, endBinding} = updates;
+          STMT_LIST;
+        }, DECLARATORS_AFTER;
+    bindings: [Scene, Scene_default]
+
+  - match: |
+      publicField(_Scene, "sceneMapByElement", new WeakMap()),
+      publicField(_Scene, "sceneMapById", new Map());
+    claim_statement: true

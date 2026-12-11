@@ -12,8 +12,9 @@
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
 # gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
 # gazelle:resolve py agentplane_m_egresscredential_crds //cluster/cdk8s/providers/crossplane:egress_credential
+# gazelle:resolve py agentplane_m_environmenttemplate_crds //cluster/cdk8s/providers/crossplane:environment_template
 # gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
-# gazelle:resolve py agentplane_workloadcredential_crds //agentplane/crds:workloadcredential
+# gazelle:resolve py agentplane_m_standingworkloadregistration_crds //cluster/cdk8s/providers/crossplane:standing_workload_registration
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
 # gazelle:resolve py crossplane_deploymentruntimeconfig_crds //cluster/cdk8s/providers/crossplane:deploymentruntimeconfig
@@ -84,6 +85,7 @@ py_library(
         ":service_ref",
         ":settings_file",
         "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:policy_controller",
         "//cluster/cdk8s/agentplane:workload_tls",
@@ -1301,16 +1303,6 @@ py_library(
 )
 
 py_library(
-    name = "agentplane_crds",
-    srcs = ["agentplane_crds.py"],
-    deps = [
-        ":flux",
-        "//agentplane/crds:generate",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_library(
     name = "ntfy",
     srcs = ["ntfy.py"],
     visibility = ["//cluster/cdk8s/monitoring:__pkg__"],
@@ -1684,7 +1676,6 @@ py_library(
         ":agent_rbac_base",
         ":agent_sandbox",
         ":agent_shared_rbac",
-        ":agentplane_crds",
         ":aiquota",
         ":airlock",
         ":alloy_otlp_bearer",
@@ -1752,7 +1743,6 @@ py_library(
         ":volsync",
         ":vpa",
         ":website",
-        "//agentplane/crds:generate",
         "//cluster/cdk8s:ducktape_flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s/activitywatch:app",
@@ -2192,7 +2182,6 @@ py_test(
     data = [
         ":synthesized_manifests",
         "//:MODULE.bazel",
-        "//agentplane/crds:manifests",
         "//cluster:generated_manifests",
         "//cluster:haku_openclaw_spike_backup_sources",
         "//cluster:parked_yaml_manifests",
@@ -2437,7 +2426,6 @@ py_test(
     deps = [
         ":agent_rbac_test_support",
         ":conftest",
-        "//agentplane:crd_group",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s/agentplane:actions_staging_policies",
         "//cluster/cdk8s/agentplane:staging",

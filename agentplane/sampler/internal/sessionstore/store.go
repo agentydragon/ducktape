@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -92,6 +93,12 @@ func notifyWork(ctx context.Context, tx *sql.Tx) error {
 }
 
 func marshal(value any) (string, error) {
+	if raw, ok := value.(json.RawMessage); ok && raw != nil {
+		if !json.Valid(raw) || !utf8.Valid(raw) {
+			return "", errors.New("invalid raw JSON payload")
+		}
+		return string(raw), nil
+	}
 	encoded, err := json.Marshal(value)
 	return string(encoded), err
 }
@@ -245,7 +252,7 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
 	}
 	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err
@@ -269,7 +276,7 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
 	}
 	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err

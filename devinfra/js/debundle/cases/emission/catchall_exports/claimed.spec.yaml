@@ -1,0 +1,18 @@
+logical_modules:
+  main:
+    residual/unhandled:
+      members:
+        - name: "foo"
+          selector:
+            binding:
+              name: "a"
+      source_matches:
+        - match: export { a as foo, a as "x-y" };
+          claim_statement: true
+          exact: true
+unassigned_mode:
+  main:
+    kind: "catchall_file"
+import_order:
+  main:
+    - "residual/unhandled"

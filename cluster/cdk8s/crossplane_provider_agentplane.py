@@ -1,8 +1,10 @@
-"""Install the Crossplane provider for Agentplane Identities, PolicySets and PolicyBindings.
+"""Install the Crossplane provider for Agentplane's declared records: Identities, policy records and
+EnvironmentTemplates.
 
-The provider authenticates to the Policy Controller with its own service SVID from the workload CA
-(`workload_tls`), mounted through a DeploymentRuntimeConfig. The Policy Controller permits its
-Identity RPCs and reserves policy declaration mutations for this service principal.
+The provider authenticates to the Policy Controller and to Environments with its own service SVID from
+the workload CA (`workload_tls`), mounted through a DeploymentRuntimeConfig. The Policy Controller
+permits its Identity RPCs and reserves policy declaration mutations for this service principal;
+Environments lists it in `template_writers`.
 """
 
 from pathlib import PurePosixPath
@@ -32,9 +34,14 @@ from crossplane_pkg_provider_crds.io.crossplane.pkg import (
     ProviderSpecRuntimeConfigRef,
 )
 
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls.config import (
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    PolicyServicePeer,
+)
 from cluster.cdk8s import crossplane
-from cluster.cdk8s.agentplane import policy_controller, workload_tls
+from cluster.cdk8s.agentplane import environment_service, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
@@ -43,7 +50,7 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
-from cluster.providers.agentplane.settings import Settings
+from cluster.providers.agentplane.settings import EnvironmentServicePeer, Settings
 
 NAME = "crossplane-provider-agentplane"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
@@ -75,10 +82,15 @@ def chart(app: App) -> Chart:
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
     settings = Settings(
+        standing_workload_registrations=True,
         policy_service=PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
-        )
+        ),
+        environment_service=EnvironmentServicePeer(
+            target=environment_service.environments_service(STAGING_NAMESPACE).authority,
+            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
+        ),
     )
     settings_file = SettingsFile(
         chart,

@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+from xml.sax.saxutils import escape
 
 from python.runfiles import Runfiles
 
@@ -48,6 +49,28 @@ def _font_pinned_profile() -> tempfile.TemporaryDirectory[str]:
         user_data_dir = Path(profile.name)
         (user_data_dir / "Default").mkdir()
         (user_data_dir / "Default" / "Preferences").write_text(json.dumps(_FONT_PREFERENCES))
+        # Keep the system's Liberation aliases and primary faces. Add the pinned
+        # runfile only as a fallback for symbols Liberation lacks (e.g. U+21BB).
+        fallback = Runfiles.CreateOrRaise().Rlocation("visual_fallback_fonts/ttf/DejaVuSans.ttf")
+        if fallback is None:
+            raise FileNotFoundError("visual fallback font runfile is missing")
+        # System generic aliases otherwise prefer DejaVu once it is available,
+        # including proportional DejaVu Sans for monospace. Pin these at both layers.
+        (user_data_dir / "fonts.conf").write_text(
+            '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
+            "<fontconfig><include>/etc/fonts/fonts.conf</include>"
+            f"<dir>{escape(str(Path(fallback).parent))}</dir>"
+            + "".join(
+                f'<alias binding="strong"><family>{generic}</family><prefer><family>{family}</family></prefer></alias>'
+                for generic, family in (
+                    ("serif", "Liberation Serif"),
+                    ("sans-serif", "Liberation Sans"),
+                    ("monospace", "Liberation Mono"),
+                    ("system-ui", "Liberation Sans"),
+                )
+            )
+            + f"<cachedir>{escape(str(user_data_dir / 'font-cache'))}</cachedir></fontconfig>"
+        )
     except OSError:
         profile.cleanup()
         raise
@@ -73,6 +96,7 @@ async def deterministic_browser_context(
     try:
         async with await playwright.chromium.launch_persistent_context(
             user_data_dir=profile.name,
+            env={**os.environ, "FONTCONFIG_FILE": str(Path(profile.name) / "fonts.conf")},
             headless=True,
             executable_path=chromium_executable(),
             # Emulation alone leaves the native widget at scale 1. CDP screenshots then

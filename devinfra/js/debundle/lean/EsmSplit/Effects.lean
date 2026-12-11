@@ -1,8 +1,12 @@
-import EsmSplit.Effects.Domain
-import EsmSplit.Intrinsics
-import EsmSplit.Lower
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import EsmSplit.Effects.Domain
+public import EsmSplit.Intrinsics
+public import EsmSplit.Lower
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+public section
 
 /-!
 # What each top-level statement does, found by running the bundle abstractly
@@ -47,7 +51,7 @@ reach an escaped object, and reads them too.
 
 Premises (assumed, not checked; `premiseLines` prints them with every verdict):
 P1 and P3 (`Intrinsics.lean`);
-P4 the bundle's evaluation completes, which is premise A6 of `debundle/docs/design.md`. A `throw` statement that the
+P4 the bundle's evaluation completes, which is premise A6 of `debundle/rust_pipeline/docs/design.md`. A `throw` statement that the
 analysis reaches outside every `try` with a `catch` is not under this premise: its unit is unknown code. The premise is about the exceptions the language
 raises itself in code that is otherwise pure (a property of `undefined`, a name in its dead zone, a call of something
 that is not a function) and about evaluation that does not end;
@@ -2557,3 +2561,5 @@ def premiseLines (prem : Premises) (r : Result) : List String :=
   ++ [s!"  {r.objects} abstract objects; {r.gaveUp} units out of budget"]
 
 end Effects
+
+end

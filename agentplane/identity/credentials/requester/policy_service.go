@@ -32,8 +32,8 @@ const (
 func policyOwner(owner Owner) *policypb.WorkloadRegistrationOwner {
 	msg := &policypb.WorkloadRegistrationOwner{Namespace: owner.Namespace, Name: owner.Name}
 	switch holder := owner.Holder.(type) {
-	case Controller:
-		msg.SandboxUid = string(holder.Reference.UID)
+	case Sandbox:
+		msg.SandboxUid = string(holder.UID)
 	case Unowned:
 		msg.Subject = &identitypb.Identity{
 			Name: holder.Labels[ActionBoxIdentityLabel], Uid: holder.Labels[ActionBoxIdentityUIDLabel],
@@ -103,6 +103,22 @@ func (r *policyServiceRequester) Ensure(ctx context.Context, request Request) (C
 func (r *policyServiceRequester) Revoke(ctx context.Context, owner Owner) error {
 	if err := checkOwner(owner); err != nil {
 		return err
+	}
+	if _, actionBox := owner.Holder.(Unowned); actionBox {
+		if owner.ExpectedPodUID == "" {
+			return errors.New("Action box revocation requires its exact Pod and credential IDs")
+		}
+		_, err := r.policy.RevokeActionBoxWorkloadRegistration(ctx, &policypb.RevokeActionBoxWorkloadRegistrationRequest{
+			Owner: policyOwner(owner), RecordUid: string(owner.ExpectedUID),
+			PodUid: string(owner.ExpectedPodUID), CredentialId: owner.ExpectedCredentialID,
+		})
+		if status.Code(err) == codes.Aborted {
+			return ErrRecordChanged
+		}
+		return err
+	}
+	if owner.ExpectedPodUID != "" {
+		return errors.New("Pod-bound revocation is only supported for Action boxes")
 	}
 	_, err := r.policy.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{
 		Owner: policyOwner(owner), RecordUid: string(owner.ExpectedUID),

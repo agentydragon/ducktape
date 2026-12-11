@@ -29,14 +29,21 @@ const directCallTitle = "Direct tool call"
 
 var errSDKRejectedDirectToolMetadata = errors.New("SDK rejected direct tool metadata")
 
+// policyActionIdentity distinguishes an unprofiled Action from a policy for one exact profile.
+type policyActionIdentity struct {
+	actionIdentity
+	executionProfileID string
+}
+
 // directTools serves each group's reviewed direct tools as MCP tools of their own, named <group>__<action>.
-// Every currently offered direct tool is registered with the SDK so its normal dispatch and HTTP header validation
-// apply. tools/list hides the ones no policy of the caller's could auto-approve. The listing is presentation only: the
-// core decides every call again, and a call no policy approves is refused before anything is stored.
+// Each tool uses its registered profile selection. Tools are registered with the SDK so its normal
+// dispatch and HTTP header validation apply. tools/list hides the ones no matching profile policy could auto-approve.
+// The listing is presentation only: the core decides every call again, and a call no policy approves is refused
+// before anything is stored.
 func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGroupsResponse,
 	logger *slog.Logger,
-) (map[string]actionIdentity, error) {
-	direct := map[string]actionIdentity{}
+) (map[string]policyActionIdentity, error) {
+	direct := map[string]policyActionIdentity{}
 	groups := slices.SortedFunc(slices.Values(catalog.GetActionGroups()), func(a, b *pb.ActionGroup) int {
 		return strings.Compare(a.GetKey(), b.GetKey())
 	})
@@ -47,13 +54,17 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 				continue
 			}
 			identity := actionIdentity{Group: group.GetKey(), Name: name}
+			selector, supported := directPolicySelector(identity, action)
+			if !supported {
+				continue
+			}
 			tool := t.directTool(group, action)
 			if err := addDirectTool(server, tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return t.handleDirectTool(ctx, logger, identity, request)
+				return t.handleDirectTool(ctx, logger, selector, request)
 			}); err != nil {
 				return nil, fmt.Errorf("register direct tool %q: %w", tool.Name, err)
 			}
-			direct[tool.Name] = identity
+			direct[tool.Name] = selector
 		}
 	}
 	return direct, nil
@@ -72,9 +83,9 @@ func addDirectTool(server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandler) 
 	return nil
 }
 
-// directTools filters the SDK's paginated tool listing to the caller's policy. Every configured tool remains registered
-// so a call the policy does not auto-approve still reaches the core's decided-only admission check.
-func (t *tools) directTools(logger *slog.Logger, direct map[string]actionIdentity) mcp.Middleware {
+// directTools filters the SDK's paginated tool listing to the caller's policy. Every supported direct tool remains
+// registered so a call the policy does not auto-approve still reaches the core's decided-only admission check.
+func (t *tools) directTools(logger *slog.Logger, direct map[string]policyActionIdentity) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 			listRequest, ok := request.(*mcp.ListToolsRequest)
@@ -95,27 +106,51 @@ func (t *tools) directTools(logger *slog.Logger, direct map[string]actionIdentit
 				listed.Tools = filterDirectTools(listed.Tools, direct, nil)
 				return listed, nil
 			}
-			approvable := map[actionIdentity]bool{}
-			for _, identity := range policy.GetActionPolicy().GetAutoApprovable() {
-				approvable[actionIdentity{Group: identity.GetGroup(), Name: identity.GetName()}] = true
+			candidates := map[policyActionIdentity]bool{}
+			for _, identity := range policy.GetActionPolicy().GetAutoApprovalCandidates() {
+				selector := policyActionIdentity{actionIdentity: actionIdentity{Group: identity.GetGroup(), Name: identity.GetName()}}
+				selector.executionProfileID = identity.GetExecutionProfileId()
+				candidates[selector] = true
 			}
-			listed.Tools = filterDirectTools(listed.Tools, direct, approvable)
+			listed.Tools = filterDirectTools(listed.Tools, direct, candidates)
 			return listed, nil
 		}
 	}
 }
 
-func filterDirectTools(tools []*mcp.Tool, direct map[string]actionIdentity, approvable map[actionIdentity]bool) []*mcp.Tool {
+func directPolicySelector(identity actionIdentity, action *pb.Action) (policyActionIdentity, bool) {
+	selector := policyActionIdentity{actionIdentity: identity}
+	if action == nil {
+		return selector, false
+	}
+	if action.DirectToolProfileId != nil {
+		selector.executionProfileID = action.GetDirectToolProfileId()
+		return selector, slices.Contains(action.GetAllowedProfileIds(), selector.executionProfileID) && selector.executionProfileID != ""
+	}
+	switch allowed := action.GetAllowedProfileIds(); len(allowed) {
+	case 0:
+		return selector, true
+	case 1:
+		selector.executionProfileID = allowed[0]
+		return selector, true
+	default:
+		// A multi-profile direct tool requires an explicit selection in the catalog.
+		return policyActionIdentity{}, false
+	}
+}
+
+func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity, candidates map[policyActionIdentity]bool) []*mcp.Tool {
 	return slices.DeleteFunc(tools, func(tool *mcp.Tool) bool {
-		identity, isDirect := direct[tool.Name]
-		return isDirect && !approvable[identity]
+		selector, isDirect := direct[tool.Name]
+		return isDirect && !candidates[selector]
 	})
 }
 
-func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, identity actionIdentity, request *mcp.CallToolRequest,
+func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selector policyActionIdentity, request *mcp.CallToolRequest,
 ) (*mcp.CallToolResult, error) {
 	// A submission finishes after its caller leaves; the wait still observes the transport context.
 	ctx = context.WithoutCancel(ctx)
+	identity := selector.actionIdentity
 	name := request.Params.Name
 	groups, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
 	if err != nil {
@@ -128,7 +163,9 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, ident
 			break
 		}
 	}
-	if offered(group, identity.Name) == nil {
+	action := offered(group, identity.Name)
+	current, ok := directPolicySelector(identity, action)
+	if !ok || current != selector {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
 	}
 	var arguments map[string]any
@@ -137,7 +174,7 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, ident
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "arguments must be an object"}
 		}
 	}
-	result, err := t.callDirect(ctx, group, identity, arguments)
+	result, err := t.callDirect(ctx, group, selector, arguments)
 	if err != nil {
 		return failedResult(ctx, logger, name, err), nil
 	}
@@ -170,6 +207,9 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 		schema = action.GetInputSchema()
 	}
 	description := action.GetDescription()
+	if profileID := action.GetDirectToolProfileId(); profileID != "" {
+		description += "\nThis direct tool uses execution profile " + profileID + ". To request a different allowed profile, use request_action."
+	}
 	if notEnforced {
 		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema. " +
 			action.GetInputSchemaValidation().GetDetail() + " Read the original schema with get_action."
@@ -196,20 +236,25 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 
 // callDirect runs action as a request a policy decides at admission, and answers as its tool did once it finishes,
 // or with the request to wait on once the direct wait passes.
-func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action actionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
+func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action policyActionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
 	fields, err := structpb.NewStruct(arguments)
 	if err != nil {
 		return nil, fmt.Errorf("arguments: %w", err)
 	}
-	submitted, err := t.core.SubmitActionRequest(ctx, &pb.SubmitActionRequestRequest{
-		IdempotencyKey: "direct-" + uuid.NewString(),
-		Action:         &pb.ActionIdentity{Group: action.Group, Name: action.Name},
-		Arguments:      fields,
-		Title:          directCallTitle,
-		DecidedOnly:    true,
-	})
+	submission := &pb.SubmitActionRequestRequest{
+		IdempotencyKey:    "direct-" + uuid.NewString(),
+		Action:            &pb.ActionIdentity{Group: action.Group, Name: action.Name},
+		Arguments:         fields,
+		Title:             directCallTitle,
+		DecidedOnly:       true,
+		RequireUnprofiled: action.executionProfileID == "",
+	}
+	if !submission.RequireUnprofiled {
+		submission.ExecutionProfileId = &action.executionProfileID
+	}
+	submitted, err := t.core.SubmitActionRequest(ctx, submission)
 	if status.Code(err) == codes.PermissionDenied {
-		return undecidedResult(action, status.Convert(err).Message())
+		return undecidedResult(action.actionIdentity, status.Convert(err).Message())
 	}
 	if err != nil {
 		return nil, submitError(err)

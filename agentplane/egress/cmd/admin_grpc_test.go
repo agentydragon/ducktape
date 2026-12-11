@@ -29,6 +29,7 @@ import (
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -172,10 +173,8 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI).View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	policies := policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI)
+	records := policies.WorkloadResolver(t, []string{"test-ns"}, policies.View())
 	authentication, err := identity.NewAuthenticator(forward, records)
 	if err != nil {
 		t.Fatal(err)
@@ -509,7 +508,7 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -524,9 +523,9 @@ func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	testAgent := created
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: "agentplane.allegedly.works/v1alpha1", Kind: "Sandbox", Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002", Controller: new(true),
-		}}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", Labels: map[string]string{
+			sandboxapi.SandboxLabel: "test-sandbox", sandboxapi.SandboxUIDLabel: "00000000-0000-4000-8000-000000000002",
+		}},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,
 			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
@@ -545,16 +544,12 @@ func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
 	}
-	for _, object := range []client.Object{record, account, standing} {
-		if err := objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
-	records, err := resolver.New(objects, []string{"test-ns"}, policies.View())
-	if err != nil {
+	if err := objects.Create(t.Context(), account); err != nil {
 		t.Fatal(err)
 	}
-	return records, testAgent
+	policies.RegisterWorkload(t, record)
+	policies.RegisterWorkload(t, standing)
+	return policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()), testAgent
 }
 
 // Kubernetes' native grpc probes send no bearer, so health is served whether or not the EgressAdmin

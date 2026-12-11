@@ -22,6 +22,7 @@ class Database(StrEnum):
     SESSION_DISPATCHER = "session_dispatcher"
     CENTRAL_SAMPLER = "central_sampler"
     POLICY = "policy"
+    ENVIRONMENTS = "environments"
 
     @property
     def secret_name(self) -> str:

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -31,8 +33,8 @@ func TestCheckRunsRepairAMissedWebhookAfterRestartAndSharesTheRead(t *testing.T)
 
 	// GitHub changes; no webhook arrives. The durable check-run deadline survives a new provider.
 	h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
-	h.exec(`UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes'`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes'`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
 	entries := h.page(first.SessionID).Entries
@@ -98,8 +100,8 @@ func TestPendingMergeabilityDoesNotAccelerateCommitResourceReads(t *testing.T) {
 	h.follow(pullRequestSource(7), "follow")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	h.exec(`UPDATE github_subject SET next_attempt = now()`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.reconcileAll(claim)
 	if got := h.fake.Count(checkRunsPath); got != 1 {
 		t.Fatalf("Check-run reads = %d, want one across pending mergeability rechecks", got)
@@ -120,8 +122,8 @@ func TestPollingAndACompleteWebhookProduceOneCheckObservation(t *testing.T) {
 			}
 			poll := func() {
 				h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
-				h.exec(`UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes'`)
-				h.exec(`UPDATE subscription SET next_attempt = now()`)
+				postgres.Exec(h.t, h.db, `UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes'`)
+				postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 				h.reconcileAll(claim)
 			}
 			webhook := func() {
@@ -228,8 +230,8 @@ func TestCheckRunStatesRemainDistinctAndOnlyDefaultCompletionNotifies(t *testing
 			conclusion = `,"conclusion":"success"`
 		}
 		h.fake.Respond(checkRunsPath, http.StatusOK, nil, fmt.Sprintf(`{"total_count":1,"check_runs":[{"id":31,"name":"build","head_sha":%q,"status":%q%s}]}`, fixture.SHA, status, conclusion))
-		h.exec(`UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes' WHERE event = 'check_run'`)
-		h.exec(`UPDATE subscription SET next_attempt = now()`)
+		postgres.Exec(h.t, h.db, `UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes' WHERE event = 'check_run'`)
+		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 		h.reconcileAll(claim)
 		entries := h.page(defaults.SessionID).Entries
 		if len(entries) != index+1 {

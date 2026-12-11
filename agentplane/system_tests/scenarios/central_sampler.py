@@ -23,6 +23,7 @@ from agentplane.system_tests.driver.central_sampler import (
     central_stack,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
@@ -30,15 +31,12 @@ from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.session import (
-    assert_projected_ready_for_input,
-    assert_single_command_settlement,
     create_exact_codex_session,
     get_sampler_session,
     read_thread_entities,
     start_codex_turn,
     submit_exact_input,
     wait_for_execution_progress,
-    wait_for_folded_turn,
     wait_for_setup,
     wait_for_turn_status,
 )
@@ -97,7 +95,8 @@ async def _capture_session_diagnostics(
         except Exception as error:
             diagnostic["history_events_error"] = repr(error)
         try:
-            sandbox_state = json.loads(await cluster.kubectl("get", "sandbox", deployed.sandbox, "-o", "json"))
+            sandbox_state = await sandbox_record(cluster, deployed.sandbox)
+            assert sandbox_state is not None, f"{deployed.sandbox} has no record"
             diagnostic["sandbox"] = {
                 "name": sandbox_state["metadata"]["name"],
                 "uid": sandbox_state["metadata"]["uid"],
@@ -732,8 +731,10 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
         assert not snapshot.blocked
         assert not snapshot.attached.active_turn_id
         assert snapshot.expected_incarnation_uid == deployed.incarnation_uid
-        sandbox = json.loads(await cluster.kubectl("get", "sandbox", deployed.sandbox, "-o", "json"))
-        assert sandbox["status"]["incarnation"]["uid"] == deployed.incarnation_uid
+        sandbox = await deployed.environment.get_environment(
+            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name=deployed.sandbox, uid=deployed.sandbox_uid)
+        )
+        assert sandbox.observed_state.runtime_incarnation_uid == deployed.incarnation_uid
         gateway_after = json.loads(
             await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=sessions", "-o", "json")
         )
@@ -776,200 +777,3 @@ async def _assert_command_applied(deployed: CentralStack, session_id: str, comma
         sampler_admin_pb2.GetCommandRequest(session_id=session_id, command_id=command_id), timeout=10
     )
     assert command.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
-
-
-async def _ready_service_endpoint_addresses(cluster: Cluster, service: str) -> set[str]:
-    slices = json.loads(
-        await cluster.kubectl("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
-    )["items"]
-    return {
-        address
-        for item in slices
-        for endpoint in item.get("endpoints") or []
-        if (endpoint.get("conditions") or {}).get("ready") is True
-        for address in endpoint.get("addresses") or []
-    }
-
-
-async def _wait_for_service_ready_endpoints(cluster: Cluster, service: str, *, available: bool) -> set[str]:
-    async with asyncio.timeout(120):
-        while True:
-            addresses = await _ready_service_endpoint_addresses(cluster, service)
-            if bool(addresses) == available:
-                return addresses
-            await asyncio.sleep(0.2)
-
-
-async def _ready_pod_uids(cluster: Cluster, component: str) -> set[str]:
-    pods = json.loads(await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={component}", "-o", "json"))[
-        "items"
-    ]
-    ready = [
-        pod
-        for pod in pods
-        if not pod["metadata"].get("deletionTimestamp")
-        and any(
-            condition.get("type") == "Ready" and condition.get("status") == "True"
-            for condition in pod.get("status", {}).get("conditions", [])
-        )
-    ]
-    assert ready, f"no ready Pods for {component}"
-    return {pod["metadata"]["uid"] for pod in ready}
-
-
-async def _assert_central_components_unchanged(
-    cluster: Cluster, deployed: CentralStack, pod_uids: dict[str, set[str]]
-) -> None:
-    for component, expected in pod_uids.items():
-        assert await _ready_pod_uids(cluster, component) == expected, f"{component} changed during History outage"
-    ready = await _ready_service_endpoint_addresses(cluster, "sessions")
-    assert ready, "Sessions Service lost all ready endpoints during the History outage"
-    await deployed.runner.list_sessions(expected_incarnation_uid=deployed.incarnation_uid)
-
-
-async def _wait_for_history_cursors(
-    deployed: CentralStack, session_id: str, cursor: int
-) -> history_service_pb2.SessionSummary:
-    async with asyncio.timeout(90):
-        while True:
-            try:
-                summary = await deployed.history.get_session_summary(session_id)
-                if summary.committed_cursor >= cursor and summary.folded_through >= cursor:
-                    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                    entities = await read_thread_entities(deployed, session_id)
-                    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-                    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
-                    return summary
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.UNAVAILABLE:
-                    raise
-            await asyncio.sleep(0.1)
-
-
-async def history_outage_backfills_completed_turn(
-    cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
-) -> None:
-    """A completed active turn is committed by the sampler and folded after History returns."""
-    session_id, command_id, next_command_id = str(uuid4()), str(uuid4()), str(uuid4())
-    async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
-            deployed,
-            scripted,
-            session_id,
-            cwd=executor.cwd,
-            command_id=command_id,
-            text="Complete this synthetic turn while History is unavailable.",
-            check_dispatch_command_id=True,
-        )
-        assert request.native.client_metadata.session_id == session_id
-        assert any("synthetic turn" in text for text in request.user_texts)
-
-        active = await get_sampler_session(deployed, session_id)
-        assert active.attached.active_turn_id == command_id
-        before = await _sampler_events_after(deployed, session_id, 0)
-        assert before
-        before_outage_cursor = before[-1].cursor
-        await _wait_for_history_fold(deployed, session_id, before_outage_cursor)
-        history_before = await deployed.history.get_session_summary(session_id)
-        assert history_before.committed_cursor >= before_outage_cursor, history_before
-        assert history_before.folded_through >= before_outage_cursor, history_before
-
-        component_pods = {
-            component: await _ready_pod_uids(cluster, component) for component in ("app", "central-sampler", "sessions")
-        }
-        history_deployment = json.loads(await cluster.kubectl("get", "deployment", "history-service", "-o", "json"))
-        history_replicas = int(history_deployment["spec"].get("replicas", 1))
-        assert history_replicas > 0, history_deployment
-        after_outage_cursor = 0
-        try:
-            await cluster.kubectl("scale", "deployment/history-service", "--replicas=0")
-            await _wait_for_service_ready_endpoints(cluster, "history-service", available=False)
-            await _assert_central_components_unchanged(cluster, deployed, component_pods)
-
-            async with deployed.history.new_client() as history_probe:
-                with pytest.raises((ServiceError, TimeoutError)) as outage_rpc:
-                    await history_probe.get_session_summary(session_id)
-                if isinstance(outage_rpc.value, ServiceError):
-                    outage_status = outage_rpc.value.code
-                    assert outage_status == grpc.StatusCode.UNAVAILABLE, outage_rpc.value
-                else:
-                    # The gRPC client maps DEADLINE_EXCEEDED to TimeoutError in grpc.calls.
-                    outage_status = grpc.StatusCode.DEADLINE_EXCEEDED
-
-            # Finish the already-open synthetic model response normally while only History is down.
-            await model.reply(request, Text("The active turn completed while History was unavailable."))
-            await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
-            outage_entries = await _sampler_events_after(deployed, session_id, before_outage_cursor)
-            assert outage_entries, "sampler journal did not advance during the History outage"
-            (terminal,) = [
-                entry
-                for entry in outage_entries
-                if entry.event.HasField("turn_completed") and entry.event.turn_completed.turn_id == command_id
-            ]
-            assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED, terminal
-            assert terminal.cursor > history_before.committed_cursor, (terminal, history_before)
-            after_outage_cursor = outage_entries[-1].cursor
-            assert terminal.cursor <= after_outage_cursor
-            assert after_outage_cursor > before_outage_cursor
-            assert not await _ready_service_endpoint_addresses(cluster, "history-service")
-            await _assert_central_components_unchanged(cluster, deployed, component_pods)
-        finally:
-            # This suite owns its stack, but diagnostics and teardown still require History to be restored.
-            await cluster.kubectl("scale", "deployment/history-service", f"--replicas={history_replicas}")
-            await cluster.kubectl("rollout", "status", "deployment/history-service", "--timeout=120s")
-
-        restored_endpoints = await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
-        assert restored_endpoints
-        assert after_outage_cursor > before_outage_cursor
-        recovered = await _wait_for_history_cursors(deployed, session_id, after_outage_cursor)
-        assert recovered.committed_cursor >= after_outage_cursor, recovered
-        assert recovered.folded_through >= after_outage_cursor, recovered
-        retained = await deployed.history.read_session_events(session_id, after_cursor=before_outage_cursor, limit=1000)
-        outage_history = [entry for entry in retained.entries if entry.cursor <= after_outage_cursor]
-        (folded_terminal,) = [
-            entry
-            for entry in outage_history
-            if entry.event.HasField("turn_completed") and entry.event.turn_completed.turn_id == command_id
-        ]
-        assert folded_terminal.cursor == terminal.cursor
-        assert folded_terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
-        await assert_single_command_settlement(deployed, session_id, command_id)
-        await _assert_command_applied(deployed, session_id, command_id)
-
-        await assert_projected_ready_for_input(deployed, session_id)
-        submitted = await submit_exact_input(
-            deployed, session_id, command_id=next_command_id, text="Complete a subsequent input after History recovery."
-        )
-        assert submitted.dispatch.command_id == next_command_id
-        request = await asyncio.wait_for(model.request(), timeout=30)
-        assert request.native.client_metadata.session_id == session_id
-        assert any("subsequent input" in text for text in request.user_texts)
-        await model.reply(request, Text("The subsequent input completed after History recovery."))
-        await wait_for_folded_turn(deployed, session_id, next_command_id)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await assert_single_command_settlement(deployed, session_id, command_id, next_command_id)
-        await _assert_command_applied(deployed, session_id, next_command_id)
-        final_cursor = (await _sampler_events_after(deployed, session_id, after_outage_cursor))[-1].cursor
-        (undeclared_outputs_dir() / "central-sampler-history-outage.json").write_text(
-            json.dumps(
-                {
-                    "session_id": session_id,
-                    "command_id": command_id,
-                    "next_command_id": next_command_id,
-                    "history_replicas_restored": history_replicas,
-                    "history_unavailable_rpc": outage_status.name,
-                    "history_ready_endpoints_after_restore": sorted(restored_endpoints),
-                    "before_outage_cursor": before_outage_cursor,
-                    "after_outage_cursor": after_outage_cursor,
-                    "committed_cursor_after_recovery": recovered.committed_cursor,
-                    "folded_through_after_recovery": recovered.folded_through,
-                    "final_cursor": final_cursor,
-                    "feed_status": history_service_pb2.FeedStatus.Name(recovered.feed_status),
-                    "outage_turn_status": event_pb2.TurnStatus.Name(folded_terminal.event.turn_completed.status),
-                    "command_settlements": 1,
-                    "passed": True,
-                },
-                indent=2,
-            )
-            + "\n"
-        )

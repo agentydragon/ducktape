@@ -62,15 +62,48 @@ def Expr.literalArithmetic : Expr → Bool
   | .binary op a b => op.numberArithmetic && a.literalArithmetic && b.literalArithmetic
   | _ => false
 
+def Expr.isLiteral : Expr → Bool
+  | .undef | .null | .bool _ | .num _ | .str _ => true
+  | _ => false
+
+/-- A primitive literal padded with `undefined` expressions to match the
+evaluator depth of a member read in `PrefixProjection`. -/
+def Expr.padded : Expr → Bool
+  | .seq .undef b => b.isLiteral || b.padded
+  | _ => false
+
+/-- An object literal key whose evaluation reads at most one binding and
+whose `ToPropertyKey` calls no user code: in the model it converts a primitive
+and gives up on an object or host value. -/
+def Expr.propertyKey : Expr → Bool
+  | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
+  | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
+  | _ => false
+
+def Expr.paddingDepth : Expr → Nat
+  | .seq .undef b => b.paddingDepth + 1
+  | _ => 1
+
+theorem Expr.padded_iff {e : Expr} (h : e.padded = true) :
+    ∃ b, e = .seq .undef b ∧ (b.isLiteral = true ∨ b.padded = true) := by
+  unfold Expr.padded at h
+  split at h
+  · simp only [Bool.or_eq_true] at h
+    exact ⟨_, rfl, h⟩
+  · contradiction
+
 mutual
-/-- An expression that only allocates: literals, names, functions, named object properties,
-arrays, fixed-key classes with allocation-only static initializers, and supported operators. -/
+/-- An expression that only allocates: literals, names, functions, object literals
+with `propertyKey` keys, arrays, fixed-key classes with allocation-only static
+initializers, and supported operators. -/
 def Expr.allocOnly : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _ => true
   -- The literal allocates with the realm's intrinsic prototype. It reads no
   -- ambient constructor or prototype properties.
   | .regexp _ => true
   | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
   | .unary op operand => localUnaryOperand op operand && operand.allocOnly
   | .obj props => allocOnlyProps props
   | .arr elems => allocOnlyAll elems
@@ -81,7 +114,7 @@ def allocOnlyAll : List Expr → Bool
   | e :: es => e.allocOnly && allocOnlyAll es
 def allocOnlyProps : List PropDef → Bool
   | [] => true
-  | .init (.str _) v :: ps => v.allocOnly && allocOnlyProps ps
+  | .init k v :: ps => k.propertyKey && v.allocOnly && allocOnlyProps ps
   | .method (.str _) _ :: ps => allocOnlyProps ps
   | _ :: _ => false
 /-- Instance initializers are deferred; static initializers run at class creation. -/
@@ -107,6 +140,10 @@ theorem allocOnlyClassMembers_literal {ms : List ClassMember}
     | setter static key f => cases key <;> simp_all [allocOnlyClassMembers, literalClassMembers]
     | staticBlock body => simp [allocOnlyClassMembers] at h
 
+theorem Expr.allocOnly_of_propertyKey {k : Expr} (h : k.propertyKey = true) :
+    k.allocOnly = true := by
+  cases k <;> simp_all [Expr.propertyKey, Expr.allocOnly]
+
 theorem Expr.argument_of_allocOnly {e : Expr} (h : e.allocOnly = true) :
     e.argument = (false, e) := by
   cases e <;>
@@ -116,56 +153,56 @@ theorem Expr.argument_of_allocOnly {e : Expr} (h : e.allocOnly = true) :
 
 /-- Opaque method bodies stay deferred during plain class creation. -/
 theorem allocOnly_plainClass_opaqueMethod :
-    (Expr.cls "Plain" true (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") true (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.method false (.str "method")
-              (.opaque "method" .method false 0 0 1 ["later"] none)]).allocOnly =
+              (.opaque (.fixed "method") .method false 0 0 1 ["later"] none)]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_staticField_accepted :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field true (.str "field") .undef]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_staticField_effect_rejected :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field true (.str "field") (.call (.var "effect") [])]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_staticComputedField_rejected :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field true (.var "key") .undef]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_staticBlock_rejected :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
-          [.staticBlock (.opaque "block" .arrow false 0 0 0 [] none)]).allocOnly =
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+          [.staticBlock (.opaque (.fixed "block") .arrow false 0 0 0 [] none)]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_instanceField_accepted :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field false (.str "field") (.call (.var "sideEffect") [])]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_instanceComputedField_rejected :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field false (.var "key") .undef]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_nonliteralKey_rejected :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
-          [.method false (.var "key") (.opaque "method" .method false 0 0 1 [] none)]).allocOnly =
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+          [.method false (.var "key") (.opaque (.fixed "method") .method false 0 0 1 [] none)]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_derivedClass_rejected :
-    (Expr.derived "Derived" false (.var "Base") [] none).allocOnly = false :=
+    (Expr.derived (.fixed "Derived") false (.var "Base") [] none).allocOnly = false :=
   rfl
 
 mutual
@@ -183,7 +220,7 @@ def readsNowAll : List Expr → List Name
   | e :: es => e.readsNow ++ readsNowAll es
 def readsNowProps : List PropDef → List Name
   | [] => []
-  | .init _ v :: ps => v.readsNow ++ readsNowProps ps
+  | .init k v :: ps => k.readsNow ++ v.readsNow ++ readsNowProps ps
   | _ :: ps => readsNowProps ps
 def readsNowClassMembers : List ClassMember → List Name
   | [] => []
@@ -192,7 +229,7 @@ def readsNowClassMembers : List ClassMember → List Name
 end
 
 example :
-    (Expr.cls "Plain" false (.opaque "Plain" .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
           [.field false (.str "later") (.var "deferred"),
             .field true (.str "now") (.var "eager")]).readsNow =
       ["eager"] :=

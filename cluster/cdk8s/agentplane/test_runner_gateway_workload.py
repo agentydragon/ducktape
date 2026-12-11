@@ -4,12 +4,14 @@ from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
+import pytest
 import pytest_bazel
 import yaml
 from cdk8s import App
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -117,11 +119,10 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (runner_gateway.NAME, "8080") not in ingress
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
-    role = find_resource(docs, "Role", runner_gateway.NAME)
-    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
-        "serviceaccounts": {"get", "list", "watch"},
-        "sandboxes": {"get", "list", "watch", "patch"},
-    }
+    # Sessions reaches Sandboxes only through EnvironmentService, without Kubernetes API credentials.
+    assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
+    pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
@@ -140,6 +141,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
@@ -162,14 +164,23 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
-def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratch_app: App) -> None:
+@pytest.mark.parametrize("service_profile", [False, True])
+def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, service_profile: bool) -> None:
     env = replace(
         staging.ENV,
         actions=replace(
             staging.ENV.actions,
             orchestration_v1=None,
+            execution_profiles={
+                "broker-reviewed": ExecutionProfile(
+                    mode="action_service", description="Request an operator-reviewed model or effort change."
+                )
+            },
             session_delegation=SessionDelegationProps(
-                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()}
+                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()},
+                action_profiles_by_group={"sessions": {"change_model": frozenset({"broker-reviewed"})}}
+                if service_profile
+                else {},
             ),
         ),
     )
@@ -180,8 +191,12 @@ def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratc
         if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
-    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI}
-    assert ACTIONS_URI not in settings.get("wake_service_callers", [])
+    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
+        {ACTIONS_URI} if service_profile else set()
+    )
+    assert settings["dispatcher_service_delegation"]["actors"] == [
+        {"spiffe_id": ACTIONS_URI, "connection_provenance": False}
+    ]
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:
@@ -230,15 +245,12 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
     container = one(pod["containers"])
     settings = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
     callers = set(settings["dispatcher_service_callers"])
-    wakers = set(settings.get("wake_service_callers", []))
     senders = (app.NAME, notifications.NAME, actions.NAME)
     assert callers == {
         uri
         for sender in senders
         for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
     }
-    # The Dispatcher's own SVID attributes its in-process mailbox notices; it is no RPC caller.
-    assert wakers - {GATEWAY_SESSIONS_URI} <= callers
     database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
     assert database["name"] == "session_dispatcher"
     assert database["owner"] == "session_dispatcher"

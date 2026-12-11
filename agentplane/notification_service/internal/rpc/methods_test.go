@@ -18,10 +18,7 @@ import (
 
 func TestEveryRPCAdmitsOnlyItsCallers(t *testing.T) {
 	fixture := newServer(t)
-	svids, err := auth.NewSVIDResolver(fixture.workload.Objects, []string{testNamespace}, fixture.identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := fixture.workload.SVIDResolver(t, []string{testNamespace}, fixture.identities)
 	methods, err := Methods(Options{OperatorReaderServices: []string{peertls.AppURI}}, svids)
 	if err != nil {
 		t.Fatal(err)

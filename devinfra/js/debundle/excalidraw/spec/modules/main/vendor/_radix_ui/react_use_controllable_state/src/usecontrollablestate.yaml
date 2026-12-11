@@ -1,0 +1,15 @@
+# Source: @radix-ui/react-use-controllable-state/src/useControllableState.tsx (1.1.0).
+source_matches:
+  - match: |
+      var usecontrollablestateReact = toESM(requireReact(),1);
+      function useControllableState({prop:prop,defaultProp:defaultProp,onChange:onChange=()=>{}}){let[uncontrolledProp,setUncontrolledProp]=useUncontrolledState({defaultProp:defaultProp,onChange:onChange}),isControlled=prop!==void 0,value=isControlled?prop:uncontrolledProp,handleChange=useCallbackRef(onChange),setValue=usecontrollablestateReact.useCallback(nextValue=>{if(isControlled){let c=typeof nextValue=="function"?nextValue(prop):nextValue;c!==prop&&handleChange(c)}else setUncontrolledProp(nextValue)},[isControlled,prop,setUncontrolledProp,handleChange]);return[value,setValue]}
+      function useUncontrolledState({defaultProp:defaultProp,onChange:onChange}){let uncontrolledState=usecontrollablestateReact.useState(defaultProp),[value]=uncontrolledState,prevValueRef=usecontrollablestateReact.useRef(value),handleChange=useCallbackRef(onChange);return usecontrollablestateReact.useEffect(()=>{prevValueRef.current!==value&&(handleChange(value),prevValueRef.current=value)},[value,prevValueRef,handleChange]),uncontrolledState}
+    bindings: [usecontrollablestateReact]
+
+  - match: |
+      function useControllableState({prop:prop,defaultProp:defaultProp,onChange:onChange=()=>{}}){let[uncontrolledProp,setUncontrolledProp]=useUncontrolledState({defaultProp:defaultProp,onChange:onChange}),isControlled=prop!==void 0,value=isControlled?prop:uncontrolledProp,handleChange=useCallbackRef(onChange),setValue=usecontrollablestateReact.useCallback(nextValue=>{if(isControlled){let c=typeof nextValue=="function"?nextValue(prop):nextValue;c!==prop&&handleChange(c)}else setUncontrolledProp(nextValue)},[isControlled,prop,setUncontrolledProp,handleChange]);return[value,setValue]}
+    bindings: [useControllableState]
+
+  - match: |
+      function useUncontrolledState({defaultProp:defaultProp,onChange:onChange}){let uncontrolledState=usecontrollablestateReact.useState(defaultProp),[value]=uncontrolledState,prevValueRef=usecontrollablestateReact.useRef(value),handleChange=useCallbackRef(onChange);return usecontrollablestateReact.useEffect(()=>{prevValueRef.current!==value&&(handleChange(value),prevValueRef.current=value)},[value,prevValueRef,handleChange]),uncontrolledState}
+    bindings: [useUncontrolledState]

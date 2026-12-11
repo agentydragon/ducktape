@@ -16,8 +16,9 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
 
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI
 from agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s import crossplane_provider_agentplane, namespaces, node_scheduling
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
@@ -174,7 +175,7 @@ def environment_chart(
             runner_scope,
             "launcher-relay",
             namespace=env.namespace,
-            template_name=environment_template_name,
+            relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
             settings_config_map=relay_settings,
         )
         storage_class = env.vm_storage_class or runner_template.storage_class
@@ -225,6 +226,9 @@ def environment_chart(
             delegate_to_actions=delegation_actor is not None,
         ),
         runtime_proxy_readers=(),
+        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()

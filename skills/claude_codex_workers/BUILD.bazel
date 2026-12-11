@@ -1,0 +1,12 @@
+# gazelle:exclude scripts
+load("//skills:defs.bzl", "skill_package")
+
+skill_package(
+    name = "claude_codex_workers",
+    srcs = [
+        "SKILL.md",
+        "references/app_server_and_steering.md",
+        "scripts/codex_appserver.py",
+        "scripts/codex_stream_filter.py",
+    ],
+)

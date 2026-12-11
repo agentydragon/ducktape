@@ -6,9 +6,8 @@
 //! [`SelectorOutcome::render_line`], so the same entity reads the same in all
 //! of them.
 //!
-//! `run` and `validate` list only entities that did not resolve, plus
-//! resolved-by-elimination warnings; `match-selector` reports its one
-//! entity's outcome, resolved or not.
+//! `run` and `validate` list only entities that did not resolve;
+//! `match-selector` reports its one entity's outcome, resolved or not.
 
 mod selector_invalid;
 pub use selector_invalid::{
@@ -31,7 +30,7 @@ pub const MAX_CANDIDATES_PER_SELECTOR: usize = 100;
 
 /// [`Outcome::Ambiguous`] lists at most this many candidates. The solver stops
 /// enumerating alternatives at the same bound.
-pub const MAX_LISTED_CANDIDATES: usize = 5;
+const MAX_LISTED_CANDIDATES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SelectorOutcome<E = InvalidSelectorError> {
@@ -91,10 +90,6 @@ pub enum SelectorKind {
     SourceMatches,
     AnonymousStatement,
     Binding,
-    CrossRef,
-    ReadsMember,
-    MakesDecorateCall,
-    IntrinsicAlias,
     /// A member whose selector did not parse, so its kind is unknown.
     UnparsedMember,
     Annotations,
@@ -238,8 +233,9 @@ pub enum Outcome<E = InvalidSelectorError> {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         nearest_unclaimed: Vec<NearMiss>,
     },
-    /// The group admits no joint assignment. A witness names only a proven
-    /// conflicting subset; other members remain blocked, not resolved.
+    /// Resolved to a source unit another entity also resolved to. The
+    /// witness names the colliding entities; the other bindings of their
+    /// `source_matches[]` groups are blocked, not resolved.
     Unsatisfiable {
         /// Canonical first entity identifies this chunk-local group.
         group: EntityRef,
@@ -276,11 +272,6 @@ pub enum Outcome<E = InvalidSelectorError> {
     Invalid {
         error: E,
     },
-    /// The solver stopped (a time limit) before proving the entity unique or
-    /// listing its alternatives.
-    Undecided {
-        reason: selector_ir::SolverStopReason,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -291,16 +282,6 @@ pub enum ResolvedBy {
     /// with where the entities its template names (`references`) resolved.
     OwnReferences {
         references: Vec<EntityRef>,
-    },
-    /// Unique only because `claimers` took its other candidates; it moves
-    /// silently when one of them is edited.
-    Elimination {
-        claimers: Vec<EntityRef>,
-    },
-    /// Its selector matches several places; the templates of `referrers`,
-    /// which name it, pick one. It moves silently when one of them is edited.
-    ReferencedBy {
-        referrers: Vec<EntityRef>,
     },
 }
 
@@ -317,15 +298,12 @@ pub enum OutcomeKind {
     TooBroad,
     DuplicateClaim,
     Invalid,
-    Undecided,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Ok,
-    /// Resolved, but fragile; the run continues.
-    Warning,
     /// Did not resolve; the run fails.
     Error,
 }
@@ -368,20 +346,12 @@ impl<E: std::fmt::Display> Outcome<E> {
             Self::TooBroad { .. } => OutcomeKind::TooBroad,
             Self::DuplicateClaim { .. } => OutcomeKind::DuplicateClaim,
             Self::Invalid { .. } => OutcomeKind::Invalid,
-            Self::Undecided { .. } => OutcomeKind::Undecided,
         }
     }
 
     pub fn severity(&self) -> Severity {
         match self {
-            Self::Resolved {
-                resolved_by: ResolvedBy::OwnSelector | ResolvedBy::OwnReferences { .. },
-                ..
-            } => Severity::Ok,
-            Self::Resolved {
-                resolved_by: ResolvedBy::Elimination { .. } | ResolvedBy::ReferencedBy { .. },
-                ..
-            } => Severity::Warning,
+            Self::Resolved { .. } => Severity::Ok,
             _ => Severity::Error,
         }
     }
@@ -410,15 +380,6 @@ impl<E: std::fmt::Display> Outcome<E> {
                         "resolved through its references to {target}: only that match agrees \
                          with {}",
                         render_refs(references)
-                    ),
-                    ResolvedBy::Elimination { claimers } => format!(
-                        "resolved by elimination to {target}: its other matches are claimed by {}",
-                        render_refs(claimers)
-                    ),
-                    ResolvedBy::ReferencedBy { referrers } => format!(
-                        "resolved to {target} only because {} name it there; its selector alone \
-                         matches several places",
-                        render_refs(referrers)
                     ),
                 }
             }
@@ -527,9 +488,6 @@ impl<E: std::fmt::Display> Outcome<E> {
                 },
             ),
             Self::Invalid { error } => error.to_string(),
-            Self::Undecided { reason } => {
-                format!("was not decided: the solver stopped before deciding it ({reason})")
-            }
         }
     }
 }
@@ -562,10 +520,6 @@ impl From<&MemberSelectorSpec> for SelectorKind {
     fn from(selector: &MemberSelectorSpec) -> Self {
         match selector {
             MemberSelectorSpec::Binding(_) => Self::Binding,
-            MemberSelectorSpec::CrossRef(_) => Self::CrossRef,
-            MemberSelectorSpec::ReadsMember(_) => Self::ReadsMember,
-            MemberSelectorSpec::MakesDecorateCall(_) => Self::MakesDecorateCall,
-            MemberSelectorSpec::IntrinsicAlias(_) => Self::IntrinsicAlias,
         }
     }
 }
@@ -578,10 +532,6 @@ impl SelectorKind {
             (Self::SourceMatches, None) => "source_matches[]".to_string(),
             (Self::AnonymousStatement, _) => "anonymous_statements[]".to_string(),
             (Self::Binding, _) => "members[].selector.binding".to_string(),
-            (Self::CrossRef, _) => "members[].selector.cross_ref".to_string(),
-            (Self::ReadsMember, _) => "members[].selector.reads_member".to_string(),
-            (Self::MakesDecorateCall, _) => "members[].selector.makes_decorate_call".to_string(),
-            (Self::IntrinsicAlias, _) => "members[].selector.intrinsic_alias".to_string(),
             (Self::UnparsedMember, _) => "members[].selector".to_string(),
             (Self::Annotations, _) => "annotations".to_string(),
         }
@@ -595,12 +545,8 @@ impl<E: std::fmt::Display> SelectorOutcome<E> {
 
     /// One line naming the entity, what happened to it and its selector.
     pub fn render_line(&self) -> String {
-        let label = match self.severity() {
-            Severity::Warning => "warning: ",
-            Severity::Ok | Severity::Error => "",
-        };
         let kind = self.outcome.kind();
-        let mut line = format!("[{label}{kind}] {}", self.chunk);
+        let mut line = format!("[{kind}] {}", self.chunk);
         let mut statements = false;
         match &self.placement {
             Some(placement) => {
@@ -927,7 +873,7 @@ impl<E> Default for SelectorOutcomeReport<E> {
     }
 }
 
-pub type SelectorIdentity<'a> = (
+type SelectorIdentity<'a> = (
     &'a str,
     &'a Option<Placement>,
     &'a Option<String>,
@@ -1016,7 +962,6 @@ impl Outcome {
             Self::Invalid { error } => Outcome::Invalid {
                 error: error.to_report(),
             },
-            Self::Undecided { reason } => Outcome::Undecided { reason: *reason },
         }
     }
 }

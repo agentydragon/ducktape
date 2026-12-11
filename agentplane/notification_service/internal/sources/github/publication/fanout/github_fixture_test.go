@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -217,7 +219,7 @@ func (g githubFixture) sessionForLabel(label string) string {
 func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID) subscriptionstore.Claim {
 	t.Helper()
 	// Oldest of all, so that this is the subscription the claim takes.
-	g.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second', next_attempt = now() - interval '100 years' WHERE id = $1`, subscriptionID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET claim_until = now() - interval '1 second', next_attempt = now() - interval '100 years' WHERE id = $1`, subscriptionID)
 	claim, err := g.Store.ClaimSource(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +271,7 @@ func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectK
 // addRevisions records commits the subject is known at, as its refresh does.
 func (g githubFixture) addRevisions(t *testing.T, subject githubstate.SubjectKey, revisions ...githubmodel.HeadRevision) {
 	t.Helper()
-	err := g.transaction(t.Context(), func(tx transaction.Tx) error { return githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions) })
+	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error { return githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions) })
 	if err != nil {
 		t.Fatal(err)
 	}

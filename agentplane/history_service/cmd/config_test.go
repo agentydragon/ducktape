@@ -39,13 +39,7 @@ const requiredTail = `ingress:
   writer_namespaces: [test-agentplane]
 `
 
-func loadTestConfig(t *testing.T, file string, environ ...string) (config, error) {
-	t.Helper()
-	return configtest.Load(t, settingPrefix, loadConfig, append([]string{
-		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, file),
-		databaseURLEnv,
-	}, environ...))
-}
+var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
 func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
@@ -188,7 +182,8 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown key":                      requiredFile + "bogus: 1\n",
+		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
+		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
 		"no writer namespaces":             strings.Replace(requiredFile, "  writer_namespaces: [test-agentplane]\n", "", 1),
 		"request timeout too long":         requiredFile + "request_timeout_s: 61\n",
@@ -260,5 +255,11 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	c.Ingress.EventBlockTargetBytesByKind["TYPO"] = 100
 	if _, err := c.Ingress.packers(); err == nil {
 		t.Fatal("accepted unknown event kind")
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,8 +1,79 @@
 # bazel-diff selection latency
 
-Status: open. Most of each selection pass is `bazel-diff`'s own `bazel mod graph` call, which fails in this repository (exit 2). Its result is therefore wrong as well as slow.
+[PR #22125](https://github.com/agentydragon/ducktape/pull/22125) restored successful module evaluation for bazel-diff 81.1.0 on 5 December 2026. The warm pass went from 37 Bazel commands to six. Recent slow selections still contain cold repository work. Keep the runner-local `MODULE.bazel.lock` cache. The matched GitHub experiment below found 1–2 s of required-job improvement from tracking the file.
 
-## Where the time goes
+## 5 December 2026 follow-up
+
+On exact Agentplane changes [#22262](https://app.buildbuddy.io/invocation/c59aee94-ced6-46ff-9880-4c3f543eccf6) and
+[#22275](https://app.buildbuddy.io/invocation/4c231960-0378-43fa-b611-96d36ee4d932), the first
+`bazel mod graph` took 33.42–33.88 s and the candidate command took 0.29–0.30 s in
+the same server. Sharing that first mod result between the base and candidate
+can save only the latter interval on these runs. With repository caches already
+populated and a fresh output base, the first mod command dropped from 30–31 s
+to about 7 s across three matched inputs. That isolates repository warmth as a
+promising input to cold setup. A representative end-to-end comparison would need
+the production cache-hit rate and the cost of restoring repository content.
+
+### Tracked module lockfile versus the current runner cache
+
+Two matched fresh-runner pairs used the same Go source diff, five affected build
+labels, and one cached test. The treatment base added a 19 MB tracked lockfile.
+Both variants ran through normal GitHub PR CI.
+
+| Clock                                    | Runner-local cache |  Tracked lockfile |
+| ---------------------------------------- | -----------------: | ----------------: |
+| Required Bazel job, created to completed |          96 / 98 s |         94 / 97 s |
+| Base hash generation                     |  45.040 / 42.822 s | 40.151 / 40.271 s |
+| Complete CI driver                       |  74.046 / 71.320 s | 68.985 / 72.085 s |
+
+[Control PR #22309](https://github.com/agentydragon/ducktape/pull/22309) ·
+[Tracked PR #22308](https://github.com/agentydragon/ducktape/pull/22308) ·
+[Control Actions](https://github.com/agentydragon/ducktape/actions/runs/47521969522) ·
+[Tracked Actions](https://github.com/agentydragon/ducktape/actions/runs/47521966070).
+
+With the server retained, two alternating driver runs per variant took
+15.710 / 16.085 s with the runner cache and 17.569 / 16.939 s with the tracked
+file. One cold Git transfer grew from 90.10 to 92.30 MiB.
+[Warm runner](https://app.buildbuddy.io/invocation/118c4b81-03a5-478a-a530-3adff175ec22).
+
+In separate fresh-clone profiles, first mod took 30.24 s with the runner cache
+and 26.61 s with the tracked file. Tracking skipped 22.63 s of APT extension
+evaluation. This evaluation overlapped Rust repository work, including
+17–20 s in the Rust host-tools repository, much of it archive extraction.
+Measure how often that extraction lands on the current critical path before
+changing the runner or repository-cache transport.
+[Control profile](https://app.buildbuddy.io/invocation/72ee4ee4-a114-429f-a2bd-a0158d394351) ·
+[Tracked profile](https://app.buildbuddy.io/invocation/fc41673b-8d75-4a3d-b10a-cf4d292cdb53).
+
+Both scratch PRs are closed. Keep the existing disposable runner lockfile cache.
+For changes that can prove a narrower input closure, prioritize reducing graph
+work on the normal PR path. The
+[base-hash replay](bazel_diff_base_hash_cache.md#5-december-2026-follow-up)
+quantifies the smaller local-hit opportunity.
+
+## bazel-diff 81: failing extensions cost ~35 Bazel commands per pass
+
+Each `generate-hashes` pass fingerprints module repositories through `bazel mod`, even with `--excludeExternalTargets`. When `mod graph` reports a failed extension, bazel-diff cannot prefetch repository mappings in one call. It instead splits its `mod dump_repo_mapping` batches, retrying each half that fails (exit 37). [Source at v81.1.0](https://github.com/Tinder/bazel-diff/blob/v81.1.0/src/bazel.rs) (`prefetch_module_mappings`, `run_mod_over_repos`).
+
+Matched passes on one runner, alternating configurations three times. `before` is devel `4d39f6a9`. `after` is the prototype with both dependency patches. [Runner log](https://app.buildbuddy.io/invocation/9d3fa22b-b581-4d3d-ac9a-4ed064b31f54).
+
+| Pass (warm server) | Bazel commands |    Duration |
+| ------------------ | -------------: | ----------: |
+| before             |             37 | 20.1–22.2 s |
+| after              |              6 |   5.4–7.2 s |
+
+A single 4-language edit selected the same 864 targets with and without the prototype ([equivalence run](https://app.buildbuddy.io/invocation/dedc6cdc-7161-46ee-b8b2-6c5815221f72)).
+
+In CI, all 7 PR selections between 22:05 and 01:50 UTC (2026-12-04/05) took 174–259 s, against 46–78 s on v47 earlier that day. The time sat before each pass's `bazel query`, where the `bazel mod` calls run: 58–165 s per pass, or about 2 s per command if each pass ran the same 37. Two v81 selections at 14:46–14:57 UTC (#22012, #22014) took 50–64 s, close to the runner measurement above. Why per-command cost rose after 22:00 is not established; the fix removes 31 of the 37 commands either way.
+
+The failing extensions:
+
+- protobuf 36.2 calls `crate.from_specs()` from the deprecated `@rules_rust//crate_universe:extension.bzl` without a lockfile. crate_universe rejects that in a non-root module.
+- envoy_api `0.0.0-20251216-6ef568c` imports `com_google_googleapis_imports`, which googleapis' `switched_rules` no longer generates.
+
+The fix patches Protobuf 36.2 to drop the failing call and pins [Envoy API `0.0.0-20260130-84e8436`](https://github.com/bazelbuild/bazel-central-registry/pull/8946), which uses per-language Google APIs modules. Keep `bazel mod graph` exiting 0 to avoid bringing back bisection.
+
+## bazel-diff 47: where the time went
 
 On a PR with nothing affected, `bazel_ci.py` spends about 44 s between driver start and runner completion. Example: [no-op job](https://github.com/agentydragon/ducktape/actions/runs/46331603145/job/141562515563), 30 Nov 2026.
 
@@ -37,7 +108,7 @@ Bazel itself spent 1.2 s inside one profiled CI `mod` command. The rest of each 
 - **File-change scan:** `--watchfs` didn't shorten the gaps (above).
 - **Base-hash caching:** still deferred; see [bazel_diff_base_hash_cache.md](bazel_diff_base_hash_cache.md).
 
-## Module lockfile
+## Pre-v81 module lockfile experiment
 
 `bazel mod graph` evaluates every module extension. On fresh runners, from experiment PR [#20831](https://github.com/agentydragon/ducktape/pull/20831), first command in each case:
 
@@ -47,13 +118,4 @@ Bazel itself spent 1.2 s inside one profiled CI `mod` command. The rest of each 
 | `generate-hashes`                               | 45.1 s, 49.1 s                                                   | 39.3 s, 38.8 s                                                |
 | `bazel test //devinfra/ci/reports:test_publish` | 38.1 s, 39.2 s                                                   | 36.7 s, 36.7 s                                                |
 
-A committed lockfile is 19.3 MB, 16.1 MB of it `rules_distroless` APT metadata. It mainly helps cold runners, and the runner cache in `bazel_ci.py` already covers warm ones. On warm CI it changed nothing (table above).
-
-## Next step
-
-Make the probe unnecessary, or make it succeed:
-
-1. **Stop the wasted call.** bazel-diff's answer is wrong anyway, because `mod graph` fails. Upstream, ask for a flag that declares Bzlmod state, or that skips `BazelModService` when `--excludeExternalTargets` is set. Until then, a `-b` wrapper could answer `mod graph` itself, but that adds a shim to maintain.
-2. **Fix the failing extensions.** Find the module that uses `crate_universe` without a lockfile (`bazel mod show_extension @@rules_rust+//crate_universe:extension.bzl%crate`), and the `envoy_api` import of `com_google_googleapis_imports`. Override or patch them so that `bazel mod graph` exits 0.
-
-Either change should save 3–30 s per PR selection. Re-time with the probe PRs afterwards.
+A committed lockfile is 19.3 MB, 16.1 MB of it `rules_distroless` APT metadata. The runner cache in `bazel_ci.py` already covers warm runners. The v81 GitHub experiment above measures the marginal value on the current path.

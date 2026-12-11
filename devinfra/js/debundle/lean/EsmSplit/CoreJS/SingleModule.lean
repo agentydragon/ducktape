@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.Reachability
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -15,16 +19,16 @@ its execution unchanged. Its original body identities determine allocation. -/
 theorem runProgram_singleModuleMetadata (body : List (Nat × CoreJS.Stmt))
     (hbody : body.Pairwise fun a b => a.1 ≤ b.1) (name : String) (exports : List (String × String))
     (W : CoreJS.World) (fuel : Nat) :
-    CoreJS.runProgram W fuel
+    CoreJS.runProgram W display fuel
         ({ entry := name, modules := [{ name, imports := [], body, exports }] } : CoreJS.Program) =
-      CoreJS.runProgram W fuel
+      CoreJS.runProgram W display fuel
         ({ entry := "main", modules := [{ name := "main", imports := [], body, exports := [] }] } :
           CoreJS.Program) := by
   let sourceModule : CoreJS.Module := { name, imports := [], body, exports }
   let targetModule : CoreJS.Module := { name := "main", imports := [], body, exports := [] }
   let source : CoreJS.Program := { entry := name, modules := [sourceModule] }
   let target : CoreJS.Program := { entry := "main", modules := [targetModule] }
-  change CoreJS.runProgram W fuel source = CoreJS.runProgram W fuel target
+  change CoreJS.runProgram W display fuel source = CoreJS.runProgram W display fuel target
   have sourceLoaded : source.loaded = [sourceModule] := by
     simp [CoreJS.Program.loaded, CoreJS.Program.evalOrder, CoreJS.Program.visit,
       EsmSplit.visitImports, CoreJS.Program.find, source, sourceModule]
@@ -169,7 +173,7 @@ theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
       cases stmt with
       | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
       | _ => simp_all [Stmt.unhoisted, initFunction]
-    simp only [initFunctions, head, M.pure_bind,
+    simp only [initFunctions, head, pure_bind,
       ih (fun u hu => unhoisted u (List.mem_cons_of_mem _ hu))]
 
 theorem initFunctions_declarations {W : World} (units : List LinkedUnit)
@@ -193,30 +197,30 @@ export table. Its actual allocation frames are available to compare entry lookup
 and to construct the linked scopes of an order-preserving plan. Const initializers
 are only evaluated after linking. -/
 theorem link_singleModuleConst (name : Name) (exports : List (Name × Name)) (ss : List Stmt)
-    (consts : ∀ s ∈ ss, ∃ x value, s = .decl .const x value) (w : World) :
+    (consts : ∀ s ∈ ss, ∃ x value, s = .decl .const x value) (w : World) (display : Display) :
     let m : Module := ⟨name, [], (List.range ss.length).zip ss, exports⟩
     let source : Program := ⟨name, [m]⟩
-    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink source w),
-      declareTops m.body (initialState w source.regions) = .ok frames before.ready ∧
+    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink source w display),
+      declareTops m.body (initialState w source.regions display) = .ok frames before.ready ∧
         FramesOf m.body frames ∧ before.linked = [(m, bundleEnv ss frames)] := by
   let m : Module := ⟨name, [], (List.range ss.length).zip ss, exports⟩
   let source : Program := ⟨name, [m]⟩
   change
-    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink source w),
-      declareTops m.body (initialState w source.regions) = .ok frames before.ready ∧
+    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink source w display),
+      declareTops m.body (initialState w source.regions display) = .ok frames before.ready ∧
         FramesOf m.body frames ∧ before.linked = [(m, bundleEnv ss frames)]
   have loaded : source.loaded = [m] := by
     simp [Program.loaded, Program.evalOrder, Program.visit, EsmSplit.visitImports, Program.find,
       source, m]
   have tops : source.tops = m.body := by simp [Program.tops, loaded, m, mergeSort_zip_range]
   have regions : source.regions = ss.length := single_regions ss
-  have bounds : ∀ p ∈ m.body, p.1 + 1 < (initialState w source.regions).cells.size := by
+  have bounds : ∀ p ∈ m.body, p.1 + 1 < (initialState w source.regions display).cells.size := by
     intro p hp
     have ordinal := List.mem_range.1 (List.of_mem_zip hp).1
     simpa [initialState, regions] using Nat.succ_lt_succ ordinal
   obtain ⟨frames, ready, allocated, _⟩ :=
     declareConstTops_ok m.body (fun p hp => consts p.2 (List.of_mem_zip hp).2)
-      (initialState w source.regions) bounds
+      (initialState w source.regions display) bounds
   let env := bundleEnv ss frames
   have scopes : source.scopes frames source.loaded = .ok [(m, env)] := by rw [loaded] <;> rfl
   have identities : (checkIdentities m.body : M w Unit) = pure () := by
@@ -235,16 +239,18 @@ theorem link_singleModuleConst (name : Name) (exports : List (Name × Name)) (ss
     simp only [unitsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, m] at hu
     obtain ⟨⟨id, s⟩, hs, rfl⟩ := List.mem_map.1 hu
     exact consts s (List.of_mem_zip hs).2
-  have equation : link source (initialState w source.regions) = .ok [(m, env)] ready := by
+  have equation : link source (initialState w source.regions display) = .ok [(m, env)] ready := by
     unfold link linkUsingScopes
-    rw [tops, identities, M.pure_bind, M.bind_apply, allocated]
+    rw [tops, identities, pure_bind, M.bind_apply, allocated]
     change
       (lift (source.scopes frames source.loaded) >>= fun linked => do
             initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id))
             pure linked)
           ready =
         _
-    rw [scopes, lift, M.pure_bind, sorted_units sorted, hoists, M.pure_bind] <;> rfl
+    rw [scopes, lift, pure_bind, sorted_units sorted, hoists, pure_bind] <;> rfl
   exact ⟨frames, ⟨[(m, env)], ready, equation⟩, allocated, declareTops_names _ allocated, rfl⟩
 
 end CoreJS
+
+end

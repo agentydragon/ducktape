@@ -1,4 +1,4 @@
-import type { SessionSummary } from "../../../history_service/api/history/history_service_pb";
+import type { SessionSummary, SessionSummaryUpdate } from "../../../history_service/api/history/history_service_pb";
 
 /**
  * The `SessionSummary` fields the Thread views read, as proto field paths. The Threads watch asks History for
@@ -30,3 +30,39 @@ export type ThreadSummary = Pick<
   | "sandbox"
   | "attached"
 >;
+
+/** Apply the server's top-level replacement mask, including fields cleared to absence. */
+export function applySummaryUpdate(previous: ThreadSummary, update: SessionSummaryUpdate): ThreadSummary {
+  const value = update.summary;
+  if (!value || value.sessionId !== previous.sessionId || update.changedFields.length === 0)
+    throw new Error("History returned an invalid summary update.");
+  const next = { ...previous };
+  for (const field of update.changedFields) {
+    switch (field) {
+      case "last_event_at":
+        next.lastEventAt = value.lastEventAt;
+        break;
+      case "last_model_activity_at":
+        next.lastModelActivityAt = value.lastModelActivityAt;
+        break;
+      case "idle_since":
+        next.idleSince = value.idleSince;
+        break;
+      case "last_turn_status":
+        next.lastTurnStatus = value.lastTurnStatus;
+        break;
+      case "projection_epoch":
+        next.projectionEpoch = value.projectionEpoch;
+        break;
+      case "sandbox":
+        next.sandbox = value.sandbox;
+        break;
+      case "attached":
+        next.attached = value.attached;
+        break;
+      default:
+        throw new Error(`History returned an unexpected summary field: ${field}`);
+    }
+  }
+  return next;
+}

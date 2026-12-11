@@ -10,16 +10,12 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type policyFixture struct {
@@ -27,7 +23,8 @@ type policyFixture struct {
 	store                                                 *identitystore.Store
 }
 
-func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
+// openPolicyFixture serves PolicyService, with EnvironmentService describing sandboxes.
+func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture {
 	t.Helper()
 	store, err := identitystore.Open(t.Context(), integrationDatabase.Clone(t), 8)
 	if err != nil {
@@ -42,7 +39,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 		peertls.SandboxControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, kube, readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
+	service, err := New(policyNS, nil, newTestEnvironments(sandboxes...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +62,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 }
 
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	ss, err := f.actions.WatchPolicySets(ctx, &policypb.WatchPolicySetsRequest{})
 	if err != nil {
@@ -127,7 +124,7 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 }
 
 func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	subject, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"})
 	if err != nil {
@@ -197,7 +194,7 @@ func egressPolicySpec(host string) *resourcepb.PolicySetSpec {
 }
 
 func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	if _, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")}); err != nil {
 		t.Fatal(err)
@@ -237,28 +234,38 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 }
 
 func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: policyNS, UID: types.UID(uuid.NewString())}}
-	f := openPolicyFixture(t, newKubeClient(t, sandbox))
+	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString()}
+	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: sandbox.Name, SandboxUid: string(sandbox.UID),
+		SandboxName: sandbox.name, SandboxUid: sandbox.uid,
 		Subject: &resourcepb.Subject{Namespace: "agents", Name: "launcher"}, Grants: []string{"run_arbitrary_action"},
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
-	request.Grants = []string{"send_message", "create_session"}
+	request.Grants = []string{"submit_input", "send_message", "create_session"}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
 	current, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
 	if err != nil || len(current.GetPolicySet().GetSpec().GetRules()) != 2 ||
-		current.GetPolicySet().GetSpec().GetRules()[0].GetTargets().GetSandboxes()[0].GetUid() != string(sandbox.UID) {
+		current.GetPolicySet().GetSpec().GetRules()[0].GetTargets().GetSandboxes()[0].GetUid() != sandbox.uid {
 		t.Fatalf("launcher rules = %v, %v", current, err)
 	}
 	retry, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
 	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetName() != "launcher" {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
+	// Neither a changed principal nor a subset of the original operations is a replay.
+	changed := proto.CloneOf(request)
+	changed.Subject.Name = "other"
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
+	wantCode(t, "different launcher", err, codes.AlreadyExists)
+	changed = proto.CloneOf(request)
+	changed.Grants = []string{"create_session", "submit_input"}
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
+	wantCode(t, "different operations", err, codes.AlreadyExists)
+	request.Grants = []string{"create_session", "submit_input", "send_message", "create_session"}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +275,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 }
 
 func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	spec := &resourcepb.ServiceAccountGrantSpec{
 		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "test", Name: "reader"},
@@ -316,7 +323,7 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 }
 
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	stream, err := f.proxy.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
 	if err != nil {
@@ -364,7 +371,7 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 }
 
 func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
-	f := openPolicyFixture(t, newKubeClient(t))
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
 		t.Fatal(err)

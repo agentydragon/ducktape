@@ -13,9 +13,8 @@ Give user inputs typed metadata that the harness and model never see. Initially,
 Notification Service notices so the frontend can render them compactly, with full text available
 on expansion. The agent continues receiving the existing actionable notice text.
 
-- Session Dispatcher must authenticate the producer and pass verified provenance to the Session owner.
-- Notification Service owns subscriptions, inboxes, entries and delivery bookkeeping, and supplies
-  the notice reference.
+- Notifications owns subscriptions and source progress. It appends matched events to the Dispatcher.
+- Dispatcher owns mailbox entries and creates the notice command. It can attach the inbox and covered cursor range when creating that command.
 - The native Runner journals the metadata with the input. For a central Session, the sampler passes
   it through to History with the input. Each owner remains responsible for its own admission and
   confirmation evidence. Metadata is not passed to the model or interpreted by Claude/Codex.
@@ -36,19 +35,10 @@ presentation, not full provider payloads or a single misleading source label for
 
 ## Trusted provenance
 
-Attaching notification metadata requires an additional narrowly scoped permission granted only to
-the Notification Service workload identity. Confirm the actual service authentication/policy
-integration before choosing the permission representation; a claimed service name in a header or
-request body is not authentication.
-
-Unauthorized metadata receives a permission-denied response before dispatch, not silent stripping.
-Notification Service must still be authorized to submit to the target session. Session Dispatcher
-passes trusted notification provenance after authorization; callers supply notice references, not
-their own trusted producer identity. No new signatures or callback validation service is required.
-Notification Service remains responsible for reference correctness.
-
-Provenance means the service submitted this notice, not that provider text is trusted. Never infer
-provenance from text prefixes. Metadata is excluded from model input, but is not thereby secret:
+Dispatcher can identify its own notice command when scheduling it. Only that path should attach
+the mailbox reference; an ordinary submitter cannot mark input as a trusted notice. Notifications
+continues to authenticate when appending matched events. Provider text remains untrusted even
+when its containing notice is genuine. Never infer provenance from text prefixes. Metadata is excluded from model input, but is not thereby secret:
 read APIs must enforce session access and return only authorized fields.
 
 ## History and read path
@@ -79,7 +69,7 @@ human text using prefix heuristics. Initially render mixed messages normally wit
 The [DAG](task_dag.md#2-service-owned-command-admission-and-later-notification-presentation) owns
 status and edges:
 
-1. `SESSION_INPUT_METADATA`: add typed annotations and producer authorization.
+1. `SESSION_INPUT_METADATA`: add typed annotations and reserve notice provenance for Dispatcher-created commands.
 2. `SESSION_INPUT_METADATA_READ` and `NOTIFICATION_NOTICE_METADATA`: authorized annotation reads and
    producer integration after the metadata extension exists. `CENTRAL_SESSION_INPUT_METADATA`
    separately adds central-sampler passthrough after central Sessions without Environments exist.

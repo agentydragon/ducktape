@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import pytest_bazel
 from playwright.async_api import Page, Playwright
 
+from devinfra.testing.output_writer import BoundTestOutputs
+from testing.frontend_visual.capture import open_visual_page
 from testing.frontend_visual.context import (
     DISABLE_ANIMATIONS_CSS,
     deterministic_browser_context,
@@ -66,7 +70,28 @@ async def test_generic_families_are_browser_pinned(playwright: Playwright) -> No
             ("#explicit", "Liberation Mono"),
         ):
             families = await _platform_families(page, selector)
-            assert family in families, f"{selector} used {families}, expected {family}"
+            assert families == [family], f"{selector} used {families}, expected {family}"
+
+
+async def test_symbol_fallback_covers_clockwise_arrow(playwright: Playwright, test_outputs: BoundTestOutputs) -> None:
+    async with (
+        deterministic_browser_context(playwright, viewport={"width": 800, "height": 400}, frozen_now_ms=0) as context,
+        open_visual_page(context, test_outputs, title="Pinned primary fonts and symbol fallback") as view,
+    ):
+        await view.page.set_content(
+            "<style>body { font-size: 32px; } span { margin-right: 16px; }</style>"
+            + "".join(
+                f'<p style="font-family: {family}">{family}: <span id="arrow-{index}">↻</span>in 4d</p>'
+                for index, family in enumerate(("serif", "sans-serif", "monospace", "system-ui"))
+            )
+        )
+        families = {
+            family: await _platform_families(view.page, f"#arrow-{index}")
+            for index, family in enumerate(("serif", "sans-serif", "monospace", "system-ui"))
+        }
+        test_outputs.publish(checkpoint="platform-fonts", role="diagnostics", suffix="json", data=json.dumps(families))
+        assert all(fonts == ["DejaVu Sans"] for fonts in families.values()), families
+        await view.capture()
 
 
 @pytest.mark.usefixtures("los_angeles_process_timezone")

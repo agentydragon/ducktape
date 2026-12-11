@@ -6,7 +6,7 @@ from pathlib import Path
 txt = Path(sys.argv[1]).read_text()
 rules = [  # (phase, substring) checked innermost-first priority order list below is outer-to-inner specificity
     ("ioWait:node", "IO_Process_output"),
-    ("output:readJson(checked-output)", "SplitFiles_compareDirectory"),
+    ("output:readJson(checked-output)", "ModuleFiles_compareDirectory"),
     ("output:decodeConstructedOutput", "decodeConstructedOutput"),
     ("output:programEq", "SyntaxMatch_programEq"),
     ("output:write manifests", "writeProgramManifest"),

@@ -48,6 +48,25 @@ export interface ShapePosition {
   offset: Offset;
 }
 
+// A subset must not adopt a successor handle with the old log's offset. Let the stream observe
+// the 409 itself, so it resets the offset and publishes must-refetch to its owner.
+class RetiredSnapshot extends FetchError {
+  constructor(
+    readonly handle: string | null,
+    url: string
+  ) {
+    super(412, undefined, undefined, {}, url, "Snapshot shape was retired");
+  }
+}
+
+// Electric's snapshot retry wrapper does not receive the shape signal. A typed 4xx ends its retry
+// loop when our fetch is aborted; the subset caller receives the original abort reason instead.
+class ClosedSnapshot extends FetchError {
+  constructor(url: string) {
+    super(412, undefined, undefined, {}, url, "Snapshot was closed");
+  }
+}
+
 /**
  * One Electric shape, from now or from a `ShapePosition`: its rows arrive as subsets of it, and as
  * its live changes, followed over SSE. Electric's client long-polls a shape instead once three SSE
@@ -64,6 +83,15 @@ export class Shape {
   #opened: Promise<unknown> | null;
   #retrying = false;
   #position: ShapePosition | null;
+  #retirement: {
+    promise: Promise<void>;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+    refreshing: boolean;
+    visibilityInterrupted: boolean;
+    interruptions: number;
+  } | null = null;
+  #snapshots = 0;
 
   constructor(
     url: string,
@@ -86,17 +114,22 @@ export class Shape {
       fetchClient: (input, init) => this.#attempt(input, init),
       signal: this.#abort.signal,
       onError: (error) => {
+        this.#retirement?.reject(error);
+        this.#retirement = null;
         if (!this.#abort.signal.aborted) onError(error);
       },
     });
     this.#stream.subscribe((messages) => {
       try {
         onMessages(messages);
-        this.#position = messages.some(
+        const retired = messages.some(
           (message) => !isChangeMessage(message) && message.headers.control === "must-refetch"
-        )
-          ? null
-          : this.#reached();
+        );
+        this.#position = retired ? null : this.#reached();
+        if (retired) {
+          this.#retirement?.resolve();
+          this.#retirement = null;
+        }
       } catch (error) {
         // A malformed row must not escape the subscriber or advance its caught-up offset.
         this.#position = null;
@@ -106,6 +139,7 @@ export class Shape {
         }
       }
     });
+    document.addEventListener("visibilitychange", this.#resumeRetirement);
   }
 
   /**
@@ -135,14 +169,20 @@ export class Shape {
    */
   async #attempt(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     // Electric's subset requests omit the shape signal, including retries after close.
+    const url = input instanceof Request ? input.url : String(input);
+    if (this.closed && init?.method === "POST") throw new ClosedSnapshot(url);
     const signal = init?.signal ? AbortSignal.any([this.#abort.signal, init.signal]) : this.#abort.signal;
     signal.throwIfAborted();
     let response: Response;
     try {
       response = await keepingOffset(input, { ...init, signal });
     } catch (error) {
+      if (this.closed && init?.method === "POST") throw new ClosedSnapshot(url);
       if (!signal.aborted) this.#attempted(displayableError(error));
       throw error;
+    }
+    if (init?.method === "POST" && response.status === 409) {
+      throw new RetiredSnapshot(new URL(url).searchParams.get("handle"), url);
     }
     this.#attempted(response.status >= 500 || response.status === 429 ? `HTTP ${response.status}` : null);
     return response;
@@ -157,18 +197,94 @@ export class Shape {
 
   /** Rows of the shape, delivered to its subscriber like any change and returned. */
   async subset(params: SubsetParams): Promise<Row[]> {
+    return this.#subset(params, 0);
+  }
+
+  async #subset(params: SubsetParams, attempts: number): Promise<Row[]> {
     // TRACKED in #8544: Electric 1.5.28 can count a same-offset fetch before requestSnapshot's
     // pause aborts it, so valid subset reads may trip the fast-loop guard. Recheck after an
     // upstream client fix is released.
+    if (this.#retirement) await this.#retirement.promise;
+    this.#abort.signal.throwIfAborted();
     const opened = this.#opened;
+    this.#snapshots++;
     const request =
       opened === null ? this.#stream.requestSnapshot(params) : opened.then(() => this.#stream.requestSnapshot(params));
     // A failed first subset reaches its own caller; the ones after it still go.
     this.#opened ??= request.catch(() => undefined);
-    const { data } = await request;
+    let data: Awaited<typeof request>["data"] = [];
+    let retirement: Promise<void> | null = null;
+    let retry = false;
+    try {
+      ({ data } = await request);
+    } catch (error) {
+      if (error instanceof ClosedSnapshot) throw this.#abort.signal.reason;
+      if (!(error instanceof RetiredSnapshot)) throw error;
+      this.#abort.signal.throwIfAborted();
+      if (error.handle === null || attempts >= 5) {
+        throw new FetchError(409, undefined, undefined, {}, error.url, "Snapshot shape could not be resumed");
+      }
+      retry = true;
+      if (error.handle === this.#stream.shapeHandle) {
+        if (!this.#retirement) {
+          let resolve!: () => void;
+          let reject!: (error: unknown) => void;
+          const promise = new Promise<void>((yes, no) => {
+            resolve = yes;
+            reject = no;
+          });
+          this.#retirement = {
+            promise,
+            resolve,
+            reject,
+            refreshing: false,
+            visibilityInterrupted: false,
+            interruptions: 0,
+          };
+        }
+        retirement = this.#retirement.promise;
+      }
+    } finally {
+      this.#snapshots--;
+      this.#resumeRetirement();
+    }
+    if (retry) {
+      if (retirement) await retirement;
+      return this.#subset(params, attempts + 1);
+    }
     this.#position = this.#reached() ?? this.#position;
     return data.map((message) => message.value);
   }
+
+  // A snapshot or a hidden tab may still hold Electric's pause lock. Let all in-flight subsets
+  // finish before refreshing, and wait until a hidden tab becomes visible again.
+  #resumeRetirement = (): void => {
+    const retirement = this.#retirement;
+    if (retirement?.refreshing && this.#stream.isPaused()) retirement.visibilityInterrupted = true;
+    if (!retirement || retirement.refreshing || this.#snapshots !== 0 || this.#stream.isPaused() || this.closed) return;
+    retirement.refreshing = true;
+    void this.#stream.forceDisconnectAndRefresh().then(
+      () => {
+        // The stream may have accepted this handle, for example if a 409 was transient.
+        if (this.#retirement === retirement) {
+          this.#retirement = null;
+          retirement.resolve();
+        }
+      },
+      (error: unknown) => {
+        if (this.#retirement === retirement) {
+          if (retirement.visibilityInterrupted || (error === undefined && retirement.interruptions++ < 5)) {
+            retirement.visibilityInterrupted = false;
+            retirement.refreshing = false;
+            this.#resumeRetirement();
+            return;
+          }
+          this.#retirement = null;
+          retirement.reject(error ?? new Error("Electric stream repeatedly interrupted recovery"));
+        }
+      }
+    );
+  };
 
   get closed(): boolean {
     return this.#abort.signal.aborted;
@@ -176,9 +292,21 @@ export class Shape {
 
   close(): void {
     this.#attempted(null);
+    document.removeEventListener("visibilitychange", this.#resumeRetirement);
+    this.#retirement?.reject(new DOMException("Shape closed", "AbortError"));
+    this.#retirement = null;
     this.#abort.abort();
   }
 }
+
+/** Opens one shape, injectable at the window boundary for deterministic stream-message tests. */
+export type ShapeFactory = (
+  url: string,
+  onMessages: (messages: Message<Row>[]) => void,
+  onError: (error: unknown) => void,
+  onAttempt: (failure: string | null) => void,
+  from: ShapePosition | null
+) => Shape;
 
 /** The bodies of one payload field that a reader shows, from the field's shape. */
 export class PayloadShape extends Listeners {

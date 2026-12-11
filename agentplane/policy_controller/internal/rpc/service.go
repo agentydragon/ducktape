@@ -15,11 +15,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -31,18 +29,15 @@ const (
 type Service struct {
 	policypb.UnimplementedPolicyServiceServer
 	namespace string
-	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
+	// workloadNamespaces are where the workload-identity issuer serves registrations; none
 	// when it is off, since no record is issued then.
 	workloadNamespaces       []string
-	objects                  client.WithWatch
 	workloadResolver         *resolver.Resolver
 	workloadReaderNamespaces map[string][]string
-	selectWorkloadAuthority  bool
 	workloadWriters          WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
-	sandboxes             *sandboxreader.Reader
 	readerServiceIDs      []string
 	readerServices        sets.Set[string]
 	writerServices        []string
@@ -50,6 +45,8 @@ type Service struct {
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
+	// environments answers the Sandbox checks; nil when this Policy Controller reads no Environments.
+	environments EnvironmentReader
 }
 
 // ClaimOwnerKind is the kind of object that claims an Identity; claims of different kinds never collide.
@@ -83,20 +80,17 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService from the database. A nil Kubernetes client disables live Sandbox checks and workload credential inventory.
+// New serves PolicyService from the database. Nil environments disable the Sandbox checks.
 func New(
 	namespace string,
 	workloadNamespaces []string,
-	objects client.WithWatch,
+	environments EnvironmentReader,
 	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
 ) (*Service, error) {
 	if namespace == "" {
 		return nil, errors.New("policy namespace is required")
-	}
-	if objects == nil && len(workloadNamespaces) != 0 {
-		return nil, errors.New("workload credential namespaces require a Kubernetes client")
 	}
 	if err := auth.ValidateServiceCallers(readerServices); err != nil {
 		return nil, errors.New("invalid PolicyService reader service allowlist")
@@ -113,18 +107,9 @@ func New(
 	if records == nil {
 		return nil, errors.New("database policy and Identity storage are required")
 	}
-	identities := &databaseIdentities{store: records, namespace: namespace}
-	var sandboxes *sandboxreader.Reader
-	if objects != nil {
-		var err error
-		sandboxes, err = sandboxreader.New(namespace, objects, identities)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return &Service{
-		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		identities: identities, sandboxes: sandboxes, policies: records,
+		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)),
+		identities: &databaseIdentities{store: records, namespace: namespace}, environments: environments, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
@@ -180,11 +165,11 @@ var (
 		policypb.PolicyService_GetIdentity_FullMethodName,
 	}
 	writerServiceMethods = []string{
-		policypb.PolicyService_GrantSandboxPolicyBinding_FullMethodName,
 		policypb.PolicyService_RevokeSandboxPolicyBinding_FullMethodName,
 		policypb.PolicyService_DeleteIdentity_FullMethodName,
 		policypb.PolicyService_CreateIdentity_FullMethodName,
 		policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
+		policypb.PolicyService_RevokeIdentityPolicyBinding_FullMethodName,
 	}
 	claimServiceMethods = []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
@@ -243,6 +228,14 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	sandboxWorkloadWriter, err := s.sandboxWorkloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
+	actionWorkloadWriter, err := s.actionWorkloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
 	var standingWriterIDs []string
 	if len(s.workloadWriters.Standing) != 0 {
 		standingWriterIDs = []string{peertls.CrossplaneProviderAgentplaneURI}
@@ -252,13 +245,14 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods := auth.Methods{
-		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:          workloadReader,
-		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
-		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
-		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,
-		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:        workloadWriter,
-		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:         workloadWriter,
-		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:           workloadReader,
+		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:     standingWriter,
+		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
+		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
+		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          sandboxWorkloadWriter,
+		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
 	}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader

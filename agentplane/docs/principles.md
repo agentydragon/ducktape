@@ -6,8 +6,8 @@ explicit reason recorded in its design doc, not a silent exception.
 
 ## Composable services, not a platform you sign up for whole
 
-Agentplane is a set of separately deployable services, each useful without the others. Running an
-agent does not require running approvals; using approvals does not require running an agent.
+Operators can deploy the capabilities they use. A hosted agent can run with Actions disabled.
+An external MCP client can use approvals without deploying an Agentplane runner.
 
 - The Action Service is an MCP aggregator with operator approvals and auto-approval policies. The
   standalone MCP edge exposes it to external products (Claude.ai today) over OAuth, without
@@ -19,8 +19,9 @@ agent does not require running approvals; using approvals does not require runni
 - The integration app is a client of the backends, never their dependency
   ([dependency rule](service_boundaries.md)).
 
-Composability is among services on Kubernetes, which is a shared baseline rather than an optional
-piece.
+Staging deploys these services on Kubernetes. The design must also support a useful installation
+with no Kubernetes cluster. A capability that provisions Pods or grants cluster RBAC needs a
+target cluster. For other capabilities, name the operation that would require one.
 
 The integration app exists to serve people: one frontend over Actions, sandboxes, threads and the
 rest. Its ideal form is a thin facade in front of N small services that serves that frontend and

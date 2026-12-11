@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -28,7 +29,7 @@ type rowScanner interface{ Scan(...any) error }
 
 const requestColumns = `id, idempotency_key, action_group, action_name, arguments, title, description, caller_namespace, caller_name, caller_uid,
 	caller_identity_name, caller_identity_uid, state, version, created_at, updated_at, history_at,
-	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id`
+	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id, execution_profile`
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
@@ -36,7 +37,7 @@ type requestRow struct {
 	HistoryAt *time.Time
 }
 
-// jsonValue is a JSONB column's document, nil when the column holds none. A JSON null is none: the stored
+// jsonValue is a JSON column's document, nil when the column holds none. A JSON null is none: the stored
 // models read it as absent too.
 func jsonValue(column []byte) json.RawMessage {
 	if column == nil || string(column) == "null" {
@@ -45,7 +46,7 @@ func jsonValue(column []byte) json.RawMessage {
 	return column
 }
 
-// jsonParam is a JSONB column's parameter: NULL when there is no document.
+// jsonParam is a JSON column's parameter: NULL when there is no document.
 func jsonParam(document json.RawMessage) any {
 	if document == nil {
 		return nil
@@ -138,12 +139,12 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	var r requestRow
 	var arguments []byte
 	var callerNamespace, callerName, callerUID, identityName, identityUID sql.NullString
-	var delegationActor []byte
+	var delegationActor, executionProfileJSON []byte
 	var sessionID, connectionID, connectionGrantID uuid.NullUUID
 	var state string
 	if err := row.Scan(&r.ID, &r.IdempotencyKey, &r.Action.Group, &r.Action.Name, &arguments, &r.Title, &r.Description, &callerNamespace,
 		&callerName, &callerUID, &identityName, &identityUID, &state, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.HistoryAt,
-		&delegationActor, &sessionID, &connectionID, &connectionGrantID); err != nil {
+		&delegationActor, &sessionID, &connectionID, &connectionGrantID, &executionProfileJSON); err != nil {
 		return requestRow{}, err
 	}
 	switch {
@@ -162,6 +163,19 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	var err error
 	if r.Attribution, err = decodeAttribution(delegationActor, sessionID, connectionID, connectionGrantID); err != nil {
 		return requestRow{}, fmt.Errorf("request %s attribution: %w", r.ID, err)
+	}
+	if profileJSON := jsonValue(executionProfileJSON); profileJSON != nil {
+		var profile executionprofile.Profile
+		if err := json.Unmarshal(profileJSON, &profile); err != nil {
+			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
+		}
+		if err := validateExecutionProfile(profile, false); err != nil {
+			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
+		}
+		if !profile.Mode.Known() {
+			profile.Mode = executionprofile.Unknown
+		}
+		r.ExecutionProfile = &profile
 	}
 	if err := r.Action.Validate(); err != nil {
 		return requestRow{}, fmt.Errorf("request %s typed Action identity: %w", r.ID, err)
@@ -451,6 +465,14 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	if err != nil {
 		return ActionRequest{}, err
 	}
+	var executionProfileJSON any
+	if input.ExecutionProfile != nil {
+		document, err := json.Marshal(input.ExecutionProfile)
+		if err != nil {
+			return ActionRequest{}, fmt.Errorf("encode execution profile: %w", err)
+		}
+		executionProfileJSON = string(document)
+	}
 	var view ActionRequest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
@@ -458,14 +480,14 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
 				description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
 				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-				provenance_connection_id, provenance_connection_grant_id)
-			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
-				$14, $15, $16, $17)
+				provenance_connection_id, provenance_connection_grant_id, execution_profile)
+			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
+				$14, $15, $16, $17, $18::jsonb)
 			ON CONFLICT (`+conflict+`) DO NOTHING
 			RETURNING `+requestColumns,
 			admission.RequestID, input.IdempotencyKey, input.Action.Group, input.Action.Name, string(input.Arguments),
 			input.Title, input.Description, namespace, name, uid, identityName, identityUID, at,
-			delegationActor, sessionID, connectionID, connectionGrantID))
+			delegationActor, sessionID, connectionID, connectionGrantID, executionProfileJSON))
 		if errors.Is(err, sql.ErrNoRows) {
 			return &ConflictError{
 				Reason:  ConflictIdempotencyKeyUsed,

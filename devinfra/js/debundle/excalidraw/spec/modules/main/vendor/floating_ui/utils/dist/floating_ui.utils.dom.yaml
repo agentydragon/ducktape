@@ -1,0 +1,141 @@
+# Published module: @floating-ui/utils/dist/floating-ui.utils.dom.mjs.
+source_matches:
+  - match: |
+      function hasWindow() {
+        return typeof window < "u";
+      }
+      function getNodeName(node) {
+        return isNode(node) ? (node.nodeName || "").toLowerCase() : "#document";
+      }
+      function getWindow(node) {
+        var _node$ownerDocument;
+        return (
+          (node == null || (_node$ownerDocument = node.ownerDocument) == null
+            ? void 0
+            : _node$ownerDocument.defaultView) || window
+        );
+      }
+      function getDocumentElement(node) {
+        var _ref;
+        STMT_LIST;
+      }
+      function isNode(value) {
+        return hasWindow() ? value instanceof Node || value instanceof getWindow(value).Node : !1;
+      }
+      function isElement(value) {
+        return hasWindow() ? value instanceof Element || value instanceof getWindow(value).Element : !1;
+      }
+    bindings:
+      - hasWindow
+      - getNodeName
+      - getWindow
+      - getDocumentElement
+      - isNode
+      - isElement
+
+  - match: |
+      function isHTMLElement(value) {
+        return hasWindow()
+          ? value instanceof HTMLElement || value instanceof getWindow(value).HTMLElement
+          : !1;
+      }
+      function isShadowRoot(value) {
+        return !hasWindow() || typeof ShadowRoot > "u"
+          ? !1
+          : value instanceof ShadowRoot || value instanceof getWindow(value).ShadowRoot;
+      }
+      function isOverflowElement(element) {
+        let {
+          overflow: overflow,
+          overflowX: overflowX,
+          overflowY: overflowY,
+          display: display,
+        } = getComputedStyle(element);
+        STMT_LIST;
+      }
+      function isTableElement(element) {
+        return /^(table|td|th)$/.test(getNodeName(element));
+      }
+      function isTopLayer(element) {
+        try {
+          if (element.matches(":popover-open")) return !0;
+        } catch {}
+        STMT_LIST;
+      }
+      var willChangeRe = /transform|translate|scale|rotate|perspective|filter/,
+        containRe = /paint|layout|strict|content/,
+        isNotNone = (value) => !!value && value !== "none",
+        isWebKitValue;
+    bindings:
+      - isHTMLElement
+      - isShadowRoot
+      - isOverflowElement
+      - isTableElement
+      - isTopLayer
+      - willChangeRe
+      - containRe
+      - isNotNone
+      - isWebKitValue
+
+  - match: |
+      function isContainingBlock(elementOrCss) {
+        let css = isElement(elementOrCss) ? getComputedStyle(elementOrCss) : elementOrCss;
+        STMT_LIST;
+      }
+      function getContainingBlock(element) {
+        let currentNode = getParentNode(element);
+        STMT_LIST;
+      }
+      function isWebKit() {
+        return (
+          isWebKitValue == null &&
+            (isWebKitValue =
+              typeof CSS < "u" && CSS.supports && CSS.supports("-webkit-backdrop-filter", "none")),
+          isWebKitValue
+        );
+      }
+      function isLastTraversableNode(node) {
+        return /^(html|body|#document)$/.test(getNodeName(node));
+      }
+      function getComputedStyle(element) {
+        return getWindow(element).getComputedStyle(element);
+      }
+      function getNodeScroll(element) {
+        return isElement(element)
+          ? { scrollLeft: element.scrollLeft, scrollTop: element.scrollTop }
+          : { scrollLeft: element.scrollX, scrollTop: element.scrollY };
+      }
+    bindings:
+      - isContainingBlock
+      - getContainingBlock
+      - isWebKit
+      - isLastTraversableNode
+      - local: getComputedStyle
+        name: floatingDomUtilsGetComputedStyle
+      - getNodeScroll
+
+  - match: |
+      function getParentNode(node) {
+        if (getNodeName(node) === "html") return node;
+        STMT_LIST;
+      }
+      function getNearestOverflowAncestor(node) {
+        let parentNode = getParentNode(node);
+        return isLastTraversableNode(parentNode)
+          ? (node.ownerDocument || node).body
+          : isHTMLElement(parentNode) && isOverflowElement(parentNode)
+            ? parentNode
+            : getNearestOverflowAncestor(parentNode);
+      }
+      function getOverflowAncestors(node, list, traverseIframes) {
+        var _node$ownerDocument2;
+        STMT_LIST;
+      }
+      function getFrameElement(win) {
+        return win.parent && Object.getPrototypeOf(win.parent) ? win.frameElement : null;
+      }
+    bindings:
+      - getParentNode
+      - getNearestOverflowAncestor
+      - getOverflowAncestors
+      - getFrameElement

@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -38,9 +37,9 @@ type Index[R any] struct {
 }
 
 // NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
-func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error)) *Index[R] {
+func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Index[R] {
 	return &Index[R]{
-		catalog:    resolution.New(ruleType, parse),
+		catalog:    resolution.New(ruleType, parse, extraTypes...),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
 		identities: map[string]types.UID{},
@@ -200,9 +199,9 @@ type ServiceAccount policyapi.ServiceAccountRef
 // bindings whose subject is that name, only while the live Identity of that name has that UID.
 //
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
-// same-named successor. An Identity owner reference also pins a binding to that incarnation,
-// so a successor gains nothing from a stale binding before garbage collection. A declarative
-// binding without an Identity owner follows the subject name.
+// same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
+// become an unowned, name-following grant. A declarative binding without Identity ownership follows
+// the subject name.
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
@@ -313,11 +312,18 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
 			return false
 		}
-		// An Identity owner pins this binding to its incarnation until PolicyService's cascade or sweeper
-		// removes it, including bindings also owned by a Sandbox. Declarative unowned bindings still follow the name.
-		return !slices.ContainsFunc(binding.IdentityOwners(), func(owner metav1.OwnerReference) bool {
-			return owner.Name == subject.Name && owner.UID != subject.UID
-		})
+		// Reject legacy Identity owner references that disagree with the label or subject so a stale
+		// binding cannot become an unowned, name-following grant.
+		ownerUID := binding.Labels[policyapi.IdentityUIDLabel]
+		for _, owner := range binding.OwnerReferences {
+			if owner.Kind == "Identity" {
+				if owner.APIVersion != policyapi.SchemeGroupVersion.String() || owner.Name != bound.Identity.Name ||
+					owner.UID == "" || string(owner.UID) != ownerUID {
+					return false
+				}
+			}
+		}
+		return ownerUID == "" || ownerUID == string(subject.UID)
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))
 	}

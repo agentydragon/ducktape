@@ -1,0 +1,103 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+# Shipped standalone recipes import helpers from their examples directory.
+# gazelle:resolve py devinfra.js.debundle.rust_pipeline.skills.debundle_lane_worker.debundle_lane_worker_skill_spec //devinfra/js/debundle/rust_pipeline/skills/debundle_lane_worker:debundle_lane_worker_skill_spec
+# gazelle:resolve py isolated_edit //devinfra/js/debundle/rust_pipeline/skills/shared/examples:isolated_edit
+
+exports_files(
+    [
+        "isolated_edit.py",
+        "peel_more.py",
+        "contract_examples.py",
+    ] + glob(["contract_examples/**"]),
+    visibility = ["//visibility:public"],
+)
+
+# CLEANUP(added 2026-12-05): These recipes drive the Rust CLI. Port them to the
+#   Lean operations CLI or delete them together with `rust_pipeline/`.
+_TOOLS = [
+    "//devinfra/js/debundle/rust_pipeline:debundle",
+    "//devinfra/js/debundle/rust_pipeline:debundle-run",
+    "@nodejs_linux_amd64//:bin/node",
+]
+
+_TOOL_ENV = {
+    "DEBUNDLE_RUN": "$(rlocationpath //devinfra/js/debundle/rust_pipeline:debundle-run)",
+    "DEBUNDLE_ENGINE": "$(rlocationpath //devinfra/js/debundle/rust_pipeline:debundle)",
+    "DEBUNDLE_NODE": "$(rlocationpath @nodejs_linux_amd64//:bin/node)",
+}
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline/skills/debundle_lane_worker:debundle_lane_worker_skill_spec",
+        "@pypi//pytest",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "peel_more_test",
+    size = "medium",
+    srcs = ["peel_more_test.py"],
+    data = glob(["fixture/**"]) + _TOOLS,
+    env = _TOOL_ENV,
+    deps = [
+        ":conftest",
+        ":contract_examples",
+        ":isolated_edit",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+    ],
+)
+
+py_library(
+    name = "isolated_edit",
+    srcs = ["isolated_edit.py"],
+)
+
+py_library(
+    name = "peel_more",
+    srcs = ["peel_more.py"],
+    imports = ["."],
+    deps = ["//devinfra/js/debundle/rust_pipeline/skills/shared/examples:isolated_edit"],
+)
+
+py_library(
+    name = "contract_examples",
+    srcs = ["contract_examples.py"],
+)
+
+py_test(
+    name = "isolated_edit_test",
+    size = "medium",
+    srcs = ["isolated_edit_test.py"],
+    data = glob(["fixture/**"]) + _TOOLS,
+    env = _TOOL_ENV,
+    deps = [
+        ":conftest",
+        ":contract_examples",
+        ":isolated_edit",
+        "//:conftest",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+    ],
+)
+
+py_test(
+    name = "contract_examples_test",
+    srcs = ["contract_examples_test.py"],
+    data = _TOOLS,
+    env = _TOOL_ENV,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)

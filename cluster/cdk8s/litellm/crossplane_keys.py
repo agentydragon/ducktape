@@ -75,8 +75,8 @@ def _key_spec(
         key_wo_secret_ref=(
             KeySpecForProviderKeyWoSecretRef(name=client_secret, key="api-key") if client_secret is not None else None
         ),
-        # The value is intentionally fixed in the SOPS Secret. Bump this when that
-        # credential changes so Upjet updates the remote key instead of ignoring it.
+        # Required by the provider. Changing it does not rotate an existing key;
+        # see README.md#rotating-client-supplied-keys.
         key_wo_version="1" if client_secret is not None else None,
     )
     return KeySpec(
@@ -274,6 +274,11 @@ def chart(app: App) -> Chart:
         ("codex-clients", "codex_client_models", "laptop-codex-claude, agent-box-codex", "team-codex-clients"),
         ("gemini-clients", "gemini_client_models", "laptop-gemini-claude", "team-gemini-clients"),
         ("antigravity-clients", "antigravity_client_models", "laptop-antigravity-claude", "team-antigravity-clients"),
+        # Keep nix/home/modules/atlas-inference.nix aligned with this lane.
+        *(
+            (f"atlas-inference-{host}", "tabbyapi_chat_client_models", f"{host}-atlas-inference", None)
+            for host in ("wyrm2", "rugged", "iguana", "atlas")
+        ),
     ):
         metadata_secret = f"litellm-key-metadata-{name}"
         k8s.KubeSecret(

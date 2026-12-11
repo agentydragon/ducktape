@@ -494,7 +494,7 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
 async def test_restart_abandons_cut_provider_request_and_resamples(
     endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
 ) -> None:
-    # Exercise the forced drain deadline within this fixture's 10-second process grace.
+    # Exercise the forced drain deadline; 16 seconds is the smallest budget a 1-second drain allows.
     config.shutdown_drain_seconds = 1
     config.shutdown_budget_seconds = 16
     async with AsyncExitStack() as active:
@@ -962,6 +962,19 @@ async def test_unknown_json_function_call_returns_function_output(
     assert not failed_results[0].succeeded
 
 
+def chat_completion(reply: str, *, tokens: int = 12, reasoning: str = "") -> tuple[SseEvent, SseEvent, SseEvent]:
+    delta = {"content": reply}
+    if reasoning:
+        delta["reasoning_content"] = reasoning
+    chunk = {"id": f"chat-{reply}", "choices": [{"index": 0, "delta": delta, "finish_reason": "stop"}]}
+    usage = {"choices": [], "usage": {"total_tokens": tokens}}
+    return (
+        SseEvent("chunk", b"data: " + json.dumps(chunk).encode() + b"\n\n"),
+        SseEvent("usage", b"data: " + json.dumps(usage).encode() + b"\n\n"),
+        SseEvent("done", b"data: [DONE]\n\n"),
+    )
+
+
 @pytest.mark.parametrize("compact", [False, True])
 async def test_chat_completions_tool_round_trip(
     endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, compact: bool
@@ -984,6 +997,8 @@ async def test_chat_completions_tool_round_trip(
         if compact
         else None,
     )
+    config.models["replacement"] = config.models["test-model"].model_copy(update={"provider_model": "replacement-chat"})
+    config.context_compatibility_groups = {"fixture-chat": ["test-model", "replacement"]}
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
     user_text = "Use the tool. " * 100 if compact else "Use the tool."
@@ -1016,6 +1031,14 @@ async def test_chat_completions_tool_round_trip(
         }
 
         async with await endpoint.next() as exchange:
+            with pytest.raises(grpc.aio.AioRpcError) as rejected:
+                await stub.ChangeModel(
+                    harness_host_pb2.ChangeModelRequest(
+                        session_id=request.session_id, command_id="active-switch", model="replacement"
+                    ),
+                    timeout=10,
+                )
+            assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             initial = exchange.request.body
             assert initial["model"] == "chat-test-model"
             assert initial["reasoning_effort"] == "medium"
@@ -1141,6 +1164,24 @@ async def test_chat_completions_tool_round_trip(
         assert metadata.url.endswith("/v1/chat/completions")
         assert json.loads(body) == continued
 
+        await stub.ChangeModel(
+            harness_host_pb2.ChangeModelRequest(
+                session_id=request.session_id, command_id="switch", model="replacement"
+            ),
+            timeout=10,
+        )
+        await submit_input(stub, session_id=request.session_id, command_id="follow-up", text="Continue.", timeout_s=10)
+        async with await endpoint.next() as exchange:
+            after_switch = exchange.request.body
+            assert after_switch["model"] == "replacement-chat"
+            assert after_switch["messages"] == [
+                *continued["messages"],
+                {"role": "assistant", "content": "Done."},
+                {"role": "user", "content": "Continue."},
+            ]
+            await exchange.send(*chat_completion("Continued."))
+        assert (await turn_completed(stub, request.session_id, "follow-up")).status == event_pb2.TURN_STATUS_COMPLETED
+
 
 @pytest.mark.parametrize("case", ["manual", "automatic", "overlong_input", "context_limit"])
 async def test_chat_completions_compaction(
@@ -1150,18 +1191,6 @@ async def test_chat_completions_compaction(
     tmp_path: Path,
     case: Literal["manual", "automatic", "overlong_input", "context_limit"],
 ) -> None:
-    def completion(reply: str, *, tokens: int = 12, reasoning: str = "") -> tuple[SseEvent, SseEvent, SseEvent]:
-        delta = {"content": reply}
-        if reasoning:
-            delta["reasoning_content"] = reasoning
-        chunk = {"id": f"chat-{reply}", "choices": [{"index": 0, "delta": delta, "finish_reason": "stop"}]}
-        usage = {"choices": [], "usage": {"total_tokens": tokens}}
-        return (
-            SseEvent("chunk", b"data: " + json.dumps(chunk).encode() + b"\n\n"),
-            SseEvent("usage", b"data: " + json.dumps(usage).encode() + b"\n\n"),
-            SseEvent("done", b"data: [DONE]\n\n"),
-        )
-
     config.context_source_writes = True
     automatic = case in {"automatic", "overlong_input"}
     overlong = case in {"overlong_input", "context_limit"}
@@ -1196,7 +1225,7 @@ async def test_chat_completions_compaction(
             first_request = exchange.request.body
             assert first_request["reasoning_effort"] == "medium"
             assert first_request["stream_options"] == {"include_usage": True}
-            await exchange.send(*completion(old_answer, tokens=500, reasoning=old_reasoning))
+            await exchange.send(*chat_completion(old_answer, tokens=500, reasoning=old_reasoning))
         assert (await turn_completed(stub, request.session_id, "old")).status == event_pb2.TURN_STATUS_COMPLETED
 
         await stub.ChangeReasoningEffort(
@@ -1208,7 +1237,7 @@ async def test_chat_completions_compaction(
         await submit_input(stub, session_id=request.session_id, command_id="recent", text=recent, timeout_s=10)
         if not automatic:
             async with await endpoint.next() as exchange:
-                await exchange.send(*completion("recent answer"))
+                await exchange.send(*chat_completion("recent answer"))
             assert (await turn_completed(stub, request.session_id, "recent")).status == event_pb2.TURN_STATUS_COMPLETED
             await stub.admin.Compact(
                 sampler_admin_pb2.CompactRequest(session_id=request.session_id, command_id="compact"), timeout=10
@@ -1230,13 +1259,13 @@ async def test_chat_completions_compaction(
             if case == "context_limit":
                 await exchange.respond(JsonResponse(b'{"error":{"code":"context_length_exceeded"}}', 400))
             elif automatic:
-                await exchange.send(*completion("truncated summary")[:-1])
+                await exchange.send(*chat_completion("truncated summary")[:-1])
             else:
-                await exchange.send(*completion("retained summary"))
+                await exchange.send(*chat_completion("retained summary"))
         if automatic:
             async with await endpoint.next() as exchange:
                 assert exchange.request.body == frozen
-                await exchange.send(*completion("retained summary"))
+                await exchange.send(*chat_completion("retained summary"))
         else:
             outcome = (
                 sampler_pb2.COMMAND_OUTCOME_FAILED if case == "context_limit" else sampler_pb2.COMMAND_OUTCOME_APPLIED
@@ -1269,7 +1298,7 @@ async def test_chat_completions_compaction(
             assert ({"role": "user", "content": recent} in messages) == (case != "overlong_input")
             assert ({"role": "user", "content": old} in messages) == (case == "context_limit")
             assert all("truncated summary" not in m["content"] for m in messages)
-            await exchange.send(*completion("done"))
+            await exchange.send(*chat_completion("done"))
 
         command = "recent" if automatic else "after"
         assert (await turn_completed(stub, request.session_id, command)).status == event_pb2.TURN_STATUS_COMPLETED

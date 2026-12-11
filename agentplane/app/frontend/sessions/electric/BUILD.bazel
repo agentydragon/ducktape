@@ -101,7 +101,10 @@ agentplane_vitest_test(
     name = "sync_test",
     srcs = ["sync.test.tsx"],
     deps = [
+        ":shape",
+        ":subsets",
         ":sync",
+        ":window",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",

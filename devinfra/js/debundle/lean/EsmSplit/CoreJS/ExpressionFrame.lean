@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.InvocationFrame
+module
+
+public import EsmSplit.CoreJS.InvocationFrame
+
+@[expose] public section
 
 /-! Frame the expression evaluator's cases, given frames for its smaller evaluations and calls. -/
 
@@ -6,7 +10,8 @@ namespace CoreJS
 
 variable {W : World}
 
-private theorem binop_nodes (op : BinOp) (a b v : Val) (h : binop op a b = .ok v) :
+private theorem binop_nodes (op : BinOp) (a b v : Val) (hostObject : String → Option HostObjectIdentity)
+    (h : binop op a b hostObject = .ok v) :
     v.nodes = [] := by
   cases op <;> simp only [binop, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at h
   all_goals
@@ -15,9 +20,9 @@ private theorem binop_nodes (op : BinOp) (a b v : Val) (h : binop op a b = .ok v
 
 /-- The primitive binary operators cannot return an object. -/
 theorem reachFrame_binop {r R cells A} (op : BinOp) (left right : Val) :
-    ReachFrame r R cells A (SafeVal A) (lift (binop op left right) : M W Val) :=
+    ReachFrame G r R cells A (SafeVal A) (lift (binop op left right W.hostObject) : M W Val) :=
   reachFrame_lift _ fun value result node edge => by
-    rw [binop_nodes op left right value result] at edge; cases edge
+    rw [binop_nodes op left right value W.hostObject result] at edge; cases edge
 
 private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op a = .ok v) :
     v.nodes = [] := by
@@ -28,7 +33,7 @@ private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op 
 
 theorem reachFrame_unop {r R cells A} (away : Away r R A) (op : UnOp) (v : Val)
     (safe : SafeVal A v) :
-    ReachFrame r R cells A (SafeVal A)
+    ReachFrame G r R cells A (SafeVal A)
       (do
         lift (unop (← getState) op v) : M W Val) := by
   constructor
@@ -70,25 +75,26 @@ def RefSafe (A : HeapNode → Prop) : Ref → Prop
     A (.obj home) ∧ (∀ p ∈ parent, A (.obj p)) ∧ SafeVal A receiver ∧ SafeVal A k
 
 theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (root : A (.obj objectProto)) (env : Env)
-    (safe : ∀ node ∈ env.nodes, A node) (ref : Ref) (hr : RefSafe A ref) :
-    ReachFrame r R cells A (SafeVal A) (getRef call env ref) := by
+    (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (env : Env)
+    (safe : Env.Safe A env) (ref : Ref) (hr : RefSafe A ref) :
+    ReachFrame G r R cells A (SafeVal A) (getRef call env ref) := by
   cases ref with
   | name x
   | frozen x => exact reachFrame_readVar away env x safe
-  | prop o k => exact reachFrame_getProp away call framed.getter root o k hr.1
+  | prop o k => exact reachFrame_getProp away call framed root arrayRoot intrinsic o k hr.1
   | superProp home parent receiver k =>
     cases parent with
     | none => exact reachFrame_typeError "cannot read properties of null super base"
     | some parent =>
       exact
         (reachFrame_toKey r R cells A k).bind fun key _ =>
-          reachFrame_getFrom away call framed.getter (hr.2.1 parent rfl) receiver hr.2.2.1 key
+          reachFrame_getFrom away call framed (hr.2.1 parent rfl) receiver hr.2.2.1 key
 
 theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+    (framed : CallFramed G r R cells A call) (env : Env) (safe : Env.Safe A env)
     (ref : Ref) (hr : RefSafe A ref) (v : Val) (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (putRef call env ref v) := by
+    ReachFrame G r R cells A (fun _ => True) (putRef call env ref v) := by
   cases ref with
   | name x => exact reachFrame_writeVar away env x v safe hv
   | frozen _ => exact reachFrame_typeError "assignment to constant variable"
@@ -107,16 +113,16 @@ theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
               hv
 
 theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
-    (eval : ∀ e, ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val))
+    (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (tail :
-      ∀ es, ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _))
+      ∀ es, ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _))
     (iterate :
       ∀ v,
         SafeVal A v →
-          ReachFrame r R cells A (fun vs => ∀ x ∈ vs, SafeVal A x)
+          ReachFrame G r R cells A (fun vs => ∀ x ∈ vs, SafeVal A x)
             (iteratorValues n (callFn n) v : M W _))
     (es : List Expr) :
-    ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs (n + 1) env es : M W _) := by
+    ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs (n + 1) env es : M W _) := by
   cases es with
   | nil => exact reachFrame_pure r R cells A [] (by simp)
   | cons e es =>
@@ -126,7 +132,7 @@ theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
     apply (eval operand).bind
     intro v hv
     have expanded :
-      ReachFrame r R cells A (fun vs => ∀ x ∈ vs, SafeVal A x)
+      ReachFrame G r R cells A (fun vs => ∀ x ∈ vs, SafeVal A x)
         (if spread then iteratorValues n (callFn n) v else pure [v] : M W (List Val)) := by
       cases spread
       · exact reachFrame_pure r R cells A [v] (by simpa using hv)
@@ -138,10 +144,10 @@ theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
             (List.mem_append.mp h).elim (hs x) (hr x)
 
 theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : Env}
-    (safe : ∀ node ∈ env.nodes, A node)
-    (eval : ∀ e, ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val))
+    (safe : Env.Safe A env)
+    (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (target : Target) :
-    ReachFrame r R cells A (RefSafe A) (evalTarget (n + 1) env target : M W Ref) := by
+    ReachFrame G r R cells A (RefSafe A) (evalTarget (n + 1) env target : M W Ref) := by
   cases target with
   | var x => exact reachFrame_pure r R cells A (Ref.name x) trivial
   | frozen x => exact reachFrame_pure r R cells A (Ref.frozen x) trivial
@@ -155,77 +161,78 @@ theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : En
     intro key hk
     split
     · rename_i home found
-      apply (reachFrame_getObj away (Env.nodes_home safe found)).bind
+      apply (reachFrame_getObj away (safe.home found)).bind
       intro obj safeObj
       exact
         reachFrame_pure r R cells A (Ref.superProp home obj.proto env.this key)
-          ⟨Env.nodes_home safe found, fun p hp => safeObj _ (by simp [Obj.nodes, Option.mem_def.1 hp]),
-            Env.nodes_this safe, hk⟩
+          ⟨safe.home found, fun p hp => safeObj _ (by simp [Obj.nodes, Option.mem_def.1 hp]),
+            safe.this, hk⟩
     · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_shortCircuits {r R cells A} (op : LogOp) (v : Val) :
-    ReachFrame r R cells A (fun _ => True) (lift (shortCircuits op v) : M W Bool) :=
+    ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v W.hostObject) : M W Bool) :=
   reachFrame_lift _ (fun _ _ => trivial)
 
 private theorem reachFrame_toNumber {r R cells A} (v : Val) :
-    ReachFrame r R cells A (fun _ => True) (lift (toNumber v) : M W Float) :=
+    ReachFrame G r R cells A (fun _ => True) (lift (toNumber v) : M W Float) :=
   reachFrame_lift _ (fun _ _ => trivial)
 
 private theorem reachFrame_getSuperProp {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
-    (key : Val) : ReachFrame r R cells A (SafeVal A) (getSuperProp call env.home env.this key) := by
+    (framed : CallFramed G r R cells A call) (env : Env) (safe : Env.Safe A env)
+    (key : Val) : ReachFrame G r R cells A (SafeVal A) (getSuperProp call env.home env.this key) := by
   unfold getSuperProp
   split
   · rename_i home found
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
-    apply (reachFrame_getObj away (Env.nodes_home safe found)).bind
+    apply (reachFrame_getObj away (safe.home found)).bind
     intro obj safeObj
     cases hparent : obj.proto with
     | some parent =>
       have hp : A (.obj parent) := safeObj _ (by simp [Obj.nodes, hparent])
-      exact reachFrame_getFrom away call framed.getter hp env.this (Env.nodes_this safe) k
+      exact reachFrame_getFrom away call framed hp env.this safe.this k
     | none => exact reachFrame_typeError "cannot read properties of null super base"
   · exact reachFrame_unknown r R cells A _ _
 
 theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
-    (safe : ∀ node ∈ env.nodes, A node) (root : A (.obj objectProto))
+    (safe : Env.Safe A env) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (primitive :
       ∀ p vs,
         (∀ v ∈ vs, SafeVal A v) →
-          ReachFrame r R cells A (SafeVal A) (prim (callFn n) p vs : M W Val))
-    (eval : ∀ e, ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val))
+          ReachFrame G r R cells A (SafeVal A) (prim (callFn n) p vs : M W Val))
+    (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (args :
-      ∀ es, ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _))
-    (target : ∀ t, ReachFrame r R cells A (RefSafe A) (evalTarget n env t : M W Ref))
-    (call : CallFramed r R cells A (callFn n : Call W))
+      ∀ es, ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _))
+    (target : ∀ t, ReachFrame G r R cells A (RefSafe A) (evalTarget n env t : M W Ref))
+    (call : CallFramed G r R cells A (callFn n : Call W))
     (construct :
       ∀ f vs,
         SafeVal A f →
-          (∀ v ∈ vs, SafeVal A v) → ReachFrame r R cells A (SafeVal A) (construct n f vs : M W Val))
-    (make : ∀ f, ReachFrame r R cells A (SafeVal A) (makeFunc env f : M W Val))
+          (∀ v ∈ vs, SafeVal A v) → ReachFrame G r R cells A (SafeVal A) (construct n f vs : M W Val))
+    (make : ∀ f, ReachFrame G r R cells A (SafeVal A) (makeFunc env f : M W Val))
     (regexpRoot : A (.obj regexpProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
-          ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (makeObject :
-      ∀ ps, ReachFrame r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val))
+      ∀ ps, ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val))
     (makeArray :
-      ∀ es, ReachFrame r R cells A (SafeVal A) (evalExpr (n + 1) env (.arr es) : M W Val))
+      ∀ es, ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env (.arr es) : M W Val))
     (makeClass :
       ∀ name self f members,
-        ReachFrame r R cells A (SafeVal A)
+        ReachFrame G r R cells A (SafeVal A)
           (evalExpr (n + 1) env (.cls name self f members) : M W Val))
     (extendClass :
       ∀ name self base members ctor,
-        ReachFrame r R cells A (SafeVal A)
+        ReachFrame G r R cells A (SafeVal A)
           (evalExpr (n + 1) env (.derived name self base members ctor) : M W Val))
-    (e : Expr) : ReachFrame r R cells A (SafeVal A) (evalExpr (n + 1) env e : M W Val) := by
-  have get := reachFrame_getProp away (callFn n) call.getter root
-  have getRef' := reachFrame_getRef away (callFn n) call root env safe
+    (e : Expr) : ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env e : M W Val) := by
+  have get := reachFrame_getProp away (callFn n) call root arrayRoot intrinsic
+  have getRef' := reachFrame_getRef away (callFn n) call root arrayRoot intrinsic env safe
   have putRef' := reachFrame_putRef away (callFn n) call env safe
-  have undef : ReachFrame r R cells A (SafeVal A) (pure Val.undef : M W Val) :=
+  have undef : ReachFrame G r R cells A (SafeVal A) (pure Val.undef : M W Val) :=
     reachFrame_pure r R cells A Val.undef (fun _ hn => by cases hn)
   have unary op input := (eval input).bind fun v hv => reachFrame_unop away op v hv
   cases e with
@@ -236,7 +243,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | str _
   | host _ => exact reachFrame_pure r R cells A _ (fun _ hn => by cases hn)
   | var x => exact reachFrame_readVar away env x safe
-  | this => exact reachFrame_pure r R cells A env.this (Env.nodes_this safe)
+  | this => exact reachFrame_pure r R cells A env.this safe.this
   | func f => exact make f
   | regexp
     data =>
@@ -252,26 +259,38 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | get o k => exact (eval o).bind fun base hb => (eval k).bind fun key _ => get base key hb
   | getSuper k =>
     exact (eval k).bind fun key _ => reachFrame_getSuperProp away (callFn n) call env safe key
-  | getOptional o k =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact (eval k).bind fun key _ => get base key hb
-  | getOptionalThen o k property =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact
-        (eval k).bind fun key _ =>
-          (get base key hb).bind fun value hv => (eval property).bind fun key _ => get value key hv
+  | chain base steps superReceiver =>
+    apply (eval base).bind
+    intro value hv
+    have hu : SafeVal A .undef := fun _ hn => by cases hn
+    have frame (steps : List (ChainStep Expr)) (value receiver : Val) (skipped : Bool)
+        (hv : SafeVal A value) (hr : SafeVal A receiver) :
+        ReachFrame G r R cells A (SafeVal A)
+          (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) := by
+      induction steps generalizing value receiver skipped with
+      | nil => exact reachFrame_pure r R cells A value hv
+      | cons step rest next =>
+        cases step with
+        | boundary => exact next value receiver false hv hr
+        | guard =>
+          cases skipped
+          · apply (reachFrame_shortCircuits .nullish value).bind
+            intro present _
+            cases present
+            · exact next .undef .undef true hu hu
+            · exact next value receiver false hv hr
+          · exact next value receiver true hv hr
+        | get key =>
+          cases skipped
+          · exact (eval key).bind fun k _ =>
+              (get value k hv).bind fun p hp => next p value false hp hv
+          · exact next value receiver true hv hr
+        | call argv =>
+          cases skipped
+          · exact (args argv).bind fun vs hs =>
+              (call value receiver vs hv hr hs).bind fun result h => next result .undef false h hu
+          · exact next value receiver true hv hr
+    exact frame steps value _ false hv (by cases superReceiver <;> first | exact hu | exact safe.this)
   | hasProp k o =>
     exact
       (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away key base hb
@@ -321,50 +340,13 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
       (eval o).bind fun base hb =>
         (eval k).bind fun key _ =>
           (get base key hb).bind fun f hf => (args es).bind fun vs hvs => call f base vs hf hb hvs
-  | callSuper k es optional =>
+  | callSuper k es =>
     simp only [evalExpr]
     apply (eval k).bind
     intro key _
     apply (reachFrame_getSuperProp away (callFn n) call env safe key).bind
     intro f hf
-    have invoke := (args es).bind fun vs hvs => call f env.this vs hf (Env.nodes_this safe) hvs
-    cases optional
-    · exact invoke
-    · apply (reachFrame_shortCircuits .nullish f).bind
-      intro present _
-      cases present
-      · exact undef
-      · exact invoke
-  | callOptionalReceiver o k es =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (reachFrame_shortCircuits .nullish base).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · exact
-        (eval k).bind fun key _ =>
-          (get base key hb).bind fun f hf => (args es).bind fun vs hvs => call f base vs hf hb hvs
-  | callOptionalCallee o k es property =>
-    simp only [evalExpr]
-    apply (eval o).bind
-    intro base hb
-    apply (eval k).bind
-    intro key _
-    apply (get base key hb).bind
-    intro f hf
-    apply (reachFrame_shortCircuits .nullish f).bind
-    intro skip _
-    cases skip
-    · exact undef
-    · apply (args es).bind
-      intro vs hvs
-      apply (call f base vs hf hb hvs).bind
-      intro value hv
-      cases property with
-      | none => exact reachFrame_pure r R cells A value hv
-      | some p => exact (eval p).bind fun key _ => get value key hv
+    exact (args es).bind fun vs hvs => call f env.this vs hf safe.this hvs
   | new f es => exact (eval f).bind fun c hc => (args es).bind fun vs hs => construct c vs hc hs
   | prim p es => exact (args es).bind fun vs hs => primitive p vs hs
   | unary op input =>
@@ -393,7 +375,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     simp only [evalExpr]
     apply (eval c).bind
     intro v _
-    apply (reachFrame_lift (toBoolean v) (P := fun _ => True) fun _ _ => trivial).bind
+    apply (reachFrame_lift (toBoolean v W.hostObject) (P := fun _ => True) fun _ _ => trivial).bind
     intro test _
     cases test
     · exact eval e
@@ -401,3 +383,5 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | seq a b => exact (eval a).bind fun _ _ => eval b
 
 end CoreJS
+
+end

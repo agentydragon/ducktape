@@ -16,8 +16,10 @@ PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound H
 Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor at
 `environments:8082`. Each replica owns its routing watches. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
-leader-election Lease. EnvironmentService uses uncached Kubernetes reads for Sandbox inventory
-and ownership, and applies exact service roles. It always resolves caller workload credentials
+leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
+database's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
+behind them use uncached Kubernetes reads. The Runtime proxy routes from the same rows, with Pods and
+VMs from its own informers. EnvironmentService applies exact service roles. It always resolves caller workload credentials
 through PolicyService using the Sandbox Controller SVID scoped to its own namespace. Native
 registration reads still serve Sandbox provisioning and the Environment identity-record RPC.
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
@@ -56,6 +58,7 @@ flowchart LR
         sampler[Central sampler TLS gRPC :8083]
         samplerdb[(Sampler PostgreSQL)]
         policydb[(Policy Controller PostgreSQL)]
+        environmentsdb[(Environments PostgreSQL)]
     end
     subgraph runtimes[Sandbox environments]
       direction LR
@@ -95,6 +98,7 @@ flowchart LR
       end
     end
     k8s[Kubernetes API]
+    xprovider[crossplane-provider-agentplane]
     subgraph independent[Independent service]
       direction LR
         index[Git index]
@@ -121,7 +125,7 @@ flowchart LR
     notif -->|Action history: gRPC mTLS, Notifications SVID| actions
     notif -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| gw
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
-    actions -->|environments:8082; EnvironmentService: Actions SVID mTLS; typed delegation for list/get/resume| sandboxctl
+    actions -->|environments:8082; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
     app --> electric
@@ -138,19 +142,24 @@ flowchart LR
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
-    gw --> k8s
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
-    actions -->|Action Pods and launched Sandboxes| k8s
+    actions -->|Action Pods| k8s
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
-    policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
-    policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
+    policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
+    policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
+    policy -->|policy, Identities, claims and workload registrations| policydb
+    k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
+    xprovider -->|PolicyService declarations: provider SVID mTLS| policy
+    xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
+    sandboxctl -->|optional Prometheus instant queries for Sandbox resources| resource_metrics[Prometheus-compatible metrics endpoint]
     sandboxctl --> k8s
+    sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
-    gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
+    gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| vmruntime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
@@ -222,11 +231,10 @@ do not project destination-audience ServiceAccount tokens and have no TokenRevie
 Kubernetes API credentials remain separate.
 
 Each runner incarnation has one Secret, issued by the Policy Controller for the Sandbox's
-`WorkloadCredential`. The Sandbox Controller projects it to Environment Runtime and the egress
+workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
-through the existing Kyverno injection after a live check that the record has accepted the
-launcher's VMI for the VM's credential. Staging
-and testing use the SVID hop; TLS mode never falls back to token mode.
+through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
+annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
 
 Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Environments proxy
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,
@@ -266,16 +274,18 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
-`session_dispatcher` (including the Sessions queue) and `policy` (Identity, PolicySet, PolicyBinding
-and claim records). The optional central sampler owns its separate continuation database and uses
+`session_dispatcher` (including the Sessions queue), `policy` (Identity, PolicySet, PolicyBinding
+and claim records) and `environments` (the templates Sandboxes start from, which crossplane-provider-agentplane
+writes from `EnvironmentTemplate` declarations, and a copy of each Sandbox record; the `Sandbox` resources stay the
+authority). The optional central sampler owns its separate continuation database and uses
 PostgreSQL notifications for resident Session work and History export wakeups.
 
 ### Sandbox lifecycle and runner control
 
 The App sends Sandbox management requests to EnvironmentService. Every Environments replica
 can write Sandbox desired state. The elected Controller reconciles it, owns `Sandbox.status` and
-waits for Runtime to seal its Sessions before deleting the Sandbox. Notifications and Sessions
-read Sandbox inventory from Kubernetes. Sessions admits and delivers Dispatcher commands. The App
+waits for Runtime to seal its Sessions before deleting the Sandbox. Sessions reads Sandbox
+inventory and requests automatic wake through EnvironmentService. Sessions admits and delivers Dispatcher commands. The App
 reads live Runtime diagnostics through Environments, which verifies the current Sandbox,
 incarnation and boot. Runtime starts and resumes its local harnesses.
 
@@ -313,21 +323,18 @@ flowchart LR
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch and Session watches; archive GetSession: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
-    actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches: Actions SVID mTLS| sandboxctl
+    actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
-    dispatcher -->|Sessions SVID mTLS: HarnessHost creation, commands + WatchSessions| sandboxctl
+    dispatcher -->|Sessions SVID mTLS: EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions| sandboxctl
     dispatcher -->|central HarnessHost creation, commands + WatchSessions: Sessions SVID mTLS :8083| central
     sandboxctl -->|every-replica inventory and guarded desired-state writes| k8s
     sandboxctl -->|Controller SVID mTLS: Quiesce via every-replica proxy| sandboxctl
     sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
-    dispatcher -->|resolve workload credential: Sessions SVID mTLS| policy[PolicyService]
+    dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
     sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
-    policy -->|native registration lookup| k8s
-    dispatcher -->|Sandbox + independent environment-policy watches| k8s
-    dispatcher -->|automatic wake: budget + guarded running/generation update| k8s
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     sidecar -.->|mTLS proxy hop and CONNECT| egress
@@ -341,10 +348,10 @@ Managed Pod and guest callers receive `AGENTPLANE_SESSIONS_URL` at
 `sessions.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
 origin through central CONNECT and presents its Runner SVID to the Sessions listener. The central
 proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
-to resolve the live workload credential through PolicyService in `agentplane-staging`. PolicyService
-still reads the Kubernetes registration. EnvironmentService resolves the workload credential via
+to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the
+registration in its own database. EnvironmentService resolves the workload credential via
 its own Sandbox Controller service SVID, with the same staging namespace scope. The receiver still
-checks the exact Sandbox UID and current ownership in Kubernetes. The Dispatcher checks the exact
+checks the exact Sandbox UID and current ownership through EnvironmentService. The Dispatcher checks the exact
 Identity UID before applying the Session method rules. No Dispatcher audience token is projected
 into Sandbox Pods. Backend checks of the Sandbox identity and object UID remain authoritative;
 network reachability grants no Session authority. The Action Service
@@ -361,12 +368,12 @@ not an in-process index. The integration app uses its own Pod-bound
 token as a distinct operator broker; it does not forward browser identity. Resume acceptance is not
 readiness, and no resume path replays Session input or creates a grant.
 Explicit resume is internal to Environments and accepts no wake budget. Dispatcher owns automatic
-wake execution and PostgreSQL budgeting, preserving row attribution and applying `wakeOnSend` plus
-the retained caller's policy or a configured service-broker check. An Action-attributed row uses the
-Actions service actor's Dispatcher broker grant while retaining its effective Identity. Both owners
-use the same `environments/lifecycle`
-authorization and guarded-write code with independent policy views; Environments does not call
-Sessions. Conflicts reread and reauthorize, while an uncertain patch outcome is never replayed.
+wake execution and PostgreSQL budgeting, preserving row attribution: it reserves the requester's
+attempt, then calls `WakeEnvironment` at the generation it observed. Environments applies
+`wakeOnSend` plus the retained caller's policy or its service-broker grant, through the same
+`environments/lifecycle` authorization and guarded writes as explicit resume. An Action-attributed
+row requests as the Actions service actor while retaining its effective Identity. Environments does
+not call Sessions. Conflicts reread and reauthorize, while an uncertain patch outcome is never replayed.
 The opt-in Session tools also forward the effective caller to Dispatcher commands and retained
 History reads. Those receivers enforce their own same-principal checks; the existing
 `orchestration_v1` broker path retains its separate authority.
@@ -385,14 +392,14 @@ proxy and Executor methods separately.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
 App and Notifications have exact service-SVID automatic wake-broker grants, separately from
-explicit operator resume. Dispatcher also configures Actions as a service wake broker for rows
-carrying its Action proof. The Environments service has a separate wake-caller list for its own
-assessments. Notification wake remains conditional on the target's wake-on-send policy.
+explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
+Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
+through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
 When `orchestration_v1` is configured, the exact `spiffe://agentplane/actions` SVID also receives
-Dispatcher component authority and EnvironmentService launcher authority. Both grants follow the
+Dispatcher component authority and EnvironmentService launcher and reader authority. These grants follow the
 existing `actions.orchestration_callers` map; session delegation alone does not enable them. The
 launcher handler allows template listing and environment creation with a complete Action launch
-origin, while the Dispatcher role remains separate from operator authority. History's exact reader
+origin, and the reader grant covers every Environment an orchestration Action names, while the Dispatcher role remains separate from operator authority. History's exact reader
 SVID list includes Actions. Actions presents that SVID for both direct orchestration and
 caller-delegated Dispatcher/History requests. Delegated calls retain their typed Action/Identity
 envelope and the receiver checks the effective caller's authority. Sessions and Environments use
@@ -405,7 +412,7 @@ flowchart LR
     actions[Action service] -->|sessions:8080; direct service mTLS: orchestration Dispatcher role| dispatcher[Dispatcher / Sessions role]
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
     actions -->|service mTLS: direct orchestration reads or typed Identity envelope| history[History]
-    actions -->|environments:8082; direct service mTLS: orchestration launcher role| environments
+    actions -->|environments:8082; direct service mTLS: orchestration launcher and reader roles| environments
     actions -->|environments:8082; service mTLS + typed Identity envelope: session delegation| environments
     sessions[Sessions service role] -->|service mTLS: Runtime Session methods| proxy[Runtime proxy role]
     controller[Sandbox Controller service] -->|service mTLS: controller methods| proxy
@@ -592,6 +599,10 @@ mode. See [executor isolation](../env/runtime/execution/docs/codex_executor.md).
 
 ## Telemetry
 
+The App reads current Sandbox resource diagnostics through EnvironmentService. When configured,
+EnvironmentService queries a Prometheus-compatible endpoint for cAdvisor and kubelet samples;
+it does not require the metrics endpoint for lifecycle operations.
+
 ```mermaid
 flowchart LR
     browser([Browser])
@@ -758,7 +769,7 @@ flowchart LR
     app -->|ConnectionService RPCs and health: mTLS gRPC :8443| edge
     edge -->|mTLS: edge SVID + typed Connection delegation| actions
     edge -->|public MCP client metadata: gRPC| actions
-    actions -->|manage box Pods and their WorkloadCredentials| k8s
+    actions -->|manage box Pods| k8s
     actions -->|exec via Kubernetes API| workload
     workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
@@ -768,8 +779,8 @@ flowchart LR
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
-    policy -->|live workload registration lookup| k8s
-    egress -->|Secret and Sandbox watches, Kubernetes account lookup| k8s
+    policy -->|issue workload Certificates and reconcile native grants| k8s
+    egress -->|credential Secret watches and impersonated API requests| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
@@ -779,8 +790,8 @@ flowchart LR
     actions -->|REST + web push| github
 ```
 
-The required mTLS hop resolves the SVID's live `WorkloadCredential` before using its subject
-ServiceAccount as the policy subject; no bearer authenticates it. Rules uses that same
+The required mTLS hop resolves the SVID's live registration before using its subject
+Identity as the policy subject; no bearer authenticates it. Rules uses that same
 authentication policy
 and terminates TLS through an opaque central tunnel;
 the proxy never asserts the caller. History, Notifications, Sessions and Actions apply their
@@ -790,15 +801,16 @@ presents its service SVID and admits exact service peers. Its History exporter p
 sampler SVID with typed Session delegation for the effective Identity. Only LLM ingress holds the LiteLLM key.
 The Qwen Chat Completions canary posts to `/v1/chat/completions` over this hop. LiteLLM forwards it
 to TabbyAPI using the same Qwen model as the existing Responses route.
-Kubernetes retains its destination-scoped projected token until the later impersonation cutover.
+The proxy uses its own Kubernetes credential to impersonate the explicitly granted ServiceAccount
+for Kubernetes API requests; runners do not project a destination-scoped token.
 Rules, Notification, ModelConfig and telemetry share the local gRPC listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 
 EgressAdmin admits only the exact configured service identities over mTLS. The App presents
 `spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads.
 
-Action command/build boxes present their own `WorkloadCredential`'s SVID, subject their caller's
-ServiceAccount; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
+Action command/build boxes present their own registration's SVID, subject their caller's
+Identity; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
 sidecars alone hold credentials. The later shared
 identity and SVID lifecycle is independent of Sandboxes; no Identity/account cutover is included
 here. Existing Sandbox processes need recreation to read the new mode/route configuration; image
@@ -816,8 +828,8 @@ is separate from the edge's Connection delegation. The App uses that TLS listene
 
 The Actions receiver accepts exact App and Notifications service SVID grants and live workload
 Identity SVIDs. In staging, Actions presents its service SVID to PolicyService to resolve live
-workload credentials in `agentplane-staging` and `haku-sandbox`. PolicyService still reads the native
-registrations. Actions retains Kubernetes access for box inventory and credential lifecycle.
+workload credentials in `agentplane-staging` and `haku-sandbox`. Actions retains Kubernetes access
+for box Pods, and ensures and revokes their registrations through PolicyService.
 Kubernetes TokenReview bearers grant no admission. App operator calls also require
 independently verified operator OIDC; Notifications receives read-only request access. MCP edge
 presents its exact service SVID with typed Connection delegation, and Session delegation likewise
@@ -833,7 +845,6 @@ flowchart LR
     session[Configured Session service actor] -->|mTLS + typed Session delegation| actions
     workload[Live workload Identity SVID] -->|mTLS: Identity grants| actions
     actions -->|resolve workload credential; watch Identity and policy: Actions SVID mTLS| policy[PolicyService]
-    policy -->|native registration lookup| k8s[Kubernetes API]
 ```
 
 ## Service definitions
@@ -878,8 +889,7 @@ Identity SVID path and typed service delegation remain; Kubernetes
 bearers grant no admission. The App SVID separately has EnvironmentService
 inventory and management grants. Staging explicitly grants the App SVID resume and automatic
 wake authority; these grants are independent of delegation and direct Dispatcher admission.
-Actions has its own Dispatcher automatic-wake broker grant for Action-attributed rows. The
-Environments service's wake assessment list remains separate. Actions service grants and delegated
+Actions has its own automatic-wake broker grant for Action-attributed rows. Actions service grants and delegated
 Resume require their own reviewed configuration.
 
 ```mermaid
@@ -894,9 +904,8 @@ flowchart LR
 The EnvironmentService receiver can admit an explicitly configured Actions service SVID with
 the typed Action delegation envelope for `ResumeEnvironment`, in addition to its four delegated
 read methods. The effective Identity's current environment resume grant remains the authority;
-the actor certificate never grants operator authority or waives `resume_token`. Environments keeps
-its separate wake assessment list; Dispatcher Action-attributed rows use its Actions service broker
-grant. This receiver capability requires
+the actor certificate never grants operator authority or waives `resume_token`. Dispatcher
+Action-attributed rows use the separate Actions service wake-broker grant. This receiver capability requires
 a pinned image before configuration grants it to Actions; caller activation follows separately.
 
 ```mermaid

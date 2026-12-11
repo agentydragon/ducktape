@@ -1,0 +1,21 @@
+# Upstream owner: packages/excalidraw/components/Stats/Position.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        handlePositionChange = EXPR,
+        Position = EXPR,
+        Position_default = Position,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: positionSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handlePositionChange = EXPR,
+        Position = ({property:property,element:element,elementsMap:elementsMap,scene:scene,appState:appState}) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handlePositionChange
+        name: handlePositionChange

@@ -1,0 +1,74 @@
+package recordstore
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+const (
+	testNamespace = "test-sandboxes"
+	firstUID      = types.UID("00000000-0000-0000-0000-000000000001")
+	secondUID     = types.UID("00000000-0000-0000-0000-000000000002")
+	thirdUID      = types.UID("00000000-0000-0000-0000-000000000003")
+)
+
+func openMigrated(t *testing.T) (*Store, *sql.DB) {
+	t.Helper()
+	url := integrationDatabase.Clone(t)
+	store, err := Open(t.Context(), url, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return store, postgres.Open(t, url)
+}
+
+func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {
+	return &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid, ResourceVersion: resourceVersion},
+		Spec:       sandboxapi.SandboxSpec{Template: template, Running: true},
+	}
+}
+
+// recorded is the Sandbox stored under uid, or nil without a row.
+func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
+	t.Helper()
+	var object []byte
+	err := db.QueryRowContext(t.Context(), `SELECT object FROM sandbox_record WHERE uid = $1`, uid).Scan(&object)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sandbox sandboxapi.Sandbox
+	if err := json.Unmarshal(object, &sandbox); err != nil {
+		t.Fatal(err)
+	}
+	return &sandbox
+}
+
+// put inserts sandbox's row with the Sandbox's own UID and resource version, as the record mirror wrote rows before
+// the rows became the records.
+func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	object, err := record(sandbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
+		VALUES ($1, $2, $3, $4, $5)`, sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion); err != nil {
+		t.Fatal(err)
+	}
+}

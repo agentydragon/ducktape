@@ -129,6 +129,16 @@ function sampleQuotas(): AllQuotasView {
 }
 
 describe("QuotaBoard", () => {
+  it("renders the unused forecast with the reset countdown", async () => {
+    const quotas = sampleQuotas();
+    quotas.providers[0]!.display_windows[0]!.forecast = "with ~25% unused";
+    await render(quotas);
+    expect(Array.from(container.querySelector(".aiquota-window-meta")!.children, (node) => node.textContent)).toEqual([
+      "↻ in 2h 30m",
+      "with ~25% unused",
+    ]);
+  });
+
   it("keeps exhaustion visible without repeating it in status; pending resets remain warnings", async () => {
     const quotas = sampleQuotas();
     const exhausted = quotas.providers[0]!.display_windows[0]!;
@@ -161,6 +171,7 @@ describe("QuotaBoard", () => {
     const card = container.querySelector('.aiquota-card[aria-label="Codex quota"]')!;
     expect(card.querySelector(".aiquota-status-row")).toBeNull();
     expect(card.textContent).toContain("Extra spend this month: $26 of $100 limit · extra usage enabled");
+    expect(card.querySelector(".aiquota-extra-enabled")?.textContent).toBe("extra usage enabled");
     expect(card.textContent).toContain("exhausted");
     expect(card.textContent).not.toContain("Included quota exhausted");
   });

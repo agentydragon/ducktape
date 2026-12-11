@@ -1,0 +1,24 @@
+logical_modules:
+  static/app:
+    anchors:
+      members:
+        - name: isTranscriptionProvider
+          selector: { binding: { name: EBt } }
+    delegators:
+      source_matches:
+        - match: |
+            function isMeetingTranscriptionProvider(ANYTHING) {
+              AST_CONTAINS_BINDING(isTranscriptionProvider);
+            }
+          bindings: [isMeetingTranscriptionProvider]
+        # Anchored on another AST_CONTAINS_BINDING entity: matched once that
+        # one settles.
+        - match: |
+            function transcriptionScore(ANYTHING) {
+              return AST_CONTAINS_BINDING(isMeetingTranscriptionProvider);
+            }
+          bindings: [transcriptionScore]
+import_order:
+  static/app: [anchors, delegators]
+unassigned_mode:
+  static/app: { kind: catchall_file }

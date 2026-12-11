@@ -3,46 +3,7 @@ kind: ServiceAccount
 metadata:
   name: sessions
   namespace: agentplane-staging
-automountServiceAccountToken: true
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: sessions
-  namespace: agentplane-staging
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-      - watch
-      - patch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: sessions
-  namespace: agentplane-staging
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: sessions
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: sessions
-    namespace: agentplane-staging
+automountServiceAccountToken: false
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -118,7 +79,7 @@ spec:
         app.kubernetes.io/name: sessions
         cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
     spec:
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL
@@ -291,7 +252,6 @@ data:
         cert_file: /run/agentplane/sessions-client-tls/tls.crt
         key_file: /run/agentplane/sessions-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
-    kubernetes_client_qps: -1
     rpc:
       listen_address: 0.0.0.0:8080
       tls:
@@ -318,6 +278,7 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches
@@ -326,11 +287,6 @@ data:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
-    wake_service_callers:
-      - spiffe://agentplane/actions
-      - spiffe://agentplane/app
-      - spiffe://agentplane/notifications
-      - spiffe://agentplane/sessions
     max_queued_per_session: 1000
     dispatcher_watch_lease_seconds: 300
     mailbox_message_body_limit_bytes: 32768
@@ -365,8 +321,6 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    - toEntities:
-        - kube-apiserver
     - toEndpoints:
         - matchLabels:
             k8s:cnpg.io/cluster: postgres

@@ -118,6 +118,7 @@ ts_library(
         ":client",
         ":idle_suspend",
         ":lifecycle",
+        ":resources",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -144,6 +145,7 @@ ts_library(
         ":idle_suspend",
         ":lifecycle",
         ":live",
+        ":resources",
         ":sandbox_name",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
@@ -164,25 +166,6 @@ ts_library(
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/environments/v1:environment_service_pb",
         "//util/frontend:disclosure",
-    ],
-)
-
-ts_library(
-    name = "policy_bindings",
-    srcs = ["policy_bindings.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":client",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/app/frontend/app_config:client",
-        "//agentplane/app/frontend/policy:table",
-        "//agentplane/app/frontend/policy:watch",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:identity_pb",
-        "//util/frontend:help_tooltip",
     ],
 )
 
@@ -254,7 +237,6 @@ ts_library(
         ":identity",
         ":lifecycle",
         ":live",
-        ":policy_bindings",
         ":sandbox_console",
         ":sandbox_status_view",
         "//:node_modules/@bufbuild/protobuf",
@@ -269,6 +251,8 @@ ts_library(
         "//agentplane/app/frontend/observability:langfuse_search",
         "//agentplane/app/frontend/observability:trace_search",
         "//agentplane/app/frontend/observability:tracing",
+        "//agentplane/app/frontend/policy:effective_sets",
+        "//agentplane/app/frontend/policy:table",
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/sessions:client",
@@ -315,6 +299,7 @@ agentplane_vitest_test(
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -415,10 +400,12 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/ui:format_time",
+        "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/environments/v1:environment_service_pb",
     ],
@@ -437,3 +424,20 @@ agentplane_vitest_test(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "resources",
+    srcs = ["resources.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:identity_pb",
+    ],
+)

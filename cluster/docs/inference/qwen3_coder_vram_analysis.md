@@ -447,7 +447,7 @@ The [E1 run record](runs/2026-07-17_e1_qwen3coder_awq/README.md) documents the
 
 ## Current local setup
 
-Managed OpenCode provider/model settings live in [wyrm2-opencode.nix](../../../nix/home/hosts/wyrm2-opencode.nix); its Qwen3-Coder AWQ entry sets `reasoning = false`. Launch defaults live in [start-vllm-awq.sh](../../../x/local_llm/start-vllm-awq.sh), which sources the Podman launcher. These are configuration defaults, not evidence that the model is downloaded or serving now.
+Launch defaults live in [start-vllm-awq.sh](../../../x/local_llm/start-vllm-awq.sh), which sources the Podman launcher. These are configuration defaults, not evidence that the model is downloaded or serving now.
 
 ## vLLM Memory Debugging Options
 

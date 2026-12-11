@@ -1,14 +1,14 @@
 # Sandboxes
 
-Shared Kubernetes types and exact-identity readers for Sandbox controllers and backend services.
-Kubernetes holds all Sandbox state. [`environments/lifecycle`](../environments/lifecycle/README.md)
+Shared Sandbox types for Sandbox controllers and backend services. Environments holds the Sandbox records as rows
+in its database ([Environments README](../environments/README.md)). [`environments/lifecycle`](../environments/lifecycle/README.md)
 authorizes explicit resume (served by Environments) and automatic wake (executed by the Dispatcher),
 applying guarded `spec.running`/`wakeGeneration` updates; operator, Identity and broker authority are
 checked at request time. The Dispatcher DeliveryWorker requests automatic wake through its wake
 manager, preserving the effective caller and applying `wakeOnSend` and the configured
-`wake_service_callers` grant. The Sandbox Controller reconciles desired state and owns Sandbox status. The shared
-`sandboxreader` reads exact Sandbox identities and execution accounts, while Environments'
-EnvironmentService owns the canonical `EnvironmentDescriptor` projection and its get/list/watch API.
+`wake_service_callers` grant. The Sandbox Controller reconciles desired state and owns Sandbox status. Environments'
+[`sandboxreader`](../environments/internal/sandboxreader/reader.go) reads exact Sandbox identities and execution
+accounts, and its EnvironmentService owns the canonical `EnvironmentDescriptor` projection and its get/list/watch API.
 The EnvironmentService's private management package owns template listing, idempotent creation and
 UID/resourceVersion-fenced suspension, deletion and policy updates. Explicit resume and send-wake
 requests share the guarded write loop, rereading current state on resourceVersion conflicts;
@@ -29,13 +29,13 @@ readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers
 nullable Session IDs.
 
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
-one covers every Sandbox holding it ([messages](../notification_service/docs/api.md#messages)).
-Sandbox RBAC controls who can change those tags; Flux and the app both write them. Server-side apply
-owns each entry of the set-typed list separately, so on a Sandbox that Flux creates, Flux and the
-app can each own different tags, and Flux reverts a tag it declares if someone changes it live. Flux
-cannot tag a Sandbox the app created, because it would then own the whole object. A recreated
-Sandbox has only the tags its manifest or launch gives it.
+one covers every Sandbox holding it ([messages](../notification_service/docs/agents/messages.md)).
 
-`testing/kubernetes.py` seeds a running Sandbox and its Pod (`SandboxCluster`) on an envtest API
-server for integration tests. `testing/sandbox_namespace.py` provides the shared Kubernetes fixture
+Kubebuilder markers on the template types shape the Crossplane provider's `EnvironmentTemplate` CRD, which
+embeds `SandboxTemplateSpec`; `api/test_template_admission.py` exercises their CEL rules through a real API
+server. CEL rules must fit the API server's cost budget: bound every list a rule iterates or sits under with
+`MaxItems`.
+
+`testing/kubernetes.py` seeds a running Sandbox, recorded in an Environments database, and its Pod on an
+envtest API server (`SandboxCluster`) for integration tests. `testing/sandbox_namespace.py` provides the shared Kubernetes fixture
 operations.

@@ -33,7 +33,7 @@ class GitHubFixtureHandler(BaseHTTPRequestHandler):
                         "parameters": {
                             "required_status_checks": [
                                 {"context": "bazel-ci / Test & Build", "integration_id": 15368},
-                                {"context": "Pre-commit checks", "integration_id": 15368},
+                                {"context": "Lint and syntax checks", "integration_id": 15368},
                                 {"context": "Build artifacts + imports check", "integration_id": 15368},
                             ]
                         },

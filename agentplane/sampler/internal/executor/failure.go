@@ -49,11 +49,8 @@ type executionFailureEvidence struct {
 	EnvironmentState      string                          `json:"environment_state,omitempty"`
 	CurrentIncarnationUID string                          `json:"current_incarnation_uid,omitempty"`
 	TransportError        string                          `json:"transport_error,omitempty"`
-	BufferedOutput        *string                         `json:"buffered_output,omitempty"`
-	BufferedOutputBase64  *[]byte                         `json:"buffered_output_base64,omitempty"`
-	BufferedBytes         *int                            `json:"buffered_bytes,omitempty"`
-	OmittedBytes          *int                            `json:"omitted_bytes,omitempty"`
-	ObservedOutput        *observedProcessOutput          `json:"observed_output,omitempty"`
+	tooloutput.BufferedEvidence
+	ObservedOutput *observedProcessOutput `json:"observed_output,omitempty"`
 }
 
 func (f executionFailureRecord) intentEvidence() executionFailureEvidence {
@@ -76,21 +73,12 @@ func (f executionFailureRecord) evidence(includeMessage bool) executionFailureEv
 		evidence.Message = f.message
 	}
 	evidence.EnvironmentState = f.environmentState
-	if f.output != nil {
-		buffered := f.output.RetainedBytes()
-		text := tooloutput.LossyUTF8(buffered)
-		base64 := make([]byte, len(buffered))
-		copy(base64, buffered)
-		bufferedBytes, omittedBytes := len(buffered), f.output.OmittedBytes()
-		evidence.BufferedOutput = &text
-		evidence.BufferedOutputBase64 = &base64
-		evidence.BufferedBytes = &bufferedBytes
-		evidence.OmittedBytes = &omittedBytes
-		if includeMessage && f.method == transport.MethodProcessRead && f.output.TotalBytes() > 0 {
-			observed := observedOutputEvidence(f.output)
-			evidence.ObservedOutput = &observed
-		}
+	evidence.BufferedEvidence = tooloutput.CaptureBuffer(f.output)
+	if includeMessage && f.method == transport.MethodProcessRead && f.output != nil && f.output.TotalBytes() > 0 {
+		observed := observedOutputEvidence(f.output)
+		evidence.ObservedOutput = &observed
 	}
+
 	return evidence
 }
 
@@ -152,7 +140,7 @@ func executionFailureProjection(failure *transport.Failure) executionFailureReco
 		message: failure.Error(), method: failure.Method, phase: failure.Phase,
 		intentID: failure.IntentID, processID: failure.ProcessID,
 		executionSessionID: failure.ExecutionSessionID, afterSequence: failure.AfterSequence,
-		remoteOutcome: nestedOutcome(failure.RemoteOutcome), requestOutcome: nestedOutcomePointer(failure.RequestOutcome),
+		remoteOutcome: sessionstore.NestedOutcome(failure.RemoteOutcome), requestOutcome: (*sessionstore.NestedOutcome)(failure.RequestOutcome),
 		automaticReplay: failure.AutomaticReplay, environmentState: failure.EnvironmentState,
 		currentIncarnationUID: failure.CurrentIncarnationUID, transportError: failure.TransportError,
 		output: failure.Output,

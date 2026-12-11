@@ -51,7 +51,7 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants
   never confer component privileges on the effective Identity. The Action actor's service broker
   grant applies only to automatic wake and does not lend component authority to that Identity.
-  Native Session creation resolves the selected Sandbox's live execution Identity, which the request must
+  Session creation resolves the selected Sandbox's live execution Identity, which the request must
   name, and which may differ from the creator only under the existing explicit policy grant.
 - Durable openings and dispatch rows retain the service actor, effective Identity and Action correlation
   separately. Request and execution UUIDs are correlation only; Session/command IDs and domain
@@ -134,8 +134,8 @@ the Notification Service's sources retry their appends. Reads stay available.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
 - A configured service caller keeps its privileged `CreateSession` path. An Identity caller may
-  create only an `environment_hosted` Session and must have a current `bind_session` grant for the exact live
-  Sandbox named in the placement. Central placement, an unbound Sandbox, and a target with a pending deletion or
+  create an `environment_hosted` or `central_sampler_v1` Session and must have a current `bind_session` grant for the exact live
+  Sandbox named in the placement. An unbound Sandbox and a target with a pending deletion or
   operator-requested stop remain refused for Identity creation.
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
@@ -163,7 +163,7 @@ the Notification Service's sources retry their appends. Reads stay available.
   `Session.identity` reads that Identity back (absent when the Sandbox named none), beside
   `Session.execution_identity`, the execution ServiceAccount.
 - An Identity caller (a workload SVID naming an Identity, admitted under the configured
-  `policy_namespace`) is never privileged. A native `CreateSession` requires an explicit `bind_session`
+  `policy_namespace`) is never privileged. A native or central `CreateSession` requires an explicit `bind_session`
   grant even on a Sandbox acting as the caller; acting as the Identity alone does not authorize lifecycle control.
   It reads, writes, cancels and watches only Sessions whose recorded execution
   Identity is that incarnation; writes and cancellation also
@@ -279,14 +279,14 @@ Dispatcher certificate admission and exact grants.
 
 Dispatch and Session-opening receipts carry an optional `delivery_blocker` and a typed
 `wake_assessment`, independently of their delivery state. These fields round-trip through durable
-storage, Get/List/Watch and `sessions__observe_input`. A changed assessment is a watch update even
+storage, Get/List/Watch and `sessions__get_dispatch`. A changed assessment is a watch update even
 when delivery state and reason are unchanged. An absent stored assessment reads as
 `WAKE_STATE_NOT_EVALUATED`; this does not claim a wake request was authorized or attempted.
 
-Automatic wake is assessed and requested through the shared lifecycle manager by the Sessions
-binary's in-process DeliveryWorker. The worker preserves row attribution and records the manager's typed
-assessment; Action proof selects the actor's service broker grant for wake. See the lifecycle manager
-SPEC for its policy and mutation contract.
+The delivery worker preserves row attribution and reserves the requester's wake budget before
+calling `EnvironmentService.WakeEnvironment`. Environments checks the requester and expected
+generation before changing the Sandbox. The worker records the typed assessment; Action proof
+selects the service actor as requester. See the [lifecycle contract](../../environments/lifecycle/SPEC.md).
 
 ## Deletion admission fence
 
@@ -308,7 +308,7 @@ notifications remain in the cleanup transaction. This fence neither cancels alre
 effects nor replays them, and it does not delete native stores, sampler Sessions or retained History.
 
 Cleanup collects candidate UIDs from stored work absent from the synchronized inventory. It then
-confirms absence with a complete uncached Kubernetes API read, after fixing the candidate set: a
+confirms absence with a complete uncached EnvironmentService list, after fixing the candidate set: a
 new live environment omitted by the earlier snapshot cannot be permanently fenced. Failure to
 confirm absence aborts cleanup. This is not an atomic commit with Kubernetes deletion: if a removed environment has no stored work, a first admission
 using stale inventory can still commit before cleanup observes its row. The next reconciliation
@@ -446,9 +446,9 @@ The App retains the cursor with its locally applied command receipts and effecti
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
 missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clears the cursor and starts
 a fresh snapshot, while a visible coverage warning remains: pruned deletion receipts cannot be recovered.
-`session_client.ObserveInput` carries the Dispatch cursor inside its existing observation token. It
-replays retained tombstones when `GetDispatch` no longer has a live row, and preserves an `OUT_OF_RANGE`
-Dispatch source error after resync. Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
+Callers hold the two cursors separately: `sessions/get_dispatch` answers for one command ID from
+the current row or a typed not-found, and `history/wait_for_turn` advances a History cursor of its own.
+Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
 before checkpointing a fresh snapshot, so an interrupted snapshot repeats missing-row reconciliation.
 
 **Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes brief
@@ -550,9 +550,8 @@ and readiness deadlines retain their existing per-Session delayed scheduling.
 
 A replica subscribes before its startup resync, which lists current Sandboxes, confirms deletion
 candidates with the API server, and seeds all Sessions with pending or in-flight work, including
-work without a lease row. `Ready` closes after the first successful complete resync. Listener loss
-invalidates `wakeups.Hub.Generation()`; after LISTEN is re-established, the generation change
-requests another full resync. Commits in the connection gap are recovered from PostgreSQL.
+work without a lease row. `Ready` closes after the first successful complete resync. Once LISTEN is
+re-established, the payload subscription signals the worker to run another full resync. Commits in the connection gap are recovered from PostgreSQL.
 Notifications delivered while listening are lossless in-process. There is no periodic delivery
 rescan and no recovery promise for a deliberately suppressed notification on a healthy connection.
 
@@ -561,9 +560,11 @@ lease expiry. It rechecks the lease then, rescheduling if renewed, or recovering
 in-flight work under a fresh holder. A crashed holder therefore needs no inventory sweep: other
 replicas already saw the same committed work notification, or seed it on startup/reconnect.
 
-Sandbox informer adds, updates and deletes enqueue the exact Sandbox UID. Relisting after a watch
-gap retains deletion detection. Reconciliation reads only that UID's Sessions and enqueues them;
-API-confirmed absence runs `EndSandbox` for that UID. Cached absence and a same-name replacement
+Sandbox inventory adds, updates and removals enqueue the exact Sandbox UID. The inventory follows
+`WatchEnvironments`; the snapshot after a reconnect replaces the view and enqueues every Sandbox it
+changed or no longer lists, so a watch gap retains deletion detection. Reconciliation reads only that
+UID's Sessions and enqueues them; absence confirmed by an uncached `GetEnvironment` (only its
+`NotFound`) runs `EndSandbox` for that UID. Cached absence and a same-name replacement
 cannot authorize delivery or bypass the deletion fence. Database and API failures retry the affected
 Sandbox key.
 
@@ -612,7 +613,7 @@ Activity updates use the same transactional Session versions and authorized publ
 ## HarnessHost activity observation
 
 Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Sandbox
-informer events and committed Session versions identify exact Sandbox UIDs with hosted Sessions.
+inventory events and committed Session versions identify exact Sandbox UIDs with hosted Sessions.
 Listener reconnect rescans committed rows. A PostgreSQL `sandbox_activity_watch` lease grants one
 replica authoritative observation per Sandbox; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
@@ -632,13 +633,13 @@ Reads project Observed or SUSPENDED without a matching live lease/epoch as Unkno
 before takeover publishes the invalidation. Every stored activity update uses the existing
 transactional Session versions and authorized WatchSessions publication.
 
-EnvironmentDown is written only after an uncached exact-UID API check confirms suspension
-(`OperatingModeSuspended` and `StopStageStopped`) or deletion; the lease-fenced transaction repeats
+EnvironmentDown is written only after an uncached exact-UID `GetEnvironment` confirms suspension
+(operating mode suspended and stop stage `Stopped`) or deletion; the lease-fenced transaction repeats
 that check. Unready, unreachable and absent cached objects never prove a stopped Environment.
 Sandbox observations do not write activity for central Sessions, even when they share an executor Sandbox.
 
-A suspended Environment keeps the observer lease while the informer watches for lifecycle changes.
-Lease renewal revalidates suspension against the uncached API; uncertainty ends the observation.
+A suspended Environment keeps the observer lease while the inventory watches for lifecycle changes.
+Lease renewal revalidates suspension with an uncached `GetEnvironment`; uncertainty ends the observation.
 DELETED is permanent for the exact UID and survives observer loss.
 
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch

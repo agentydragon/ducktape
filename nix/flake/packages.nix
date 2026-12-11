@@ -24,6 +24,7 @@ ducktapePkgs
     inherit pkgs;
     inherit (ducktapePkgs) bb bbapi;
   };
+  inherit (pkgs) ansible;
   # Focused PATH for running .pre-commit-config.yaml hooks via `nix shell` or CI.
   precommit = pkgs.symlinkJoin {
     name = "ducktape-precommit";
@@ -73,13 +74,9 @@ ducktapePkgs
     paths = [
       self.packages.${system}.devtools
       ducktapePkgs.fastmcp
-      # nixpkgs ships himalaya WITHOUT the `oauth2` cargo feature, so any
-      # config with backend.auth.type = "oauth2" fails to parse ("missing
-      # `oauth2` cargo feature") — OAUTHBEARER against haku-mailbox needs
-      # the feature compiled in (verified against the live server).
-      (pkgs.himalaya.overrideAttrs (o: {
-        cargoBuildFeatures = (o.cargoBuildFeatures or [ ]) ++ [ "oauth2" ];
-      }))
+      # himalaya >= 2 speaks SASL OAUTHBEARER (haku-mailbox's only auth) by
+      # default; config recipe in haku/runtime/claude_web_env/bootstrap.sh.
+      pkgs.himalaya
       pkgs.tea
     ];
   };

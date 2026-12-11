@@ -1,0 +1,10 @@
+# Upstream owner: packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MERMAID_EXAMPLE = EXPR,
+        debouncedSaveMermaidDefinition = debounce(saveMermaidDataToStorage,300),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: MERMAID_EXAMPLE
+        name: MERMAID_EXAMPLE

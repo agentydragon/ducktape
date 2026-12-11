@@ -5,11 +5,13 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "threads",
     srcs = [
+        "drafts.go",
         "notices.go",
         "store.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/threads",
     deps = [
+        "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
     ],

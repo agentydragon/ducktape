@@ -1,0 +1,8 @@
+# Published module: use-callback-ref/dist/es2015/assignRef.js.
+source_matches:
+  - match: |
+      function assignRef(ref, value) {
+        return (typeof ref == "function" ? ref(value) : ref && (ref.current = value), ref);
+      }
+    bindings:
+      - assignRef

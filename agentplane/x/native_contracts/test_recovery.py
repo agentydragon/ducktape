@@ -5,6 +5,7 @@ import os
 import shutil
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+from pathlib import Path
 from uuid import uuid4
 
 import grpc
@@ -12,6 +13,7 @@ import pytest
 import pytest_bazel
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.env.config import EnvironmentRuntimeControl
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -20,12 +22,13 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
+from agentplane.net.peertls.config import MTLS
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -50,7 +53,7 @@ async def recorded(
 
 
 async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -132,7 +135,7 @@ async def runtime_ready(remote: SandboxControlClient, sandbox: SandboxCluster, s
 
 
 async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_replay(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -191,7 +194,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
 
 
 async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_turn(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -264,7 +267,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
 
 
 async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader_cursor(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
@@ -342,6 +345,69 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     assert len(events.of_kind(final_entries, "turn_completed")) == 3
     assert model.request_count == 3
     events.assert_contiguous(final_entries)
+
+
+async def test_workload_reads_the_live_session_after_history_restarts(
+    dispatcher: SessionDispatcherClient,
+    history_service: GoHistoryService,
+    sandbox: SandboxCluster,
+    control: EnvironmentRuntimeControl,
+    start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    model: ScriptedModel,
+    spec: session_pb2.SessionSpec,
+) -> None:
+    assert isinstance(control.security, MTLS)
+    tls = control.security.tls
+    assert tls.ca_file is not None
+    assert tls.key_file is not None
+    assert tls.cert_file is not None
+    credentials = grpc.ssl_channel_credentials(
+        root_certificates=await asyncio.to_thread(Path(tls.ca_file).read_bytes),
+        private_key=await asyncio.to_thread(Path(tls.key_file).read_bytes),
+        certificate_chain=await asyncio.to_thread(Path(tls.cert_file).read_bytes),
+    )
+    await start_runtime()
+    session_id = await create_session(dispatcher, spec, sandbox.execution_identity)
+    first_id, second_id = (str(uuid4()) for _ in range(2))
+    initial = await dispatcher.submit_input(session_id, first_id, sandbox.name, sandbox.uid, "Reply FIRST")
+    first_receipt = (await admitted(dispatcher, initial)).admission
+    await model.reply(await model.request(), Text("FIRST"))
+    await recorded(history_service, session_id, first_receipt.cursor - 1)
+
+    async with HistoryServiceClient(
+        history_service.read_target, request_timeout_s=10, channel_credentials=credentials
+    ) as reader:
+        prefix = await reader.read_session_events(session_id, limit=1000)
+        assert events.of_kind(prefix.entries, "turn_completed")
+
+    original = history_service.process.process
+    await history_service.restart()
+    assert original.returncode == 0
+    assert history_service.process.process is not original
+
+    async with HistoryServiceClient(
+        history_service.read_target, request_timeout_s=10, channel_credentials=credentials
+    ) as reader:
+        retained = await reader.read_session_events(session_id, limit=len(prefix.entries))
+        assert retained.entries == prefix.entries
+        next_input = await dispatcher.submit_input(session_id, second_id, sandbox.name, sandbox.uid, "Reply SECOND")
+        next_receipt = (await admitted(dispatcher, next_input)).admission
+        request = await model.request()
+        assert request.user_texts == ["Reply FIRST", "Reply SECOND"]
+        await model.reply(request, Text("SECOND"))
+        await recorded(history_service, session_id, next_receipt.cursor - 1)
+
+        cursor = prefix.entries[-1].cursor
+        suffix = await reader.read_session_events(session_id, after_cursor=cursor, limit=1000)
+        assert next_receipt.cursor > cursor
+        entries = [*prefix.entries, *suffix.entries]
+        assert entries == list((await reader.read_session_events(session_id, limit=len(entries))).entries)
+        assert [
+            row.event.command_admitted.command.command_id for row in events.of_kind(entries, "command_admitted")
+        ] == [first_id, second_id]
+        assert len(events.of_kind(entries, "turn_completed")) == 2
+        assert model.request_count == 2
+        events.assert_contiguous(entries)
 
 
 if __name__ == "__main__":

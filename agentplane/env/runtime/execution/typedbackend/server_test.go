@@ -22,7 +22,7 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	server := New(core)
+	server := New(core, nil)
 	ctx := context.Background()
 	opened, err := server.OpenFile(ctx, &pb.OpenFileRequest{ExecutionSessionId: session.ID(), RequestId: "open", HandleId: "test-handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
 	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {

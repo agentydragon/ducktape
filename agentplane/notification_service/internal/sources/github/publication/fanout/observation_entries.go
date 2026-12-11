@@ -26,8 +26,8 @@ func (c *Coordinator) readObservationSnapshots(ctx context.Context, tx transacti
 	}
 	args := argList{subscriptionID}
 	accessible := observationAccessClause(&args, fences)
-	limit := args.add(githubmodel.DeliveryPageSize + 1)
-	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.installation_id, e.repository_id, e.event, e.sequence, e.payload
+	limit := args.add(githubmodel.DeliveryPageSize)
+	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM `+table+` e WHERE e.subscription_id = $1 AND (`+accessible+`)
 		ORDER BY e.sequence LIMIT `+limit, args...)
 	if err != nil {
@@ -36,9 +36,6 @@ func (c *Coordinator) readObservationSnapshots(ctx context.Context, tx transacti
 	snapshots, err := readGitHubObservations(rows)
 	if err != nil {
 		return page{}, err
-	}
-	if len(snapshots) > githubmodel.DeliveryPageSize {
-		snapshots = snapshots[:githubmodel.DeliveryPageSize]
 	}
 	result := page{more: len(snapshots) == githubmodel.DeliveryPageSize}
 	for _, item := range snapshots {
@@ -100,15 +97,18 @@ func githubSourceOf(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 	return source, nil
 }
 
-// readObservationPage reads up to what a page has left after snapshotCount entries; consuming it records each
-// observation as given.
-func readObservationPage(rows *sql.Rows, subscriptionID uuid.UUID, snapshotCount int) (page, error) {
+// withTransitions fills the space left after the snapshots and records each transition on checkpoint.
+func (result page) withTransitions(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, query string, args argList) (page, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return page{}, err
+	}
 	events, err := readGitHubObservations(rows)
 	if err != nil {
 		return page{}, err
 	}
-	remaining := githubmodel.DeliveryPageSize - snapshotCount
-	result := page{more: len(events) > remaining}
+	remaining := githubmodel.DeliveryPageSize - len(result.entries)
+	result.more = len(events) > remaining
 	for _, item := range events[:min(len(events), remaining)] {
 		result.entries = append(result.entries, item.entry())
 		result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
@@ -123,8 +123,7 @@ func readGitHubObservations(rows *sql.Rows) ([]githubObservation, error) {
 	var observations []githubObservation
 	for rows.Next() {
 		var item githubObservation
-		var installation int64
-		if err := rows.Scan(&item.identity.AppID, &installation, &item.identity.RepositoryID,
+		if err := rows.Scan(&item.identity.AppID, &item.identity.RepositoryID,
 			&item.identity.Event, &item.identity.Sequence, &item.payload); err != nil {
 			rows.Close()
 			return nil, err

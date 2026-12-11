@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use selector_outcome::Outcome;
 use selector_resolve::{EntityIndex, SpecModule};
 use source_match::ParsedSourceMatchSelector;
-use spec::annotations::{SourceMatch, SourceMatchBinding, SourceMatchClaim};
+use spec::annotations::{SourceMatchBinding, SourceMatchClaim};
 use spec::{SourceMatchBindingDetail, SourceMatchIdentifierMode};
 use swc_ecma_ast::*;
 use synthesis_failure::SynthesisSkipReason;
@@ -118,12 +118,8 @@ pub fn synthesize_anonymous_claims_for_modules(
                         );
                     };
                     statements.push(spec::annotations::AnonymousStatement {
-                        match_source: None,
-                        source_match: Some(SourceMatch {
-                            identifiers: selector.claim.identifiers,
-                            match_source: selector.claim.match_source,
-                            target_binding: None,
-                        }),
+                        match_source: selector.claim.match_source,
+                        identifiers: selector.claim.identifiers,
                         no_reentry_call: None,
                         note: None,
                         comment: None,
@@ -137,7 +133,7 @@ pub fn synthesize_anonymous_claims_for_modules(
 }
 
 /// One source unit a `commuting_statements` endpoint must select
-/// (SPEC.md § Commuting statements).
+/// (rust_pipeline/SPEC.md § Commuting statements).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceUnitSelectorRequest {
     /// `binding`'s declaration: a `source_match` claiming that one binding.

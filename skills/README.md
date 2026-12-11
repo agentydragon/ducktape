@@ -5,12 +5,14 @@ Agent skills for Claude Code, Gemini CLI, OpenCode, and other agents.
 ## Deployment
 
 Each skill is its own `.skill` zip built by the `skill_package` macro (`defs.bzl`),
-`//skills/<name>:<name>_skill`, released by CI as a `skill-<name>` GitHub release.
+for example `//skills/<name>:<name>_skill`. CI publishes the `skill-<name>` release group
+under `release/skill-<name>/sha256-<hash>`.
 
 - **Local machines**: `flake.nix` fetches each Nix-enabled `skill-*` pin into one
   flat directory of `<name>/` subdirs (`skills-tar`); `nix/home/skills.nix` links it
   into each agent home (`~/.claude/skills/`, `~/.gemini/skills/`,
-  `~/.codex/skills/`, …).
+  `~/.codex/skills/`, …). Its `agentScopes` restricts a skill to some agents
+  (e.g. Claude-only orchestration skills); unlisted skills go to every agent.
 - **Claude Code Web**: the `devtools` profile's `ducktapePkgs.skills` assembles the
   same artifacts at `share/claude-hooks/skills/`; `devinfra/claude/web_setup.sh`
   symlinks each into `~/.claude/skills/`, preserving Anthropic's defaults.
@@ -46,7 +48,7 @@ build event stream. Consumers: `.github/workflows/release.yml`,
    (<AGENTS.md>).
 2. `skills/<name>/BUILD.bazel` with `skill_package(name, srcs)`.
 3. Add a `skills_registry.json` entry to ship it.
-4. After CI releases `skill-<name>`, `sync-pins` seeds its pin in
+4. After CI publishes the `skill-<name>` release group, `sync-pins` seeds its pin in
    `nix/artifact-pins.json` (unless `nix: false`); then activate the host's Nix config. Nix
    assembly skips registered skills without a pin, so the first release can precede
    the pin.

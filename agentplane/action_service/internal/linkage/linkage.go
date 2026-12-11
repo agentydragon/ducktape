@@ -172,7 +172,7 @@ func notify(ctx context.Context, tx *sql.Tx) error {
 	return postgres.Notify(ctx, tx, UpdatesChannel, "")
 }
 
-// scopesJSON is scopes as a JSONB column holds them: a list, never null.
+// scopesJSON is scopes as a JSON column holds them: a list, never null.
 func scopesJSON(scopes []string) ([]byte, error) {
 	if scopes == nil {
 		scopes = []string{}

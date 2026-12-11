@@ -14,7 +14,7 @@
 # option is not supported on this plan. Please upgrade to Enterprise" — so we
 # go straight to active. The required check contexts were verified as
 # exact matches against real PR heads (`bazel-ci / Test & Build`,
-# `Pre-commit checks`, and `Build artifacts + imports check`),
+# `Lint and syntax checks`, and `Build artifacts + imports check`),
 # and the bypass actors match the previously-active main-only ruleset, so the
 # active config is proven.
 #
@@ -100,7 +100,7 @@ resource "github_repository_ruleset" "default_branch_protection" {
         context = "bazel-ci / Test & Build"
       }
       required_check {
-        context = "Pre-commit checks"
+        context = "Lint and syntax checks"
       }
       required_check {
         context = "Build artifacts + imports check"

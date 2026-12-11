@@ -12,6 +12,7 @@ import { definePreview, type PreviewProps } from "./entry";
 import { LiveResourceLink, useIntegrationPreviewNames } from "./integration_previews";
 import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview, type ResultPreviewContext } from "./result_entry";
+import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 const calendarNodeArguments = z.strictObject({
   workspaceId: z.string(),
@@ -387,10 +388,11 @@ const tagSchemaReceipt = textResult(/^# Tag definition: (.*?) \(id:(\S+)\)\r?\n(
       </Line>
       <Markdown source={fields} size="sm" />
       {instructions.length > 0 && (
-        <details>
-          <summary>Edit instructions</summary>
-          <Markdown source={instructions.join("\n## Tag-Level Edit Instructions\n")} size="sm" />
-        </details>
+        <Disclosure summary="Edit instructions">
+          <DisclosureBody>
+            <Markdown source={instructions.join("\n## Tag-Level Edit Instructions\n")} size="sm" />
+          </DisclosureBody>
+        </Disclosure>
       )}
     </Stack>
   );

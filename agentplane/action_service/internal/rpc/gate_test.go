@@ -241,7 +241,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
 
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(identity)
+		admitted, _ := s.index.AdmitsIdentity(identity)
+		return admitted
 	})
 	submitted, err := s.client.SubmitActionRequest(delegated(identityRef), request)
 	if err != nil {
@@ -293,7 +294,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
 
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(successor)
+		admitted, _ := s.index.AdmitsIdentity(successor)
+		return admitted
 	})
 	samplerCA := transporttesting.NewCA(t)
 	samplerLeaf := samplerCA.Issue(t, peertls.CentralSamplerURI)

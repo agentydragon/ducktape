@@ -11,7 +11,7 @@ used the same [paired selector exports](https://app.buildbuddy.io/invocation/8ce
 editor chunk and authored import priority. The source was `chunk-PN7KOLDJ.js`,
 SHA-256 `fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`.
 The `retry_linear` target certified structural normal completion at emit and disk recheck
-with a browser-page host, stable `Math.PI@1`, and the test server's deployment origin.
+with a browser-page host, stable `Math.PI`, and the test server's deployment origin.
 In Chromium both original and overlay passed the editor smoke: their 611 export names
 matched, including the identity of the scroll helper; drawing and undo controls worked.
 The other eight targets **observed rejections** and checked that the emitter published no output.
@@ -58,17 +58,7 @@ python3 inventory.py canonical_editor_placement.json selected_editor_placement.j
 ```
 
 Each inventory row carries the source ordinal, original canonical owner, available
-source-to-readable member map, status, and all relevant trial labels. For a fresh check,
-use the original hashed editor filename beside its providers and dynamic targets. Supply a
-valid deployment origin for that static tree and the same host contract:
-
-```sh
-echo '{"profile":"browser-page","stableIntrinsicValues":["Math.PI@1"]}' > host.json
-jq --arg path "$(basename "$source")" --arg source "$source" \
-  '{entry:$path, chunks:[{logical_path:$path, source_file:$source}], placement:"placement.json", certificate:"certificate.json"}' proposal.json > deployment.json
-lowersplit deployment.json out --require normal-completion
-lowersplit deployment.json out --require normal-completion --check-output
-```
+source-to-readable member map, status, and all relevant trial labels.
 
 ## Units per canonical owner
 

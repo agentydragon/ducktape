@@ -25,13 +25,13 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS
 
@@ -54,12 +54,18 @@ async def history_service(
     sandbox: SandboxCluster,
     runner_gateway: Gateway,
     policy_controllers: PolicyControllers,
+    history_certificate_crd: None,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
     async with go_history_service(
         service_history_db_url,
         api=api_server,
-        policy_controller=await policy_controllers.serving(sandbox.namespace),
+        policy_controller=await policy_controllers.serving(
+            sandbox.namespace,
+            workload_readers=frozenset({HISTORY_SERVICE_URI}),
+            workload_reader_namespaces={HISTORY_SERVICE_URI: {sandbox.namespace, WRITER.namespace}},
+        ),
+        policy_controllers=policy_controllers,
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace, WRITER.namespace),
         svid_ca=runner_gateway.ca,
@@ -68,7 +74,7 @@ async def history_service(
 
 
 @pytest.fixture
-def sandbox_control(gateway_service: GatewayProcess) -> SandboxControlClient:
+def sandbox_control(gateway_service: DispatcherProcess) -> SandboxControlClient:
     return gateway_service.environment_runtime_client()
 
 
@@ -78,7 +84,7 @@ async def runner(
     runner_gateway: Gateway,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     api_server: KubernetesApiServer,
     tmp_path: Path,
@@ -111,8 +117,8 @@ class TestGatewayContinuity:
         sandbox: SandboxCluster,
         dispatcher_database_url: str,
         tmp_path: Path,
-    ) -> AsyncIterator[GatewayProcess]:
-        async with run_gateway(
+    ) -> AsyncIterator[DispatcherProcess]:
+        async with run_dispatcher_with_environment(
             api_server.kubeconfig,
             database_url=dispatcher_database_url,
             policy_controller=await policy_controllers.serving(sandbox.namespace),
@@ -125,7 +131,7 @@ class TestGatewayContinuity:
         self,
         api_server: KubernetesApiServer,
         sandbox: SandboxCluster,
-        gateway_service: GatewayProcess,
+        gateway_service: DispatcherProcess,
         runner: RunningRunner,
     ) -> AsyncIterator[EnvironmentServiceProcess]:
         """A second production Environments peer with an independent Runtime inventory/watch."""
@@ -147,7 +153,7 @@ class TestGatewayContinuity:
 
     async def test_two_environments_peers_keep_one_runtime_binding_and_active_execution(
         self,
-        gateway_service: GatewayProcess,
+        gateway_service: DispatcherProcess,
         sibling_environment_service: EnvironmentServiceProcess,
         sandbox: SandboxCluster,
         runner: RunningRunner,

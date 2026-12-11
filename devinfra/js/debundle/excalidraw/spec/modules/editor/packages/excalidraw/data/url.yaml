@@ -1,0 +1,28 @@
+# Upstream: packages/excalidraw/data/url.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var isLocalLink = (link) => !!(link?.includes(location.origin) || link?.startsWith("/"));
+    bindings: [isLocalLink]
+
+  - match: |
+      var toValidURL = (link) => {
+        if (((link = EXPR(link)), link.startsWith("/"))) return `${location.origin}${link}`;
+        STMT_LIST;
+      };
+    bindings:
+      - toValidURL
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        normalizeLink = (link) => (
+          (link = link.trim()),
+          link && (0, sanitizeUrlNamespace.sanitizeUrl)(escapeDoubleQuotes(link))
+        ),
+        DECLARATORS_AFTER = null;
+    bindings: [normalizeLink]
+
+# Initialize the valid text-container types before these URL closures.
+imports:
+  - module: packages/excalidraw/element/textelement
+  - module: generated/interop/editor_url
+  - module: packages/excalidraw/utils

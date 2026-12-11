@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/actions/actionDistribute.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        enableActionGroup = EXPR,
+        distributeSelectedElements = EXPR,
+        distributeHorizontally = AST_CONTAINS_STRING("Alt+H"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: enableActionGroup
+        name: actionDistributeEnableActionGroup
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        distributeSelectedElements = EXPR,
+        distributeHorizontally = AST_CONTAINS_STRING("Alt+H"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: distributeSelectedElements
+        name: distributeSelectedElements

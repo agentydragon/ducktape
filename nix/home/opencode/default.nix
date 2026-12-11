@@ -2,10 +2,8 @@
 #
 # This module owns the shared defaults (skills, MCP servers from
 # nix/home/mcp-servers.nix) plus a typed `providers` extension point.
-# Host-specific local-LLM wiring belongs in that host's own config (e.g.
-# nix/home/hosts/wyrm2-opencode.nix), which sets
-# `ducktape.opencode.providers.<name> = { ... }` — this module never needs to
-# know which host has which GPU.
+# Hosts or shared opt-in modules set `ducktape.opencode.providers.<name>`;
+# this module does not need to know where a provider runs.
 {
   config,
   lib,
@@ -23,25 +21,30 @@ let
         type = lib.types.str;
         description = "Display name shown in the OpenCode model picker.";
       };
-      reasoning = lib.mkOption {
-        type = lib.types.bool;
-        description = "Whether this model exposes a thinking/reasoning channel.";
-      };
-      tool_call = lib.mkOption {
-        type = lib.types.bool;
-        description = "Whether this model supports OpenCode tool calling.";
-      };
-      interleaved = lib.mkOption {
-        type = lib.types.nullOr (
-          lib.types.submodule {
-            options.field = lib.mkOption {
-              type = lib.types.str;
-              description = "Response field carrying interleaved reasoning content.";
+      capabilities = lib.mkOption {
+        type = lib.types.submodule {
+          options = {
+            tools = lib.mkOption {
+              type = lib.types.bool;
+              description = "Whether this model supports tool calling.";
             };
-          }
-        );
+            reasoning.supported = lib.mkOption {
+              type = lib.types.bool;
+              description = "Whether this model exposes reasoning.";
+            };
+            reasoning.effort = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
+              description = "Supported reasoning effort variants.";
+            };
+          };
+        };
+        description = "Model capabilities exposed to OpenCode.";
+      };
+      compatibility.reasoningField = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
         default = null;
-        description = "Interleaved-reasoning wiring, for models that stream a separate reasoning field.";
+        description = "OpenAI-compatible response field used for reasoning replay.";
       };
       limit = lib.mkOption {
         type = lib.types.submodule {
@@ -63,7 +66,7 @@ let
 
   opencodeProviderType = lib.types.submodule {
     options = {
-      npm = lib.mkOption {
+      package = lib.mkOption {
         type = lib.types.str;
         description = "npm package implementing this provider's AI SDK adapter.";
       };
@@ -71,7 +74,7 @@ let
         type = lib.types.str;
         description = "Display name shown in the OpenCode provider picker.";
       };
-      options = lib.mkOption {
+      settings = lib.mkOption {
         type = lib.types.submodule {
           options =
             (lib.genAttrs [ "timeout" "headerTimeout" "chunkTimeout" ] (
@@ -83,6 +86,11 @@ let
               }
             ))
             // {
+              apiKey = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "OpenCode runtime secret reference, such as a file substitution.";
+              };
               baseURL = lib.mkOption {
                 type = lib.types.str;
                 description = "OpenAI-compatible base URL for this provider's server.";
@@ -99,7 +107,7 @@ let
     };
   };
 
-  # Drop attrset values assigned `null` (e.g. an unset `interleaved`) so they
+  # Drop attrset values assigned `null` (e.g. an unset timeout) so they
   # never render as a literal `"key": null` in opencode.json.
   stripNulls =
     value:
@@ -112,11 +120,11 @@ let
 
   opencodeConfig = stripNulls {
     "$schema" = "https://opencode.ai/config.json";
-    mcp = lib.mapAttrs (name: server: {
+    mcp.servers = lib.mapAttrs (name: server: {
       type = "remote";
       inherit (server) url;
     }) mcpServers;
-    provider = cfg.providers;
+    inherit (cfg) providers;
   };
 in
 {
@@ -137,6 +145,9 @@ in
     };
 
     # Deploy skills to ~/.config/opencode/skills/ (shared with Claude Code, Gemini CLI)
-    home.file = mkSkills { prefix = ".config/opencode"; };
+    home.file = mkSkills {
+      agent = "opencode";
+      prefix = ".config/opencode";
+    };
   };
 }

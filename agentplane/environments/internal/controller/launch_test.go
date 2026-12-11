@@ -1,18 +1,17 @@
 package sandboxcontroller
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, launch) {
 	t.Helper()
-	configMap := getOrNil[corev1.ConfigMap](t, c, client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)})
+	configMap := getOrNil[corev1.ConfigMap](t, c, launchKey)
 	if configMap == nil {
 		return nil, launch{}
 	}
@@ -23,25 +22,21 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, launch) {
 	return configMap, parsed
 }
 
-func setBootstrap(t *testing.T, c client.Client, bootstrap string) {
+func setBootstrap(t *testing.T, r *Reconciler, bootstrap string) {
 	t.Helper()
-	sandbox := getSandbox(t, c)
-	sandbox.Spec.Bootstrap = bootstrap
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Bootstrap = bootstrap })
 }
 
 func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	setBootstrap(t, c, "echo test-bootstrap")
+	setBootstrap(t, r, "echo test-bootstrap")
 	reconcileOnce(t, r)
 
 	configMap, parsed := getLaunch(t, c)
-	if configMap == nil || !metav1.IsControlledBy(configMap, getSandbox(t, c)) {
+	if configMap == nil || !ownedBy(configMap, getSandbox(t, r)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
-	want := launch{Sandbox: launchSandbox{Namespace: namespace, Name: sandboxName, UID: "uid-sandbox"}, Bootstrap: "echo test-bootstrap"}
+	want := launch{Sandbox: launchSandbox{Namespace: namespace, Name: sandboxName, UID: sandboxUID}, Bootstrap: "echo test-bootstrap"}
 	if parsed != want {
 		t.Errorf("launch = %+v, want %+v", parsed, want)
 	}
@@ -76,11 +71,11 @@ func TestSandboxWithoutBootstrapLaunchesWithoutOne(t *testing.T) {
 
 func TestChangedBootstrapReachesTheLaunchFileAndKeepsTheRunningPod(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	setBootstrap(t, c, "echo first")
+	setBootstrap(t, r, "echo first")
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
 
-	setBootstrap(t, c, "echo second")
+	setBootstrap(t, r, "echo second")
 	reconcileOnce(t, r)
 
 	if _, parsed := getLaunch(t, c); parsed.Bootstrap != "echo second" {

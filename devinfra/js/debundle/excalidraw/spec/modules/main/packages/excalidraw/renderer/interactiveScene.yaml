@@ -1,15 +1,6 @@
 # Original home: packages/excalidraw/renderer/interactiveScene.ts
 source_matches:
   - match: |
-      var selected = ({ canvas, elementsMap, visibleElements, selectedElements, allElementsMap, scale, appState, renderConfig, device }) => {
-        if (canvas === null) return { atLeastOneVisibleElement: !1, elementsMap };
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: _renderInteractiveScene
-
-  - match: |
       var selected = (context, appState) => {
         ANYTHING(appState.selectedLinearElement, "selectedLinearElement is null");
         let { segmentMidPointHoveredCoords } = appState.selectedLinearElement;
@@ -51,12 +42,106 @@ source_matches:
     bindings:
       - local: selected
         name: renderSingleLinearPoint
+  - match: |
+      var strokeRectWithRotation = (context, x, y, width, height, cx, cy, angle, fill=!1, radius=0) => { STMT_LIST; };
+    bindings:
+      - local: strokeRectWithRotation
+        name: strokeRectWithRotation
 
   - match: |
-      var selected = (context, appState, element, elementsMap) => {
-        let [x1, y1, x2, y2] = EXPR, width = x2 - x1, height = y2 - y1;
-        context.strokeStyle = "rgb(0,118,255)", SEQ_EXPRS;
-      };
+      var DECLARATORS_BEFORE = null,
+        strokeDiamondWithRotation = EXPR,
+        renderSingleLinearPoint = AST_CONTAINS_STRING("#5e5ad8"),
+        DECLARATORS_AFTER = null;
     bindings:
-      - local: selected
+      - local: strokeDiamondWithRotation
+        name: strokeDiamondWithRotation
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderBindingHighlightForBindableElement = EXPR,
+        renderBindingHighlightForSuggestedPointBinding = AST_CONTAINS_STRING("both"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderBindingHighlightForBindableElement
+        name: renderBindingHighlightForBindableElement
+
+  - match: |
+      var renderBindingHighlightForSuggestedPointBinding = AST_CONTAINS_STRING("both");
+    bindings:
+      - local: renderBindingHighlightForSuggestedPointBinding
+        name: renderBindingHighlightForSuggestedPointBinding
+
+  - match: |
+      var renderSelectionBorder = (context, appState, elementProperties) => { STMT_LIST; context.restore(); };
+    bindings:
+      - local: renderSelectionBorder
+        name: renderSelectionBorder
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderBindingHighlightForSuggestedPointBinding = AST_CONTAINS_STRING("both"),
+        renderSelectionBorder = EXPR,
+        renderBindingHighlight = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderBindingHighlight
+        name: renderBindingHighlight
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderFrameHighlight = AST_CONTAINS_STRING("rgb(0,118,255)"),
+        renderElementsBoxHighlight = AST_CONTAINS_STRING("rgb(0,118,255)"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderFrameHighlight
         name: renderFrameHighlight
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderFrameHighlight = AST_CONTAINS_STRING("rgb(0,118,255)"),
+        renderElementsBoxHighlight = AST_CONTAINS_STRING("rgb(0,118,255)"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderElementsBoxHighlight
+        name: renderElementsBoxHighlight
+
+  - match: |
+      var renderLinearPointHandles = (context, appState, element, elementsMap) => { STMT_LIST; context.restore(); };
+    bindings:
+      - local: renderLinearPointHandles
+        name: renderLinearPointHandles
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderLinearPointHandles = (context, appState, element, elementsMap) => { STMT_LIST; context.restore(); },
+        renderTransformHandles = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderTransformHandles
+        name: renderTransformHandles
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        renderCropHandles = EXPR,
+        renderTextBox = (text, context, appState, selectionColor) => { context.save(); STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: renderCropHandles
+        name: renderCropHandles
+
+  - match: |
+      var renderTextBox = (text, context, appState, selectionColor) => { context.save(); STMT_LIST; };
+    bindings:
+      - local: renderTextBox
+        name: renderTextBox
+
+  - match: |
+      var _renderInteractiveScene = ({
+        canvas, elementsMap, visibleElements, selectedElements, allElementsMap,
+        scale, appState, renderConfig, device
+      }) => {
+        if (canvas === null) return {atLeastOneVisibleElement: !1, elementsMap};
+        STMT_LIST;
+      };
+    bindings: [_renderInteractiveScene]

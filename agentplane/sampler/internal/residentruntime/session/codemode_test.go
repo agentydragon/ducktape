@@ -115,6 +115,93 @@ func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
 	}
 }
 
+func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
+	for _, payload := range []string{`{"text":"a\u0000b"}`, `{"text":"a\ud800b"}`} {
+		t.Run(payload, func(t *testing.T) {
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(await tools.exec_command({cmd:'fixture'}))"}`}
+			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			session, err := store.GetSessionForConversation(t.Context(), owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startTurnForStore(t, store, session, owner, "turn-1")
+			invocations := make(chan string, 2)
+			code.invokeTool = func(_ context.Context, name string, input json.RawMessage) (any, error) {
+				invocations <- name + ":" + string(input)
+				return json.RawMessage(payload), nil
+			}
+			turnResult, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
+				started := json.RawMessage(`{"type":"execution/started","cellId":"cell"}`)
+				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+					t.Fatal(err)
+				}
+				request := actionDelegateFrameWithInput(42, code.ID(), json.RawMessage(payload))
+				request.Request.Invocation.ToolName = codemode.ToolName{Name: "exec_command"}
+				request.Request.Invocation.CellID = "cell"
+				if err := peer.Send(request); err != nil {
+					t.Fatal(err)
+				}
+				var response codemode.DelegateResult
+				if err := json.Unmarshal(receivePeerFrame(t, peer)["result"], &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.Value == nil || response.Status != "ok" || string(response.Value.Result) != payload {
+					t.Fatalf("delegate result = %+v, want %s", response, payload)
+				}
+				// Echo as a JSON string, as text() does for a tool object.
+				output := wiretest.MustMarshalJSON(t, map[string]any{"Result": map[string]any{
+					"cell_id": "cell", "content_items": []map[string]string{{"type": "input_text", "text": payload}},
+				}})
+				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: output}}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err != nil || turnResult != "cell" {
+				t.Fatalf("advance = %q, %v", turnResult, err)
+			}
+			assertToolResultSucceeded(t, store, owner, call.CallID, true)
+
+			var id, request, result string
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT id, request_json::text, result_json::text
+				FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, owner.ConversationID).Scan(&id, &request, &result); err != nil {
+				t.Fatal(err)
+			}
+			var invocation codemode.ToolInvocation
+			if err := json.Unmarshal([]byte(request), &invocation); err != nil || string(invocation.Input) != payload || result != payload {
+				t.Fatalf("durable request = %s, result = %s, err = %v; want %s", request, result, err, payload)
+			}
+			events, err := store.Events(t.Context(), session.ID, 0, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matching := 0
+			for _, entry := range events {
+				record := entry.GetEvent().GetBoundaryRecord()
+				if record.GetCorrelationId() == id && record.GetDirection() == "result" {
+					matching++
+					if string(record.GetPayload()) != payload {
+						t.Fatalf("boundary payload = %s, want %s", record.GetPayload(), payload)
+					}
+				}
+			}
+			if matching != 1 {
+				t.Fatalf("result boundary records = %d, want one", matching)
+			}
+			runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+			if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
+				t.Fatal(err)
+			}
+			startTurnForStore(t, store, session, owner, "turn-2")
+			if got := len(invocations); got != 1 {
+				t.Fatalf("nested tool was invoked %d times, want one", got)
+			}
+			if got := <-invocations; got != "exec_command:"+payload {
+				t.Fatalf("dispatched %s, want exact input %s", got, payload)
+			}
+		})
+	}
+}
+
 func TestCodeModeStoreFailureIsNotModelInputError(t *testing.T) {
 	store, owner := claimedExecutorStore(t)
 	if err := store.DB().Close(); err != nil {
@@ -515,8 +602,8 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	}
 	assertToolResultSucceeded(t, store, owner, call.CallID, false)
 	var rejectedResultRaw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-		WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+		WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
 		t.Fatal(err)
 	}
 	var rejectedResult map[string]any
@@ -609,8 +696,8 @@ func TestHostWaitAndTerminateErrorsAreToolOutputsWithoutLifecycleClaims(t *testi
 				t.Fatalf("%s error failed its JavaScript binding: %v", test.name, code.Err())
 			}
 			var resultRaw []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-				WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+				WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
 				t.Fatal(err)
 			}
 			var intentResult map[string]any

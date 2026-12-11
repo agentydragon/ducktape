@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const entry = `
+  const marker = [1];
+  if (!self || !window || self !== window || window !== globalThis) throw 10;
+  if (navigator.userAgent === "Agent A") {
+    if (navigator.platform !== "Platform A") throw 1;
+    if (location.origin !== "https://a.example") throw 2;
+    if (typeof Worker !== "undefined") throw 3;
+    if ("clipboard" in navigator) throw 4;
+    if (devicePixelRatio !== 1.25 || window.devicePixelRatio !== devicePixelRatio) throw 11;
+  } else {
+    if (navigator.userAgent !== "Agent B") throw 5;
+    if (navigator.platform !== "Platform B") throw 6;
+    if (location.origin !== "https://b.example") throw 7;
+    if (typeof Worker !== "function") throw 8;
+    if (!("clipboard" in navigator)) throw 9;
+    if (devicePixelRatio !== 2 || window.devicePixelRatio !== devicePixelRatio) throw 12;
+  }
+  if (!("top" in self) || top !== window.top) throw 11;
+  if ((self === top) !== (navigator.userAgent === "Agent A")) throw 12;
+  if (("showOpenFilePicker" in self) !== (navigator.userAgent === "Agent B")) throw 13;
+  export { marker };
+`;
+
+const first = {
+  version: 1,
+  profile: "window",
+  origin: "https://a.example",
+  devicePixelRatio: 1.25,
+  navigator: { userAgent: "Agent A", platform: "Platform A" },
+  features: { workerType: "undefined", clipboard: false, topLevel: true, openFilePicker: false },
+};
+const second = {
+  version: 1,
+  profile: "window",
+  origin: "https://b.example",
+  devicePixelRatio: 2,
+  navigator: { userAgent: "Agent B", platform: "Platform B" },
+  features: { workerType: "function", clipboard: true, topLevel: false, openFilePicker: true },
+};
+
+function split(deployment, flags = [], sourceText = entry) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "window-deployment-"));
+  const source = path.join(root, "entry.mjs");
+  const ops = path.join(root, "operations.json");
+  const config = path.join(root, "deployment.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, sourceText);
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
+  writeFileSync(config, JSON.stringify(deployment));
+  const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  return { status: run.status, verdict: JSON.parse(run.stdout), out };
+}
+
+test("the same bundle completes in two configured Windows", () => {
+  for (const deployment of [first, second]) {
+    const { status, verdict, out } = split(deployment);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.world, "deployment");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.world, "deployment");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(verdict.deployment, deployment);
+    assert.equal(verdict.hostPromises, undefined);
+    assert.ok(existsSync(path.join(out, "marker.mjs")));
+  }
+});
+
+test("the Window document is truthy through the global object", () => {
+  const source = `
+    const marker = 1;
+    const present = globalThis?.document ? true : false;
+    if (!present) throw 1;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window startup reads listener options and propagates getter exceptions", () => {
+  const source = `
+    const marker = 1;
+    let seen = "";
+    const listener = { handleEvent() { throw 1; } };
+    const options = {
+      get capture() { seen += "c"; return false; },
+      get passive() {
+        seen += "p";
+        document.addEventListener("nested", listener);
+        return true;
+      },
+    };
+    window.addEventListener("test", listener, options);
+    window.removeEventListener("test", listener, options);
+    if (seen !== "cpc") throw 2;
+    let caught = false;
+    try {
+      window.addEventListener("test", listener, { get once() { throw 3; } });
+    } catch (error) {
+      caught = error === 3;
+    }
+    if (!caught) throw 4;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window startup queues microtasks without running their callbacks", () => {
+  const source = `
+    const marker = 1;
+    const callback = () => { throw 1; };
+    if (queueMicrotask(callback) !== undefined) throw 2;
+    if (window.queueMicrotask(callback, "ignored") !== undefined) throw 3;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window queueMicrotask throws synchronously for missing and noncallable callbacks", () => {
+  const source = `
+    const marker = 1;
+    let rejected = 0;
+    try { queueMicrotask(); } catch { rejected += 1; }
+    try { window.queueMicrotask({}); } catch { rejected += 1; }
+    if (rejected !== 2) throw 1;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window queueMicrotask stops when callback callability is unmodeled", () => {
+  const source = `
+    const marker = 1;
+    queueMicrotask(top);
+    export { marker };
+  `;
+  const { status, verdict, out } = split({ version: 1, profile: "window", features: { topLevel: false } }, [], source);
+  assert.equal(status, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /top window/);
+  assert.equal(existsSync(out), false);
+});
+
+test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
+  const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
+  assert.equal(status, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /clipboard/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("an omitted file picker feature leaves the presence query unanswered", () => {
+  const features = { ...first.features };
+  delete features.openFilePicker;
+  const { status, verdict } = split({ ...first, features });
+  assert.equal(status, 1);
+  assert.match(verdict.reference.reason, /showOpenFilePicker/);
+});
+
+test("an omitted navigator string leaves only that read unanswered", () => {
+  const { status, verdict } = split({ ...first, navigator: { userAgent: "Agent A" } });
+  assert.equal(status, 1);
+  assert.match(verdict.reference.reason, /navigator.*platform/);
+});
+
+test("startup data and equivalence assumptions have distinct verdict fields", () => {
+  const { status, verdict } = split(first, ["--host-promise", "window-startup"]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(verdict.deployment, first);
+  assert.ok(verdict.hostPromises.some(({ id }) => id === "window-startup"));
+  assert.ok(verdict.hostPromises.every(({ text }) => !text.includes("Agent A")));
+});
+
+test("invalid and unknown deployment fields are refused before publication", () => {
+  for (const [deployment, field] of [
+    [{ ...first, version: 2 }, /deployment\.version/],
+    [{ ...first, profile: "node" }, /deployment\.profile/],
+    [{ ...first, devicePixelRatio: 0 }, /deployment\.devicePixelRatio/],
+    [{ ...first, devicePixelRatio: "2" }, /deployment\.devicePixelRatio/],
+    [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
+    [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
+    [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
+    [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
+    [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
+    [{ ...first, features: { openFilePicker: "true" } }, /features\.openFilePicker/],
+    [
+      { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
+      /features\.windowPresence\.showOpenFilePicker/,
+    ],
+    [{ ...first, now: [123] }, /deployment\.now/],
+  ]) {
+    const { status, verdict, out } = split(deployment);
+    assert.equal(status, 1);
+    assert.match(verdict.reason, field);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test("Window presence observations distinguish absent, present and omitted properties", () => {
+  const input = `
+    const marker = 1;
+    if ("netscape" in window || !("ResizeObserver" in self)) throw 1;
+    export { marker };
+  `;
+  const features = { windowPresence: { netscape: false, ResizeObserver: true } };
+  const configured = split({ version: 1, profile: "window", features }, [], input);
+  assert.equal(configured.status, 0, JSON.stringify(configured.verdict));
+  assert.equal(configured.verdict.certificateStartup.candidateCertifiedNormal, true);
+  const omitted = split({ version: 1, profile: "window", features: {} }, [], input);
+  assert.equal(omitted.status, 1);
+  assert.match(omitted.verdict.reference.reason, /netscape/);
+});
+
+test("invalid Window presence and contradictions with the profile are refused", () => {
+  for (const [windowPresence, reason] of [
+    [{ ResizeObserver: "true" }, /features\.windowPresence: ResizeObserver/],
+    [{ navigator: false }, /navigator: present in the Window profile/],
+  ]) {
+    const result = split({ version: 1, profile: "window", features: { windowPresence } });
+    assert.equal(result.status, 1);
+    assert.match(result.verdict.reason, reason);
+  }
+});
+
+test("a stock Window allocates detached images and accepts SVG sources", () => {
+  const input = `const marker = 1;
+    const image = document.createElement("img");
+    const other = document.createElement("img");
+    if (image === other) throw 1;
+    image.src = "data:image/svg+xml,%3Csvg%3E";
+    export { marker };`;
+  const deployment = { version: 1, profile: "window" };
+  const { status, verdict } = split(deployment, [], input);
+  assert.equal(status, 0, JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const rejected = split(deployment, [], input.replace('"img"', '"video"'));
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.verdict.reference.reason, /createElement requests another tag/);
+});

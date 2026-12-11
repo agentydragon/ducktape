@@ -1,7 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.OpaqueCaller
+import CoreJSResearch.OpaqueCaller
 
 open CoreJS CoreJS.LinkedBehavior
 open Lean (Json toJson)
@@ -76,13 +76,13 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
   unless (OpaqueCaller.checkPublic entry beforeLink.linked wrongPublic).isOk == false do
     throw "accepted wrong public cells"
   let setup (program : Program) : Except String ((Addr × Val) × Turn w) := do
-    let .ok () ready := runProgram w 128 program | throw "projection prefix did not complete"
+    let .ok () ready := runProgram w [] 128 program | throw "projection prefix did not complete"
     let load : M w (Addr × Val) := do
       let factory ← readCell originalCell
       let loader ← callFn 64 factory .undef [.undef, .undef]
       let cell ← newCell ⟨some loader, false⟩
       let callback ←
-        makeFunc ⟨[], .undef, none⟩ (.mk "callback" .normal false ["input"]
+        makeFunc ⟨[], .undef, none⟩ (.mk (.fixed "callback") .normal false ["input"]
         [.expr (.prim .log [.this]), .ret (.var "input")])
       return (cell, callback)
     let .ok (cell, callback) incoming := load ready | throw "could not reach returned closure and reentry callback"
@@ -129,7 +129,7 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
   match ending, run 128 with
   | .returns, .ok (.str "result") final => checkEffects final; pure "normal"
   | .throws, .throw (.str "result") final => checkEffects final; pure "throw"
-  | .refuses, .unknown "world refused after effects" final => checkEffects final; pure "unknown-after-effects"
+  | .refuses, .unknown (.world "world refused after effects") final => checkEffects final; pure "unknown-after-effects"
   | _, _ => throw "expected the scripted outcome after reaching World.talk"
 
 private def test (input : Json) : Except String Json := do

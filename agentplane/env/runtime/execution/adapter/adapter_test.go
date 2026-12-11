@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,13 +15,12 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/coder/websocket"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -160,15 +158,10 @@ func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener := bufconn.Listen(4 << 20)
+	t.Cleanup(func() { _ = adapter.Close() })
 	grpcServer := grpc.NewServer()
 	executorpb.RegisterExecutorServer(grpcServer, adapter)
-	go func() { _ = grpcServer.Serve(listener) }()
-	conn, err := grpc.NewClient("passthrough:///adapter", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }), grpc.WithDisableRetry())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(); grpcServer.Stop(); _ = adapter.Close() })
+	conn := grpcserver.ConnectInMemory(t, grpcServer, grpc.WithDisableRetry())
 	return adapter, executorpb.NewExecutorClient(conn)
 }
 

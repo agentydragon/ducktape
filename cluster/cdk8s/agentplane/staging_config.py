@@ -16,7 +16,7 @@ from agentplane.app.settings import FrontendConfig, LangfuseSearchSettings, Sett
 from agentplane.env.runtime.harness import Harness
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s import agent_access_profiles
-from cluster.cdk8s.agentplane import kubernetes_account_ref
+from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
     COMMON_GITHUB_READ_SET,
@@ -39,7 +39,11 @@ from cluster.cdk8s.agentplane.egress import (
     GITHUB_CLONE_POLICY,
     PACKAGES_POLICY,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import AIQUOTA_READ_POLICY, FORGEJO_FINANCE_AGENT_POLICY
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    AIQUOTA_READ_POLICY,
+    FORGEJO_FINANCE_AGENT_POLICY,
+    GAFFER_CONTRIBUTE_POLICY,
+)
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
 from util.urls import HttpEndpointUrl
@@ -112,9 +116,11 @@ def config(
         oidc_issuer=oidc_issuer,
         electric_url=electric_url,
         public_coder_policy_sets=[
+            GAFFER_CONTRIBUTE_POLICY,
             COMMON_GITHUB_READ_SET,
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
+            gaffer_archive.NAME,
             # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,

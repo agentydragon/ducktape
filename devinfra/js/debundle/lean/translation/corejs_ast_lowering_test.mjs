@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn, dump as dumpSource, eslintScope } from "./parser.mjs";
-import { dumpParsed } from "./annotated_estree.mjs";
+import { acorn, dump as dumpSource, eslintScope } from "../frontend/parser.mjs";
+import { dumpParsed } from "../frontend/annotated_estree.mjs";
 import { coreFromParsed } from "../model/to_core.mjs";
 import { bundleFromParsed } from "./frontend.mjs";
-import { parseModule } from "./scope_metadata.mjs";
-import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
+import { parseModule } from "../frontend/scope_metadata.mjs";
 import { coreOf } from "./split_dump.mjs";
 
 const dir = process.env.TEST_TMPDIR;
@@ -55,6 +54,23 @@ assert.deepEqual(
   Array.from({ length: 25 }, (_, i) => i + 3)
 );
 
+// Preserve the actual first failure's typed cause when a later unsupported
+// construct appears in the same statement.
+const firstCausePath = file(
+  "first-cause.json",
+  JSON.stringify(dumpSource('Object.f(import("later"));', { includeOpaqueCaptures: true }))
+);
+const firstCause = JSON.parse(
+  execFileSync(process.env.COREJS, ["--lowering-census", firstCausePath], { encoding: "utf8" })
+);
+assert.deepEqual(firstCause.lowering_refusals, [
+  {
+    unit: 0,
+    reason: "unsupported global Object",
+    cause: { kind: "unsupported_global", name: "Object" },
+  },
+]);
+
 async function nodeOutcome(url) {
   try {
     await import(url);
@@ -64,112 +80,62 @@ async function nodeOutcome(url) {
   }
 }
 
-// The move census lowers the annotated source units through the linked rules.
-// The static field is allocation-only; the call is not. The exponentiation
-// initializer falls back to opaque, while top-level await is refused even as opaque.
-const censusSource = `
-  import { value } from "external-package";
-  function f() {}
-  function deferred() { return 2 ** 3; }
-  const a = 1, b = class { field = value; static field = 1; },
-    c = class { static field = console.log("effect"); };
-  const { x } = value;
-  const unmodeled = 2 ** 3;
-  await 1;
-  export { a };
-`;
+// Verify both forms of the annotated ESTree dump used by the lowering census.
+const censusSource = 'import { value } from "external-package"; export const read = () => value;';
 const censusJs = file("census.mjs", censusSource);
-const censusAst = JSON.parse(execFileSync(process.env.DUMP_AST, [censusJs, "--opaque-captures"], { encoding: "utf8" }));
-assert.deepEqual(censusAst, dumpSource(censusSource, { includeOpaqueCaptures: true }));
+assert.deepEqual(
+  JSON.parse(execFileSync(process.env.DUMP_AST, [censusJs, "--opaque-captures"], { encoding: "utf8" })),
+  dumpSource(censusSource, { includeOpaqueCaptures: true })
+);
 assert.deepEqual(
   JSON.parse(execFileSync(process.env.DUMP_AST, [censusJs], { encoding: "utf8" })),
   dumpSource(censusSource)
 );
-const censusFile = file("census.json", JSON.stringify(censusAst));
-const census = JSON.parse(
-  execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", censusFile, "--node-recording"], { encoding: "utf8" })
-);
-assert.equal(census.hostProfile, "node-recording");
-assert.deepEqual(
-  [census.units, census.inert, census.allocate, census.opaque, census.other, census.refused],
-  [8, 2, 2, 1, 3, 1]
-);
-assert.deepEqual([census.may_move, census.may_move_denominator], [4, 8]);
-assert.match(census.problems[0], /await/i);
-const censusConcrete = JSON.parse(
-  execFileSync(process.env.COREJS, ["--lowering-census", censusFile], { encoding: "utf8" })
-);
-const emptyMoves = JSON.parse(execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", censusFile], { encoding: "utf8" }));
-assert.deepEqual(emptyMoves.lowering_refusals, censusConcrete.lowering_refusals);
-assert.equal(emptyMoves.unit_details.length, censusConcrete.units);
 
-// An ambient host read must not become allocation-only under production
-// profiles merely because recorded Node replay treats it as a host value.
 const globalsFile = file("census-globals.json", JSON.stringify(dumpSource("const a = Object, b = Math;")));
 function censusFor(args = []) {
-  return JSON.parse(execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, ...args], { encoding: "utf8" }));
+  return JSON.parse(
+    execFileSync(process.env.COREJS, ["--lowering-census", globalsFile, ...args], { encoding: "utf8" })
+  );
 }
 function contract(name, value) {
   return file(`${name}.json`, JSON.stringify(value));
 }
 const emptyCensus = censusFor();
-assert.deepEqual([emptyCensus.hostProfile, emptyCensus.allocate, emptyCensus.opaque], ["empty", 0, 2]);
+assert.equal(emptyCensus.hostProfile, "empty");
+assert.deepEqual(
+  emptyCensus.lowering_refusals.map(({ cause }) => cause.name),
+  ["Object", "Math"]
+);
 const emptyPath = contract("empty", { profile: "empty" });
 assert.deepEqual(censusFor(["--host-contract", emptyPath]), emptyCensus);
 const ecmaPath = contract("ecma", { profile: "ecmascript" });
 const ecmaCensus = censusFor(["--host-contract", ecmaPath]);
-assert.deepEqual([ecmaCensus.hostProfile, ecmaCensus.allocate, ecmaCensus.opaque], ["ecmascript", 0, 1]);
+assert.equal(ecmaCensus.hostProfile, "ecmascript");
+assert.deepEqual(
+  ecmaCensus.lowering_refusals.map(({ cause }) => cause.name),
+  ["Math"]
+);
 const browserPath = contract("browser", { profile: "browser-page" });
 const browserCensus = censusFor(["--host-contract", browserPath]);
-assert.deepEqual([browserCensus.hostProfile, browserCensus.allocate, browserCensus.opaque], ["browser-page", 0, 0]);
-const nodeCensus = censusFor(["--node-recording"]);
-assert.deepEqual([nodeCensus.hostProfile, nodeCensus.allocate, nodeCensus.opaque], ["node-recording", 2, 0]);
+assert.equal(browserCensus.hostProfile, "browser-page");
+assert.deepEqual(browserCensus.lowering_refusals, []);
 const ecmaStable = contract("ecma-stable", {
   profile: "ecmascript",
-  stableIntrinsicValues: ["Object.defineProperty@1"],
+  stableIntrinsicValues: ["Object.defineProperty"],
 });
 assert.deepEqual(censusFor(["--host-contract", ecmaStable]), ecmaCensus);
-const browserStable = contract("browser-stable", { profile: "browser-page", stableIntrinsicValues: ["Math.PI@1"] });
-assert.deepEqual(censusFor(["--host-contract", browserStable]), browserCensus);
-// Both reports use the certified contract reader and preserve the same
-// first refusals, including for supported stable-intrinsic contracts.
-for (const [contractPath, expected] of [
-  [ecmaStable, ecmaCensus],
-  [browserStable, browserCensus],
-]) {
-  const concrete = JSON.parse(
-    execFileSync(process.env.COREJS, ["--lowering-census", globalsFile, "--host-contract", contractPath], {
-      encoding: "utf8",
-    })
-  );
-  assert.equal(concrete.hostProfile, expected.hostProfile);
-  assert.deepEqual(concrete.lowering_refusals, expected.lowering_refusals);
-}
 const invalidContract = contract("invalid-stable", {
   profile: "browser-page",
-  stableIntrinsicValues: ["Object.defineProperty@1"],
+  stableIntrinsicValues: ["Object.defineProperty"],
 });
 const malformedContract = file("malformed-contract.json", "{");
-for (const [binary, mode] of [
-  [process.env.MOVE_CENSUS, "--moves-ast"],
-  [process.env.COREJS, "--lowering-census"],
-]) {
-  for (const invalidContractPath of [invalidContract, malformedContract]) {
-    const invalid = spawnSync(binary, [mode, globalsFile, "--host-contract", invalidContractPath]);
-    assert.notEqual(invalid.status, 0, `${mode} must reject malformed or mismatched contracts`);
-  }
-}
-
 const forbidden = contract("bad-profile", { profile: "node-recording" });
-assert.notEqual(
-  spawnSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, "--host-contract", forbidden]).status,
-  0
-);
-assert.notEqual(
-  spawnSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, "--node-recording", "--host-contract", browserPath])
-    .status,
-  0
-);
+for (const invalidPath of [invalidContract, malformedContract, forbidden]) {
+  const result = spawnSync(process.env.COREJS, ["--lowering-census", globalsFile, "--host-contract", invalidPath]);
+  assert.equal(result.status, 1, `census must reject ${invalidPath}`);
+}
+assert.equal(spawnSync(process.env.COREJS, ["--lowering-census", globalsFile, "--node-recording"]).status, 1);
 
 // Each seed builds a fresh module and binding chain. Throwing the last value
 // makes precision, shadowing and initialization observable in Node and CoreJS.
@@ -195,6 +161,7 @@ const sources = [
   "const negative = -2.5; throw negative;",
   "const negativeZero = -0; throw negativeZero;",
   "export const early = !late, late = -2;",
+  '/*😀*/ export var a = "🌱", b = a; throw b;',
 ];
 
 for (let seed = 0; seed < 48; seed++) {
@@ -310,6 +277,30 @@ assert.deepEqual(
 const hostSources = [
   'console.log("a", 1 + 2, true);',
   "const proto = { x: 1 }; const made = Object.create(proto); console.log(made.x, Object.getPrototypeOf(made) === proto);",
+  `const key = Symbol("key"), value = {}, proto = { inherited: 1 };
+   const obj = Object.create(proto);
+   Object.defineProperty(obj, key, { value, configurable: true });
+   const data = Object.getOwnPropertyDescriptor(obj, key);
+   const field = Object.getOwnPropertyDescriptor(data, "value");
+   console.log(data.value === value, data.writable, data.enumerable, data.configurable,
+     field.writable, field.enumerable, field.configurable);
+   console.log(Object.getOwnPropertyDescriptor(obj, "inherited") === undefined,
+     Object.getOwnPropertyDescriptor(obj, "absent") === undefined,
+     Object.getOwnPropertyDescriptor(obj, key) !== data);
+   let calls = 0;
+   const getter = () => ++calls;
+   Object.defineProperty(obj, "accessor", { get: getter, enumerable: true });
+   const accessor = Object.getOwnPropertyDescriptor(obj, "accessor");
+   console.log(accessor.get === getter, accessor.set, accessor.enumerable, accessor.configurable,
+     Object.getOwnPropertyDescriptor(accessor, "value") === undefined, calls);
+   const name = Object.getOwnPropertyDescriptor(getter, "name");
+   console.log(name.value, name.writable, name.enumerable, name.configurable);
+   const index = Object.getOwnPropertyDescriptor("abc", 1);
+   const length = Object.getOwnPropertyDescriptor("abc", "length");
+   console.log(index.value, index.writable, index.enumerable, index.configurable,
+     length.value, length.writable, length.enumerable, length.configurable);
+   console.log(Object.getOwnPropertyDescriptor(true, "valueOf") === undefined);
+   Object.getOwnPropertyDescriptor(null, "key");`,
   'const tag = Symbol("tag"); console.log(typeof tag, tag === Symbol("tag")); missing;',
   'try { missing = 1; } catch (e) { console.log("assignment"); } missing;',
 ];
@@ -414,6 +405,30 @@ for (const [i, source] of continuationSources.entries()) {
 }
 
 const optionalTailSources = [
+  `let trace = "";
+   function mark(x) { trace += x; return x; }
+   const obj = { get m() { mark("g"); return function (x) {
+     mark(this === obj ? "m" : "x"); return { next() { return this.result; }, result: x }; }; } };
+   console.log(obj?.[mark("m")]?.(mark("a")).next().length, trace);
+   console.log((obj?.m)(mark("b")).result, trace);
+   console.log((obj?.m)?.(mark("c")).result, trace);
+   console.log((0, obj?.m)?.(mark("d")).result, trace);`,
+  `let trace = "";
+   function mark(x) { trace += x; return x; }
+   const root = null;
+   console.log(root?.[mark("k")]?.(mark("a")).x.y, trace);
+   try { (root?.[mark("k")])(mark("b")); } catch { trace += "t"; }
+   console.log((root?.m)?.(mark("c")).x, trace);
+   try { (root?.m)[mark("d")]; } catch { trace += "t"; }
+   console.log(trace);`,
+  `let trace = "";
+   const root = { get m() { trace += "g"; return null; } };
+   function key() { trace += "k"; return "x"; }
+   console.log(root?.m?.(key())[key()], trace);
+   try { root?.m(key())[key()]; } catch { trace += "t"; }
+   console.log(trace);`,
+  `const f = null;
+   console.log((() => 1)?.(), f?.().x, null?.x.y.z);`,
   `function debug(root) { return root?.process?.env.DEBUG; }
    console.log(debug(null), debug({ process: null }), debug({ process: { env: { DEBUG: 7 } } }));
    try { debug({ process: {} }); } catch { console.log("missing env throws"); }`,
@@ -478,15 +493,13 @@ const ambientTailPath = file(
 const ambientTail = JSON.parse(
   execFileSync(process.env.COREJS, ["--lowering-census", ambientTailPath], { encoding: "utf8" })
 );
-assert.equal(ambientTail.lowering_refusals.length, 1);
-assert.match(JSON.stringify(ambientTail.lowering_refusals[0]), /unsupported global globalThis/);
-
-// The rule does not lower longer ordinary tails or a call whose target is a chain.
-for (const unsupported of ["null?.x.y.z;", "(null?.x.y)();"]) {
-  const [result] = run([dumpSource(unsupported)], true);
-  assert.equal(result.end, "malformed", unsupported);
-  assert.match(result.detail, /unsupported optional chain/, unsupported);
-}
+assert.deepEqual(ambientTail.lowering_refusals, [
+  {
+    unit: 0,
+    reason: "unsupported global globalThis",
+    cause: { kind: "unsupported_global", name: "globalThis" },
+  },
+]);
 
 const optionalCallback = `
   let trace = "";
@@ -516,13 +529,6 @@ for (const [source, error, out] of [
   assert.match(node.stderr, new RegExp(error + ":"));
   assert.deepEqual(node.stdout.split("\n").slice(0, -1), out);
   assert.deepEqual([result.end, result.detail, result.out], ["throw", error, out]);
-}
-
-// Arbitrary callee expressions, ambient bindings and tails still refuse.
-for (const source of ["(() => 1)?.();", "console?.();", "const f = null; f?.().x;"]) {
-  const [refused] = run([dumpSource(source)], true);
-  assert.equal(refused.end, "malformed", source);
-  assert.match(refused.detail, /unsupported optional call/, source);
 }
 
 // Object rest excludes selected string keys and copies only enumerable own
@@ -561,6 +567,120 @@ assert.deepEqual(
   [objectRest.end, objectRest.detail, objectRest.out],
   ["normal", "", objectRestNode.stdout.trimEnd().split("\n")]
 );
+
+// A declaration keeps its original bindings in the enclosing scope. Named
+// getters and dependent defaults run before rest takes its own-key snapshot.
+const objectRestDeclarationSource = `
+  let trace = "";
+  let evaluations = 0;
+  const source = {
+    __proto__: { inherited: 8 },
+    get width() { trace += "w"; return undefined; },
+    get height() { trace += "h"; return undefined; },
+    get visible() { trace += "v"; delete source.removed; return 4; },
+    removed: 6,
+    [Symbol.iterator]: 7
+  };
+  Object.defineProperty(source, "hidden", { value: 5 });
+  function icon(input) {
+    let { width = (trace += "d", 512), height = width, ...remaining } = input(),
+      { width: outer = 10, ...other } = { text: "second declarator" };
+    const { ...third } = { text: "another statement" };
+    return [width, height, remaining, outer, other.text, third.text];
+  }
+  const out = icon(() => { evaluations++; return source; });
+  const rest = out[2];
+  console.log(trace, evaluations, out[0], out[1], out[3], out[4], out[5], rest.visible,
+    rest[Symbol.iterator], "width" in rest, "height" in rest, "removed" in rest,
+    "hidden" in rest, "inherited" in rest);
+  try { icon(() => null); } catch (err) { console.log("null source throws"); }
+`;
+const [objectRestDeclaration] = run(
+  [{ ...dumpSource(objectRestDeclarationSource), symbolConstructor: true, iteratorSymbol: true }],
+  true
+);
+const objectRestDeclarationNode = spawnSync(
+  process.execPath,
+  ["--input-type=module", "-e", objectRestDeclarationSource],
+  { encoding: "utf8" }
+);
+assert.equal(objectRestDeclarationNode.status, 0, objectRestDeclarationNode.stderr);
+assert.deepEqual(
+  [objectRestDeclaration.end, objectRestDeclaration.detail, objectRestDeclaration.out],
+  ["normal", "", objectRestDeclarationNode.stdout.trimEnd().split("\n")]
+);
+
+const computedRestSource = `
+  function unpack(key) {
+    const { [key]: selected, ...rest } = { selected: 1 };
+    return rest;
+  }
+  unpack("selected");
+`;
+const [computedRest] = run([dumpSource(computedRestSource, { includeOpaqueCaptures: true })], true);
+assert.equal(computedRest.end, "unknown");
+assert.match(computedRest.detail, /unsupported computed object rest exclusion/);
+
+// React's production createElement enumerates a predeclared key, calls a predicate,
+// and copies selected properties. Ordinary reads, writes and calls execute in order.
+const forInSources = [
+  `let trace = "";
+   const keep = { call(input, key) { trace += key; return input[key] !== 0; } };
+   function copy(input) {
+     let key, result = {};
+     if (input != null) for (key in (trace += "H", input))
+       keep.call(input, key) && key !== "skip" && (result[key] = input[key]);
+     return result;
+   }
+   const input = { __proto__: { inherited: 4 }, a: 2, get b() { trace += "G"; return 3; }, skip: 0 };
+   const result = copy(input);
+   console.log(trace, result.a, result.b, result.inherited, "skip" in result, "a" in copy(null));`,
+  `const source = { a: 1, b: 2 };
+   for (let key in source) {
+     if (key === "a") { source.b = 3; continue; }
+     console.log(key, source[key]);
+   }
+   function first() {
+     for (const key in source) { delete source.b; return key; }
+   }
+   console.log(first());`,
+];
+const forIn = run(
+  forInSources.map((source) => dumpSource(source, { includeOpaqueCaptures: true })),
+  true
+);
+for (const [i, source] of forInSources.entries()) {
+  const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
+  assert.equal(node.status, 0, node.stderr);
+  assert.deepEqual([forIn[i].end, forIn[i].detail, forIn[i].out], ["normal", "", node.stdout.trimEnd().split("\n")]);
+}
+
+// A deletion can change for-in behavior even when the body restores the same
+// keys. The checked model stops at the next key, after the body's own effects.
+const changedForInSources = [
+  "delete source.b; source.b = 2;",
+  'Object.defineProperty(source, "b", { enumerable: false });',
+  "Object.setPrototypeOf(source, { inherited: 3 });",
+].map(
+  (mutation) => `
+  const source = { a: 1, b: 2 };
+  function mutate() { ${mutation} }
+  for (const key in source) {
+    console.log("before", key);
+    mutate();
+    console.log("after", key);
+  }
+  console.log("after loop");
+`
+);
+for (const result of run(
+  changedForInSources.map((source) => dumpSource(source)),
+  true
+)) {
+  assert.equal(result.end, "unknown");
+  assert.match(result.detail, /for-in enumeration changed before the next key/);
+  assert.deepEqual(result.out, ["before a", "after a"]);
+}
 
 // A destructured rest parameter iterates the newly packed array. Elisions still
 // step the iterator, and an unfinished iterator is closed before the body.
@@ -853,14 +973,6 @@ const blocksNode = spawnSync(process.execPath, ["--input-type=module", "-e", blo
 assert.equal(blocksNode.status, 0, blocksNode.stderr);
 assert.deepEqual([blocks.end, blocks.detail, blocks.out], ["normal", "", blocksNode.stdout.split("\n").slice(0, -1)]);
 
-const spec = file("spec.json", JSON.stringify({ entry: "entry.mjs", modules: { "entry.mjs": ["a", "b"] } }));
-function split(source, args = []) {
-  const ast = file("bundle.json", JSON.stringify(dumpSource(source)));
-  return execFileSync(process.env.SPLIT_DIAGNOSTIC, [writeDeployment(ast, spec, dir), dir, ...args], {
-    encoding: "utf8",
-  });
-}
-
 const source = "var a = 1, b = a;";
 // The checker obtains identities from Program.body even when presented with a
 // conflicting legacy table. A table on its own cannot stand in for a module.
@@ -871,79 +983,6 @@ assert.equal(program.body[0].declarations.length, 2);
 const [fromBody, legacyOnly] = run([{ ...program, statements: [] }, { statements: [] }], true);
 assert.deepEqual(fromBody, run([reference(source)], false)[0]);
 assert.equal(legacyOnly.end, "malformed");
-
-// Acorn ranges count UTF-16 code units. Exercise both a supplementary
-// character before the declaration and one inside the first declarator.
-split('/*😀*/ export var a = "🌱", b = a;');
-const badRange = dumpSource("/*😀*/ var a = 1, b = a;");
-badRange.body[0].declarations[0].start = 3;
-const invalid = file("bad-range.json", JSON.stringify(badRange));
-assert.throws(
-  () => execFileSync(process.env.SPLIT_DIAGNOSTIC, [writeDeployment(invalid, spec, dir), dir], { stdio: "pipe" }),
-  /surrogate pair/
-);
-const moves = path.join(dir, "moves.json");
-assert.match(split(source, ["--move-report", moves]), /model diagnostic: order kept/);
-const nativeReport = JSON.parse(readFileSync(moves));
-assert.equal(nativeReport.footprintsOfSyntax, true);
-assert.equal("externallyLowered" in nativeReport, false);
-// A JSON CoreJS program is not an alternate source for a splitter verdict.
-const sidecar = file("other.json", JSON.stringify(reference("var a = 2, b = a;")));
-const sidecarOption = spawnSync(
-  process.env.SPLIT_DIAGNOSTIC,
-  [writeDeployment(file("bundle.json", JSON.stringify(dumpSource(source))), spec, dir), dir, "--corejs", sidecar],
-  { encoding: "utf8" }
-);
-assert.notEqual(sidecarOption.status, 0);
-assert.match(sidecarOption.stderr, /usage/);
-const unsupported = "var a = [], b = a;";
-assert.match(split(unsupported), /model diagnostic: none\..*statement 0: unsupported expression ArrayExpression/);
-
-// Use both forms of the Lean placement spec. For each generated declaration list,
-// keep source order in one plan and move its final independent binding in the other.
-for (let width = 2; width <= 4; width++) {
-  const names = Array.from({ length: width }, (_, i) => `d${i}`);
-  const declarations = names
-    .map((name, i) => {
-      const number = i === 0 ? "-0" : `-${width + i}.5`;
-      return `${name} = ${"!".repeat(i)}${number}`;
-    })
-    .join(", ");
-  const code = `${["let", "const", "var"][width - 2]} ${declarations}; export const result = ${names[0]};`;
-  for (const moved of [0, width - 1]) {
-    const side = `side-${width}-${moved}.mjs`;
-    const modules = {
-      [side]: [names[moved]],
-      "entry.mjs": [...names.filter((_, i) => i !== moved), `#${width}`],
-    };
-    file("spec.json", JSON.stringify({ entry: "entry.mjs", modules }));
-    const log = split(code);
-    assert.match(log, /Declaration extraction: unsplit declaration lists and the checked CoreJS plan agree/);
-    assert.match(log, moved === 0 ? /all modeled outcomes/ : /normally terminating executions/);
-    const original = await import(`data:text/javascript,${encodeURIComponent(code)}`);
-    assert.ok(Object.is(original.result, -0));
-  }
-}
-
-// This declaration-only AST is split without `--corejs`; the certificate also
-// covers a lexical read that throws in Node because the later declarator is in
-// its TDZ.
-file("spec.json", JSON.stringify({ entry: "entry.mjs", modules: { "entry.mjs": ["early", "late"] } }));
-const tdzDeclaration = "export const early = !late, late = -2;";
-const tdzLog = split(tdzDeclaration);
-assert.match(
-  tdzLog,
-  /Declaration extraction: unsplit declaration lists and the checked CoreJS plan agree on all modeled outcomes/
-);
-assert.match(tdzLog, /FootprintsOfSyntax: against Lean ESTree lowering/);
-assert.deepEqual(await nodeOutcome(`data:text/javascript,${encodeURIComponent(tdzDeclaration)}#tdz-declaration`), [
-  "throw",
-  "ReferenceError",
-]);
-file("spec.json", JSON.stringify({ entry: "entry.mjs", modules: { "entry.mjs": ["a", "b"] } }));
-assert.match(split("var a; let b;"), /Declaration extraction: .*all modeled outcomes/);
-assert.match(split("export let a = b, b = 1;"), /Declaration extraction: .*all modeled outcomes/);
-assert.doesNotMatch(split(unsupported), /Declaration extraction:/);
 
 // Gaps in executable bodies still have source ordinals. Vary the width of an
 // exported list before a destructuring and an opaque closure so their IDs move.

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ExactLiteralMove
+module
+
+public import EsmSplit.CoreJS.ExactLiteralMove
+
+@[expose] public section
 
 /-! Check a finite sequence of adjacent literal swaps against actual linked
 units. This is a schedule lemma; construction of a plan and its links is a
@@ -158,25 +162,27 @@ theorem refuses_throw :
     | .ok _ => False) := by
   cbv
 
-private def thrown {w : World} (result : Res w Unit) : Option Val :=
+def thrown {w : World} (result : Res w Unit) : Option Val :=
   match result with
   | .throw value _ => some value
   | _ => none
 
 /-- Reversing two throws changes the first observed abrupt outcome. -/
-theorem throw_order (w : World) :
+theorem throw_order (w : World) (display : Display) :
     thrown
           (runUnits 16
             [(0, .throw (.str "first"), (⟨[], .undef, none⟩ : Env)),
               (1, .throw (.str "second"), (⟨[], .undef, none⟩ : Env))]
-            (initialState w 2)) =
+            (initialState w 2 display)) =
         some (.str "first") ∧
       thrown
           (runUnits 16
             [(1, .throw (.str "second"), (⟨[], .undef, none⟩ : Env)),
               (0, .throw (.str "first"), (⟨[], .undef, none⟩ : Env))]
-            (initialState w 2)) =
+            (initialState w 2 display)) =
         some (.str "second") := by
   constructor <;> cbv
 
 end CoreJS.LiteralSwapCheck
+
+end

@@ -193,6 +193,7 @@ py_test(
     },
     deps = [
         ":config",
+        ":crossplane_keys",
         ":proxy",
         ":secrets",
         ":upstreams",
@@ -217,6 +218,23 @@ py_test(
         "//model_catalog:catalog",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_openai_responses",
+    size = "medium",
+    srcs = ["test_openai_responses.py"],
+    env = {"LITELLM_LOCAL_MODEL_COST_MAP": "True"},
+    deps = [
+        ":config",
+        "//:conftest",
+        "//testing:asgi",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi_tana_litellm_proxy//fastapi",
+        "@pypi_tana_litellm_proxy//httpx",
+        "@pypi_tana_litellm_proxy//litellm",
     ],
 )
 

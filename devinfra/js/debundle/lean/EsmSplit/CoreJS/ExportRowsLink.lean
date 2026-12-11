@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.ExportRows
-import EsmSplit.CoreJS.IndexedEntryLink
-import EsmSplit.CoreJS.OrderedRegion
-import EsmSplit.PlanGlue
+module
+
+public import EsmSplit.CoreJS.ExportRows
+public import EsmSplit.CoreJS.IndexedEntryLink
+public import EsmSplit.CoreJS.OrderedRegion
+public import EsmSplit.PlanGlue
+
+@[expose] public section
 
 /-! Link the actual indexed constructor's complete public surface from
 source-indexed local-export rows and the authored plan. -/
@@ -230,7 +234,7 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
     (targetTops : (splitProgramIndexed body B P).tops = body)
     (regions : sourceProgram.regions = (splitProgramIndexed body B P).regions)
     (scopesAgree : ScopesAgree sourceProgram (splitProgramIndexed body B P))
-    (sourceLinks : ∀ w, LinkedBehavior.CheckedLink sourceProgram w)
+    (sourceLinks : ∀ w display, LinkedBehavior.CheckedLink sourceProgram w display)
     {rows : List EsmSplit.LocalExportUnit} (sourceRows : SourceRows source rows)
     {owner : EsmSplit.Module} (planEntry : P.find P.entry = some owner)
     (unitMatches : ∀ id ∈ owner.stmts, UnitMatches B rows id)
@@ -239,7 +243,7 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
       ∀ pair ∈ rows.flatMap (·.names), ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
     LinkedBehavior.SameExports sourceProgram (splitProgramIndexed body B P) := by
   intro w
-  let before := sourceLinks w
+  let before := sourceLinks w []
   obtain ⟨_, frames, _, after, allocated, sourceScope, targetScope, _, _, _⟩ :=
     OrderedRegion.matching_link_with_frames regions (sourceTops.trans targetTops.symm) scopesAgree
       before
@@ -263,8 +267,6 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
       (EntryExports.resolve (splitProgramIndexed body B P).entry after.linked).toOption = some table
     rw [targetLinkedEq, targetTable]
     rfl
-
-#print axioms rows_same_exports_from_source_link
 
 /-- The actual planner's consumed-name check supplies the common no-glue
 premise for terminal and interior rows. Source-row provenance, complete unit
@@ -305,3 +307,5 @@ theorem rows_resolved_from_mkPlan {body : List (Nat × Stmt)} {B : EsmSplit.Bund
     (EsmSplit.PlanGlue.mkPlan_no_extra_glue planEntry covered) sourceDefs
 
 end CoreJS.ExportRows
+
+end

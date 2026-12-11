@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import copy
 import json
 import ssl
 import tempfile
@@ -22,15 +21,19 @@ from enum import StrEnum
 from pathlib import Path
 from uuid import uuid4
 
-from agentplane.crd_group import GROUP
+from google.protobuf.json_format import MessageToDict
+
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
+from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
+from agentplane.system_tests.driver.environment_transport import is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
+from agentplane.system_tests.driver.native_platform import native_environment_client, template_writer_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
-from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
+from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.tls import service_root_certificates
+from agentplane.system_tests.driver.workload_registrations import live_registration
 
 # cluster/cdk8s/agentplane/egress.py: `proxy()` and its listener port.
 _PROXY_SERVICE = "service/egress"
@@ -43,6 +46,7 @@ _HTTP2_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 # An empty SETTINGS frame: length 0, type 0x4, no flags, stream 0.
 _HTTP2_EMPTY_SETTINGS = b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"
 READY_SECONDS = 120
+IMPOSTOR_READY_SECONDS = 300
 
 # `environment_service_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
 # gazelle:include_dep @pypi//protobuf
@@ -126,8 +130,8 @@ async def _cluster_ca_leaf(
 async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    # The Sandbox's WorkloadCredential names the Runtime's URI and the Secret holding its key pair.
-    record = json.loads(await cluster.kubectl("get", "workloadcredential", view.target.name, "-o", "json"))
+    # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
+    record = await live_registration(cluster, view.target.name)
     credential, uri = record["status"]["secretName"], record["status"]["uri"]
 
     impostor = await _cluster_ca_leaf(cluster, uri)
@@ -201,7 +205,7 @@ async def _runner_control_target(cluster: Cluster, pod: str, route: RunnerContro
             async with forward(cluster, f"pod/{pod}", remote_port=_RUNNER_CONTROL_PORT) as target:
                 yield target
         case RunnerControlRoute.POD_IP:
-            address = (await _object(cluster, "pod", pod))["status"]["podIP"]
+            address = (await cluster.get_object("pod", pod))["status"]["podIP"]
             yield f"{address}:{_RUNNER_CONTROL_PORT}"
 
 
@@ -217,12 +221,7 @@ async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
             f"a cluster-internal-ca leaf naming {_RUNTIME_PROXY_URI} authenticated to a runner's control listener"
         )
     # The Controller's independent Runtime observation still reports the Sandbox Ready.
-    await cluster.kubectl(
-        "wait",
-        f"sandbox.agentplane.allegedly.works/{view.target.name}",
-        "--for=condition=Ready=True",
-        f"--timeout={READY_SECONDS}s",
-    )
+    await _wait_ready(cluster, view.target)
 
 
 # Where the impostor Sandbox's Runtime reads its serving certificate: a Secret volume, which kubelet
@@ -232,10 +231,9 @@ _RUNTIME_CONFIG_VOLUME = "environment-runtime-config"
 _RUNTIME_CONFIG_KEY = "environment-runtime.json"
 
 
-async def _object(cluster: Cluster, kind: str, name: str) -> dict:
-    decoded = json.loads(await cluster.kubectl("get", kind, name, "-o", "json"))
-    assert isinstance(decoded, dict)
-    return decoded
+async def _wait_ready(cluster: Cluster, target: identity_pb2.EnvironmentTarget) -> None:
+    async with native_environment_client(cluster) as environment:
+        await environment.wait_for_environment(target, is_ready, timeout_s=READY_SECONDS)
 
 
 async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -> None:
@@ -275,11 +273,11 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     Ready. Swapping the same file to the Sandbox's own credential makes it Ready, so Environments was
     dialing that address and only the issuer differed. The real runner `view` stays connected."""
     name = f"systest-impostor-{uuid4().hex[:8]}"
-    base = await _object(cluster, f"sandboxtemplates.{GROUP}", POD_TEMPLATE)
-    spec = copy.deepcopy(base["spec"])
+    async with template_writer_client(cluster) as templates:
+        spec = MessageToDict((await templates.get_template(POD_TEMPLATE)).spec)
     pod = spec["pod"]["spec"]
     config_volume = next(v for v in pod["volumes"] if v["name"] == _RUNTIME_CONFIG_VOLUME)
-    base_config = await _object(cluster, "configmap", config_volume["configMap"]["name"])
+    base_config = await cluster.get_object("configmap", config_volume["configMap"]["name"])
     runtime_config = json.loads(base_config["data"][_RUNTIME_CONFIG_KEY])
     # The cluster bundle still verifies the Runtime's own chain, so it starts with the impostor leaf.
     runtime_config["control"]["security"]["tls"] |= {
@@ -295,6 +293,8 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     # Kubelet holds the Pod until the Secret exists, which needs the URI the controller allocates.
     pod["volumes"].append({"name": "impostor-leaf", "secret": {"secretName": name}})
     async with contextlib.AsyncExitStack() as cleanup:
+        environment = await cleanup.enter_async_context(native_environment_client(cluster))
+        templates = await cleanup.enter_async_context(template_writer_client(cluster))
         identity = await cleanup.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         await cluster.kubectl(
             "create",
@@ -308,26 +308,18 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
             },
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "configmap", name, "--wait=false")
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": "SandboxTemplate",
-                "metadata": {"name": name, "namespace": cluster.namespace},
-                "spec": spec,
-            },
+        template = await templates.create_template(name, spec)
+        cleanup.push_async_callback(templates.delete_template, template)
+        target = await environment.create_environment(
+            environment_service_pb2.CreateEnvironmentRequest(name=name, template=name, identity=identity["name"])
         )
-        cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxtemplates.{GROUP}", name, "--wait=false")
-        await create_sandbox_object(cluster, name, template=name, identity=identity["name"], running=True)
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
-        cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxes.{GROUP}", name, "--timeout=300s")
-        # The Sandbox's WorkloadCredential, once issued, names the Runtime's URI and its own key pair's Secret.
+        cleanup.push_async_callback(delete_sandbox, environment, target)
+        # The Sandbox's registration, once issued, names the Runtime's URI and its own key pair's Secret.
         async with asyncio.timeout(READY_SECONDS):
             while True:
-                with contextlib.suppress(RuntimeError):
-                    status = (await _object(cluster, "workloadcredential", name)).get("status", {})
+                with contextlib.suppress(LookupError):
+                    status = (await live_registration(cluster, name)).get("status", {})
                     if status.get("uri") and status.get("secretName"):
                         break
                 await asyncio.sleep(1)
@@ -344,16 +336,12 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
                 if any("authentication handshake failed" in error for error in failures):
                     break
                 await asyncio.sleep(2)
-        sandbox = await _object(cluster, f"sandboxes.{GROUP}", name)
-        ready = {c["type"]: c["status"] for c in sandbox["status"].get("conditions", [])}.get("Ready")
-        assert ready != "True", f"a Sandbox serving a cluster-internal-ca leaf naming {uri} is Ready"
+        readiness = (await environment.get_environment(target)).observed_state.readiness
+        assert readiness.state != environment_service_pb2.READINESS_STATE_READY, (
+            f"a Sandbox serving a cluster-internal-ca leaf naming {uri} is Ready"
+        )
 
         await _put_tls_secret(cluster, name, *own)
-        await cluster.kubectl("wait", f"sandboxes.{GROUP}/{name}", "--for=condition=Ready=True", "--timeout=300s")
+        await environment.wait_for_environment(target, is_ready, timeout_s=IMPOSTOR_READY_SECONDS)
     # The Controller's independent observer still sees the healthy Runtime.
-    await cluster.kubectl(
-        "wait",
-        f"sandbox.agentplane.allegedly.works/{view.target.name}",
-        "--for=condition=Ready=True",
-        f"--timeout={READY_SECONDS}s",
-    )
+    await _wait_ready(cluster, view.target)

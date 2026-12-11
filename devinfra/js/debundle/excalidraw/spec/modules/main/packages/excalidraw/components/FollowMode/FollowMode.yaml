@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FollowMode = AST_CONTAINS_STRING("follow-mode__badge__username"),
+        FollowMode_default = FollowMode,
+        DECLARATORS_AFTER = null;
+    bindings: [FollowMode, FollowMode_default]

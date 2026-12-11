@@ -1,0 +1,111 @@
+import Operations.Discover
+import EsmSplit.CoreJS.ClassAliasWindow
+import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.ReadArgumentFrame
+import CoreJSResearch.UndefinedCall
+
+open CoreJS EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
+
+/-- A world that distinguishes the capture, the intervening opaque declarations, and
+a later call to the captured value. An absent key must never call that value. -/
+private def world (stop : Option Nat) : World where
+  σ := List String
+  init := []
+  step := fun fn _ _ s => (.unknown s!"unexpected host call {fn}", s)
+  hostRef := fun
+    | .binding "Object", s => some (.identity "%Object%", s)
+    | .property "%Object%" "defineProperty", s => some (.identity "capturedFunction", "capture" :: s)
+    | _, _ => none
+  talk := fun
+    | .run id 0 _ _ _ false, s =>
+      (if stop == some id then .throw (.prim (.str "shim")) else .done (.prim .undef), toString id :: s)
+    | .host "capturedFunction" _ [.handle _, .prim (.str key), .handle _] false, s =>
+      if key == "boundsCache" then (.throw (.prim (.str "descriptor")), "define" :: s)
+      else (.unknown "wrong descriptor key", s)
+    | _, s => (.unknown "unexpected conversation", s)
+
+/-- Use the method actually installed on the receiver when the field writer
+can first call it, including its captured environment. -/
+private def checkBoundsGuard (field : LinkedUnit) (s : State w) (expected : Bool) : IO Unit := do
+  let .expr (.call _ (.var receiver :: _)) := field.stmt | throw (IO.userError "missing field receiver")
+  let .ok (.obj c) _ := readVar field.env receiver s | throw (IO.userError "missing initialized bounds class")
+  let some cls := s.objAt c | throw (IO.userError "missing class object")
+  let some (.data (.obj m) ..) := cls.props.lookup (.str "calculateBounds") |
+    throw (IO.userError "missing static bounds method")
+  let some (.closure f closed _) := (s.objAt m).bind (·.code) | throw (IO.userError "missing method closure")
+  unless f.free.contains "Ll" do throw (IO.userError "missing point-helper capture")
+  match UndefinedCall.methodGuard? f.body with
+  | none => if expected then throw (IO.userError "coordinate call lost its guard")
+  | some g =>
+    unless expected && g.callee == "Q" && g.arguments == f.params do
+      throw (IO.userError "unexpected coordinate guard or arguments")
+    let .ok .undef _ := readVar closed g.callee s | throw (IO.userError "coordinate helper already initialized")
+    let .throw (.error .type "not a function") _ := callFn 64 (.obj m) (.obj c) [.obj c, .null] s |
+      throw (IO.userError "callback did not throw at the coordinate call")
+
+/-- Link the field fixture and evaluate its prefix before inspecting the field
+callback or the alias copied across it. -/
+private def checkField (program : Program) (mode : String) : IO Unit := do
+  let .ok modules ready := (link program) (initialState World.probe program.regions []) |
+    throw (IO.userError "failed to link field fixture")
+  let units := unitsOf modules
+  let some pos := units.findIdx? (fun u => u.stmt matches .expr (.call (.var _) (.var _ :: _))) |
+    throw (IO.userError "missing field position")
+  let some field := units[pos]? | throw (IO.userError "missing field environment")
+  let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
+    throw (IO.userError "receiver did not initialize")
+  if mode == "bounds-guard" || mode == "bounds-getter" then
+    checkBoundsGuard field s (mode == "bounds-guard")
+    return
+  let expected := mode == "pinned-alias" || mode == "alias"
+  let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
+  let pre := LinkedBehavior.PreparedUnit.ofUnits (units.take pos)
+  let crossed := LinkedBehavior.PreparedUnit.ofUnits [field]
+  let certified := (LinkedBehavior.classAliasWindow? ready (Thunk.mk fun _ => none) pre crossed alias).isSome
+  unless certified == expected do
+    throw (IO.userError s!"expected the all-world alias window to be {expected}, got {certified}")
+  let accepted := (checkCallAliasAt? s field alias).isSome
+  unless accepted == expected do
+    throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
+
+def main (args : List String) : IO Unit := do
+  let [dir, runtime, mode] := args | throw (IO.userError "expected directory, runtime filename and test case")
+  let root : System.FilePath := ⟨dir⟩
+  let parsed ← loadModule (root / "field.mjs") root false
+  let entry ← IO.ofExcept (GraphModule.fromAST "field.mjs" parsed.program parsed.writtenImports)
+  let input ← discover entry (← IO.ofExcept entry.dependencies) root root true [] []
+  let graph ← IO.ofExcept (GraphState.init [] entry.name input)
+  if ["bounds-guard", "bounds-getter", "pinned-alias", "alias", "alias-callback", "alias-tail"].contains mode then
+    checkField graph.before mode
+    return
+  let some provider := graph.before.find runtime | throw (IO.userError "missing runtime module")
+  if mode == "near-miss" then
+    unless provider.body matches [(_, .opaque _ _ _ _ .world)] do
+      throw (IO.userError "the private writer no longer calls the captured binding")
+    return
+  let [(_, .decl _ "t" _), (_, .decl _ "i" (.func _)), (shim, .opaque _ [("n", _)] [] ["u"] .world),
+       (factory, .opaque _ [("a", _)] [] [] .world), (forwarder, .opaque _ [("f", _)] [] ["t"] .world),
+       (_, .decl _ "p" (.func _))] := provider.body |
+    throw (IO.userError "expected two concrete field-helper arrows and the shim's own world action")
+  unless provider.exports.lookup "d" == some "p" do throw (IO.userError "wrong field-helper export")
+  let stop := if mode == "shim" then some shim else none
+  let [dep] := provider.imports | throw (IO.userError "expected the runtime's single provider")
+  let some imported := graph.before.find dep.source | throw (IO.userError s!"missing {dep.source}")
+  let [(id, _)] := imported.body | throw (IO.userError "expected one opaque dependency")
+  let events := [toString id, "capture", toString shim]
+  let rest := [toString factory, toString forwarder]
+  match runProgram (world stop) [] 256 graph.before with
+  | .ok () s =>
+    unless mode == "absent" && s.world.state.reverse == events ++ rest do
+      throw (IO.userError s!"unexpected success: {s.world.state.reverse}")
+  | .throw (.str reason) s =>
+    let expected := match mode with
+      | "shim" => events
+      | "present" => events ++ rest ++ ["define"]
+      | _ => events ++ rest
+    let correct := (mode == "shim" && reason == "shim") || (mode == "present" && reason == "descriptor") ||
+      (mode == "different-value" && reason == "wrong field or result")
+    unless correct && s.world.state.reverse == expected do
+      throw (IO.userError s!"unexpected throw {reason} after {s.world.state.reverse}")
+  | .unknown why _ => throw (IO.userError s!"unmodeled: {why}")
+  | _ => throw (IO.userError "unexpected evaluator result")

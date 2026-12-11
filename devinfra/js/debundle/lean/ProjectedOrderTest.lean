@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ProjectedOrder
 import EsmSplit.Split
+
+public section
 
 open CoreJS CoreJS.ProjectedOrder
 
@@ -70,9 +74,9 @@ def main : IO Unit := do
       consumer.body.map Prod.fst == (List.range 8).map (· + 24) &&
       entry.body.isEmpty do
     throw (IO.userError "authored executable owners or entry metadata placement changed")
-  match h : link generated (initialState World.probe generated.regions) with
+  match h : link generated (initialState World.probe generated.regions []) with
   | .ok linked state =>
-    let checked : LinkedBehavior.CheckedLink generated World.probe := ⟨linked, state, h⟩
+    let checked : LinkedBehavior.CheckedLink generated World.probe [] := ⟨linked, state, h⟩
     have _ids := linked_ids statements bundle plan checked
     have _originalIds : (unitsOf checked.linked).map Prod.fst = source.body.map Prod.fst := by
       apply terminal_linked_ids source 32 bundle plan sourceShape sourceKept
@@ -96,3 +100,5 @@ def main : IO Unit := do
       executable [.decl .const "x" (.num 1)] graph == [0] &&
       shortened.evalOrder != graph.evalOrder do
     throw (IO.userError "metadata-only dependency was discarded before module ordering")
+
+end

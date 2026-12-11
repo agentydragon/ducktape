@@ -60,17 +60,17 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
 	subject := reader.Identity{Name: bound.Name, UID: types.UID(bound.UID)}
 	f.eventually("the index to sync", f.available)
-	if !f.index.AdmitsIdentity(admitted) || len(f.index.ResolveBindings(subject)) != 1 {
+	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")
 	}
 
 	f.index.Health.RecordFailure(reader.PolicySets, errors.New("PolicySet stream unavailable"))
-	if f.index.AdmitsIdentity(admitted) || f.index.ResolveBindings(subject) != nil {
-		t.Error("an unavailable index admits an Identity or resolves its bindings")
+	if ok, available := f.index.AdmitsIdentity(admitted); ok || available || f.index.ResolveBindings(subject) != nil {
+		t.Error("an unavailable index admits an Identity, resolves its bindings, or does not say it is unavailable")
 	}
 
 	f.index.Health.RecordSuccess(reader.PolicySets)
-	if !f.index.AdmitsIdentity(admitted) {
+	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available {
 		t.Error("the recovered index does not admit the Identity")
 	}
 }
@@ -92,18 +92,24 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
-	f.eventually("the bound Identity to be admitted", func() bool { return f.index.AdmitsIdentity(admitted) })
+	f.eventually("the bound Identity to be admitted", func() bool {
+		ok, _ := f.index.AdmitsIdentity(admitted)
+		return ok
+	})
 	for name, refused := range map[string]auth.Identity{
 		"another incarnation": {Name: bound.Name, UID: "test-stale-uid"},
 		"an unbound Identity": {Name: unbound.Name, UID: string(unbound.UID)},
 	} {
-		if f.index.AdmitsIdentity(refused) {
-			t.Errorf("%s is admitted", name)
+		if ok, available := f.index.AdmitsIdentity(refused); ok || !available {
+			t.Errorf("%s is admitted, or refused as though the index were unavailable", name)
 		}
 	}
 
 	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
-	f.eventually("the unbound Identity to be refused", func() bool { return !f.index.AdmitsIdentity(admitted) })
+	f.eventually("the unbound Identity to be refused", func() bool {
+		ok, _ := f.index.AdmitsIdentity(admitted)
+		return !ok
+	})
 }
 
 func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
@@ -137,7 +143,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, map[string]any{}).(policies.Allow)
+	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
 	if !ok {
 		t.Fatal("the provider does not allow the Action a resolved binding auto-approves")
 	}
@@ -147,6 +153,46 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 			Namespace: f.policy, PolicySet: "test-auto", Source: store.PolicySourceRules, Index: 1, Type: store.PolicyExactActions,
 		}) {
 		t.Errorf("evidence = %+v", evidence)
+	}
+}
+
+func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	legacy := reader.ServiceAccount{Namespace: f.callers, Name: "legacy-caller"}
+	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
+	f.seed(f.policySet("legacy-rule", exactActions()))
+	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
+	f.seed(f.policySet("profiled-rule", policyapi.Rule{
+		Type: policyapi.ActionAutoApproveRuleType,
+		Policy: &policyapi.ActionPolicy{
+			Type: string(store.PolicyArgumentSchema), Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
+			ExecutionProfileID: new("caller"), Schema: &runtime.RawExtension{Raw: []byte(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
+		},
+	}))
+	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))
+	f.start()
+	f.eventually("the profile policy to sync", f.available)
+	provider := policies.NewProvider(nil)
+	for _, check := range []struct {
+		subject reader.ServiceAccount
+		profile *string
+		model   string
+		allowed bool
+	}{
+		{legacy, nil, "approved", true},
+		{legacy, new("caller"), "approved", false},
+		{profiled, nil, "approved", false},
+		{profiled, new("other"), "approved", false},
+		{profiled, new("caller"), "other", false},
+		{profiled, new("caller"), "approved", true},
+	} {
+		// Profile-shaped arguments must have no effect on the policy's selection.
+		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}
+		decision := provider.Decide(t.Context(), f.index.ResolveBindings(check.subject), testAction, check.profile, arguments)
+		if _, allowed := decision.(policies.Allow); allowed != check.allowed {
+			t.Errorf("%s with profile %v and model %q: got %T, want allowed=%t", check.subject.Name, check.profile, check.model, decision, check.allowed)
+		}
 	}
 }
 

@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
@@ -24,16 +24,19 @@ type runtimeProxy struct {
 	server *runtimeproxy.Server
 	cache  cache.Cache
 	health *watchhealth.Health
+	// rows answers Sandbox reads, and its change notices enqueue Sandboxes for Runtime discovery.
+	rows *recordstore.Store
 }
 
-func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader) (*runtimeProxy, error) {
+// newRuntimeProxy reads Sandboxes from rows and every other kind from its informers.
+func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, rows *recordstore.Store) (*runtimeProxy, error) {
 	if err := c.ValidateCredentials(); err != nil {
 		return nil, err
 	}
 	health := watchhealth.New()
 	kindByType := make(map[string]watchhealth.Kind)
 	for kind, object := range map[watchhealth.Kind]client.Object{
-		"sandboxes": &sandboxapi.Sandbox{}, "pods": &corev1.Pod{},
+		"pods":                    &corev1.Pod{},
 		"virtualmachineinstances": &kubevirtv1.VirtualMachineInstance{}, "virtualmachines": &kubevirtv1.VirtualMachine{},
 	} {
 		kindByType[fmt.Sprintf("%T", object)] = kind
@@ -54,25 +57,24 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 		Namespace: namespace, RunnerSecurity: c.RunnerSecurity,
 		RuntimeReaders: c.Readers, SessionServices: c.SessionCallers,
 		ControllerServices: c.ControllerCallers, ExecutorServices: c.ExecutorCallers,
-	}, inventory, health, identities)
+	}, recordstore.Reader{Store: rows, Objects: inventory}, health, identities)
 	if err != nil {
 		return nil, err
 	}
-	for _, watched := range []client.Object{&sandboxapi.Sandbox{}, &corev1.Pod{}} {
-		informer, err := inventory.GetInformer(context.Background(), watched)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := informer.AddEventHandler(server.RuntimeDiscoveryHandler()); err != nil {
-			return nil, err
-		}
+	pods, err := inventory.GetInformer(context.Background(), &corev1.Pod{})
+	if err != nil {
+		return nil, err
 	}
-	return &runtimeProxy{server: server, cache: inventory, health: health}, nil
+	if _, err := pods.AddEventHandler(server.RuntimeDiscoveryHandler()); err != nil {
+		return nil, err
+	}
+	return &runtimeProxy{server: server, cache: inventory, health: health, rows: rows}, nil
 }
 
 func (p *runtimeProxy) run(ctx context.Context) error {
 	workers, ctx := errgroup.WithContext(ctx)
 	workers.Go(func() error { return p.cache.Start(ctx) })
+	workers.Go(func() error { return p.server.FollowSandboxRows(ctx, p.rows) })
 	workers.Go(func() error {
 		if !p.cache.WaitForCacheSync(ctx) {
 			return fmt.Errorf("Runtime proxy inventory did not synchronize: %w", ctx.Err())

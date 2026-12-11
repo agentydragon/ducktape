@@ -1,0 +1,47 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "sandboxreader",
+    srcs = ["reader.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader",
+    visibility = ["//agentplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "sandboxreader_test",
+    size = "medium",
+    srcs = ["reader_test.go"],
+    tags = ["requires_docker"],
+    deps = [
+        ":sandboxreader",
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/testing/kubeapiserver",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_client_go//rest",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

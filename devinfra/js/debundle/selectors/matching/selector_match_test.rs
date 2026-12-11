@@ -854,3 +854,106 @@ fn seq_exprs_run_hole_absorbs_a_comma_sequence_run() {
         assert_cases(cases);
     });
 }
+
+/// The resolved `AST_CONTAINS_BINDING(anchor, "binding")` matches a subtree
+/// that references `binding` and reports the anchor bound to it.
+fn contains_binding_match(needle: &str, subject: &str) -> Option<BTreeMap<String, String>> {
+    let index = |source| Index::build(&facts(source));
+    selector_match::matches_indexed(
+        &index(needle),
+        &index(subject),
+        Mode::AlphaAll,
+        &free(needle),
+    )
+    .expect("supported")
+}
+
+#[test]
+fn contains_binding_matches_a_reference_at_any_depth() {
+    js_ast::with_swc_globals(|| {
+        let statement = "function f(ANYTHING) { AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        let expression = "function f(ANYTHING) { return AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        for (needle, subject, expected) in [
+            // A statement carrier absorbs the whole body like `STMT_LIST;`.
+            (
+                statement,
+                "function g(a) { a(); if (a) { return q(a); } }",
+                true,
+            ),
+            (statement, "function g(a) { a.q(); }", false),
+            (statement, "function g(a) {}", false),
+            // A written reference counts; a declaration does not.
+            (statement, "function g(a) { q = 1; }", true),
+            (statement, "function g(a) { let q; }", false),
+            (statement, "function g(a) { return { q }; }", true),
+            (
+                statement,
+                "function g(a) { return function q() {}; }",
+                false,
+            ),
+            (expression, "function g(a) { return h(a, () => q); }", true),
+            (expression, "function g(a) { return h(a); }", false),
+        ] {
+            let got = contains_binding_match(needle, subject);
+            assert_eq!(
+                got.is_some(),
+                expected,
+                "{needle:?} vs {subject:?}: {got:?}"
+            );
+            if expected {
+                assert_eq!(got.unwrap().get("Anchor").map(String::as_str), Some("q"));
+            }
+        }
+    });
+}
+
+#[test]
+fn contains_binding_carrier_keeps_its_list_neighbors() {
+    js_ast::with_swc_globals(|| {
+        let needle = "function f() { setup(); AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        assert!(contains_binding_match(needle, "function g() { s(); x(); q(); }").is_some());
+        assert!(contains_binding_match(needle, "function g() { q(); s(); }").is_none());
+    });
+}
+
+#[test]
+fn contains_binding_anchor_must_agree_with_its_other_references() {
+    js_ast::with_swc_globals(|| {
+        let needle = "function f() { Anchor(); AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        assert!(contains_binding_match(needle, "function g() { q(); q(1); }").is_some());
+        assert!(contains_binding_match(needle, "function g() { r(); q(); }").is_none());
+    });
+}
+
+#[test]
+fn contains_binding_anchor_is_free() {
+    js_ast::with_swc_globals(|| {
+        assert_eq!(
+            free("function f() { AST_CONTAINS_BINDING(Anchor, \"q\"); }"),
+            BTreeSet::from(["Anchor".to_string()]),
+        );
+    });
+}
+
+#[test]
+fn unresolved_or_malformed_contains_binding_fails_closed() {
+    js_ast::with_swc_globals(|| {
+        for selector in [
+            "function f() { AST_CONTAINS_BINDING(Anchor); }",
+            "const a = AST_CONTAINS_BINDING(Anchor);",
+            "const a = AST_CONTAINS_BINDING(\"q\");",
+            "const a = AST_CONTAINS_BINDING;",
+        ] {
+            let result = selector_match::matches(
+                &facts(selector),
+                &facts("const a = q;"),
+                Mode::AlphaAll,
+                &free(selector),
+            );
+            assert!(
+                matches!(result, Err(selector_match::Unsupported { .. })),
+                "{selector}: {result:?}"
+            );
+        }
+    });
+}

@@ -1,0 +1,139 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+rust_library(
+    name = "analysis_thread",
+    srcs = ["analysis_thread.rs"],
+    edition = "2024",
+    deps = [
+        "@crates//:anyhow",
+        "@crates//:swc_common",
+    ],
+)
+
+rust_library(
+    name = "source_layout",
+    srcs = ["source_layout.rs"],
+    crate_root = "source_layout.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_library(
+    name = "package_args",
+    srcs = ["package_args.rs"],
+    edition = "2024",
+    deps = [
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_library(
+    name = "ownership_subset",
+    srcs = ["ownership_subset.rs"],
+    edition = "2024",
+    deps = [
+        ":spec_resolution",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_library(
+    name = "transform_inputs",
+    srcs = ["transform_inputs.rs"],
+    edition = "2024",
+    deps = [
+        ":package_args",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+    ],
+)
+
+rust_library(
+    name = "resolved_placement",
+    srcs = [
+        "import_priority.rs",
+        "resolved_placement.rs",
+        "spec_gaps.rs",
+    ],
+    edition = "2024",
+    deps = [
+        ":ownership_subset",
+        ":transform_inputs",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/selectors/ownership:selector_ownership",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:parse_chunks",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+rust_test(
+    name = "resolved_placement_test",
+    crate = ":resolved_placement",
+    edition = "2024",
+)
+
+rust_test(
+    name = "transform_inputs_test",
+    crate = ":transform_inputs",
+    edition = "2024",
+)
+
+rust_test(
+    name = "ownership_subset_test",
+    crate = ":ownership_subset",
+    edition = "2024",
+)
+
+rust_library(
+    name = "spec_resolution",
+    srcs = ["spec_resolution.rs"],
+    crate_root = "spec_resolution.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+    ],
+)
+
+rust_binary(
+    name = "debundle_resolve_placement",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":analysis_thread",
+        ":resolved_placement",
+        ":transform_inputs",
+        "@crates//:clap",
+    ],
+)

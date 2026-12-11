@@ -40,7 +40,7 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 				return nil, err
 			}
 		}
-		return management.New(s.namespace, s.objects, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
 	default:
 		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
 	}
@@ -56,19 +56,20 @@ func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
 	return nil
 }
 
-func (s *Service) templateAccess(ctx context.Context) (*management.Access, error) {
+// templateLister admits the services that launch or manage Environments to list the templates they can name.
+func (s *Service) templateLister(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
 		if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) && !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
-			return nil, status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
+			return status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
 		}
-		return management.New(s.namespace, s.objects, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return nil
 	default:
-		return nil, status.Error(codes.PermissionDenied, "caller cannot list environment templates")
+		return status.Error(codes.PermissionDenied, "caller cannot list environment templates")
 	}
 }
 
@@ -83,13 +84,12 @@ func (s *Service) mutationTarget(target *identitypb.EnvironmentTarget) (string, 
 }
 
 func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
-	access, err := s.templateAccess(ctx)
-	if err != nil {
+	if err := s.templateLister(ctx); err != nil {
 		return nil, err
 	}
-	names, err := access.ListTemplates(ctx)
+	names, err := s.records.TemplateNames(ctx)
 	if err != nil {
-		return nil, managementError(ctx, err)
+		return nil, templateError(ctx, err)
 	}
 	return &environmentpb.ListEnvironmentTemplatesResponse{Names: names}, nil
 }
@@ -167,6 +167,7 @@ func managementError(ctx context.Context, err error) error {
 	var running *management.SandboxRunningError
 	var unknown *management.SandboxModeUnknownError
 	var teardown *management.SandboxTearingDownError
+	var notStopped *management.SandboxNotStoppedError
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
@@ -178,7 +179,8 @@ func managementError(ctx context.Context, err error) error {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.As(err, &conflict), apierrors.IsAlreadyExists(err):
 		return status.Error(codes.AlreadyExists, err.Error())
-	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), apierrors.IsConflict(err):
+	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), errors.As(err, &notStopped),
+		apierrors.IsConflict(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)

@@ -73,6 +73,9 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
+For the effect payload backfill and JSONB column retirement, see the
+[rollout guide](docs/effect_json_rollout.md).
+
 Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
 of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
 attempt-keyed projection for sampling recovery: dispatch
@@ -134,6 +137,15 @@ Optional `actions` settings contain `target` and a complete `tls` service-SVID s
 (`cert_file`, `key_file`, `ca_file`, or `workload_api_socket`). The client requires the sampler's exact
 service identity and verifies the Action Service SVID. There is no token, insecure mode or auth
 fallback for this path. Omitted settings preserve the existing tool surface.
+
+Code-mode discovery reads the Action's current profile allowlist and resolves those IDs through the
+Action Service's live profile catalog. Profiled tools take `{arguments, execution_profile_id}`; the
+normal Action input remains nested in `arguments`, and the selected profile is submission metadata.
+Profile metadata contains its ID, mode and server-provided description. Approval follows policy
+matching, including an optional exact profile selector; a policy without that selector matches only
+unprofiled submissions. Unprofiled Actions keep their existing raw arguments. Older Action Service
+catalogs with no allowed profile IDs need no profile-list RPC and continue to work. See the
+[Action tools contract](SPEC.md#action-tools) for principal and recovery behavior.
 
 Before configuring this client, deploy and pin the Action Service image that accepts sampler
 Session delegation, then enable its explicit sampler trust setting. Deploy the sampler image before
@@ -445,11 +457,33 @@ Session creation accepts harness and model choices. The Dispatcher uses its one 
 sampler target; the app catalog, browser, Actions inputs and stored session specs carry no routing
 metadata.
 
-Staging offers official OpenAI ChatGPT routes through wrapped Codex and third-party coding models
-through the central sampler with standard Responses and JSON exec. Adding a third-party route to
-Agentplane's coding-model selection automatically gives it that contract. The Haku preset uses
-the central sampler for Qwen; existing sessions keep their harness. Backend model contracts and
-Codex metadata remain available for existing sessions.
+Staging offers subscription-backed GPT-6 routes through wrapped Codex and the central sampler.
+Those sampler routes use Responses Lite with freeform Code exec. The four direct OpenAI API routes
+also use Responses Lite so the sampler can request provider compaction, while keeping JSON `exec`
+and the reasoning efforts declared by each OpenAI API route. Responses dialect and exec encoding
+are separate settings; direct API routes do not inherit the subscription route's freeform tool
+contract. The empty effort remains an omitted `reasoning.effort`; an explicit `none` is available
+only where that route's OpenAI API metadata declares it. Their automatic-compaction thresholds
+are 829,800 tokens: OpenAI documents 1,050,000 total context and 128,000 output, leaving a
+922,000-token input budget; compaction starts at 90% to leave room for output and overhead. The
+Astra and Sol pages list that input ceiling directly, while the Terra and Luna pages give total
+context and output ceilings. See the [Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
+[Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol),
+[Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), and
+[Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) model pages. Subscription route
+thresholds remain based on their separately pinned Codex metadata. The generated direct OpenAI
+Codex entries use the same published 1,050,000 context and 829,800 compaction values (including
+`max_context_window` when that field is present), while retaining the other pinned Codex metadata.
+
+Each direct OpenAI model passed an individual live sampler-shaped probe: it seeded a marker,
+requested `remote_compaction_v2`, observed one encrypted compaction item, and replayed it with the
+marker retained. This establishes provider continuity for that request shape on each model; it does
+not establish sampler-runtime end-to-end behavior or cross-model or cross-account replay.
+The direct API routes therefore have no shared context-compatibility group with each other or with
+the ChatGPT subscription routes. Other third-party coding models use standard Responses with JSON
+exec.
+The Haku preset uses the central sampler for Qwen; existing sessions keep their harness. Backend
+model contracts and Codex metadata remain available for existing sessions.
 
 Staging combines Agentplane-owned compatibility policy with shared model reasoning metadata.
 A model change always preserves the API. An idle, settled ChatGPT Responses Lite Session can
@@ -458,7 +492,10 @@ This includes model routes removed from configuration when retained provider req
 the matching contract. The sampler replays the active conversation window, including any opaque
 compaction, and leaves the provider to handle incompatible reasoning.
 If a Chat Completions route is removed, an idle, settled Session can switch to another Chat
-Completions route and replay its retained messages and tool calls. Other switches require the
+Completions route and replay its retained messages and tool calls. The top-level
+`context_compatibility_groups` map lists routes that can consume each other's context windows.
+Each named group uses one API shape. Chat Completions, Responses and Anthropic Messages support switches between group
+members with matching connection, tool encoding and continuation settings. Other switches require the
 original route contract. See [the continuation rules](SPEC.md#model-changes). Standard routes
 reject manual compaction at admission and automatic compaction settings at startup.
 Portable compaction is not implemented. Provider compatibility still needs live validation;

@@ -20,6 +20,7 @@ from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.workload_registrations import live_registration
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
@@ -72,23 +73,18 @@ async def _roll_settings(
     filename: str,
     updates: dict[str, object],
     *,
-    remove: set[str] | None = None,
     watch_overlap: bool = False,
-) -> AsyncIterator[str]:
+) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
     overlapping = settings.keys() & updates.keys()
     assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
-    removed = remove or set()
-    assert not (removed & updates.keys()), "a setting cannot be updated and removed in the same rollout"
     replacement_settings = settings | updates
     if "workload_reader_namespaces" in updates:
         replacement_settings["workload_reader_namespaces"] = (
             settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
         )
-    for key in removed:
-        replacement_settings.pop(key, None)
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
@@ -127,7 +123,7 @@ async def _roll_settings(
 
     try:
         await apply(replacement)
-        yield replacement
+        yield
     except BaseException as error:
         await cleanup_without_masking(error, restore)
         raise
@@ -216,46 +212,16 @@ async def _wait_for_service_account_get(
 
 
 @asynccontextmanager
-async def _without_direct_registration_read(cluster: Cluster, role: str) -> AsyncIterator[None]:
-    original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
-    assert original_rules.count(registration_rule) == 1
-    remaining_rules = [rule for rule in original_rules if rule != registration_rule]
-
-    async def apply(rules: list[dict[str, object]]) -> None:
-        await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
-
-    async def restore() -> None:
-        await apply(original_rules)
-
-    try:
-        await apply(remaining_rules)
-        yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
-
-
-async def _assert_direct_registration_read_absent(cluster: Cluster, role: str) -> None:
-    rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
-    assert registration_rule not in rules
-
-
-@asynccontextmanager
 async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
     binding_json = await cluster.kubectl("get", "rolebinding/notifications", "--ignore-not-found", "-o", "json")
     namespace = cluster.namespace
 
     async def check_access(expected: bool) -> None:
-        for group, resource in ((GROUP, "workloadcredentials"), ("", "serviceaccounts")):
-            await _wait_for_service_account_get(cluster, "notifications", group, resource, expected=expected)
+        await _wait_for_service_account_get(cluster, "notifications", "", "serviceaccounts", expected=expected)
 
     if not binding_json:
-        # Current manifests have retired both reader resources. Keep proving the service account
-        # lacks the registration grant before and after the authenticated subscription call.
+        # Current manifests have retired the reader Role. Keep proving the service account lacks
+        # ServiceAccount reads before and after the authenticated subscription call.
         assert not await cluster.kubectl("get", "role/notifications", "--ignore-not-found", "-o", "name")
         await check_access(False)
         yield
@@ -380,7 +346,6 @@ async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
     # Check the direct grant before creating the Sandbox used by the continuity checks below.
-    await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
     await _wait_for_service_account_get(cluster, "egress", "", "serviceaccounts", expected=True)
     async with (
         live_workload_session(
@@ -392,28 +357,24 @@ async def live_session_continues_after_the_reader_roll(
             reconnect_egress=True,
             reconnect_history=True,
             reconnect_dispatcher=True,
-            probe_environment=True,
         ) as running,
         _overlapping_policy_replicas(cluster) as restore_policy_replicas,
     ):
         check_next_turn = running.check_next_turn
 
         async def credential_id() -> str:
-            return await cluster.kubectl(
-                "get", "workloadcredential", running.sandbox_name, "-o", "jsonpath={.status.credentialID}"
-            )
+            credential = (await live_registration(cluster, running.sandbox_name))["status"]["credentialID"]
+            assert isinstance(credential, str)
+            return credential
 
         original_credential_id = await credential_id()
         assert original_credential_id
-        await _wait_for_service_account_get(cluster, "sessions", GROUP, "workloadcredentials", expected=False)
-        await _wait_for_service_account_get(cluster, "sessions", "", "serviceaccounts", expected=True)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
         # Roll PolicyService with the Session already running. Keep the baseline grants for the
         # PolicyService-only readers and stage grants for the receivers that still need a switch.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
-        choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
         async with _roll_settings(
             cluster,
             "policy-controller",
@@ -452,9 +413,6 @@ async def live_session_continues_after_the_reader_roll(
             # Replace and restore the Environments Pod template with selector-free settings.
             async with _roll_settings(cluster, "environments", "environments-settings", "config.yaml", {}):
                 assert await credential_id() == original_credential_id
-                await _wait_for_service_account_get(
-                    cluster, "environments", GROUP, "workloadcredentials", expected=True
-                )
                 await check_next_turn(
                     "after-environment-settings-roll", "Read the marker after the Environments rollout."
                 )
@@ -463,10 +421,8 @@ async def live_session_continues_after_the_reader_roll(
                 "after-environment-settings-restore", "Read the marker after restoring the Environments Pod template."
             )
 
-            # Roll Actions with its normal settings and verify fresh admissions through PolicyService
-            # while its former direct registration grant is absent.
+            # Roll Actions with its normal settings and verify fresh admissions through PolicyService.
             async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", {}):
-                await _assert_direct_registration_read_absent(cluster, "role/actions")
                 assert await credential_id() == original_credential_id
                 rules = json.loads(
                     await cluster.exec(
@@ -490,17 +446,6 @@ async def live_session_continues_after_the_reader_roll(
                 await check_subscription()
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
-            async with _roll_settings(
-                cluster, "history-service", "history-service-config", "config.yaml", choose_policy
-            ):
-                assert await credential_id() == original_credential_id
-                await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
-                # Restore the direct GET grant before the enclosing context rolls the reader back.
-                async with _without_direct_registration_read(cluster, "role/history-service-service-accounts"):
-                    await check_next_turn("after-history-rbac", "Read the marker after History RBAC cleanup.")
-            await check_next_turn(
-                "after-history-rollback", "Read the marker after restoring the direct History reader."
-            )
             # Replace and restore the Egress Pod template with selector-free settings.
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
@@ -509,39 +454,12 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
-            await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
-            # Exercise an old selector-bearing settings file, then the generated selector-free
-            # file on a replacement ingress Pod. The actual Session call verifies workload
-            # authentication still resolves through the scoped PolicyService grant.
-            async with _roll_settings(
-                cluster,
-                "llm-ingress",
-                "llm-ingress-settings",
-                "settings.yaml",
-                {"resolve_workloads_via_policy_service": True},
-            ) as legacy_settings:
-                await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
+            await _wait_for_service_account_get(cluster, "llm-ingress", GROUP, "sandboxes", expected=False)
+            # The running Session keeps its credential across ingress Pod replacement and restoration.
+            async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
-                await check_next_turn("after-inference-legacy-settings", "Read the marker with the legacy setting.")
-                async with _roll_settings(
-                    cluster,
-                    "llm-ingress",
-                    legacy_settings,
-                    "settings.yaml",
-                    {},
-                    remove={"resolve_workloads_via_policy_service"},
-                ):
-                    await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
-                    assert await credential_id() == original_credential_id
-                    await check_next_turn(
-                        "after-inference-selector-removal", "Read the marker with selector-free settings."
-                    )
-                assert await credential_id() == original_credential_id
-                await check_next_turn(
-                    "after-inference-settings-rollback", "Read the marker after restoring legacy settings."
-                )
+                await check_next_turn("after-inference-settings-roll", "Read the marker after the ingress rollout.")
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-inference-selector-free-restore",
-                "Read the marker after restoring the original selector-free settings.",
+                "after-inference-settings-restore", "Read the marker after restoring the ingress Pod template."
             )

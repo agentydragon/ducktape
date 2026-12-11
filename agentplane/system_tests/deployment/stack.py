@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from python.runfiles import Runfiles
 
 from agentplane.system_tests.deployment import certificates, mcp_access, process_traces, rendered_fixture
 from agentplane.system_tests.deployment.operator_tokens import OperatorTokens
@@ -38,7 +37,10 @@ from agentplane.system_tests.deployment.virtualization import (
     WorkspaceStorage,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import DATABASE, records_query
+from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
 from agentplane.system_tests.driver.identity import create_scenario_identity
+from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
@@ -200,6 +202,13 @@ async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> Non
                 await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
+async def _seed_templates(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
+    """Write each rendered template where Environments reads it, as staging's Crossplane provider does."""
+    async with template_writer_client(cluster) as environment:
+        for obj in objects:
+            await environment.create_template(obj["metadata"]["name"], obj["spec"]["forProvider"])
+
+
 def _ready_fixture_postgres_pod(
     pods: list[dict[str, Any]], replica_sets: list[dict[str, Any]], deployment_uid: str
 ) -> dict[str, Any]:
@@ -287,14 +296,20 @@ def _baseline_evidence(
 
 
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
+def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
+    """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
+    sandboxes = json.loads(
+        k3s.kubectl("exec", "-n", fixture.namespace, POSTGRES, "--", *psql(DATABASE, records_query(fixture.namespace)))
+    )
+    if sandboxes:
+        raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
+
+
 def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Wait for fixture-owned resources to vanish, leaving only the infrastructure baseline."""
     namespaces = [doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Namespace"]
     if set(namespaces) != {fixture.namespace, CREDENTIALS_NAMESPACE, kubernetes_accounts_namespace(fixture.namespace)}:
         raise RuntimeError(f"unexpected fixture namespaces: {namespaces}")
-    sandboxes = json.loads(k3s.kubectl("get", "sandboxes", "-n", fixture.namespace, "-o", "json"))["items"]
-    if sandboxes:
-        raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
     owned_pvs = [
         item["metadata"]["name"]
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
@@ -352,6 +367,7 @@ def _certify_baseline(
 ) -> int:
     with tracer.start_as_current_span("system_test.stack.resources.close"):
         resources.close()
+    _no_sandboxes_left(k3s, fixture)
     _baseline_clean(k3s, fixture)
     if guest is not None:
         guest.clean(k3s)
@@ -394,7 +410,6 @@ def running_stack(
 ) -> Iterator[Stack]:
     """Create fresh fixtures; retain infrastructure only with the executor's lifecycle permission."""
     profile_image_imports = _image_import_profiles_enabled()
-    crds = sorted((Runfiles.CreateOrRaise().root() / "ducktape/agentplane/crds/manifests").glob("crd-*.yaml"))
     fixture = inputs.fixture
     # Virtualized suites keep image layers on disk: a 2026-10-30 tmpfs trial beside six VM guests
     # lost an executor without a reliable warm-start gain.
@@ -458,7 +473,6 @@ def running_stack(
                     inputs.binary,
                     baseline.fingerprint(
                         inputs.binary,
-                        crds,
                         cert_manager
                         + trust_manager
                         + baseline_resources
@@ -607,19 +621,20 @@ def running_stack(
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()
-                with tracer.start_as_current_span("system_test.crds.apply"):
-                    for crd in crds:
-                        k3s.kubectl("apply", "-f", str(crd))
                 if retained_infrastructure is not None:
                     retained_infrastructure.wait_for_apis(k3s)
                 if runtime_setup is not None:
                     runtime_setup.wait_for_apis(k3s)
-                setup.add_event("CRDs applied")
+                setup.add_event("APIs ready")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
+                # Records the Crossplane provider would write; the fixture seeds them through the services.
                 policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
                 policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
-                rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", *policy_kinds}]
+                templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
+                rest = [
+                    d for d in fixture.objects if d["kind"] not in {"Namespace", "EnvironmentTemplate", *policy_kinds}
+                ]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
@@ -655,6 +670,7 @@ def running_stack(
                     raise RuntimeError(f"Deployments not Available: {failed}")
                 setup.add_event("Deployments Available")
                 asyncio.run(_seed_policies(cluster, policies))
+                asyncio.run(_seed_templates(cluster, templates))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")

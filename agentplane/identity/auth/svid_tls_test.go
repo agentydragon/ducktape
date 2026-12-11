@@ -25,10 +25,7 @@ func TestSVIDListenerRefusesAdversarialLeavesBeforeHandler(t *testing.T) {
 	for _, kind := range []string{"valid", "forged", "expired", "server-only", "mixed bearer", "mixed delegation"} {
 		t.Run(kind, func(t *testing.T) {
 			policy, workload, leaf := svidWorkload(t)
-			svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policy.View())
-			if err != nil {
-				t.Fatal(err)
-			}
+			svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
 			ca := transporttesting.NewCA(t)
 			serverConfig := ca.Issue(t, peertls.HistoryIngressURI)
 			serverTLS, err := serverConfig.WorkloadServerTLSConfig(peertls.HistoryIngressURI)
@@ -110,10 +107,7 @@ func (s *svidHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) 
 // turning its workload admission into a service-only method grant.
 func TestSharedListenerKeepsWorkloadAndServiceGrantsSeparate(t *testing.T) {
 	policy, fixture, _ := svidWorkload(t)
-	svids, err := auth.NewSVIDResolver(fixture.Objects, []string{fixture.Sandbox.Namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := fixture.SVIDResolver(t, []string{fixture.Sandbox.Namespace}, policy.View())
 	shared, err := auth.AnySubject(svids).AllowServiceCallers([]string{peertls.CentralSamplerURI})
 	if err != nil {
 		t.Fatal(err)

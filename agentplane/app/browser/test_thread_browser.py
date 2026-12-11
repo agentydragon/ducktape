@@ -18,7 +18,6 @@ import grpc
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
-from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import (
     APIResponse,
     Locator,
@@ -68,7 +67,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, SMALL_MOBILE, Viewport
@@ -133,14 +132,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
             identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
         ),
     )
-    await sandbox.custom_objects.delete_namespaced_custom_object(
-        "agentplane.allegedly.works",
-        "v1alpha1",
-        sandbox.namespace,
-        "sandboxes",
-        sandbox.name,
-        body=k8s_client.V1DeleteOptions(preconditions=k8s_client.V1Preconditions(uid=sandbox.uid)),
-    )
+    await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
     await store.rename(thread_id, "Test archived thread")
@@ -171,10 +163,11 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
-        await expect(message_composer(page)).to_be_disabled()
+        await expect(message_composer(page)).to_be_enabled()
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
         await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
         await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
@@ -185,7 +178,8 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
         await expect(page.get_by_role("navigation").get_by_text("Test archived thread", exact=True)).to_be_visible()
@@ -346,6 +340,118 @@ def _bodies_read(requests: list[Request]) -> int:
         for request in requests
         if request.method == "POST" and "/sync/chunks/" in request.url
     )
+
+
+@pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
+async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
+    threads, _, ingress = navigation
+    thread = str(threads[0])
+    await page.goto(f"{ingress.url}/#/threads/{thread}")
+    tail = page.get_by_text("Thread 0 message 129", exact=True)
+    await tail.wait_for(state="visible")
+    await page.wait_for_function(
+        """async (thread) => {
+      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+      const db = await new Promise(resolve => {
+        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+      });
+      const entries = await new Promise(resolve => {
+        const r = db.transaction("entries").objectStore("entries").getAll();
+        r.onsuccess = () => resolve(r.result);
+      });
+      db.close();
+      return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.rows.length > 1);
+    }""",
+        arg=thread,
+    )
+    # Keep the boundary in the interior case, so the old boundary-only check cannot catch it.
+    await page.evaluate(
+        """async ({thread, missing}) => {
+      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+      const db = await new Promise(resolve => {
+        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("entries", "readwrite");
+        const store = tx.objectStore("entries");
+        const request = store.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
+            const entry = cursor.value;
+            if (missing === "oldest") {
+              entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
+            } else if (missing === "legacy") {
+              // A legacy page with a contiguous missing suffix looks valid if its upper
+              // boundary is inferred from the rows that remain.
+              const highest = BigInt(entry.value.highest);
+              entry.value.rows = entry.value.rows.filter(([, row]) => BigInt(row.entityIndex ?? "0") < highest);
+              delete entry.value.highest;
+            } else {
+              const lowest = BigInt(entry.value.lowest);
+              const newest = entry.value.rows.reduce((max, [, row]) => {
+                const index = BigInt(row.entityIndex ?? "0");
+                return index > max ? index : max;
+              }, 0n);
+              const hole = entry.value.rows.findIndex(([, row]) => {
+                const index = BigInt(row.entityIndex ?? "0");
+                return row.item && index > lowest && index < newest;
+              });
+              if (hole < 0) throw new Error("No interior item in saved window");
+              entry.value.rows.splice(hole, 1);
+            }
+            cursor.update(entry);
+          }
+          cursor.continue();
+        };
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      db.close();
+    }""",
+        {"thread": thread, "missing": missing},
+    )
+    requests: list[Request] = []
+
+    def record(request: Request) -> None:
+        requests.append(request)
+
+    page.on("request", record)
+    await page.reload(wait_until="domcontentloaded")
+    await tail.wait_for(state="visible")
+    assert any(
+        request.method == "POST"
+        and "/sync/entities?" in request.url
+        and "where" not in json.loads(request.post_data or "{}")
+        for request in requests
+    )
+    if missing == "legacy":
+        # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
+        await page.wait_for_function(
+            """async (thread) => {
+          const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+          const db = await new Promise(resolve => {
+            const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+          });
+          const entries = await new Promise(resolve => {
+            const r = db.transaction("entries").objectStore("entries").getAll();
+            r.onsuccess = () => resolve(r.result);
+          });
+          db.close();
+          return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.highest !== undefined);
+        }""",
+            arg=thread,
+        )
+        requests.clear()
+        await page.reload(wait_until="domcontentloaded")
+        await tail.wait_for(state="visible")
+        assert not any(
+            request.method == "POST"
+            and "/sync/entities?" in request.url
+            and "where" not in json.loads(request.post_data or "{}")
+            for request in requests
+        )
 
 
 async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
@@ -663,7 +769,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     history_service: GoHistoryService,
     electric: ElectricService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     gateway_access: GatewayAccess,
@@ -1034,6 +1140,57 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
+
+
+async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_browser: ThreadBrowser) -> None:
+    page = thread_browser.page
+    await thread_browser.start_replay()
+    composer = message_composer(page)
+    drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
+    path = "**/upstream/app/v1/threads/*/drafts"
+
+    def saved(response: Response) -> bool:
+        return response.request.method == "POST" and response.url.endswith("/drafts") and response.ok
+
+    await expect(drafts).to_be_visible()
+    async with page.expect_response(saved):
+        await composer.fill("Original draft from the first tab")
+
+    second = await page.context.new_page()
+    try:
+        await second.goto(page.url)
+        second_composer = message_composer(second)
+        second_drafts = second.get_by_role("button", name=re.compile(r"^Drafts"))
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+        await second_drafts.click()
+        await second.get_by_role("menuitem", name=re.compile("Original draft")).click()
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+        await expect(second_drafts).to_have_accessible_name("Drafts")
+
+        async with page.expect_response(saved):
+            await composer.fill("Online edit in the first tab")
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+
+        await page.route(path, lambda route: route.abort())
+        await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent edit in the second tab")
+        await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
+        await drafts.click()
+        await expect(page.get_by_role("menuitem", name=re.compile("Independent edit"))).to_be_visible()
+        await expect(composer).to_have_value("Online edit in the first tab")
+        await page.keyboard.press("Escape")
+        await second.unroute(path)
+        async with second.expect_response(saved):
+            await second.evaluate("window.dispatchEvent(new Event('online'))")
+        await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+        await expect(composer).to_have_value("Online edit in the first tab")
+
+        await second.reload()
+        await expect(second_composer).to_have_value("Independent edit in the second tab")
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+    finally:
+        await second.close()
 
 
 async def test_history_updates_do_not_reload_thread_metadata(thread_browser: ThreadBrowser) -> None:
@@ -1976,14 +2133,7 @@ async def test_transferred_commands_show_unknown_and_failed_delivery_after_reloa
                 localStorage.getItem(prefix + encodeURIComponent(thread) + ':' + encodeURIComponent(id)) === null))""",
             arg=[str(thread.id), ids],
         )
-        await sandbox.custom_objects.delete_namespaced_custom_object(
-            "agentplane.allegedly.works",
-            "v1alpha1",
-            sandbox.namespace,
-            "sandboxes",
-            sandbox.name,
-            body=k8s_client.V1DeleteOptions(preconditions=k8s_client.V1Preconditions(uid=sandbox.uid)),
-        )
+        await sandbox.remove_sandbox()
         await page.reload()
         for command_id, original, state in zip(ids, originals, ("Outcome unknown", "Delivery failed"), strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')
@@ -2018,9 +2168,9 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
         await route.abort()
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
-    composer = message_composer(page)
-    await composer.fill("Test input retained across an unsent request")
-    await composer.press("Enter")
+    await message_composer(page).fill("Test input retained across an unsent request")
+    # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
+    await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
     assert original.post_data is not None
@@ -2065,10 +2215,9 @@ async def expect_pending_message_bubble(page: Page, text: str) -> None:
     await expect(bubble).to_have_css("font-style", "italic")
 
 
-async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
-    page, source = thread_browser.page, thread_browser.source
-    await thread_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+@asynccontextmanager
+async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[APIResponse], asyncio.Event]]:
+    """Commit the submission upstream and withhold its reply until the test drops it."""
     replies: asyncio.Queue[APIResponse] = asyncio.Queue()
     drop_reply = asyncio.Event()
     reply_started = asyncio.Event()
@@ -2087,6 +2236,20 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", hold_reply)
     try:
+        yield replies, drop_reply
+    finally:
+        drop_reply.set()
+        if reply_started.is_set():
+            async with asyncio.timeout(15):
+                await reply_finished.wait()
+        await page.unroute_all(behavior="wait")
+
+
+async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input saved without its HTTP reply")
         await composer.press("Enter")
@@ -2107,12 +2270,6 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
         await page.reload()
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-    finally:
-        drop_reply.set()
-        if reply_started.is_set():
-            async with asyncio.timeout(15):
-                await reply_finished.wait()
-        await page.unroute_all(behavior="wait")
 
 
 async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_browser: ThreadBrowser) -> None:
@@ -2215,13 +2372,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
     page, source, app = thread_browser.page, thread_browser.source, thread_browser.app
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
 
     # This case exercises the individual recovery lookup. The independent ownership
     # observer can otherwise recover the batch receipt before the conversation mounts.
@@ -2229,8 +2379,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         await route.fulfill(status=503)
 
     await page.route("**/upstream/dispatcher/v1/sessions/*/dispatches:batchGet?*", unavailable_batch)
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
-    try:
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input whose admission neither browser channel observed")
         await composer.press("Enter")
@@ -2284,9 +2433,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         assert source.runner.commands.empty(), "the runner must receive the Command once"
         archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
         assert [entry for entry in archived if entry.event.HasField("command_admitted")] == [admission]
-    finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
 
 
 @pytest.mark.parametrize("replay_after", [4])
@@ -2342,67 +2488,59 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
             submissions.append(request)
 
     page.on("request", record_submission)
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
-
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
     try:
-        composer = message_composer(page)
-        await composer.fill("Test input pending across Electric reconnect")
-        await composer.press("Enter")
-        async with asyncio.timeout(15):
-            response = await replies.get()
-            command = await source.runner.commands.get()
-            assert (await app.replay_held()).cursor >= 5
-        assert response.status == 200
-        assert dispatched_command_id(await response.text()) == command.command_id
-        assert source.entries[4].event.command_admitted.command == command
-        async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-            drop_reply.set()
-        pending = page.get_by_role("region", name="Input messages")
-        # The lost reply leaves the admission unconfirmed until the thread's history shows it.
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+        async with held_submit_reply(page) as (replies, drop_reply):
+            composer = message_composer(page)
+            await composer.fill("Test input pending across Electric reconnect")
+            await composer.press("Enter")
+            async with asyncio.timeout(15):
+                response = await replies.get()
+                command = await source.runner.commands.get()
+                assert (await app.replay_held()).cursor >= 5
+            assert response.status == 200
+            assert dispatched_command_id(await response.text()) == command.command_id
+            assert source.entries[4].event.command_admitted.command == command
+            async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
+                drop_reply.set()
+            pending = page.get_by_role("region", name="Input messages")
+            # The lost reply leaves the admission unconfirmed until the thread's history shows it.
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
-        # Interrupt real shape delivery. The published Electric client must retry its own
-        # handle/offset, without a document reload or an Agentplane event replay reducer.
-        async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
-            app.disconnect_replay()
-            for text in (" and disconnected delta A", " and disconnected delta B"):
-                source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text)))
-        reconnect = await reconnecting.value
-        continuation = parse_qs(urlsplit(reconnect.url).query)
-        assert continuation["handle"]
-        assert continuation["offset"] != ["-1"]
-        async with asyncio.timeout(15):
-            assert (await app.replay_held()).cursor >= 5
-        assert await document.evaluate("original => original === document")
-        await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+            # Interrupt real shape delivery. The published Electric client must retry its own
+            # handle/offset, without a document reload or an Agentplane event replay reducer.
+            async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
+                app.disconnect_replay()
+                for text in (" and disconnected delta A", " and disconnected delta B"):
+                    source.append(
+                        event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
+                    )
+            reconnect = await reconnecting.value
+            continuation = parse_qs(urlsplit(reconnect.url).query)
+            assert continuation["handle"]
+            assert continuation["offset"] != ["-1"]
+            async with asyncio.timeout(15):
+                assert (await app.replay_held()).cursor >= 5
+            assert await document.evaluate("original => original === document")
+            await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+            await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
-        app.release_replay()
-        await expect(
-            page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
-        ).to_have_count(1)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        source.confirm_input(command, message_id="test-input-after-electric-reconnect")
-        await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-            command.submit_input.text
-        )
-        await expect(pending).to_have_count(0)
-        assert await document.evaluate("original => original === document")
-        assert len(submissions) == 1
-        assert source.runner.commands.empty()
-        (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
-        await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
+            app.release_replay()
+            await expect(
+                page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
+            ).to_have_count(1)
+            await expect_pending_message_bubble(page, command.submit_input.text)
+            source.confirm_input(command, message_id="test-input-after-electric-reconnect")
+            await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
+                command.submit_input.text
+            )
+            await expect(pending).to_have_count(0)
+            assert await document.evaluate("original => original === document")
+            assert len(submissions) == 1
+            assert source.runner.commands.empty()
+            (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
+            await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
     finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
         await document.dispose()
 
 
@@ -2485,7 +2623,10 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     page = thread_browser.page
     await expect(page.get_by_role("status")).to_have_text("Loading thread…")
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
-    await expect(page.locator("textarea:enabled")).to_have_count(0)
+    composer = message_composer(page)
+    await expect(composer).to_be_editable()
+    await composer.fill("Draft while the thread loads")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
@@ -2496,7 +2637,7 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     await expect(page.get_by_role("status")).to_have_count(0)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(message_composer(page)).to_be_enabled()
+    await expect(composer).to_have_value("Draft while the thread loads")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == thread_browser.source.entries
 
@@ -2516,7 +2657,7 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_role("alert")).to_contain_text("Showing verified history through event 4")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(message_composer(page)).to_be_disabled()
+    await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     assert await thread_browser.event_logs.last_cursor(thread.id) == 4
@@ -2559,7 +2700,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(composer).to_have_value(draft)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     await page.screenshot(path=undeclared_outputs_dir() / "unknown-projection-failure-retained.png")
 
@@ -2569,7 +2710,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(failure).not_to_contain_text("Rejected event")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
 

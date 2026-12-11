@@ -16,6 +16,7 @@ python3Packages.buildPythonPackage rec {
     hash = "sha256-q3rnEil0VTNw8L25GeGpYLLNG8HvAnZBbYltuBwUWCw=";
   };
 
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "idna" ];

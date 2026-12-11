@@ -7,9 +7,9 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -40,8 +40,9 @@ type sandboxView struct {
 }
 
 // sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
-// It reads objects, the informer cache in production, and admits nothing while health says the cache may
-// not be acted on. identities resolves the live incarnation of each Sandbox's execution Identity.
+// It reads objects, in production the informer cache, with Sandboxes from their rows when those serve reads, and
+// admits nothing while health says the cache may not be acted on. identities resolves the live incarnation of each
+// Sandbox's execution Identity.
 type sandboxResolver struct {
 	namespace string
 	sandboxes *sandboxreader.Reader
@@ -138,7 +139,7 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 }
 
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
-// right after publishing `Quiescing`, while this informer can still serve the prior `Suspending`
+// right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
 func (r *sandboxResolver) destination(ctx context.Context, destination *identitypb.SandboxDestination, writes, allowSuspending bool) (sandboxView, error) {
 	if !r.health.Available() {
@@ -202,13 +203,10 @@ func podIsReadyForSandbox(pod *corev1.Pod, sandbox sandboxView) bool {
 	if !ready {
 		return false
 	}
-	owner := metav1.GetControllerOf(pod)
-	if owner == nil {
-		return false
+	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
+	// Sandbox carries its UID label.
+	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
+		return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name
 	}
-	if owner.APIVersion == sandboxapi.GroupVersion.String() && owner.Kind == sandboxapi.SandboxKind {
-		return owner.Name == sandbox.identity.Name && string(owner.UID) == sandbox.identity.Uid
-	}
-	return owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind &&
-		pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name
+	return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name && pod.Labels[sandboxapi.SandboxUIDLabel] == sandbox.identity.Uid
 }

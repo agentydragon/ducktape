@@ -1,7 +1,5 @@
-# Pre-commit checks
-#
-# Runs pre-commit safety checks and formatters; Bazel aspects run in bazel-ci.yml.
-name: Pre-commit checks
+# Runs local hooks and CI-only Ansible syntax checks. Bazel lint aspects run in bazel-ci.yml.
+name: Lint and syntax checks
 
 on:
   push:
@@ -15,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pre-commit:
-    name: Pre-commit checks
+  lint-and-syntax:
+    name: Lint and syntax checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,12 +31,9 @@ jobs:
         run: python3 -m devinfra.ci.precommit_file_selection
 
       - uses: ./.github/actions/setup-nix-devtools
+        id: nix-devtools
         with:
           installables: ".#precommit"
-
-      - name: Install Ansible Galaxy roles
-        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
-        uses: ./.github/actions/ansible-galaxy-roles
 
       - name: Run pre-commit
         env:
@@ -65,3 +60,22 @@ jobs:
           else
             pre-commit run --all-files --show-diff-on-failure -v
           fi
+
+      # Report Ansible syntax failures even if a pre-commit hook already failed.
+      - name: Install pinned Ansible
+        id: ansible
+        if: ${{ !cancelled() && steps.nix-devtools.outcome == 'success' && steps.changed-files.outputs.needs_ansible_roles == 'true' }}
+        run: nix profile install .#ansible
+
+      - name: Install Ansible Galaxy roles
+        id: ansible-roles
+        if: ${{ !cancelled() && steps.ansible.outcome == 'success' }}
+        uses: ./.github/actions/ansible-galaxy-roles
+
+      - name: Check Ansible playbook syntax
+        if: ${{ !cancelled() && steps.ansible-roles.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          git ls-files -z -- ':(glob)ansible/*.yaml' ':(exclude)ansible/inventory.yaml' ':(exclude)ansible/requirements.yaml' > "$RUNNER_TEMP/ansible-playbooks"
+          mapfile -d '' -t playbooks < "$RUNNER_TEMP/ansible-playbooks"
+          ansible/scripts/run-syntax-check.sh "${playbooks[@]}"

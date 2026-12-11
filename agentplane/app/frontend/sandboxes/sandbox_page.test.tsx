@@ -18,7 +18,14 @@ import {
   type TraceSearchSettings,
 } from "../../app_service_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import {
+  EgressBindingDiagnosticsSchema,
+  IdentitySchema,
+  PolicyBindingSchema,
+  PolicySetSchema,
+  type PolicyBinding,
+  type PolicySet,
+} from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import { MantineProvider } from "@mantine/core";
@@ -70,6 +77,8 @@ const policyWatch = vi.hoisted(() => ({
   fence: undefined as string | undefined,
   identities: [] as unknown[] | null,
   identityError: null as string | null,
+  bindings: [] as PolicyBinding[],
+  sets: [] as PolicySet[],
 }));
 
 const live = vi.hoisted(
@@ -105,7 +114,7 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: (selector: unknown, fence?: string) => {
     policyWatch.selector = selector;
     policyWatch.fence = fence;
-    return { resources: { bindings: [], sets: [] }, error: null };
+    return { resources: { bindings: policyWatch.bindings, sets: policyWatch.sets }, error: null };
   },
   useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
 }));
@@ -204,6 +213,8 @@ afterEach(async () => {
   policyWatch.fence = undefined;
   policyWatch.identities = [policyIdentity];
   policyWatch.identityError = null;
+  policyWatch.bindings = [];
+  policyWatch.sets = [];
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -437,45 +448,53 @@ it("does not use an incomplete target as an environment identity", async () => {
 
 it("watches and labels policy bindings for the selected Identity", async () => {
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
-  expect(container.textContent).toContain("Grant policy sets");
-  expect(container.textContent).toContain("Action policy details are unavailable for Identity-backed Sandboxes.");
+  expect(container.querySelector('a[href="/identities/test-identity?tab=bindings"]')?.textContent).toBe(
+    "Manage Identity bindings"
+  );
+  expect(container.textContent).not.toContain("Grant policy sets");
   expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
 });
 
-it("clears an unfinished grant when the bound Identity is recreated", async () => {
-  availablePolicySets = ["pypi"];
+it("shows all Identity grants without Sandbox revocation controls", async () => {
+  const policySet = create(PolicySetSchema, {
+    identity: { name: "pypi", uid: "pypi-uid" },
+    generation: 1n,
+    spec: { rules: [{ type: "egress", hosts: ["packages.example.org"] }] },
+  });
+  policyWatch.sets = [policySet];
+  policyWatch.bindings = [
+    ["local-grant", readySandbox.target!.uid],
+    ["other-grant", "other-uid"],
+  ].map(([name, uid]) =>
+    create(PolicyBindingSchema, {
+      identity: { name, uid: `uid-${name}` },
+      spec: { policySets: ["pypi"] },
+      egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
+        resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
+      }),
+      ownerReferences: [
+        { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.target!.name, uid },
+      ],
+    })
+  );
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
-  const grantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "Grant policy sets"
-  );
-  if (!grantButton) throw new Error("Missing Grant policy sets button");
-  await act(async () => grantButton.click());
-  await vi.waitFor(() =>
-    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
-  );
-  await choose("Policy sets", "pypi");
-  expect(container.textContent).toContain("pypi");
+  await act(async () => tab("Identity").click());
 
-  policyWatch.identities = [
-    create(IdentitySchema, {
-      identity: { namespace: "policies", name: "test-identity", uid: "test-identity-recreated" },
-    }),
-  ];
-  await rerender();
-
-  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
-  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0test-identity-recreated`);
-  const resetGrantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "Grant policy sets"
+  expect(container.querySelector('[aria-label="Revoke local-grant"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Revoke other-grant"]')).toBeNull();
+  expect(container.textContent).toContain("other-grant");
+  const policySetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "pypi"
   );
-  expect(resetGrantButton?.getAttribute("aria-expanded")).toBe("false");
-  expect([...container.querySelectorAll(".mantine-Pill-root")].some((pill) => pill.textContent === "pypi")).toBe(false);
+  if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing Sandbox grant PolicySet button");
+  await act(async () => policySetButton.click());
+  expect(container.textContent).toContain("packages.example.org");
+  expect(container.textContent).toContain("resolves for egress");
 });
 
 it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
@@ -485,7 +504,7 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
     uid: "stale-fallback-uid",
   });
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
@@ -500,7 +519,7 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
     uid: "legacy-account-uid",
   });
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toMatchObject({
     case: "subject",
@@ -515,7 +534,7 @@ it("explains when the Sandbox has neither an Identity nor a legacy execution acc
   readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain(
@@ -1365,6 +1384,20 @@ it("keeps the creation form closed until asked, and keeps what was entered when 
   await act(async () => newThread().click());
   expect(newThread().getAttribute("aria-expanded")).toBe("false");
   await act(async () => newThread().click());
+  expect(labeledInput("Reasoning effort").value).toBe("medium");
+});
+
+it("preserves the new Thread draft when switching Sandbox tabs", async () => {
+  presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
+  await render(async () => Response.json([]));
+  await act(async () => newThread().click());
+  expect(labeledInput("Reasoning effort").value).toBe("high");
+  await choose("Reasoning effort", "medium");
+
+  await act(async () => tab("Status").click());
+  expect(tab("Status").getAttribute("aria-selected")).toBe("true");
+  await act(async () => tab("Threads").click());
+  expect(newThread().getAttribute("aria-expanded")).toBe("true");
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 

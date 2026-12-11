@@ -10,11 +10,14 @@ in
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
     ../modules/kubeconfig.nix
     ../modules/talosconfig.nix
   ];
+
+  ducktape.atlasInference.machine = "atlas";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/atlas-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/atlas-github.sops.key;

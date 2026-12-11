@@ -232,7 +232,7 @@ in the same snapshot, name the required job contexts explicitly:
 ```bash
 python3 scripts/snapshot_analysis.py "$OUT/snapshot.json" \
   --since "$SINCE" --until "$UNTIL" \
-  --gate "Bazel CI" --gate "Pre-commit checks" \
+  --gate "Bazel CI" --gate "Lint and syntax checks" \
   --output "$OUT/snapshot-analysis.json"
 ```
 

@@ -69,6 +69,7 @@ in
   _module.args.ducktapePackages = ducktapePackages;
 
   imports = [
+    ./modules/ducktape-clone.nix
     ./codex
     ./crush
     ./modules/neovim.nix
@@ -102,8 +103,6 @@ in
     ./modules/aiquota.nix
     ./modules/plaid-spend.nix
   ];
-  # Workstations use the local (gpt-oss) Codex model profiles.
-  ducktape.codex.localModels.enable = true;
   ducktape.codex.temporaryDirectory = codexTempDir;
   programs.claude-code.settings.env = {
     CLAUDE_CODE_TMPDIR = claudeTempDir;
@@ -254,10 +253,7 @@ in
 
   programs.git = {
     enable = true;
-    package = (pkgs.git.override { withLibsecret = true; }).overrideAttrs {
-      doCheck = false;
-      doInstallCheck = false;
-    };
+    package = pkgs.git.override { withLibsecret = true; };
     lfs.enable = true;
 
     ignores = [

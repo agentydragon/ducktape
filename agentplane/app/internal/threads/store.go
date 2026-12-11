@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
@@ -48,7 +49,7 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db, now: time.Now} }
 // OpenThread creates metadata for a Session opened through the App.
 // Reopening the same ID leaves the existing row unchanged.
 func (s *Store) OpenThread(ctx context.Context, id uuid.UUID) error {
-	return withTx(ctx, s.db, func(tx *sql.Tx) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var inserted uuid.UUID
 		err := tx.QueryRowContext(ctx, `
 			INSERT INTO thread (id, created_at)
@@ -62,7 +63,7 @@ func (s *Store) OpenThread(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		return notify(ctx, tx)
+		return postgres.Notify(ctx, tx, UpdatesChannel, "")
 	})
 }
 
@@ -132,7 +133,7 @@ func (s *Store) ListPage(ctx context.Context, limit int, after *PageCursor, incl
 // Rename sets or clears an operator-controlled title.
 func (s *Store) Rename(ctx context.Context, id uuid.UUID, name *string) (Thread, error) {
 	var thread Thread
-	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var err error
 		thread, err = scanThread(tx.QueryRowContext(ctx, `
 			INSERT INTO thread (id, created_at, name)
@@ -143,7 +144,7 @@ func (s *Store) Rename(ctx context.Context, id uuid.UUID, name *string) (Thread,
 		if err != nil {
 			return err
 		}
-		return notify(ctx, tx)
+		return postgres.Notify(ctx, tx, UpdatesChannel, "")
 	})
 	return thread, err
 }
@@ -160,7 +161,7 @@ func (s *Store) Unarchive(ctx context.Context, id uuid.UUID) (Thread, error) {
 
 func (s *Store) setArchived(ctx context.Context, id uuid.UUID, archived bool) (Thread, error) {
 	var thread Thread
-	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var err error
 		thread, err = scanThread(tx.QueryRowContext(ctx, `
 			INSERT INTO thread (id, created_at, archived)
@@ -171,7 +172,7 @@ func (s *Store) setArchived(ctx context.Context, id uuid.UUID, archived bool) (T
 		if err != nil {
 			return err
 		}
-		return notify(ctx, tx)
+		return postgres.Notify(ctx, tx, UpdatesChannel, "")
 	})
 	return thread, err
 }
@@ -181,23 +182,6 @@ func (s *Store) ArchivedCount(ctx context.Context) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM thread WHERE archived`).Scan(&count)
 	return count, err
-}
-
-func withTx(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := f(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func notify(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_notify($1, '')`, UpdatesChannel)
-	return err
 }
 
 func scanThread(scanner interface{ Scan(...any) error }) (Thread, error) {

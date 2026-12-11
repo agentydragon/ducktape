@@ -8,19 +8,18 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"time"
 	"unicode/utf8"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -37,47 +36,42 @@ const maxBootstrapCharacters = 65_536
 // Access scopes Sandbox operations to one namespace and caller identity.
 type Access struct {
 	namespace  string
-	objects    client.Client
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
+	records    Records
 	reader     *sandboxreader.Reader
 	actor      Actor
+}
+
+// Records reads and writes the Sandboxes, as recordstore.Records does.
+type Records interface {
+	// Reader reads the Sandboxes where the writes go.
+	Reader() client.Reader
+	Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
+	RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 }
 
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
-// New creates access for a directly admitted service principal. identities resolves the live incarnation of
-// Identities in namespace; claims holds the Identity claims of the Sandboxes it binds.
-func New(namespace string, objects client.Client, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor) (*Access, error) {
-	if namespace == "" || objects == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
-		return nil, errors.New("Sandbox namespace, Kubernetes client, Identity reader, Identity claims and service actor are required")
+// New creates access for a directly admitted service principal. records reads and writes the Sandboxes and lists the
+// templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
+// the Sandboxes it binds.
+func New(
+	namespace string, records Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
+) (*Access, error) {
+	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
+		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims and service actor are required")
 	}
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
-	reader, err := sandboxreader.New(namespace, objects, identities)
+	reader, err := sandboxreader.New(namespace, records.Reader(), identities)
 	if err != nil {
 		return nil, err
 	}
-	return &Access{
-		namespace: namespace, objects: objects, identities: identities, claims: claims, reader: reader,
-		actor: actor,
-	}, nil
-}
-
-// ListTemplates returns the sorted names of templates in the Sandbox namespace.
-func (a *Access) ListTemplates(ctx context.Context) ([]string, error) {
-	var templates sandboxapi.SandboxTemplateList
-	if err := a.objects.List(ctx, &templates, client.InNamespace(a.namespace)); err != nil {
-		return nil, fmt.Errorf("list SandboxTemplates: %w", err)
-	}
-	names := make([]string, 0, len(templates.Items))
-	for _, template := range templates.Items {
-		names = append(names, template.Name)
-	}
-	sort.Strings(names)
-	return names, nil
+	return &Access{namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor}, nil
 }
 
 // Create validates and creates a running Sandbox, applying the process defaults and recording an
@@ -102,7 +96,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	}
 
 	resource := sandboxForCreate(request, a.namespace, intent)
-	if err := a.objects.Create(ctx, resource); err != nil {
+	if err := a.records.Create(ctx, resource); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
 			return nil, retryErr
@@ -112,7 +106,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		}
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
-	// The claim key holds the UID the API server just assigned, so this is the earliest the claim can be made. The
+	// The claim key holds the UID the create just assigned, so this is the earliest the claim can be made. The
 	// controller starts nothing until it holds the claim, and a Sandbox whose claim fails is deleted again.
 	if err := a.claims.Register(ctx, identity, sandboxclaims.Key(resource)); err != nil {
 		if deleteErr := a.deleteUnclaimed(ctx, resource); deleteErr != nil {
@@ -144,7 +138,7 @@ func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend
 		if resource.Spec.WakeOnSend == wakeOnSend {
 			return nil
 		}
-		return a.patchSpec(ctx, resource, map[string]any{"wakeOnSend": wakeOnSend})
+		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.WakeOnSend = wakeOnSend })
 	})
 }
 
@@ -169,10 +163,7 @@ func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, valu
 		if sameDuration(resource.Spec.IdleSuspendAfter, duration) {
 			return nil
 		}
-		if duration == nil {
-			return a.patchSpec(ctx, resource, map[string]any{"idleSuspendAfter": nil})
-		}
-		return a.patchSpec(ctx, resource, map[string]any{"idleSuspendAfter": duration.Duration.String()})
+		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.IdleSuspendAfter = duration })
 	})
 }
 
@@ -192,9 +183,9 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 	return &identitypb.Identity{Name: name, Uid: uid}, nil
 }
 
-// SetIdentity patches only spec.identity with the Sandbox UID and resourceVersion.
-// CRD admission enforces that the workload is stopped. The claim on the new Identity is registered before the patch
-// and released if it fails; the claim on the former Identity is released once the patch has committed.
+// SetIdentity writes spec.identity over the Sandbox as read, which must have stopped: an incarnation never changes
+// identity. The claim on the new Identity is registered before the write and released if it fails; the claim on the
+// former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
@@ -217,9 +208,12 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			if resource.Spec.Identity == nil {
 				return nil
 			}
-			// The patch overwrites resource with the stored object, so the former claim is captured first.
+			if !stopped(resource) {
+				return &SandboxNotStoppedError{Name: name}
+			}
+			// The write overwrites resource with the stored record, so the former claim is captured first.
 			former := resource.DeepCopy()
-			if err := a.patchSpec(ctx, resource, map[string]any{"identity": nil}); err != nil {
+			if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = nil }); err != nil {
 				return err
 			}
 			a.releaseFormer(ctx, former)
@@ -228,12 +222,16 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		if resource.Spec.Identity != nil && resource.Spec.Identity.Name == expected.GetName() {
 			return nil
 		}
+		if !stopped(resource) {
+			return &SandboxNotStoppedError{Name: name}
+		}
 		key := sandboxclaims.Key(resource)
 		former := resource.DeepCopy()
 		if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: expected.GetUid()}, key); err != nil {
 			return claimError(expected.GetName(), err)
 		}
-		if err := a.patchSpec(ctx, resource, map[string]any{"identity": map[string]string{"name": expected.GetName()}}); err != nil {
+		bound := &sandboxapi.IdentityRef{Name: expected.GetName()}
+		if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = bound }); err != nil {
 			if releaseErr := a.claims.Release(ctx, expected.GetUid(), key); releaseErr != nil {
 				slog.WarnContext(ctx, "release the claim of a rejected Identity change; the next sync repairs it", "sandbox", name, "error", releaseErr)
 			}
@@ -268,10 +266,26 @@ func claimError(identity string, err error) error {
 	return fmt.Errorf("claim Identity %s: %w", identity, err)
 }
 
-// deleteUnclaimed removes a Sandbox just created whose Identity claim failed.
+// stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
+// workload stopped.
+func stopped(resource *sandboxapi.Sandbox) bool {
+	return resource.Status.OperatingMode == "" || resource.Status.StopStage == sandboxapi.StopStageStopped
+}
+
+// deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
+// since.
 func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandbox) error {
-	uid := resource.UID
-	return client.IgnoreNotFound(a.objects.Delete(ctx, resource, &client.Preconditions{UID: &uid}))
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current, err := a.incarnation(ctx, resource.Name, string(resource.UID))
+		var missing *SandboxNotFoundError
+		if errors.As(err, &missing) {
+			return nil
+		}
+		if err != nil || current.DeletionTimestamp != nil {
+			return err
+		}
+		return client.IgnoreNotFound(a.records.RequestDeletion(ctx, current))
+	})
 }
 
 // Delete begins teardown of the exact current Sandbox. Running Sandboxes are refused; repeated
@@ -301,7 +315,7 @@ func (a *Access) setStopped(ctx context.Context, name, uid string) error {
 		if !resource.Spec.Running {
 			return nil
 		}
-		return a.patchSpec(ctx, resource, map[string]any{"running": false})
+		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Running = false })
 	})
 }
 
@@ -316,15 +330,7 @@ func (a *Access) beginTeardown(ctx context.Context, resource *sandboxapi.Sandbox
 	case sandboxapi.OperatingModeRunning:
 		return &SandboxRunningError{Name: name}
 	case sandboxapi.OperatingModeSuspended:
-		uidPrecondition := resource.UID
-		resourceVersion := resource.ResourceVersion
-		err := a.objects.Delete(ctx, resource, &client.Preconditions{
-			UID: &uidPrecondition, ResourceVersion: &resourceVersion,
-		})
-		if err != nil {
-			return err
-		}
-		return nil
+		return a.records.RequestDeletion(ctx, resource)
 	default:
 		return &SandboxModeUnknownError{Name: name}
 	}
@@ -381,17 +387,6 @@ func (a *Access) read(ctx context.Context, name string) (*sandboxapi.Sandbox, er
 		return nil, err
 	}
 	return view.Resource, nil
-}
-
-func (a *Access) patchSpec(ctx context.Context, resource *sandboxapi.Sandbox, spec map[string]any) error {
-	patch, err := json.Marshal(map[string]any{
-		"metadata": map[string]any{"uid": string(resource.UID), "resourceVersion": resource.ResourceVersion},
-		"spec":     spec,
-	})
-	if err != nil {
-		return fmt.Errorf("marshal Sandbox patch: %w", err)
-	}
-	return a.objects.Patch(ctx, resource, client.RawPatch(types.MergePatchType, patch))
 }
 
 func sandboxForCreate(

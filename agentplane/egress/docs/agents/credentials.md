@@ -34,10 +34,18 @@ path or workload identity. Establish a supported authentication path for that ex
 
 ## Diagnose a refusal
 
-Inspect the response status and `x-agentplane-egress` header. An egress denial identifies a reason
+Inspect the response status and `x-agentplane-egress` header. The JSON object identifies its source and a reason
 such as `no-rule`, `placeholder-unresolved`, `credential-unavailable`, or `unavailable`.
 Re-read your effective rules and compare the actual destination, method, path, and presentation.
 A downstream service can separately reject authentication or authorization after egress succeeds.
+For a Git smart HTTP request, `protocol-content-encoding-unsupported` means the proxy rejected
+the request encoding. Fetch requests may use gzip; push requests must be uncompressed.
+For pushes, `git-push-ref-not-allowed` means the destination does not match a granted branch
+pattern; `git-push-operation-not-allowed` means the pattern matches but the requested create,
+update, or delete is not granted. Other push reasons identify malformed commands, an unsupported
+capability, or an unverified fast-forward. The HTTP response also includes a short explanation.
+If Git only prints an HTTP status, inspect the response headers with
+`GIT_TRACE_CURL=1 GIT_TRACE_CURL_NO_DATA=1`; keep trace logs private.
 
 Report a missing route, credential, or unavailable proxy with the intended operation and scope.
 Use an independently authorized alternative, or request a narrow temporary PolicySet through the

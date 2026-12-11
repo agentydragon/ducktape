@@ -1,6 +1,8 @@
 import EsmSplit.CoreJS.DeploymentPlacement
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.OpaqueContext
 import EsmSplit.CoreJS.LinkedDeployment
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
@@ -21,6 +23,9 @@ gives both programs their bodies and links. -/
 namespace CoreJS.LinkedInput
 
 open CoreJS.LinkedBehavior
+
+private def loweringRefusal (error : LoweringError) : StructuralRefusal :=
+  .concreteLowering error
 /-- Reparsing can change offsets, literal spellings, and local binder indices. A module
 binding marked `T` can become an import marked `V`. The linker checks its actual cell.
 A tag observes segment spellings, so a tagged template keeps its raw text. Ill-formed cooked text may lose
@@ -240,13 +245,17 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
-  /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
-  (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
-  (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
-  so other units using `import()` or `import.meta` may stay in it. Such a unit is an opaque unit, or, when that
-  refuses its method context, lowers concretely with its `import.meta.url` reads resolved against `path` too.
-  A relocatable unit that does not lower concretely is retained there the same way. -/
-  | operations (path : String) (pinned : Bool)
+  /-- A unit with only relocatable `import()` requests (`ModuleLocation.relocatable`) can move. Its requests
+  lower against `location.path`, or to a referrer-independent model stop for requests that the browser's
+  empty import map rejects. `pinned`: the module is an original one that keeps its path,
+  so other units using `import()` or `import.meta` may stay in it. A unit whose only location reads are in a
+  deferred function may lower concretely at `path`, with any unresolved literal import stopping the model only
+  if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
+  refuses their method context.
+  A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
+  keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
+  location use (`FromESTree`'s `Lowering.absent`). -/
+  | operations (location : ModuleInput.Location) (pinned : Bool) (absent : List String)
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -254,6 +263,10 @@ private inductive BodyFormat where
 private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | .recorded scripts => scripts
   | _ => {}
+
+private def BodyFormat.absent : BodyFormat → List String
+  | .operations _ _ absent => absent
+  | _ => []
 
 private def checkedDeclarationSyntax : ESTree.Stmt → Option String
   | .declaration (.variable d) =>
@@ -273,30 +286,44 @@ private def unwrapExportedDeclaration : ESTree.ModuleItem → ESTree.ModuleItem
 
 /-- `location` is as for `FromESTree.linkedUnit`. -/
 private def checkOperationsDeclarationContext (n : ESTree.Node) (kind : String)
-    (location : Option String := none) : Except StructuralRefusal Unit := do
+    (location : Option ModuleInput.Location := none) (absent : List String := []) : Except StructuralRefusal Unit := do
   if let some why := Lower.outsideModelNode false n then
     throw (.unclassified why)
   -- Concrete lowering reads and assigns `super.x` through the home object that class and
   -- object-literal methods receive at creation. Deferred bodies refuse invocation, and a moved
   -- definition keeps its exact syntax, so each method keeps its home object. Each function entry
   -- binds the `new.target` it was invoked with; deferred bodies refuse it.
-  if FromESTree.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location) then
+  if OpaqueContext.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location)
+      (absent := absent) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
-private def opaqueInitializer : Option ESTree.Expr → Bool
+private def callInitializer : Option ESTree.Expr → Bool
   | some (.call ..) | some (.member _) | some (.chain _) => true
   | _ => false
 
-private def opaqueConstInitializer : ESTree.Stmt → Bool
+/-- `const x = <call | member | chain>`. -/
+private def constCallInitializer : ESTree.Stmt → Bool
   | .declaration (.variable { kind := .const, declarations, .. }) =>
     match declarations.toList with
-    | [{ id := .identifier _, init, .. }] => opaqueInitializer init
+    | [{ id := .identifier _, init, .. }] => callInitializer init
     | _ => false
   | _ => false
 
+/-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
-    (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
+    (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
+  -- The scope-annotated unit, lowered by `FromESTree` at `located`.
+  let lowerConcrete' (located : Option ModuleInput.Location) : Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
+    let (ast, sites) := numberSites origin format.scripts j
+    if exported then
+      let .declaration d := ast | throw (.unclassified "expected a module declaration")
+      let (bindings, s) ←
+        (FromESTree.linkedDeclaration imports declaring d profile located format.absent).mapError loweringRefusal
+      return (s, bindings, sites.templates.toList)
+    return (← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError loweringRefusal, [],
+        sites.templates.toList)
+  let lowerConcrete := lowerConcrete' none
   let retain (loaderNames : Option (List Name)) := do
     let s ←
       match format with
@@ -306,7 +333,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         (OpaqueInput.unit origin j loaderNames).mapError StructuralRefusal.unclassified
     return (s, (if exported then (Lower.topDefs (.statement j)).eraseDups else []), [])
   -- The pinned module path, once this unit's location reads lower concretely there.
-  let mut located : Option String := none
+  let mut located : Option ModuleInput.Location := none
   match format with
   | .structural pivots location _ =>
     if FromESTree.containsUnsupportedSparseArrayHole (.stmt j) then
@@ -325,22 +352,30 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
       return ← retain none
-  | .operations path pinned =>
-    if ModuleLocation.relocatable path (.stmt j) then
-      -- Concretely, so that a move carries the resolved requests.
-      located := some path
+  | .operations location pinned absent =>
+    if ModuleLocation.relocatable absent location (.stmt j) then
+      -- Concretely, so that a move carries the same requests or model stops.
+      located := some location
       if pinned then
-        if let .ok concrete := (BodyFormat.operations path false).lower profile imports origin providerSite j
+        if let .ok concrete := (BodyFormat.operations location false absent).lower profile imports declaring origin providerSite j
             exported then
           return concrete
         located := none
-    if pinned && located.isNone && ModuleLocation.dependent (.stmt j) then
+    if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
+      if !ModuleLocation.dependent absent (.stmt j) (includeFunctionBodies := false) &&
+          !ModuleLocation.unresolved absent location (.stmt j) (stopAtUnresolvedLiterals := true) then
+        -- The closure retains its defining path. Concrete evaluation still runs any callback
+        -- invoked by the initializer and stops if it reaches an unresolved request.
+        let concrete := do
+          checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type (some location) absent
+          lowerConcrete' (some location)
+        if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.
       match retain (some []) with
       | .ok retained => return retained
       | .error refusal =>
-        if ModuleLocation.unresolved path (.stmt j) then throw refusal
-        located := some path
+        if ModuleLocation.unresolved absent location (.stmt j) then throw refusal
+        located := some location
     if !exported && j matches .expression .. then
       let (ast, sites) := numberSites origin format.scripts j
       if located.isSome then
@@ -348,38 +383,58 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           throw (.unclassified "expected an expression statement without template sites")
         -- Concrete lowering resolves names statically, so it never sees the cells a
         -- direct `eval` reaches.
-        checkOperationsDeclarationContext (.stmt j) "expression statement" located
-        return ((← (FromESTree.linkedUnit imports ast profile located).mapError StructuralRefusal.unclassified),
+        checkOperationsDeclarationContext (.stmt j) "expression statement" located format.absent
+        return ((← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError loweringRefusal),
           [], [])
       -- Lower concretely under the declaration context check; retain what doesn't lower.
       if sites.templates.isEmpty &&
-          (checkOperationsDeclarationContext (.stmt j) "expression statement").toBool then
-        if let .ok stmt := FromESTree.linkedUnit imports ast profile then
+          (checkOperationsDeclarationContext (.stmt j) "expression statement" none format.absent).toBool then
+        if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    if !exported && j matches .switch .. | .labeled .. | .throw _ then
+    -- For a var header, linkedBlockDeclarations uses module bindings and
+    -- Stmt.bindings hoists the initializer's vars. Keep compound body vars
+    -- on the existing retained path.
+    let simpleControl := located.isNone && (match j with
+      | .for_ (some (.variable { kind := .var, .. })) _ _ body =>
+        (Lower.topDefs (.statement body)).isEmpty
+      | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      | _ => false)
+    if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
+      let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
+      if let .error refusal := contextCheck then
+        if simpleControl then return ← retain none
+        else throw refusal
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
-      checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located
       let (ast, sites) := numberSites origin format.scripts j
-      let concrete :=
-        if sites.templates.isEmpty then FromESTree.linkedUnit imports ast profile located
+      let concrete : Except String Stmt :=
+        if sites.templates.isEmpty then
+          (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError
+            LoweringError.reason
         else .error "template sites"
       match concrete with
       | .ok stmt => return (stmt, [], [])
       | .error concreteWhy =>
+        if simpleControl then return ← retain none
         return ← (retain none).mapError
           (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
     let compound :=
       match j with
       | .if_ .. | .block _ | .try_ .. | .for_ .. | .forIn .. | .forOf .. | .while_ .. | .doWhile .. => true
       | _ => false
-    if located.isNone && ((!exported && compound) || opaqueConstInitializer j) then
+    if located.isNone && !exported && compound then
       return ← retain none
+    if located.isNone && constCallInitializer j then
+      -- Lowered concretely, like a `var`; retained only where that fails, e.g.
+      -- an initializer that needs its original method or module context.
+      return ← (do
+        checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
+        lowerConcrete).tryCatch fun _ => retain none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
-      located
+      located format.absent
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -387,21 +442,15 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     if origin == ordinal then
       unless !exported && sites.templates.isEmpty do
         throw (.unclassified "expected a local class declaration without template sites")
-      let stmt ← (FromESTree.linkedDeferredInstanceClass imports ast).mapError StructuralRefusal.unclassified
+      let stmt ← (FromESTree.linkedDeferredInstanceClass imports declaring ast).mapError StructuralRefusal.unclassified
       return (stmt, [], [])
-  if exported then
-    let .declaration d := ast | throw (.unclassified "expected a module declaration")
-    let (bindings, s) ←
-      (FromESTree.linkedDeclaration imports d profile located).mapError StructuralRefusal.unclassified
-    return (s, bindings, sites.templates.toList)
-  return (← (FromESTree.linkedUnit imports ast profile located).mapError StructuralRefusal.unclassified, [],
-      sites.templates.toList)
+  lowerConcrete' located
 
 /-- A named default declaration exports its module binding. A retained named
 declaration uses the same checked captures and execution as the corresponding
 ordinary declaration. Anonymous defaults still require concrete lowering. -/
 private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile)
-    (imports : List Name) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
+    (imports : List Name) (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
     Except StructuralRefusal (Stmt × Name × List TemplateSite) := do
   if let .structural pivots _ _ := format then
     unless pivots.contains origin do
@@ -411,7 +460,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
         | .class_ c@{ id := some id, .. } => pure (.class_ c, id)
         | _ => throw (.unclassified "unsupported opaque default export")
       let name ← (FromESTree.moduleBinding id).mapError StructuralRefusal.unclassified
-      let (s, bindings, sites) ← format.lower profile imports origin providerSite (.declaration declaration) true
+      let (s, bindings, sites) ← format.lower profile imports declaring origin providerSite (.declaration declaration) true
       unless bindings == [name] do
         throw (.unclassified "expected one named default binding")
       return (s, name, sites)
@@ -419,7 +468,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     throw (.unclassified "unsupported opaque default export")
   let location :=
     match format with
-    | .operations path _ => some path
+    | .operations location _ _ => some location
     | _ => none
   if let .operations .. := format then
     let (node, kind) :=
@@ -427,26 +476,23 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
       | .function_ f => (ESTree.Node.ofDeclaration (.function_ f), "closure unit")
       | .class_ c => (.ofDeclaration (.class_ c), "closure unit")
       | .expression e => (.ofExpr e, "default export expression")
-    checkOperationsDeclarationContext node kind location
+    checkOperationsDeclarationContext node kind location format.absent
   let (ast, sites) := numberDefaultSites origin format.scripts d
   let (name, s) ←
-    (FromESTree.linkedDefaultExport imports ast profile location).mapError StructuralRefusal.unclassified
+    (FromESTree.linkedDefaultExport imports declaring ast profile location format.absent).mapError loweringRefusal
   return (s, name, sites.templates.toList)
 
 /-- Lower one linked statement with the parser's callable and template
 numbering. The census uses this without linking a deployment. -/
 def lowerLinkedStatement (profile : HostProfile) (imports : List Name) (ordinal : Nat) (item : ESTree.ModuleItem)
-    (namedExport : Bool) : Except String Stmt := do
+    (namedExport : Bool) : Except StructuralRefusal Stmt := do
   match item with
   | .exportDefault d =>
-    return (←
-          (BodyFormat.lowerDefault .linked profile imports ordinal none d).mapError
-              StructuralRefusal.reason).1
+    return (← BodyFormat.lowerDefault .linked profile imports {} ordinal none d).1
   | .statement s =>
-    return (←
-          (BodyFormat.lower .linked profile imports ordinal none s namedExport).mapError
-              StructuralRefusal.reason).1
-  | item => throw s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}"
+    return (← BodyFormat.lower .linked profile imports {} ordinal none s namedExport).1
+  | item =>
+    .error (.unclassified s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}")
 
 /-- A retained unit can observe every live export through a namespace, even when the
 source spells only a method call (the receiver is the namespace). Give opaque code
@@ -486,6 +532,31 @@ private def namespaceCaptures (captures : List (Name × List Name)) (stmt : Stmt
       throw "namespace access requires a retained opaque unit"
     return stmt
 
+/-- The least original unit ordinal that declares each module-scope binding of `nodes`, numbered as `parse`
+numbers its executable units. -/
+private def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins : Option (Array Nat)) :
+    Std.HashMap Name Nat := Id.run do
+  let mut table : Std.HashMap Name Nat := {}
+  let mut executables := 0
+  for (j, i) in nodes.zipIdx do
+    let executable :=
+      match j.item with
+      | .import_ _ | .statement .empty | .statement .debugger | .exportAll _ => false
+      | .exportNamed e => e.declaration.isSome
+      | .exportDefault _ | .statement _ => true
+    unless executable do
+      continue
+    let origin :=
+      match origins with
+      | none => some (base + i)
+      | some ids => ids[executables]?
+    executables := executables + 1
+    let some origin := origin | continue
+    for x in Lower.topDefs j.item do
+      if (table[x]?).all (origin < ·) then
+        table := table.insert x origin
+  return table
+
 private def parse (format : BodyFormat) (profile : HostProfile) (path : String) (nodes : Array ESTree.TopLevel)
     (base : Nat := 0) (origins : Option (Array Nat) := none) (provider : Option String := none) :
     Except StructuralRefusal (Parsed nodes.size) := do
@@ -504,6 +575,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
         imports.push (← (ModuleInput.importDecl path d).mapError StructuralRefusal.unclassified)
   let names :=
     namespaces.toList.map Prod.fst ++ imports.toList.flatMap fun i => i.names.map Prod.snd
+  let declaring := declaringUnits nodes base origins
   let mut exports := #[]
   let mut sourceItems : Array ParsedSourceItem := Array.replicate nodes.size .omitted
   let mut templates := #[]
@@ -520,7 +592,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     let decode (ast : ESTree.Stmt) (exported : Bool) :
       Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
       let unitOrigin ← origin
-      format.lower profile names unitOrigin
+      format.lower profile names declaring unitOrigin
           (provider.map fun referrer => (referrer, unitOrigin - base)) ast exported
     match j.item with
     | .import_ _ =>
@@ -555,7 +627,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     | .exportDefault d =>
       let unitOrigin ← origin
       let lowered :=
-        format.lowerDefault profile names unitOrigin
+        format.lowerDefault profile names declaring unitOrigin
           (provider.map fun referrer => (referrer, unitOrigin - base)) d
       let (s, name, sites) ←
         lowered.mapError (StructuralRefusal.mapReason fun why => s!"statement {i}: {why}")
@@ -588,6 +660,23 @@ structure OriginalUnits where
 def OriginalUnits.single (path : String) (nodes : Array ESTree.TopLevel) : OriginalUnits :=
   { nodes, paths := nodes.map fun _ => path }
 
+/-- Ordered executable slots used by the Operations readback. Import and export
+metadata do not consume a position in the constructed module's body. -/
+def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
+  let mut slots := #[]
+  for (node, i) in nodes.zipIdx do
+    match node.item with
+    | .import_ _ | .exportNamed { declaration := none, .. } => continue
+    | _ => slots := slots.push i
+  return slots
+
+/-- Equal ordered expression trees (including nested constructors) after spelling
+restoration. Relative dynamic imports are compared by their resolved targets.
+Use this before pairing lexical constructor occurrences. -/
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
+    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
+
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
 When the operation checker supplies its original nodes, independently check the
@@ -596,8 +685,10 @@ the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
-    (pinned := false) : Except String Module := do
-  let format := if sourceNodes.isSome then BodyFormat.operations name pinned else .linked
+    (pinned := false) (absentKeys : List String := []) (emptyMap := false) : Except String Module := do
+  let format :=
+    if sourceNodes.isSome then BodyFormat.operations ⟨name, emptyMap⟩ pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
@@ -757,7 +848,7 @@ private def explain : Abort → String
 private def scopes (p : Program) : Except String (List (Module × Env)) := do
   unless p.evalOrder.Perm (p.modules.map (·.name)) do
     throw "linked files are missing or unreachable from the entry"
-  let .ok frames _ := declareTops (W := World.probe) p.tops (initialState World.probe p.regions)
+  let .ok frames _ := declareTops (W := World.probe) p.tops (initialState World.probe p.regions [])
     | throw "the linked linker could not allocate declaration cells"
   for m in p.modules do
     let locals := (m.scope frames).map Prod.fst
@@ -851,27 +942,6 @@ private def decodeFragment (format : BodyFormat) (profile : HostProfile) (source
           (StructuralRefusal.mapReason fun why => s!"{m.name}: {why}")
   return ⟨original.numbered P.entry base, split.map Prod.fst, nodes.size, original.templates,
       split.flatMap Prod.snd⟩
-
-/-- Importer modules decoded from source and emitted files, before provider linking.
-The caller must supply and check the provider modules and their behavior. -/
-structure StructuralImporterFragment where
-  source : Module
-  emitted : List Module
-  assignment : List UnitPlacement
-  nextIdentity : Nat
-
-/-- Proof-facing access to the same structural fragment decoder used by the
-production path. Template sites need the deployment's shared registry and are
-therefore refused by this standalone wrapper. No provider body is synthesized. -/
-def decodeStructuralImporterFragment (source : ESTree.Program) (files : ESTree.Files) (P : EsmSplit.Plan)
-    (providerNames : List String) (pivots : List Nat) (profile : HostProfile := .empty) :
-    Except StructuralRefusal StructuralImporterFragment := do
-  let format : BodyFormat := .structural (Std.HashSet.ofList pivots) {} {}
-  let fragment ← decodeFragment format profile source files P "bundle.mjs" providerNames 0
-  unless fragment.sourceTemplates.isEmpty && fragment.emittedTemplates.isEmpty do
-    throw (.unclassified "standalone importer fragment does not install template sites")
-  return ⟨fragment.sourceModule, fragment.emitted, plannedPlacements P fragment.sourceModule 0,
-      fragment.unitCount⟩
 
 private def decode (format : BodyFormat) (source : ESTree.Program) (providers files : ESTree.Files)
     (P : EsmSplit.Plan)
@@ -982,19 +1052,62 @@ def decodeSingletonSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) 
 
 /-- Operations lower eligible retained statements and const initializers as
 whole world requests. Other declarations use the linked lowering. Units that use
-`import()` or `import.meta` lower as in a graph member; the caller keeps them at `entry`. -/
-def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) :
-    Except String DecodedSource :=
-  decodeSourceNodes (.operations entry true) .openWorldReferences nodes entry "bundle.mjs"
+`import()` or `import.meta` lower as in a graph member (`BodyFormat.operations`). -/
+def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (absentKeys : List String)
+    (emptyMap := false) : Except String DecodedSource :=
+  decodeSourceNodes (.operations ⟨entry, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+    nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
 follow the preceding files in the graph-wide identity space. The graph checker
-pins units that use `import()` or `import.meta` (see `BodyFormat.operations`).
+pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
-def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) :
-    Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations name true) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
+def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String)
+    (emptyMap := false) : Except String (Module × List TemplateSite) := do
+  let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+    name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
+
+/-- Select the captured member, the conditional writer calling it, and an exported
+sequence-bodied wrapper calling the writer. Selection controls *which* source rows
+to lower. The decoder keeps the original expressions, parameters and scopes. -/
+private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List (String × String))
+    (base : Nat) : Option (Std.HashSet Nat) := do
+  let declarations := nodes.zipIdx.filterMap fun (node, i) => do
+    let #[{ id := .identifier id, init := some e, .. }] := ESTreeUnits.declarators node | none
+    guard (id.declares && id.binding == some .module)
+    return (id.name, e, base + i)
+  let (capture, _, c) ← declarations.find? fun (_, e, _) => e matches
+    .member ⟨.identifier { name := "Object", binding := some .global, .. }, .identifier { name := "defineProperty", .. }, false⟩
+  let (writer, _, w) ← declarations.find? fun (_, e, _) =>
+    match e with
+    | .arrow { body := .expression (.conditional (.binary .in_ ..)
+        (.call (.identifier id) _ false) (.assign .assign (.member _) _)), async := false, .. } =>
+      id.binding == some .module && id.name == capture
+    | _ => false
+  let (_, _, p) ← declarations.find? fun (name, e, _) =>
+    match e with
+    | .arrow { body := .expression (.sequence #[.call (.identifier id) _ false, .identifier _]), async := false, .. } =>
+      id.binding == some .module && id.name == writer && exports.any (·.2 == name)
+    | _ => false
+  return ({} : Std.HashSet Nat).insertMany [c, w, p]
+
+/-- Lower a field helper inside an untouched provider. Every intervening declaration
+is a separate world action with the declarations and free cells of its source row.
+Failure to recognize or lower the helper leaves the whole-module stand-in available. -/
+def decodeFieldHelperStandIn? (original : Module) (nodes : Array ESTree.TopLevel) (base : Nat) : Option Module := do
+  let selected ← fieldHelperRows? nodes original.exports base
+  for (node, i) in nodes.zipIdx do
+    if selected.contains (base + i) then
+      let .statement stmt := node.item | none
+      let _ ← (checkOperationsDeclarationContext (.stmt stmt) "helper initializer").toOption
+  let parsed ← (parse (.structural selected {} {}) .openWorldReferences original.name nodes base).toOption
+  let m := parsed.numbered original.name base
+  guard (parsed.templates.isEmpty && m.imports == original.imports && m.exports == original.exports)
+  for (id, stmt) in m.body do
+    if selected.contains id then
+      guard (stmt matches .decl _ _ (.get _ _) | .decl _ _ (.func (.mk ..)))
+  return m
 
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline
@@ -1012,16 +1125,6 @@ def decodeSingletonSourceWithLocalExports (source : ESTree.Program) (entry : Str
 standalone export-unit identities. -/
 def decodeSingletonSource (source : ESTree.Program) (entry : String) : Except String Program :=
   Prod.fst <$> decodeSingletonSourceWithLocalExports source entry
-
-/-- Source-only lowering for a constructor that keeps non-pivots as opaque
-units. It does not load external modules or assign any location capabilities. -/
-def decodeRetainedSource (nodes : Array ESTree.TopLevel) (entry : String) (pivots : List Nat) :
-    Except String Module := do
-  let parsed ← (parse (.structural (Std.HashSet.ofList pivots) {} {}) .empty entry nodes 0).mapError
-    StructuralRefusal.reason
-  unless parsed.imports.isEmpty && parsed.templates.isEmpty do
-    throw "retained source requires an import-free module without template sites"
-  return parsed.numbered entry 0
 
 /-- Experimental input for a structural schedule proof. The body of each returned module retains the
 original source ordinals, including when an emitted module has different positions. Providers use
@@ -1055,19 +1158,19 @@ structure StaticSplit where
   files : ESTree.Files
   plan : EsmSplit.Plan
 
-/-- Lower and link an unsplit graph for the recorded Node world. Source ordinals
+/-- Lower and link an unsplit graph for the recorded Node world, or under `profile`. Source ordinals
 include the entry's import and export syntax. Provider ordinals follow the entry. -/
 def program (source : ESTree.Program) (providers : ESTree.Files) (scripts : Std.HashSet (Nat × Nat))
-    (entry : String := "main") : Except String Program := do
+    (entry : String := "main") (profile : HostProfile := .nodeRecording) : Except String Program := do
   let nodes ← (ESTreeUnits.nodes source).mapError id
   let format := BodyFormat.recorded scripts
-  let original ← (parse format .nodeRecording entry nodes).mapError StructuralRefusal.reason
+  let original ← (parse format profile entry nodes).mapError StructuralRefusal.reason
   let ps := providers.toList
   for req in original.imports do
     unless ps.any (·.1 == req.source) do
       throw s!"missing original dependency {req.source}"
   let (shared, providerSites) ←
-    (readProviders format .nodeRecording ps nodes.size [entry]).mapError StructuralRefusal.reason
+    (readProviders format profile ps nodes.size [entry]).mapError StructuralRefusal.reason
   let p ←
     installTemplates { entry, modules := original.numbered entry 0 :: shared }
         (original.templates ++ providerSites)

@@ -124,19 +124,27 @@ func (c ModelConfig) SupportsCompaction() bool {
 	}
 }
 
-func (c ModelConfig) Compatible(other ModelConfig) bool {
-	// Test whether two routes are aliases for the same provider contract. The RPC
-	// separately checks settled conversations eligible for a cross-model switch.
-	if c.Connection != other.Connection || c.ProviderModel != other.ProviderModel || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
+func (s Settings) ContextCompatibleRoutes(route string) []string {
+	for _, routes := range s.ContextCompatibilityGroups {
+		if slices.Contains(routes, route) {
+			return routes
+		}
+	}
+	return nil
+}
+
+func (c ModelConfig) Compatible(other ModelConfig, sameContextGroup bool) bool {
+	// Check the route contract. Cross-model switches also require a settled session at admission.
+	if c.Connection != other.Connection || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
 		return false
 	}
 	switch c.API {
 	case protocol.APIStyleResponses:
-		return c.Responses.Compatible(other.Responses)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses.Compatible(other.Responses)
 	case protocol.APIStyleAnthropicMessages:
-		return c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
 	case protocol.APIStyleChatCompletions:
-		return c.ChatCompaction.Compatible(other.ChatCompaction)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
 	default:
 		return false
 	}

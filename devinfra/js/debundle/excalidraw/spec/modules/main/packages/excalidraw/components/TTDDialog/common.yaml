@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/components/TTDDialog/common.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var resetPreview = ({ canvasRef: canvasRef, setError: setError }) => {
+        let canvas = canvasRef.current;
+        if (!canvas) return;
+        let parent = canvas.parentElement;
+        parent && (parent.style.background = "", setError(null), canvas.replaceChildren());
+      };
+    bindings:
+      - resetPreview
+  - match: |
+      var saveMermaidDataToStorage = mermaidDefinition=>{EditorLocalStorage.set(EDITOR_LS_KEYS.MERMAID_TO_EXCALIDRAW,mermaidDefinition)};
+    bindings:
+      - local: saveMermaidDataToStorage
+        name: saveMermaidDataToStorage
+
+  - match: |
+      var insertToEditor = ({app:app,data:data,text:text,shouldSaveMermaidDataToStorage:shouldSaveMermaidDataToStorage}) => { STMT_LIST; };
+    bindings:
+      - local: insertToEditor
+        name: insertToEditor

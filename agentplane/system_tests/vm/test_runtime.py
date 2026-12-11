@@ -54,6 +54,7 @@ def test_vm_clean_certification_requires_empty_vm_inventory_and_removed_storage_
             return "storageclass/test-leftover" if leftover == "storage_class" else ""
         raise AssertionError(args)
 
+    monkeypatch.setattr(stack, "_no_sandboxes_left", lambda _node, _fixture: None)
     monkeypatch.setattr(stack, "_baseline_clean", clean_workloads)
     monkeypatch.setattr(node, "kubectl", kubectl)
     fixture = rendered_fixture.RenderedFixture(
@@ -114,13 +115,21 @@ def test_kvm_flag_controls_emulation_and_rejects_other_values(monkeypatch: pytes
 
 def _vm_template(name: str) -> dict[str, Any]:
     return {
-        "apiVersion": "agentplane.allegedly.works/v1alpha1",
-        "kind": "SandboxTemplate",
+        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
+        "kind": "EnvironmentTemplate",
         "metadata": {"name": name},
         "spec": {
-            "vm": {"template": {"spec": {"domain": {"firmware": {"kernelBoot": {"kernelArgs": "console=ttyS0"}}}}}}
+            "forProvider": {
+                "vm": {"template": {"spec": {"domain": {"firmware": {"kernelBoot": {"kernelArgs": "console=ttyS0"}}}}}}
+            }
         },
     }
+
+
+def _kernel_args(obj: dict[str, Any]) -> str:
+    value = obj["spec"]["forProvider"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
+    assert isinstance(value, str)
+    return value
 
 
 def test_boot_rcu_observer_is_off_by_default_for_all_full_suite_templates(
@@ -137,9 +146,7 @@ def test_boot_rcu_observer_is_off_by_default_for_all_full_suite_templates(
     runtime.configure(objects)
 
     assert runtime._boot_rcu_observer is False
-    assert [
-        obj["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"] for obj in objects[:2]
-    ] == ["console=ttyS0", "console=ttyS0"]
+    assert [_kernel_args(obj) for obj in objects[:2]] == ["console=ttyS0", "console=ttyS0"]
 
 
 def test_boot_rcu_observer_opt_in_mutates_each_vm_template_once(
@@ -155,8 +162,7 @@ def test_boot_rcu_observer_opt_in_mutates_each_vm_template_once(
     runtime.configure(objects)
     runtime.configure(objects)
 
-    args = [obj["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"] for obj in objects]
-    for value in args:
+    for value in map(_kernel_args, objects):
         assert value.split().count(vm_sandboxes.BOOT_RCU_OBSERVER_ARG) == 1
         assert value.split().count(vm_sandboxes.BOOT_RCU_WINDOW_ARG) == 1
     assert runtime._boot_rcu_observer is True
@@ -170,24 +176,17 @@ def test_boot_rcu_observer_rejects_malformed_opt_in(tmp_path: Path, monkeypatch:
         runtime.configure([_vm_template("base")])
 
 
-def test_shutdown_sysrq_is_on_by_default_and_can_be_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_shutdown_sysrq_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", raising=False)
     objects = [_vm_template("base"), _vm_template("oom"), {"kind": "ConfigMap", "metadata": {"name": "other"}}]
     runtime = VmRuntime()
     runtime.configure(objects)
 
-    def args(obj: dict[str, Any]) -> str:
-        value = obj["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-        assert isinstance(value, str)
-        return value
-
-    assert all(args(obj).split().count(vm_sandboxes.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
+    assert all(vm_sandboxes.SHUTDOWN_SYSRQ_ARG not in _kernel_args(obj).split() for obj in objects[:2])
+    monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "1")
     runtime.configure(objects)
-    assert all(args(obj).split().count(vm_sandboxes.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
-    monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "0")
-    fresh = [_vm_template("base"), _vm_template("oom")]
-    runtime.configure(fresh)
-    assert all(vm_sandboxes.SHUTDOWN_SYSRQ_ARG not in args(obj).split() for obj in fresh)
+    runtime.configure(objects)
+    assert all(_kernel_args(obj).split().count(vm_sandboxes.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "invalid")
     with pytest.raises(ValueError, match="AGENTPLANE_VM_SHUTDOWN_SYSRQ"):
         runtime.configure(objects)

@@ -290,6 +290,7 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     history = page.get_by_role("region", name="Thread history", exact=True)
     run = history.locator("[data-thread-anchor]").filter(has_text="3 tool calls")
     if following:
+        await expect(history).to_have_attribute("data-scroll-mode", "following")
         await page.wait_for_function(
             """() => {
                 const area = document.querySelector('[aria-label="Thread history"]');
@@ -312,7 +313,9 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
         await expect(show_all).to_be_visible()
     await view.capture("call-open")
 
-    await read_at(page, show_all, 0.3)
+    # Leave room above the tail. On a phone, aligning the button higher can scroll back
+    # into the tail-follow tolerance before the reader clicks it.
+    await read_at(page, show_all, 0.5)
     await show_all.click()
     collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
     output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")

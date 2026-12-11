@@ -1,8 +1,18 @@
 import { routes, UNANSWERED } from "./fetch_mock";
 import { HOUR, NOW, ago } from "./clock";
-import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
+import {
+  SANDBOXES,
+  POD_RUNTIME,
+  POD_EXECUTOR,
+  EGRESS_SIDECAR,
+  runningContainerStatus,
+  addProvisioningSandbox,
+  addSuspendedSandboxes,
+  visualNativeSpec,
+} from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
+import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
 import {
   ACTION_REQUEST_ID,
@@ -76,6 +86,8 @@ import {
   ActionSchema,
   ActionIdentitySchema,
   ActionRequestSchema,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   ListActionRequestHistoryResponseSchema,
   ActionState,
   ExecutorKind,
@@ -121,7 +133,17 @@ import {
   type Connection,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
-import { SandboxPhase, EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
+import {
+  SandboxPhase,
+  EnvironmentDescriptorSchema,
+  EnvironmentResourcesSchema,
+  EnvironmentResourceWarning_Reason,
+  ResourceStatus,
+  BatchGetEnvironmentResourceSummariesResponseSchema,
+  BatchGetEnvironmentResourceSummariesRequestSchema,
+  type EnvironmentDescriptor,
+  type EnvironmentResources,
+} from "../../../environments/v1/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
@@ -433,6 +455,108 @@ function withFailedTurn(thread: ThreadView): ThreadView {
         summary: { ...thread.summary, lastTurnStatus: TurnStatus.FAILED },
       }
     : thread;
+}
+
+const VM_APP_CONTAINERS = ["compute", EGRESS_SIDECAR];
+const VM_SIDECARS = [
+  "virtiofs-state",
+  "virtiofs-agentplane-environment-runtime-trust",
+  "virtiofs-agentplane-environment-runtime-tls",
+];
+
+function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
+  const pod = sandbox.kubernetesDiagnostics?.pod;
+  const target = sandbox.target!;
+  if (pod?.status?.phase !== "Running") {
+    return create(EnvironmentResourcesSchema, { target, status: ResourceStatus.UNAVAILABLE });
+  }
+  const sampledAt = timestampFromDate(new Date(ago(21_000)));
+  const mib = 1024n * 1024n;
+  const gib = 1024n * mib;
+  const vm = pod.ownerReferences.some(({ kind }) => kind === "VirtualMachineInstance");
+  const container = (label: string, used: bigint, limit?: bigint, low = false) => {
+    const id = `container/${label}`;
+    return {
+      id,
+      label,
+      sampledAt,
+      resource: {
+        case: "containerMemory" as const,
+        value: { container: label, incarnationUid: pod.uid, workingSetBytes: used, limitBytes: limit },
+      },
+      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_MEMORY } : undefined,
+    };
+  };
+  const backing = (role: "state" | "workspace", availableBytes: bigint, low = false) => {
+    const id = `volume/${role}`;
+    const label = `${role === "workspace" ? "Workspace" : "State"} backing filesystem`;
+    return {
+      id,
+      label,
+      sampledAt,
+      resource: {
+        case: "backingFilesystem" as const,
+        value: {
+          pvcUid: `${target.uid}-${role}-pvc`,
+          capacityBytes: 10n * gib,
+          availableBytes,
+          inodesTotal: 655360n,
+          inodesFree: low ? 36840n : 592610n,
+        },
+      },
+      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
+    };
+  };
+  return create(EnvironmentResourcesSchema, {
+    target,
+    status: ResourceStatus.AVAILABLE,
+    readings: vm
+      ? [
+          container("compute", 6n * gib),
+          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
+          ...VM_SIDECARS.map((name) => container(name, 24n * mib)),
+          {
+            id: "guest/memory",
+            label: "Guest RAM",
+            sampledAt,
+            resource: {
+              case: "guestMemory",
+              value: {
+                runtimeBootId: "visual-guest-boot",
+                totalBytes: 8n * gib,
+                availableBytes: gib,
+              },
+            },
+            warning: {
+              resourceId: "guest/memory",
+              label: "Guest RAM",
+              reason: EnvironmentResourceWarning_Reason.LOW_MEMORY,
+            },
+          },
+          {
+            id: "guest/fs/state/workspaces",
+            label: "Guest workspace",
+            sampledAt,
+            resource: {
+              case: "guestFilesystem",
+              value: {
+                runtimeBootId: "visual-guest-boot",
+                mount: "/state/workspaces",
+                capacityBytes: 10n * gib,
+                availableBytes: 6n * gib,
+              },
+            },
+          },
+          backing("state", 7n * gib),
+        ]
+      : [
+          container(POD_RUNTIME, 794n * mib, 4n * gib),
+          container(POD_EXECUTOR, 3700n * mib, 4n * gib, true),
+          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
+          backing("state", 7n * gib),
+          backing("workspace", 700n * mib, true),
+        ],
+  });
 }
 
 function autosuspendCountdown(): void {
@@ -1053,12 +1177,10 @@ function outstandingCommandConversation(): void {
       : original(id);
 }
 
-// Real reason from a staging Dispatcher whose Role lacked a verb, on a message short enough that
-// its indicator sits near the right edge of the page.
+// A short message puts its wake failure indicator near the right edge.
 function rememberShortRefusedWake(): void {
   const commandId = "short-wake-refused";
-  const reason =
-    'sandbox_wake_failed: sandboxes.agentplane.allegedly.works "box" is forbidden: User "system:serviceaccount:agentplane-staging:runner-gateway" cannot update resource "sandboxes" in API group "agentplane.allegedly.works" in the namespace "agentplane-staging"';
+  const reason = "sandbox_wake_failed";
   queuedReasons.set(commandId, reason);
   rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER", reason });
 }
@@ -1260,6 +1382,7 @@ type Flag =
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
   | "pendingActions"
+  | "profiledAction"
   | "pendingActionOverflow"
   | "compactPodAction"
   | "gmailDraftHistory"
@@ -1307,6 +1430,15 @@ function mcpLinkages(): McpServerLinkage[] {
 
 function pendingActions(): ActionRequest[] {
   const pending = ACTIONS.filter((request) => request.state === ActionState.DECISION_PENDING);
+  if (flags.has("profiledAction")) {
+    const profiled = clone(ActionRequestSchema, SSH_PENDING_ACTION);
+    profiled.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      description: "Use the Agentplane Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    return [profiled];
+  }
   return previewAction !== null
     ? [previewAction]
     : flags.has("compactPodAction")
@@ -1320,6 +1452,36 @@ function pendingActions(): ActionRequest[] {
 
 // Only what a page still asks for: the sandboxes, their bindings and their threads arrive on the
 // live streams above.
+const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: string }>>();
+const visualDraftAccount = "visual-draft-account";
+routes.push(
+  [
+    "GET",
+    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
+    (match) => {
+      if (!navigator.onLine) throw new TypeError("Offline");
+      return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(match[1])?.values() ?? [])] };
+    },
+  ],
+  [
+    "POST",
+    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
+    (match, _query, _signal, body) => {
+      if (!navigator.onLine) throw new TypeError("Offline");
+      const { revisionId, baseRevisionId, text } = JSON.parse(body ?? "{}") as {
+        revisionId: string;
+        baseRevisionId: string;
+        text: string;
+      };
+      const drafts = visualDrafts.get(match[1]) ?? new Map();
+      const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);
+      if (text) drafts.set(revisionId, { revisionId, text, updatedAt: new Date().toISOString() });
+      visualDrafts.set(match[1], drafts);
+      return { separated };
+    },
+  ]
+);
+
 routes.push(
   [
     "GET",
@@ -1627,6 +1789,47 @@ routes.push(
             create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n })
           )
         : Response.json({ code: 5, message: "Action request not found" }, { status: 404 });
+    },
+  ],
+  [
+    "GET",
+    /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):resources$/,
+    (match, query) => {
+      const sandbox = SANDBOXES.find(
+        ({ target }) =>
+          target?.namespace === decodeURIComponent(match[1]) &&
+          target?.name === decodeURIComponent(match[2]) &&
+          target?.uid === query.get("target.uid")
+      );
+      return sandbox ? toJson(EnvironmentResourcesSchema, visualResources(sandbox)) : undefined;
+    },
+  ],
+  [
+    "POST",
+    /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
+    (_match, _query, _signal, request) => {
+      if (!request) throw new Error("Missing resource summary request");
+      const { targets } = fromJson(BatchGetEnvironmentResourceSummariesRequestSchema, JSON.parse(request) as JsonValue);
+      return toJson(
+        BatchGetEnvironmentResourceSummariesResponseSchema,
+        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+          items: targets.map((target) => {
+            const sandbox = SANDBOXES.find(
+              ({ target: candidate }) =>
+                candidate?.uid === target.uid &&
+                candidate.namespace === target.namespace &&
+                candidate.name === target.name
+            );
+            if (!sandbox) return { target, status: ResourceStatus.NOT_FOUND };
+            const resources = visualResources(sandbox);
+            return {
+              target,
+              status: resources.status,
+              warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
+            };
+          }),
+        })
+      );
     },
   ],
   [
@@ -2789,6 +2992,11 @@ const visualHarness = {
   asVmSandbox(name: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
     if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Sandbox ${name} has no running Pod fixture`);
+    const pod = sandbox.kubernetesDiagnostics.pod;
+    if (pod.status) {
+      pod.status.containerStatuses = VM_APP_CONTAINERS.map(runningContainerStatus);
+      pod.status.initContainerStatuses = VM_SIDECARS.map(runningContainerStatus);
+    }
     sandbox.kubernetesDiagnostics.pod.ownerReferences = [
       create(OwnerReferenceSchema, {
         apiVersion: "kubevirt.io/v1",
@@ -2829,6 +3037,17 @@ const visualHarness = {
       status: "True",
       lastTransitionTime: ago([245, 245, 46, 46, 255][index]! * 1000),
     }));
+  },
+  addRealisticPolicyGrants(): void {
+    const fixture = realisticPolicyGrants();
+    POLICY_SETS.push(...fixture.sets);
+    identities.push(fixture.identity);
+    identityBindings.push(
+      fixture.identityBinding,
+      fixture.operatorBinding,
+      fixture.sandboxBinding,
+      fixture.callerBinding
+    );
   },
   setSandboxPreset(sandboxName: string, preset: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);

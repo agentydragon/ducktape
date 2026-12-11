@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -42,6 +43,9 @@ type config struct {
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
+	// EnvironmentService answers the Sandbox checks, and the owner checks of Kubernetes mode, which requires it.
+	// Without it the Sandbox checks fail Unavailable.
+	EnvironmentService *environmentService `yaml:"environment_service"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds bounds the retry interval for expiry and (in Kubernetes mode) owner checks. Required.
@@ -50,8 +54,30 @@ type config struct {
 	DatabaseURL string `yaml:"-"`
 }
 
+// environmentService is EnvironmentService over mutual TLS with the Policy Controller's SVID.
+type environmentService struct {
+	Target                string            `yaml:"target"`
+	RequestTimeoutSeconds float64           `yaml:"request_timeout_s"`
+	TLS                   peertls.ClientTLS `yaml:"tls"`
+}
+
+func (e environmentService) validate() error {
+	if strings.TrimSpace(e.Target) == "" || !(e.RequestTimeoutSeconds > 0) || math.IsInf(e.RequestTimeoutSeconds, 1) {
+		return errors.New("environment_service requires target and a finite positive request_timeout_s")
+	}
+	if e.TLS.ServerURI != peertls.SandboxControllerURI {
+		return fmt.Errorf("environment_service.tls.server_uri must be %q", peertls.SandboxControllerURI)
+	}
+	if err := e.TLS.ValidateCaller("", peertls.PolicyControllerURI); err != nil {
+		return fmt.Errorf("environment_service.tls: %w", err)
+	}
+	return nil
+}
+
 func defaultConfig() config {
-	return config{KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
+	return config{
+		KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081",
+	}
 }
 
 func loadConfig() (config, error) {
@@ -60,7 +86,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
 	c := defaultConfig()
-	if err := configfile.DecodeKnownFieldsFile(path, &c); err != nil {
+	if err := configfile.DecodeFile(path, &c); err != nil {
 		var pathError *os.PathError
 		switch {
 		case errors.As(err, &pathError):
@@ -100,6 +126,9 @@ func (c config) validate() error {
 	}
 	namespaces := []namespaceSetting{{"policy_namespace", []string{c.PolicyNamespace}}}
 	if c.KubernetesEnabled {
+		if c.EnvironmentService == nil {
+			return errors.New("kubernetes_enabled requires environment_service")
+		}
 		namespaces = append(
 			namespaces,
 			namespaceSetting{"subject_namespaces", c.SubjectNamespaces},
@@ -133,6 +162,11 @@ func (c config) validate() error {
 	}
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
+	}
+	if c.EnvironmentService != nil {
+		if err := c.EnvironmentService.validate(); err != nil {
+			return err
+		}
 	}
 	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
 		return err

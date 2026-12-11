@@ -557,6 +557,10 @@ in
       codexWithoutVoice
     ]);
 
+  # NixOS login shells rebuild PATH from their own environment, replacing the executor's
+  # inherited PATH. Keep the replaceable runtime disk's CLI available after /etc/profile too.
+  environment.variables.PATH = [ "${environmentDir}/bin" ];
+
   programs.nix-ld.enable = true;
   programs.nix-ld.libraries =
     (import ../../../nix/lib/nix-ld-image.nix { inherit pkgs; }).runtimeLibPkgs;

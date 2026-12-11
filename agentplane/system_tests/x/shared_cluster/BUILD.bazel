@@ -40,14 +40,12 @@ py_binary(
 genrule(
     name = "infrastructure_manifests",
     srcs = [
-        "//agentplane/crds",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "@cert_manager_v1_21_3_release//file",
         "@kubevirt_operator_bundle//file",
         "@kyverno_install//file",
     ],
     outs = [
-        "infrastructure/agentplane-crds.yaml",
         "infrastructure/cert-manager.yaml",
         "infrastructure/cert-manager-probe.yaml",
         "infrastructure/kubevirt-operator.yaml",
@@ -62,7 +60,6 @@ $(location :render_infrastructure_bin) \\
   --trust-manager $(location //agentplane/system_tests/k3s/pki:trust_manager_install_yaml) \\
   --kubevirt-operator $(location @kubevirt_operator_bundle//file) \\
   --kyverno $(location @kyverno_install//file) \\
-  $$(printf -- '--crd %s ' $(locations //agentplane/crds:crds)) \\
   --output $(@D)/infrastructure
 """,
     tools = [":render_infrastructure_bin"],

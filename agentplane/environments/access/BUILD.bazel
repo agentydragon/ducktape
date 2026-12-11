@@ -8,7 +8,7 @@ go_library(
     deps = [
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/reader",
-        "//agentplane/sandboxes/api",
+        "@io_k8s_apimachinery//pkg/types",
     ],
 )
 
@@ -20,7 +20,6 @@ go_test(
         "//agentplane/identity/auth",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/reader",
-        "//agentplane/sandboxes/api",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
     ],

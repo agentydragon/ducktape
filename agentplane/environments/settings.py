@@ -34,6 +34,15 @@ class RuntimeProxy(BaseModel):
         return self
 
 
+class ResourceMetrics(BaseModel):
+    """Optional Prometheus-compatible instant-query endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1)
+    request_timeout_seconds: int = Field(ge=1, le=30)
+    max_sample_age_seconds: int = Field(ge=1, le=300)
+
+
 class EnvironmentService(BaseModel):
     """Every-replica RPC settings, enabled only after the accepting image is pinned."""
 
@@ -44,11 +53,22 @@ class EnvironmentService(BaseModel):
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
     service_launchers: tuple[ServiceSPIFFEID, ...] = ()
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
-    # Read-only automatic-wake eligibility must match the Sessions broker grants.
+    # Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()
+    wake_executors: tuple[ServiceSPIFFEID, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.",
+    )
     service_delegation: ServiceDelegation | None = None
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
+    resource_metrics: ResourceMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None
+    template_writers: tuple[ServiceSPIFFEID, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact service SVIDs that may read and write templates through the template RPCs.",
+    )
 
     @model_validator(mode="after")
     def authentication(self) -> Self:
@@ -83,10 +103,18 @@ class IdentityClaimsEnabled(BaseModel):
     sync_interval_s: int = Field(gt=0, description="Period of the claim sync that repairs drift.")
 
 
+class RecordStore(BaseModel):
+    """The Environments database: the templates Sandboxes name, and every Sandbox record."""
+
+    model_config = ConfigDict(extra="forbid")
+    database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
+
+
 class Settings(BaseModel):
     """Static deployment configuration read from the Controller's required YAML file."""
 
     config_file_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+    database_url_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
     runner_gateway_tls: ClientTLS | None = None
@@ -94,12 +122,6 @@ class Settings(BaseModel):
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
     policy_service: PolicyServicePeer = Field(
         description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
-    )
-
-    policy_service_workload_writer: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Manage Sandbox registrations through PolicyService using the Sandbox Controller SVID.",
     )
 
     identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(
@@ -121,6 +143,9 @@ class Settings(BaseModel):
     )
     runner_gateway_token_file: Path | None = Field(
         default=None, description="Projected token path; absent when the controller presents its service SVID."
+    )
+    record_store: RecordStore = Field(
+        description="Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL."
     )
 
     @model_validator(mode="after")

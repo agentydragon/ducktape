@@ -8,7 +8,13 @@ from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
+from agentplane.net.peertls.config import (
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    ServerTLSListener,
+    ServiceSPIFFEID,
+)
 
 
 class ClaimOwnerKind(StrEnum):
@@ -28,10 +34,30 @@ class WorkloadWriterNamespaces(BaseModel):
         exclude_if=lambda value: not value,
         description="Namespaces in which Actions may manage Action-box registrations.",
     )
+    standing: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which the Crossplane provider may manage standing registrations.",
+    )
 
-    @field_serializer("sandbox_controller", "actions")
-    def sorted_names(self, names: Set[str]) -> list[str]:
-        return sorted(names)
+    _sorted_names = field_serializer("sandbox_controller", "actions", "standing", return_type=list[str])(sorted)
+
+
+class EnvironmentServicePeer(BaseModel):
+    """EnvironmentService over mutual TLS with the Policy Controller's SVID; mirrors the Go `environmentService`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: str = Field(min_length=1, description="Environments gRPC host:port for EnvironmentService.")
+    request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    tls: ClientTLS = Field(description="Verify the Environments SVID and present the Policy Controller SVID.")
+
+    @model_validator(mode="after")
+    def validate_caller(self) -> Self:
+        if self.tls.server_uri != SANDBOX_CONTROLLER_URI:
+            raise ValueError(f"environment_service.tls.server_uri must be {SANDBOX_CONTROLLER_URI!r}")
+        self.tls.validate_caller(None, POLICY_CONTROLLER_URI)
+        return self
 
 
 class Settings(BaseModel):
@@ -101,11 +127,20 @@ class Settings(BaseModel):
     workload_issuer: str | None = Field(
         default=None,
         min_length=1,
-        description="cert-manager ClusterIssuer that signs WorkloadCredentials' certificates; set with workload_namespaces.",
+        description="cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.",
     )
     workload_namespaces: Set[str] = Field(
         default_factory=frozenset,
-        description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
+        description="Namespaces whose workload registrations this controller issues; empty issues none.",
+    )
+
+    environment_service: EnvironmentServicePeer | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, "
+            "and Kubernetes mode's owner checks; required in Kubernetes mode. Without it the Sandbox checks fail."
+        ),
     )
 
     database_max_connections: int = Field(
@@ -115,11 +150,14 @@ class Settings(BaseModel):
         ge=1, le=3600, description="How often to sweep policies for expiry and, in Kubernetes mode, check their owners."
     )
 
-    @field_serializer(
-        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
-    )
-    def sorted_names(self, names: Set[str]) -> list[str]:
-        return sorted(names)
+    _sorted_names = field_serializer(
+        "subject_namespaces",
+        "reader_services",
+        "writer_services",
+        "policy_manager_services",
+        "workload_namespaces",
+        return_type=list[str],
+    )(sorted)
 
     @field_serializer("workload_reader_namespaces")
     def sorted_workload_reader_namespaces(self, scopes: Mapping[str, Set[str]]) -> dict[str, list[str]]:
@@ -143,6 +181,8 @@ class Settings(BaseModel):
         if self.kubernetes_enabled:
             if not self.subject_namespaces or self.accounts_namespace is None:
                 raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+            if self.environment_service is None:
+                raise ValueError("Kubernetes mode requires environment_service")
         elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
@@ -151,6 +191,9 @@ class Settings(BaseModel):
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")
         writers = self.workload_writer_namespaces
-        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+        if (
+            writers
+            and not (writers.sandbox_controller | writers.actions | writers.standing) <= self.workload_namespaces
+        ):
             raise ValueError("workload writer scopes require issuer namespaces")
         return self

@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -37,6 +39,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
@@ -47,7 +50,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/client-go/rest"
 )
 
 var ingressServerRlocation string
@@ -179,10 +181,7 @@ func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
-	if err != nil {
-		t.Fatal(err)
-	}
+	callers := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	handler, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -196,12 +195,6 @@ type capturedRequest struct {
 	path    string
 	headers http.Header
 	body    []byte
-}
-
-type ingressTestRoundTripper func(*http.Request) (*http.Response, error)
-
-func (roundTrip ingressTestRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	return roundTrip(request)
 }
 
 type fakeLiteLLM struct {
@@ -737,7 +730,7 @@ func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(
 	})
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
-	handler.roundTripper = ingressTestRoundTripper(func(*http.Request) (*http.Response, error) {
+	handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return nil, &url.Error{
 			Op:  "Post",
 			URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
@@ -784,7 +777,7 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
 	headersReceived := make(chan struct{})
 	bodyRead := make(chan string, 1)
-	handler.roundTripper = ingressTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+	handler.roundTripper = httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		reader, writer := io.Pipe()
 		go func() {
 			_, _ = io.WriteString(writer, "first\n")
@@ -937,7 +930,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
 		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
-		"resolve_workloads_via_policy_service: false\n" +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
 		"log_levels:\n  root: INFO\n"
@@ -1234,8 +1226,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
-	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
-	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
+	callers, err := auth.NewSVIDResolverWithRecords(unavailableRecords{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1249,6 +1240,13 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if response.StatusCode != http.StatusInternalServerError || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) || bytes.Contains(body, []byte("127.0.0.1")) {
 		t.Fatalf("unsafe credential-read failure: status=%d body=%s backend requests=%d", response.StatusCode, body, len(backend.snapshotRequests()))
 	}
+}
+
+// unavailableRecords fails every registration read with a cause that names an internal address.
+type unavailableRecords struct{}
+
+func (unavailableRecords) Resolve(context.Context, *x509.Certificate) (resolver.Peer, error) {
+	return resolver.Peer{}, fmt.Errorf("%w: dial tcp 127.0.0.1:1: connect: connection refused", resolver.ErrUnavailable)
 }
 
 // fakePolicy serves one Identity and its workload proof through PolicyService, standing in for the Policy Controller.

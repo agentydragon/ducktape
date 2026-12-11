@@ -1,0 +1,121 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+# Compiled into `//devinfra/js/debundle/rust_pipeline:reconstruction`, whose crate root sits
+# in the parent package.
+exports_files(
+    [
+        "browser_harness_plan.rs",
+        "harness_monitor.html",
+    ],
+    visibility = ["//devinfra/js/debundle/rust_pipeline:__pkg__"],
+)
+
+rust_library(
+    name = "artifact",
+    srcs = [
+        "artifact.rs",
+        "emission_files.rs",
+        "export_policies.rs",
+        "indexed_files.rs",
+        "metrics.rs",
+        "reports.rs",
+        "runtime_resources.rs",
+        "source_program.rs",
+    ],
+    crate_root = "artifact.rs",
+    edition = "2024",
+    deps = [
+        ":analysis_model",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:relative-path",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:strum",
+        "@crates//:swc_common",
+        "@crates//:url",
+    ],
+)
+
+rust_test(
+    name = "artifact_test",
+    crate = ":artifact",
+    edition = "2024",
+)
+
+rust_library(
+    name = "write_tree",
+    srcs = [
+        "script_output.rs",
+        "write_tree.rs",
+    ],
+    crate_root = "write_tree.rs",
+    edition = "2024",
+    deps = [
+        ":artifact",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/rust_pipeline:identifier_rename_queue",
+        "//devinfra/js/debundle/rust_pipeline:reconstruction",
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+    ],
+)
+
+rust_library(
+    name = "emit_harness",
+    srcs = ["emit_harness.rs"],
+    crate_root = "emit_harness.rs",
+    edition = "2024",
+    deps = [
+        ":artifact",
+        ":write_tree",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/rust_pipeline:reconstruction",
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "emit_harness_test",
+    crate = ":emit_harness",
+    edition = "2024",
+    deps = ["@crates//:tempfile"],
+)
+
+rust_library(
+    name = "analysis_model",
+    srcs = ["analysis_model.rs"],
+    crate_root = "analysis_model.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:serde",
+        "@crates//:strum",
+    ],
+)
+
+rust_test(
+    name = "analysis_model_test",
+    crate = ":analysis_model",
+    edition = "2024",
+    deps = ["@crates//:serde_json"],
+)

@@ -55,7 +55,6 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.crd_group import GROUP
 from agentplane.egress.settings import APIServer, Settings
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
@@ -275,7 +274,33 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
+def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
+    """Auto-approve these unprofiled Actions at the caller's verified Identity."""
+    return AutoApproveIf.exact_actions(
+        actions={
+            "environments": ["get", "list", "resume"],
+            "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+            "sessions": [
+                "cancel_input",
+                "create",
+                "get_dispatch",
+                "get_session",
+                "interrupt_turn",
+                "list_sessions",
+                "submit_input",
+            ],
+        }
+    )
+
+
+def _egress_policies(
+    scope: Construct,
+    *,
+    namespace: str,
+    litellm_host: str,
+    litellm_cluster_internal: bool,
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules],
+) -> None:
     PolicySet(
         scope,
         "egresspolicy-inference-experiments",
@@ -340,30 +365,11 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
-    basic_action_rules = [
-        # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
-        # effective caller's own authority. The receivers check the caller UID and resource
-        # ownership; this exact list grants no provisioning, broker or unrelated Actions.
-        AutoApproveIf.exact_actions(
-            actions={
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            }
-        )
-    ]
     PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=basic_action_rules)),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
     )
     PolicySet(
         scope,
@@ -429,6 +435,12 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                         hosts=["storage.googleapis.com"],
                         methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
                         paths=["/proxy-golang-org-prod/**"],
+                    ),
+                    # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
+                    Rule.egress(
+                        hosts=["storage.googleapis.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
                     ),
                 ]
             )
@@ -603,6 +615,8 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            feature_gates=env.egress.feature_gates,
+            github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
             read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             rules_namespace=env.namespace,
@@ -648,6 +662,7 @@ class Egress(Construct):
             namespace=env.namespace,
             litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
+            basic_action_rules=env.egress.basic_action_rules,
         )
 
     def add_platform_resources(self) -> None:
@@ -657,11 +672,8 @@ class Egress(Construct):
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
-        # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
-        role_rules = [
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-        ]
+        # The ServiceAccounts behind ServiceAccount-backed credentials are Kubernetes resources.
+        role_rules = [RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"])]
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role

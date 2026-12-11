@@ -1,3 +1,6 @@
+# gazelle:exclude test_visual_rule_renderer.py
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle", "agentplane_visual_test")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
@@ -76,6 +79,84 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "metadata",
+    srcs = ["metadata.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "rule_renderer",
+    srcs = ["rule_renderer.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//util/frontend:code_block",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "rule_renderer_test",
+    srcs = ["rule_renderer.test.tsx"],
+    deps = [
+        ":rule_renderer",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/vitest",
+        "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+    ],
+)
+
+ts_library(
+    name = "rule_renderer_visual_harness",
+    testonly = True,
+    srcs = ["rule_renderer_visual.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":rule_renderer",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/testing:mount",
+        "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+    ],
+)
+
+agentplane_visual_bundle(
+    name = "rule_renderer_visual_bundle",
+    entry_point = "rule_renderer_visual.js",
+    output_dir = "rule_renderer_visual",
+    deps = [":rule_renderer_visual_harness"],
+)
+
+copy_file(
+    name = "rule_renderer_visual_index",
+    testonly = True,
+    src = "//agentplane/app/frontend/testing:visual_index_html",
+    out = "rule_renderer_visual/index.html",
+)
+
+agentplane_visual_test(
+    name = "visual_rule_renderer",
+    src = "test_visual_rule_renderer.py",
+    bundle = ":rule_renderer_visual_bundle",
+    index = ":rule_renderer_visual_index",
+    title = "Agentplane: PolicySet rule renderers",
+)
+
 agentplane_vitest_test(
     name = "state_test",
     srcs = ["state.test.ts"],
@@ -92,20 +173,18 @@ ts_library(
     srcs = ["table.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
+        ":set_badge",
         ":state",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/app/frontend/egress:credential_watch",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
         "//agentplane/policy/v1:policy_service_pb",
-        "//util/frontend:code_block",
     ],
 )
 
@@ -113,6 +192,7 @@ agentplane_vitest_test(
     name = "table_test",
     srcs = ["table.test.tsx"],
     deps = [
+        ":metadata",
         ":table",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -122,6 +202,56 @@ agentplane_vitest_test(
         "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "effective_sets",
+    srcs = ["effective_sets.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":set_badge",
+        ":state",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "effective_sets_test",
+    srcs = ["effective_sets.test.tsx"],
+    deps = [
+        ":effective_sets",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "set_badge",
+    srcs = ["set_badge.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":rule_renderer",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/egress:credential_watch",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/egress/api/rules:egress_rules_pb",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

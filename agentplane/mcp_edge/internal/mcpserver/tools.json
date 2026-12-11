@@ -57,7 +57,7 @@
  {
   "name": "list_actions",
   "title": "List Actions",
-  "description": "Discover available Action identifiers and schema-validation status without loading their full schemas or descriptions.\nUse this before get_action when the group/name is unknown; this never submits an Action.\nOptionally filter by group, select input_schema/description, and resume with next_after.\nPages contain at most limit entries; backend addresses, credentials, and bindings are never returned.",
+  "description": "Discover Action IDs, allowed profiles and schema-validation status. When present, direct_tool_profile_id is the profile used by the flat MCP tool.\nUse this before get_action when the group/name is unknown; this never submits an Action.\nOptionally filter by group, select input_schema/description, and resume with next_after.\nPages contain at most limit entries; backend addresses, credentials, and bindings are never returned.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -141,7 +141,7 @@
  {
   "name": "get_action",
   "title": "Get Action",
-  "description": "Read one Action definition, not a submitted request or its execution status.\nProvide group/name from list_actions; request input_schema before constructing unfamiliar arguments.\nThe input_schema_validation status is always included; description and input_schema appear only when named in include_fields.\nUnknown names fail clearly; use get_action_request instead when you have a durable request ID.",
+  "description": "Read one Action definition, not a submitted request or its execution status.\nProvide group/name from list_actions; request input_schema before constructing unfamiliar arguments.\nThe accepted execution profile IDs and input_schema_validation status are always included; description and input_schema appear only when named in include_fields. When present, direct_tool_profile_id identifies the profile of the flat MCP tool. Generic request_action can select any allowed ID. Call get_execution_profile to inspect its authority.\nUnknown names fail clearly; use get_action_request instead when you have a durable request ID.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -188,9 +188,45 @@
   }
  },
  {
+  "name": "list_execution_profiles",
+  "title": "List execution profiles",
+  "description": "List the configured execution profiles that Actions may accept. Each profile has an ID, mode, and server-provided description; credentials are never returned. Use list_actions or get_action to see which profile IDs an Action accepts. A profile's mode does not determine whether a request is auto-approved.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "get_execution_profile",
+  "title": "Get execution profile",
+  "description": "Read one configured execution profile by ID, including its mode and server-provided description. Use an ID returned by list_execution_profiles. A profile's mode does not determine whether a request is auto-approved.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "profile_id": {
+     "maxLength": 200,
+     "minLength": 1,
+     "pattern": "^[a-z][a-z0-9_-]*$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "profile_id"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
   "name": "get_action_policy",
   "title": "Get Action Policy",
-  "description": "Read what bindings auto-decide for a target: your own (\"self\", the default), or a named\nServiceAccount. For \"self\", subject reports either the ServiceAccount or Identity that authenticated\nthis call. include_fields is a pure allowlist over subject (self-target only), synced, bindings, and\nauto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto learn which Actions and arguments are approved without an operator -- each entry names the\nbinding, set and index a policy Decision's evidence names; a request matching nothing waits for one,\nand until synced is true nothing auto-decides. A target the service does not watch reads as no\nbindings. This never submits an Action and says nothing about past Decisions; read those with\nget_action_request.",
+  "description": "Read what bindings auto-decide for a target: your own (\"self\", the default), or a named\nServiceAccount. For \"self\", subject reports either the ServiceAccount or Identity that authenticated\nthis call. include_fields is a pure allowlist over subject (self-target only), synced, bindings, and\nauto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto inspect each rule's exact optional execution_profile_id selector and its other conditions. A rule\nwithout that selector matches only unprofiled submissions; a profiled request needs a rule with its\nexact profile ID to match. A request matching no auto-approval rule waits for an operator, and until\nsynced is true nothing auto-decides. A target the service does not watch reads as no bindings. This\nnever submits an Action and says nothing about past Decisions; read those with get_action_request.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -259,7 +295,7 @@
  {
   "name": "request_action",
   "title": "Request Action",
-  "description": "Submit one Action for policy evaluation, human decision if needed, and single-shot execution.\nSupply a stable idempotency_key with structured action group/name, object arguments, and a title the deciding operator reads.\nAnswers once wait ends as get_action_result would: a finished Action's own result exactly as its tool answered, otherwise what it waits on or why it has none. wait.wait_seconds (0 through this instance's configured maximum, default 0) optionally waits for wait.wait_until (\"decision\" or \"terminal\", default terminal).\nrespond_with=\"receipt\" answers with a compact receipt (id, state, version, created_at, updated_at) instead. include_fields, for a receipt only, is a pure allowlist: input (the submitted idempotency_key/action/arguments/title/description as one unit), caller, caller_uid, decision, and execution (state, error and timing, never the result) widen it.\nPending is not success. A key this caller already used is refused; after response loss read the request with get_action_request or get_action_result(idempotency_key=...), never submit a new key.",
+  "description": "Submit one Action for policy evaluation, human decision if needed, and single-shot execution.\nSupply a stable idempotency_key with structured action group/name, object arguments, and a title the deciding operator reads. For an Action with multiple accepted profiles, set request.execution_profile_id using an ID from list_actions and inspect it with get_execution_profile. The profile is selected in the request envelope, outside Action arguments. Auto-approval depends on matching policy conditions, including an optional exact execution_profile_id selector; a rule without a selector matches only unprofiled submissions. Profile mode alone does not determine approval.\nAnswers once wait ends as get_action_result would: a finished Action's own result exactly as its tool answered, otherwise what it waits on or why it has none. wait.wait_seconds (0 through this instance's configured maximum, default 0) optionally waits for wait.wait_until (\"decision\" or \"terminal\", default terminal).\nrespond_with=\"receipt\" answers with a compact receipt (id, state, version, created_at, updated_at, execution_profile) instead. include_fields, for a receipt only, is a pure allowlist: input (the submitted idempotency_key/action/arguments/title/description/profile ID as one unit), caller, caller_uid, decision, execution (state, error and timing, never the result), and execution_profile (the selected profile's ID, mode, and description) widen it.\nPending is not success. A key this caller already used is refused; after response loss read the request with get_action_request or get_action_result(idempotency_key=...), never submit a new key.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -317,6 +353,19 @@
        ],
        "default": null,
        "description": "Optional detail or justification the title leaves out, for the operator deciding; build on the title instead of restating it. Not the Action's group/name, and not a decision note, which the operator writes back when deciding."
+      },
+      "execution_profile_id": {
+       "anyOf": [
+        {
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "An ID returned by list_execution_profiles and allowed by this Action. Omit for an unprofiled Action or a sole allowed profile; required when the Action accepts multiple profiles."
       }
      },
      "required": [
@@ -357,7 +406,8 @@
       "state",
       "version",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "execution_profile"
      ],
      "items": {
       "description": "Every top-level Receipt field; include_fields is a pure allowlist over these.",
@@ -371,7 +421,8 @@
        "caller",
        "caller_uid",
        "decision",
-       "execution"
+       "execution",
+       "execution_profile"
       ],
       "type": "string"
      },
@@ -399,7 +450,7 @@
  {
   "name": "get_action_request",
   "title": "Get Action Request",
-  "description": "Read your submitted Action's current receipt: its Decision and its execution's state and error; read the result with get_action_result.\nName the request by exactly one of the request ID returned by request_action or the idempotency_key you submitted it under; the key recovers a submission whose response was lost.\nwait.wait_seconds (0 through this instance's configured maximum) optionally waits for wait.wait_until (\"decision\" or \"terminal\", default terminal); a deadline returns the current pending receipt.\nReturns a compact receipt by default -- see request_action for what include_fields widens; request decision/execution once state is terminal to see how it ended.\nThis never submits, retries, or cancels execution, and other callers' requests are not readable.",
+  "description": "Read your submitted Action's current receipt: its Decision, execution profile, and execution's state and error; read the result with get_action_result.\nName the request by exactly one of the request ID returned by request_action or the idempotency_key you submitted it under; the key recovers a submission whose response was lost.\nwait.wait_seconds (0 through this instance's configured maximum) optionally waits for wait.wait_until (\"decision\" or \"terminal\", default terminal); a deadline returns the current pending receipt.\nReturns a compact receipt by default -- see request_action for what include_fields widens; request decision/execution once state is terminal to see how it ended.\nThis never submits, retries, or cancels execution, and other callers' requests are not readable.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -460,7 +511,8 @@
       "state",
       "version",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "execution_profile"
      ],
      "items": {
       "description": "Every top-level Receipt field; include_fields is a pure allowlist over these.",
@@ -474,7 +526,8 @@
        "caller",
        "caller_uid",
        "decision",
-       "execution"
+       "execution",
+       "execution_profile"
       ],
       "type": "string"
      },
@@ -568,7 +621,8 @@
       "state",
       "version",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "execution_profile"
      ],
      "items": {
       "description": "Every top-level Receipt field; include_fields is a pure allowlist over these.",
@@ -582,7 +636,8 @@
        "caller",
        "caller_uid",
        "decision",
-       "execution"
+       "execution",
+       "execution_profile"
       ],
       "type": "string"
      },

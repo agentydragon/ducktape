@@ -1,5 +1,9 @@
 # Agentplane frontend
 
+## Agent messages
+
+Links in agent-written Markdown open in a new tab or window, leaving the thread open.
+
 ## Service responses
 
 Action, MCP linkage, and Connection adapters use the generated protobuf readers. Unknown numeric MCP
@@ -28,6 +32,10 @@ visible. Calendar receipts use recorded results, with the complete request and r
 from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
+
+## Sandbox status
+
+Hover over a Sandbox status icon to preview its conditions. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
 
 ## Environment identity
 
@@ -62,7 +70,8 @@ History summary appears with its materialization state. History-only records can
 members. The App metadata watch refreshes cached metadata; the scoped History watch supplies
 summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
 window without refetching App metadata. A replacement summary watch retains the previous view until
-its snapshot is ready.
+its snapshot is ready. Between snapshots, the browser applies changed summary fields, including
+clears, while retaining unchanged metadata; it also accepts full summary updates.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
@@ -115,9 +124,16 @@ be archived. This check does not prevent new work admitted after the read by ano
 When Create thread is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
 Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
-When creating a Thread on an existing Sandbox, the form shows that Sandbox's Identity and current
-Identity bindings read-only. It distinguishes an unassigned Identity from a missing Identity resource,
-and keeps policy-watch loading and failures visible.
+The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
+wrapping badges. A badge shows when the last binding expires and omits the countdown if any
+binding is permanent. Hover or focus previews the rules and the active bindings that provide
+the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
+in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
+the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+
+The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
+section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps
+policy-watch loading and failures visible. A draft survives switching tabs on the same Sandbox page.
 
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
@@ -155,6 +171,27 @@ with its original ID and payload. An incomplete or contradictory receipt, or a l
 the command unconfirmed. Older commands with uncertain or Sandbox-addressed destinations offer
 Check status and retain their original input.
 
+## Composer drafts
+
+- Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
+  chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
+  never the text in an open editor. Tabs that have verified the same account share pending edits
+  for the Thread through the picker even while server sync is unavailable.
+  The button counts the drafts this tab can switch to, excluding the one open in the editor.
+- Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
+  edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,
+  the edit is saved as a separate draft.
+- A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
+  label, and menu explain the status without moving the composer. The dot clears when the App confirms
+  the last pending change and there are no save problems.
+- Emptying the editor discards its revision and offers Undo. Send transfers the text to the durable
+  command outbox and retires only the sent revision; the composer stays blank until the next edit
+  or draft selection. The Dispatcher still owns delivery.
+
+On phones, the composer has one toolbar below the textbox. The current model and reasoning
+effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
+in that toolbar; Resume Sandbox replaces the two send controls when needed.
+
 ## Composer activity
 
 The composer shows the controller's next idle-suspension deadline from the current live Sandbox
@@ -162,6 +199,10 @@ snapshot, with a client-side countdown and the full deadline on hover. A stale s
 timing as unavailable; a Sandbox that has not appeared yet shows no autosuspend state. Model activity
 and turn completion remain separate signals; when Dispatcher confirms idle and their relative ages
 match within a minute, the composer combines them while keeping the exact idle timestamp on hover.
+
+History sync failures appear in the conversation with the error and automatic retry status. Saved
+messages remain visible while synchronization recovers. The warning clears when the failed sync
+requests succeed.
 
 ## Command delivery updates
 
@@ -172,6 +213,14 @@ three-second grace period for expected watch lease renewals. The warning clears 
 browser applies and saves a `CaughtUp` checkpoint or has no commands left to watch. Previously
 saved receipts remain visible, and History continues to supply command outcomes. A warning
 about expired deletion coverage remains after recovery.
+
+## Sandbox resources
+
+The Sandbox list shows current resource warning badges beside status. The Status tab shows
+per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
+expired sample has no gauge or warning. Without a container memory limit the row shows usage
+without a percentage. Launcher and backing filesystem readings do not describe free guest
+RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
@@ -194,6 +243,16 @@ missing selected PolicySet still shows "Refused".
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 Action rule details come from the Action Service's current effective-policy view.
 Egress catalog details come from PolicyService diagnostics.
+Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name
+opens that set's full details inline; activating it again or pressing Escape closes the details.
+Only one PolicySet opens at a time, and egress labels apply only to diagnostics matching the
+watched PolicySet UID and generation.
+
+Expanded PolicySet details render each configured rule's scope as structured fields, with the full
+rule JSON available on request. A configured rule does not establish effective access; bindings
+and runtime policy determine which rules apply. Compact previews mark omitted scope and retain the
+caller-supplied egress diagnostic for the matching PolicySet version. Egress details show
+credential metadata and presentation targets, never credential values.
 
 ## Tool calls
 

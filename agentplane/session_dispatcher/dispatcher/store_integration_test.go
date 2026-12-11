@@ -13,14 +13,14 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -219,13 +219,13 @@ func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Conte
 	return queueStore.Enqueue(ctx, sessionID, sandboxName, sandboxUID, command, testStoreCaller())
 }
 
-// sameWakeCaller reports whether the lifecycle manager was asked to wake for want.
-func sameWakeCaller(got, want lifecycle.WakeCaller) bool {
-	if want, ok := want.(lifecycle.IdentityWakeCaller); ok {
-		got, ok := got.(lifecycle.IdentityWakeCaller)
-		return ok && proto.Equal(got.Identity, want.Identity)
-	}
-	return got == want
+// sameWakeCaller reports whether Environments was asked to wake for want's requester.
+func sameWakeCaller(got, want *environmentpb.WakeEnvironmentRequest) bool {
+	return proto.Equal(&environmentpb.WakeEnvironmentRequest{Requester: got.Requester}, &environmentpb.WakeEnvironmentRequest{Requester: want.Requester})
+}
+
+func identityRequester(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: identity}}
 }
 
 func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *testing.T) {
@@ -438,16 +438,16 @@ func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 	}
 	first := receive().GetDispatch()
 	if first == nil || first.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER ||
-		first.GetWakeAssessment().GetState() != environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED {
+		first.GetWakeAssessment().GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED {
 		t.Fatalf("initial watch receipt: %+v", first)
 	}
 	if receive().GetCaughtUp() == nil {
 		t.Fatal("watch did not send CaughtUp after initial receipt")
 	}
-	blocker := &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
-	assessment := &environmentpb.WakeAssessment{
-		State:      environmentpb.WakeState_WAKE_STATE_DENIED,
-		Reason:     environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+	blocker := &environmentlifecyclepb.DeliveryBlocker{Kind: environmentlifecyclepb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
+	assessment := &environmentlifecyclepb.WakeAssessment{
+		State:      environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+		Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(11),
 	}
 	if err := queueStore.SetDeliveryAssessment(base, dispatch.CommandID, deliveryOwner, false, blocker, assessment); err != nil {
@@ -656,9 +656,9 @@ func (*growingCatalog) WaitSynced(context.Context) bool { return true }
 
 type testWake struct{}
 
-func (testWake) RequestWake(_ context.Context, _ *lifecycle.Target, _ lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
-	return &environmentpb.WakeAssessment{
-		State:      environmentpb.WakeState_WAKE_STATE_NOT_NEEDED,
+func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	return &environmentlifecyclepb.WakeAssessment{
+		State:      environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(0),
 	}, nil
 }
@@ -667,25 +667,25 @@ type rateLimitedWake struct {
 	calls int
 }
 
-func (w *rateLimitedWake) RequestWake(_ context.Context, _ *lifecycle.Target, _ lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
+func (w *rateLimitedWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.calls++
-	return &environmentpb.WakeAssessment{
-		State:      environmentpb.WakeState_WAKE_STATE_RATE_LIMITED,
-		Reason:     environmentpb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
+	return &environmentlifecyclepb.WakeAssessment{
+		State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
+		Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
 		RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
 	}, nil
 }
 
 type scriptedWake struct {
-	assessments []*environmentpb.WakeAssessment
-	callers     []lifecycle.WakeCaller
-	targets     []*lifecycle.Target
+	assessments []*environmentlifecyclepb.WakeAssessment
+	callers     []*environmentpb.WakeEnvironmentRequest
+	targets     []*identitypb.EnvironmentTarget
 }
 
-func (w *scriptedWake) RequestWake(_ context.Context, target *lifecycle.Target, caller lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
-	w.callers = append(w.callers, caller)
-	w.targets = append(w.targets, target)
+func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	w.callers = append(w.callers, request)
+	w.targets = append(w.targets, request.GetTarget())
 	if len(w.assessments) == 0 {
 		return nil, errors.New("unexpected lifecycle wake request")
 	}
@@ -703,7 +703,7 @@ type wakeWorkerFixture struct {
 	// caller is the Identity that opened the Session and queued dispatch; wakeCaller is whom
 	// their retained attribution wakes as.
 	caller     store.IdentityCaller
-	wakeCaller lifecycle.WakeCaller
+	wakeCaller *environmentpb.WakeEnvironmentRequest
 	worker     *DeliveryWorker
 }
 
@@ -732,7 +732,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	t.Cleanup(worker.queue.ShutDown)
 	return wakeWorkerFixture{
 		queueStore: queueStore, opening: opening, dispatch: dispatch, owner: claimSessionOwner(t, queueStore, sessionID),
-		caller: caller, wakeCaller: lifecycle.IdentityWakeCaller{Identity: identity},
+		caller: caller, wakeCaller: identityRequester(identity),
 		sandbox: SandboxSnapshot{
 			Name: sandboxName, Namespace: "agentplane", UID: sandboxUID, Incarnation: "before-wake",
 			Blocker: "sandbox_suspended", WakeOnSend: true, WakeGeneration: 7,
@@ -881,36 +881,36 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 		name       string
 		wakeOnSend bool
 		manualStop bool
-		assessment *environmentpb.WakeAssessment
-		wantState  environmentpb.WakeState
-		wantReason environmentpb.WakeReason
+		assessment *environmentlifecyclepb.WakeAssessment
+		wantState  environmentlifecyclepb.WakeState
+		wantReason environmentlifecyclepb.WakeReason
 		wantCalls  int
 	}{
-		{name: "automatic wake disabled", wantState: environmentpb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED},
+		{name: "automatic wake disabled", wantState: environmentlifecyclepb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED},
 		{
 			name: "caller denied", wakeOnSend: true,
-			assessment: &environmentpb.WakeAssessment{
-				State:  environmentpb.WakeState_WAKE_STATE_DENIED,
-				Reason: environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+			assessment: &environmentlifecyclepb.WakeAssessment{
+				State:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+				Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
 			},
-			wantState:  environmentpb.WakeState_WAKE_STATE_DENIED,
-			wantReason: environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
 			wantCalls:  1,
 		},
 		{
 			name: "manual stop is sticky", wakeOnSend: true, manualStop: true,
-			wantState:  environmentpb.WakeState_WAKE_STATE_DENIED,
-			wantReason: environmentpb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP,
+			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP,
 		},
 		{
 			name: "known backend failure", wakeOnSend: true,
-			assessment: &environmentpb.WakeAssessment{
-				State:  environmentpb.WakeState_WAKE_STATE_FAILED,
-				Reason: environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
+			assessment: &environmentlifecyclepb.WakeAssessment{
+				State:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
+				Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
 				Error:  status.New(codes.Unavailable, "Sandbox API is unavailable").Proto(),
 			},
-			wantState:  environmentpb.WakeState_WAKE_STATE_FAILED,
-			wantReason: environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
+			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
+			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
 			wantCalls:  1,
 		},
 	}
@@ -918,10 +918,10 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var wake *scriptedWake
 			if tc.assessment != nil {
-				assessment := proto.Clone(tc.assessment).(*environmentpb.WakeAssessment)
+				assessment := proto.Clone(tc.assessment).(*environmentlifecyclepb.WakeAssessment)
 				assessment.ObservedAt = timestamppb.Now()
 				assessment.TargetGeneration = proto.Int64(7)
-				wake = &scriptedWake{assessments: []*environmentpb.WakeAssessment{assessment}}
+				wake = &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
 			}
 			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 			fixture.sandbox.WakeOnSend = tc.wakeOnSend
@@ -956,7 +956,7 @@ func TestWorkerDoesNotRequestWakeAfterLosingQueueLease(t *testing.T) {
 		t.Fatalf("wake after lease loss: ready=%v calls=%d err=%v", ready, len(wake.callers), err)
 	}
 	stored, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-	if err != nil || stored.State != store.QueueState || stored.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED {
+	if err != nil || stored.State != store.QueueState || stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED {
 		t.Fatalf("lease loss changed queued receipt: %+v %v", stored, err)
 	}
 }
@@ -964,13 +964,13 @@ func TestWorkerDoesNotRequestWakeAfterLosingQueueLease(t *testing.T) {
 func TestWorkerPersistsRateLimitForDispatchAndSession(t *testing.T) {
 	for _, kind := range []string{"dispatch", "opening"} {
 		t.Run(kind, func(t *testing.T) {
-			assessment := &environmentpb.WakeAssessment{
-				State:      environmentpb.WakeState_WAKE_STATE_RATE_LIMITED,
-				Reason:     environmentpb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
+			assessment := &environmentlifecyclepb.WakeAssessment{
+				State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
+				Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
 				ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
 				RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
 			}
-			wake := &scriptedWake{assessments: []*environmentpb.WakeAssessment{assessment}}
+			wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
 			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 			var ready bool
 			var err error
@@ -984,13 +984,13 @@ func TestWorkerPersistsRateLimitForDispatchAndSession(t *testing.T) {
 			}
 			if kind == "dispatch" {
 				row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-				if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_RATE_LIMITED ||
+				if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
 					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
 					t.Fatalf("rate-limited dispatch: %+v %v", row, err)
 				}
 			} else {
 				row, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-				if err != nil || row.State != store.SessionWaitingState || row.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_RATE_LIMITED ||
+				if err != nil || row.State != store.SessionWaitingState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
 					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
 					t.Fatalf("rate-limited opening: %+v %v", row, err)
 				}
@@ -1023,13 +1023,13 @@ func TestWorkerPersistsRateLimitForDispatchAndSession(t *testing.T) {
 }
 
 func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T) {
-	requested := &environmentpb.WakeAssessment{
-		State:      environmentpb.WakeState_WAKE_STATE_REQUESTED,
+	requested := &environmentlifecyclepb.WakeAssessment{
+		State:      environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
 	}
-	wake := &scriptedWake{assessments: []*environmentpb.WakeAssessment{
+	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
 		{
-			State: environmentpb.WakeState_WAKE_STATE_DENIED, Reason: environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+			State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
 			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
 		},
 		requested,
@@ -1051,11 +1051,11 @@ func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T
 		return row
 	}
 	first := prepare()
-	if first.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_DENIED || first.State != store.QueueState {
+	if first.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || first.State != store.QueueState {
 		t.Fatalf("first denial failed queued delivery: %+v", first)
 	}
 	second := prepare()
-	if second.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_REQUESTED || second.State != store.QueueState || second.WakeRequestedAt == nil {
+	if second.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || second.State != store.QueueState || second.WakeRequestedAt == nil {
 		t.Fatalf("later authorized wake was not recorded while queued: %+v", second)
 	}
 	if len(wake.callers) != 2 || !sameWakeCaller(wake.callers[0], fixture.wakeCaller) ||
@@ -1072,13 +1072,13 @@ func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T
 }
 
 func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
-	wake := &scriptedWake{assessments: []*environmentpb.WakeAssessment{
+	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
 		{
-			State: environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, Reason: environmentpb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
+			State: environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
 			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
 			Error: status.New(codes.Unavailable, "patch reply was lost").Proto(),
 		},
-		{State: environmentpb.WakeState_WAKE_STATE_DENIED, Reason: environmentpb.WakeReason_WAKE_REASON_TARGET_CHANGED},
+		{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED},
 	}}
 	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 	prepare := func(sandbox SandboxSnapshot) *store.Dispatch {
@@ -1097,7 +1097,7 @@ func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
 		return row
 	}
 	unknown := prepare(fixture.sandbox)
-	if unknown.State != store.QueueState || unknown.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN ||
+	if unknown.State != store.QueueState || unknown.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN ||
 		unknown.WakeAssessment.GetObservedAt() == nil || unknown.WakeAssessment.TargetGeneration == nil ||
 		unknown.WakeAssessment.GetError().GetCode() != int32(codes.Unavailable) {
 		t.Fatalf("unknown wake outcome was not retained as a structured queued observation: %+v", unknown)
@@ -1109,7 +1109,7 @@ func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
 	changedGeneration := fixture.sandbox
 	changedGeneration.WakeGeneration++
 	changed := prepare(changedGeneration)
-	if len(wake.callers) != 2 || changed.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_DENIED || changed.State != store.QueueState {
+	if len(wake.callers) != 2 || changed.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || changed.State != store.QueueState {
 		t.Fatalf("changed generation did not trigger a fresh assessment: calls=%d receipt=%+v", len(wake.callers), changed)
 	}
 }
@@ -1123,11 +1123,11 @@ func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
 		t.Fatalf("central input required executor wake: ready=%v err=%v", ready, err)
 	}
 	dispatch, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-	if err != nil || dispatch.State != store.QueueState || dispatch.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_NOT_NEEDED || dispatch.DeliveryBlocker != nil {
+	if err != nil || dispatch.State != store.QueueState || dispatch.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED || dispatch.DeliveryBlocker != nil {
 		t.Fatalf("central input did not retain a deliverable queued receipt: %+v %v", dispatch, err)
 	}
 	opening, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-	if err != nil || opening.State != store.SessionWaitingState || opening.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_NOT_NEEDED || opening.DeliveryBlocker != nil {
+	if err != nil || opening.State != store.SessionWaitingState || opening.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED || opening.DeliveryBlocker != nil {
 		t.Fatalf("central opening did not retain a deliverable queued receipt: %+v %v", opening, err)
 	}
 }
@@ -1915,10 +1915,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	const policyNamespace = "interrupt-recheck-policies"
 	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := workload.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	ctx := captureAdmission(t, auth.AnySubject(svids), workload.URI)
 	queueStore := testStore(t, 3)
 	identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
@@ -1943,23 +1940,23 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 
 // attributeDispatchToService rewrites a queued dispatch's attribution to a direct service caller,
 // returning whom the dispatch then wakes as.
-func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID, spiffeID string) lifecycle.WakeCaller {
+func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID, spiffeID string) *environmentpb.WakeEnvironmentRequest {
 	t.Helper()
 	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch SET
 		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
 		service_attribution=jsonb_build_object('actor_spiffe_id', $2::text) WHERE command_id=$1`, commandID, spiffeID); err != nil {
 		t.Fatal(err)
 	}
-	return lifecycle.ServiceWakeCaller{SPIFFEID: spiffeID}
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}
 }
 
 func TestQueuedSessionAllowsNotificationWakeWithoutBorrowingCaller(t *testing.T) {
 	ctx := t.Context()
 	wake := &scriptedWake{}
 	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	wake.assessments = append(wake.assessments, &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_DENIED, Reason: environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED})
+	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED})
 	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.NotificationsURI)
-	wake.assessments = append(wake.assessments, &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration + 1)})
+	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration + 1)})
 	catalog := &growingCatalog{sandboxes: []SandboxSnapshot{fixture.sandbox}}
 	if err := fixture.queueStore.ReleaseSessionLease(ctx, fixture.owner); err != nil {
 		t.Fatal(err)
@@ -1978,7 +1975,7 @@ func TestQueuedSessionAllowsNotificationWakeWithoutBorrowingCaller(t *testing.T)
 		t.Fatalf("downstream wake used wrong caller: %+v", wake.callers)
 	}
 	row, err := fixture.queueStore.GetDispatch(ctx, fixture.dispatch.CommandID)
-	if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_REQUESTED || len(runtime.calls) != 0 {
+	if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || len(runtime.calls) != 0 {
 		t.Fatalf("wake changed delivery ordering: %+v %v", row, err)
 	}
 	catalog.sandboxes[0].Blocker = ""
@@ -1993,12 +1990,12 @@ func TestQueuedSessionAllowsNotificationWakeWithoutBorrowingCaller(t *testing.T)
 }
 
 func TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart(t *testing.T) {
-	for _, state := range []environmentpb.WakeState{environmentpb.WakeState_WAKE_STATE_REQUESTED, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, environmentpb.WakeState_WAKE_STATE_RATE_LIMITED} {
+	for _, state := range []environmentlifecyclepb.WakeState{environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED} {
 		t.Run(state.String(), func(t *testing.T) {
 			ctx := t.Context()
 			wake := &scriptedWake{}
 			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-			assessment := &environmentpb.WakeAssessment{State: state, TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration), ObservedAt: timestamppb.Now(), RetryAt: timestamppb.New(time.Now().Add(time.Hour))}
+			assessment := &environmentlifecyclepb.WakeAssessment{State: state, TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration), ObservedAt: timestamppb.Now(), RetryAt: timestamppb.New(time.Now().Add(time.Hour))}
 			if queued, err := fixture.queueStore.NoteWaking(ctx, fixture.dispatch.CommandID, fixture.owner, nil, false, assessment); err != nil || !queued {
 				t.Fatalf("record wake ownership: %v %v", queued, err)
 			}
@@ -2036,7 +2033,7 @@ type cancelDuringWake struct {
 	calls      int
 }
 
-func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *lifecycle.Target, _ lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
+func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.calls++
 	if _, err := w.queueStore.CancelForCaller(ctx, w.commandID, testStoreCaller()); err != nil {
 		return nil, err
@@ -2053,7 +2050,7 @@ func TestCancellationDuringWakeRetainsUncertaintyForSession(t *testing.T) {
 		t.Fatalf("cancel during wake: %v %v", ready, err)
 	}
 	row, err := fixture.queueStore.GetDispatch(ctx, fixture.dispatch.CommandID)
-	if err != nil || row.State != store.CancelledState || row.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || row.WakeAssessment.GetTargetGeneration() != fixture.sandbox.WakeGeneration {
+	if err != nil || row.State != store.CancelledState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || row.WakeAssessment.GetTargetGeneration() != fixture.sandbox.WakeGeneration {
 		t.Fatalf("lost in-flight wake marker: %+v %v", row, err)
 	}
 	if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.sandbox.Name, fixture.sandbox.UID, input(uuid.NewString(), "later notice"), fixture.caller); err != nil {
@@ -2072,21 +2069,21 @@ func TestCancellationDuringWakeRetainsUncertaintyForSession(t *testing.T) {
 
 type changingWakeGrant struct {
 	cancelDuringWake
-	opener  lifecycle.WakeCaller
+	opener  *environmentpb.WakeEnvironmentRequest
 	allowed bool
-	callers []lifecycle.WakeCaller
+	callers []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *changingWakeGrant) RequestWake(ctx context.Context, target *lifecycle.Target, caller lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
-	w.callers = append(w.callers, caller)
-	if sameWakeCaller(caller, w.opener) {
+func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	w.callers = append(w.callers, request)
+	if sameWakeCaller(request, w.opener) {
 		if w.allowed {
-			return &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_REQUESTED}, nil
+			return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED}, nil
 		}
-		return &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_DENIED, Reason: environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED}, nil
+		return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED}, nil
 	}
 	w.allowed = true
-	return w.cancelDuringWake.RequestWake(ctx, target, caller)
+	return w.cancelDuringWake.RequestWake(ctx, request)
 }
 
 func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *testing.T) {
@@ -2279,20 +2276,20 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string]*environmentpb.WakeAssessment{
+	for name, got := range map[string]*environmentlifecyclepb.WakeAssessment{
 		"dispatch": dispatch.WakeAssessment,
 		"opening":  opening.WakeAssessment,
 	} {
-		if got.GetState() != environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED {
+		if got.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED {
 			t.Fatalf("initial %s wake state = %s", name, got.GetState())
 		}
 	}
 	dispatchOwner := claimSessionOwner(t, queueStore, dispatch.SessionID)
 	openingOwner := claimSessionOwner(t, queueStore, opening.SessionID)
-	blocker := &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
-	assessment := &environmentpb.WakeAssessment{
-		State:      environmentpb.WakeState_WAKE_STATE_DENIED,
-		Reason:     environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+	blocker := &environmentlifecyclepb.DeliveryBlocker{Kind: environmentlifecyclepb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
+	assessment := &environmentlifecyclepb.WakeAssessment{
+		State:      environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+		Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
 	}
 	if err := queueStore.SetDeliveryAssessment(ctx, dispatch.CommandID, dispatchOwner, false, blocker, assessment); err != nil {
@@ -2314,8 +2311,8 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, got := range map[string]struct {
-		blocker    *environmentpb.DeliveryBlocker
-		assessment *environmentpb.WakeAssessment
+		blocker    *environmentlifecyclepb.DeliveryBlocker
+		assessment *environmentlifecyclepb.WakeAssessment
 	}{
 		"get dispatch":  {gotDispatch.DeliveryBlocker, gotDispatch.WakeAssessment},
 		"list dispatch": {rows[0].DeliveryBlocker, rows[0].WakeAssessment},

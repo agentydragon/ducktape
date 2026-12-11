@@ -1,0 +1,30 @@
+# Upstream: points-on-curve@1.0.1/lib/index.js.
+source_matches:
+  - match: |
+      function distance(p1, p2) {
+        return Math.sqrt(distanceSq(p1, p2));
+      }
+      function distanceSq(p1, p2) {
+        return Math.pow(p1[0] - p2[0], 2) + Math.pow(p1[1] - p2[1], 2);
+      }
+      function distanceToSegmentSq(point, start, end) { STMT_LIST; }
+      function lerp(a, b, t) {
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      }
+      function flatness(points, offset) { STMT_LIST; }
+      function getPointsOnBezierCurveWithSplitting(points, offset, tolerance, outPoints) { STMT_LIST; }
+      function simplify(points, distance) {
+        return simplifyPoints(points, 0, points.length, distance);
+      }
+      function simplifyPoints(points, start, end, epsilon, newPoints) { STMT_LIST; }
+      function pointsOnBezierCurves(points, tolerance = .15, distance) { STMT_LIST; }
+    bindings:
+      - distance
+      - distanceSq
+      - distanceToSegmentSq
+      - lerp
+      - flatness
+      - getPointsOnBezierCurveWithSplitting
+      - simplify
+      - simplifyPoints
+      - pointsOnBezierCurves

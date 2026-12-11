@@ -1,4 +1,4 @@
-"""The guest config the VM SandboxTemplate carries."""
+"""The guest config the VM template carries."""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 @pytest.fixture(scope="module")
 def vm_spec(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    return cast(dict[str, Any], find_resource(staging_manifests, "SandboxTemplate", environment_vm.NAME)["spec"])
+    return cast(
+        dict[str, Any],
+        find_resource(staging_manifests, "EnvironmentTemplate", environment_vm.NAME)["spec"]["forProvider"],
+    )
 
 
 @pytest.fixture(scope="module")
@@ -59,6 +62,7 @@ def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None
     environment = runtime["environment"]
     executor = environment["executor"]
     assert executor["implementation"] == "native"
+    assert executor["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert executor["owner"] == {"kind": "systemd"}
     assert executor["placement"] == "systemd"
     assert staging.STAGING_VM_RESOURCES.executor_workload is not None
@@ -122,9 +126,9 @@ def test_vm_workspace_is_a_controller_attached_block_filesystem(vm_spec: dict[st
 def test_staging_puts_both_vm_claims_on_the_single_copy_local_class_and_keeps_pod_storage(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    vm_template = find_resource(staging_manifests, "SandboxTemplate", environment_vm.NAME)
-    vm_state = vm_template["spec"]["stateVolume"]
-    vm_workspace = vm_template["spec"]["workspaceVolume"]
+    vm_template = find_resource(staging_manifests, "EnvironmentTemplate", environment_vm.NAME)["spec"]["forProvider"]
+    vm_state = vm_template["stateVolume"]
+    vm_workspace = vm_template["workspaceVolume"]
     assert vm_state["layout"] == {"type": "DirectoryTree"}
     assert vm_state["claim"]["volumeMode"] == "Filesystem"
     assert vm_workspace["claim"]["volumeMode"] == "Block"
@@ -133,10 +137,9 @@ def test_staging_puts_both_vm_claims_on_the_single_copy_local_class_and_keeps_po
     assert vm_state["claim"]["storageClassName"] == piraeus_storage.SSD_LOCAL
     assert vm_state["claim"]["storageClassName"] == staging.ENV.vm_storage_class
 
-    environment_template = find_resource(staging_manifests, "SandboxTemplate", staging.POD_TEMPLATE)
-    pod_state = environment_template["spec"]["stateVolume"]
-    assert pod_state["claim"]["storageClassName"] != vm_state["claim"]["storageClassName"]
-    assert environment_template["spec"]["workspaceVolume"]["layout"] == {"type": "DirectoryTree"}
+    pod_template = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
+    assert pod_template["stateVolume"]["claim"]["storageClassName"] != vm_state["claim"]["storageClassName"]
+    assert pod_template["workspaceVolume"]["layout"] == {"type": "DirectoryTree"}
 
 
 def test_vm_storage_class_requires_vm_sandboxes() -> None:

@@ -1,0 +1,53 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+# The order in which the modules of a plan run. `model/differential.mjs` compares the CoreJS model's with it.
+lean_library(
+    name = "evalorder_modules",
+    srcs = ["EvalOrder.lean"],
+    module_system = True,
+    visibility = ["//visibility:private"],
+    deps = ["//devinfra/js/debundle/lean:plan"],
+)
+
+lean_binary(
+    name = "evalorder",
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    deps = [":evalorder_modules"],
+)
+
+js_test(
+    name = "es_order_test",
+    size = "medium",
+    data = [
+        ":evalorder",
+        "//devinfra/js/debundle/lean:seeded_random",
+    ],
+    entry_point = "check.mjs",
+    env = {"EVALORDER": "$(rootpath :evalorder)"},
+)
+
+js_test(
+    name = "es_order_sweep_test",
+    size = "large",
+    args = ["500"],
+    data = [
+        ":evalorder",
+        "//devinfra/js/debundle/lean:seeded_random",
+    ],
+    entry_point = "check.mjs",
+    env = {"EVALORDER": "$(rootpath :evalorder)"},
+    tags = ["manual"],
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = ["check.mjs"],
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

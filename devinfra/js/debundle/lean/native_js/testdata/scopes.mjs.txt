@@ -1,0 +1,23 @@
+import def, { read as imported } from "./provider.mjs";
+const top = 1;
+export function outer(parameter = top) {
+  var hoisted;
+  let local = parameter;
+  {
+    const local = imported();
+    hoisted = () => local + top;
+  }
+  try {
+    throw local;
+  } catch (caught) {
+    return () => caught + local + hoisted() + def + ambient + arguments.length;
+  }
+}
+export const recursive = function named([item = top], { key = item, ...rest } = {}) {
+  if (key) return () => named([item - 1], rest);
+  return item;
+};
+export const cells = [];
+for (let counter = 0; counter < top; counter++) {
+  cells.push(() => counter);
+}

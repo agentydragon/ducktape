@@ -12,25 +12,19 @@ import (
 	"testing"
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 var integrationDatabase *postgres.Database
@@ -50,41 +44,23 @@ const (
 	policyNS    = "policies"
 )
 
-// backendFixture is production PolicyService using a PostgreSQL clone and a fake cluster for live Kubernetes objects.
+// backendFixture is production PolicyService using a PostgreSQL clone.
 type backendFixture struct {
 	service *Service
 	// app and provider read and write; unlisted holds no role.
 	app, provider, unlisted policypb.PolicyServiceClient
 	// owners are the claim owners by kind.
 	owners map[ClaimOwnerKind]policypb.PolicyServiceClient
-	kube   client.WithWatch
-	store  *identitystore.Store
-	url    string
-}
-
-func newKubeClient(t *testing.T, objects ...client.Object) client.WithWatch {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return interceptor.NewClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(), interceptor.Funcs{
-		// The API server assigns UIDs; the fake client does not.
-		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
-			if object.GetUID() == "" {
-				object.SetUID(types.UID(uuid.NewString()))
-			}
-			return source.Create(ctx, object, options...)
-		},
-	})
+	// environments are the Sandboxes EnvironmentService describes.
+	environments *testEnvironments
+	store        *identitystore.Store
+	url          string
 }
 
 // newBackendFixture serves PolicyService from the database at url.
-func newBackendFixture(t *testing.T, kube client.WithWatch, url string) *backendFixture {
+func newBackendFixture(t *testing.T, url string) *backendFixture {
 	t.Helper()
-	f := &backendFixture{kube: kube, url: url}
+	f := &backendFixture{environments: newTestEnvironments(), url: url}
 	records, err := identitystore.Open(t.Context(), url, 8)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +75,7 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, url string) *backend
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, nil, claimOwnerServices, records)
+	service, err := New(policyNS, nil, f.environments, []string{appURI, providerURI}, []string{appURI, providerURI}, nil, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +149,7 @@ func removePolicy(t *testing.T, store *identitystore.Store, kind identitystore.P
 
 func withDatabase(t *testing.T, test func(t *testing.T, f *backendFixture)) {
 	t.Helper()
-	test(t, newBackendFixture(t, newKubeClient(t), integrationDatabase.Clone(t)))
+	test(t, newBackendFixture(t, integrationDatabase.Clone(t)))
 }
 
 func (f *backendFixture) create(t *testing.T, name string) *policypb.Identity {
@@ -403,32 +379,6 @@ func TestOwnedBindingsFollowTheirIdentity(t *testing.T) {
 	})
 }
 
-func TestSandboxGrantResolvesItsIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "agent-worker")
-		sandbox := &sandboxapi.Sandbox{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "worker", UID: "sandbox-uid"},
-			Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent-worker"}},
-		}
-		if err := f.kube.Create(t.Context(), sandbox); err != nil {
-			t.Fatal(err)
-		}
-		granted, err := f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: string(sandbox.UID), PolicySets: []string{"base"},
-		})
-		if err != nil || granted.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != identity.GetIdentity().GetName() {
-			t.Fatalf("grant = %v, %v", granted, err)
-		}
-		// The Sandbox's grant names the Identity without owning it, so the Identity is not deletable until it is revoked.
-		removePolicy(t, f.store, identitystore.Binding, granted.GetBinding().GetIdentity().GetName())
-		f.deleteIdentity(t, identity)
-		_, err = f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: string(sandbox.UID), PolicySets: []string{"base"},
-		})
-		wantCode(t, "grant after the Identity was deleted", err, codes.FailedPrecondition)
-	})
-}
-
 // The Crossplane provider owns no special RPCs: it reads, creates and deletes as every writer does.
 func TestProviderRecordLifecycleUsesOrdinaryRPCs(t *testing.T) {
 	withDatabase(t, func(t *testing.T, f *backendFixture) {
@@ -473,7 +423,7 @@ func rawDatabase(t *testing.T, url string) *sql.DB {
 
 func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 	url := integrationDatabase.Clone(t)
-	first := newBackendFixture(t, newKubeClient(t), url)
+	first := newBackendFixture(t, url)
 	kept, gone := first.create(t, "kept"), first.create(t, "gone")
 	deleted := first.deleteIdentity(t, gone)
 	if kept.GetRevision() != 1 || gone.GetRevision() != 2 || deleted.GetRevision() != 3 {
@@ -483,7 +433,7 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := newBackendFixture(t, newKubeClient(t), url)
+	second := newBackendFixture(t, url)
 	next := second.create(t, "next")
 	if next.GetRevision() != 4 {
 		t.Fatalf("revision after the restart = %d, want 4", next.GetRevision())
@@ -505,7 +455,7 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 // A NOTIFY that no listener receives (here: none was sent) must not strand a stream: the recheck ticker re-reads.
 func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 	url := integrationDatabase.Clone(t)
-	f := newBackendFixture(t, newKubeClient(t), url)
+	f := newBackendFixture(t, url)
 	stream := watchIdentities(t, f)
 	// An empty record set sends no snapshot chunk.
 	if first := receive(t, stream); first.GetSnapshotComplete() == nil {

@@ -6,20 +6,49 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { IdentityPage } from "./identity_page";
 
-const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  identities: vi.fn(),
+  resources: vi.fn(),
+  remove: vi.fn(),
+  check: vi.fn(),
+  grant: vi.fn(),
+}));
 vi.mock("../sandboxes/live", () => ({
   useRequiredSandboxesLive: () => ({ snapshot: [] }),
   sandboxInventoryFresh: () => true,
 }));
 vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
 vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
-vi.mock("./client", () => ({ deleteIdentity: mocks.remove, checkIdentityDelete: mocks.check }));
+vi.mock("./client", () => ({
+  deleteIdentity: mocks.remove,
+  checkIdentityDelete: mocks.check,
+  grantIdentityPolicyBinding: mocks.grant,
+}));
 let container: HTMLDivElement;
 afterEach(async () => {
   await cleanupMounted();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+it("revokes an Identity-owned grant using its exact Identity and binding UIDs", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await render(identity("shared"));
+  const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
+  if (!tab) throw new Error("no Bindings tab");
+  await act(async () => tab.click());
+  expect(container.textContent).toContain("every client and workload using this Identity");
+  const revoke = container.querySelector<HTMLButtonElement>('[aria-label="Revoke own-launch"]');
+  if (!revoke) throw new Error("no revoke button");
+  await act(async () => revoke.click());
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/upstream/policy/v1/identities/shared/policy-bindings/own-launch?identityUid=uid-shared&bindingUid=uid-own-launch",
+    expect.objectContaining({ method: "DELETE" })
+  );
 });
 
 function identity(name: string, labels: Record<string, string> = {}): Identity {
@@ -32,7 +61,7 @@ function identity(name: string, labels: Record<string, string> = {}): Identity {
 function binding(name: string, subject: string, ownerUid: string | null) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
-    ownerReferences: ownerUid ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
+    labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
   });
 }

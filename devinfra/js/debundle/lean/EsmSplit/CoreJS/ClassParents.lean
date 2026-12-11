@@ -1,4 +1,9 @@
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -21,51 +26,133 @@ theorem State.objectCount_pos_of_objAt {s : State W} {a : Addr} {o : Obj}
 /-- An own data property resolves on the first lookup step in every world. Reading it
 returns its value without calling a getter, traversing the prototype, or mutating the heap. -/
 theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : Val} {w e c : Bool}
-    (call : Call W) (hObj : s.objAt a = some o)
+    (call : Call W) (hObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (hp : o.props.lookup (PropertyKey.str key) = some (.data v w e c)) :
     getProp call (.obj a) (.str key) s = .ok v s := by
+  have noProxy : proxyLookup s a key = none := by
+    cases count : s.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n => simp [proxyLookup, count, findOnPrototype, hObj, proxyLookupStep, ordinary, propertyAt, hp]
   have hLookup : lookupProp a key s = .ok (some (.data v w e c)) s := by
-    change Res.ok (findProp s s.objectCount a key) s = _
+    simp only [lookupProp, noProxy]
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
-    | succ n => simp only [findProp, hObj, hp]
+    | succ n => simp [findProp, propertyAt, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
+        hFuel, findOnPrototype]
   change getFrom call a (.obj a) key s = _
-  simp only [getFrom, getFromWith, M.bind_apply, hLookup] <;> rfl
+  simp only [getFrom, getFromWith, inspectProxyLookup, noProxy, getOrdinaryFromWith, M.bind_apply, hLookup]
+  rfl
 
 /-- An own data `prototype` is found at the first lookup step. Heritage evaluation returns its address without
 invoking a getter or changing the state. -/
 theorem classParents_ownPrototype {s : State W} {a p : Addr} {o : Obj} {f : Func} {closed : Env}
-    {fields : List (PropertyKey × Expr)} {w e c : Bool} (call : Call W) (hObj : s.objAt a = some o)
+    {fields : List (PropertyKey × Expr)} {w e c : Bool} (call : Call W) (hObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (hCode : o.code = some (.closure f closed fields)) (hKind : f.kind = .classCtor)
     (hProto : o.props.lookup (PropertyKey.str "prototype") = some (.data (.obj p) w e c)) :
     classParents call (.obj a) s = .ok (a, some p) s := by
   have hConstructor : isConstructor (.obj a) s = .ok true s := by
-    simp only [isConstructor, M.bind_apply, getObj, hObj, hCode, hKind] <;> rfl
-  have hGet := getProp_ownData call hObj hProto
+    simp only [isConstructor, M.bind_apply, getObj, hObj, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hCode, hKind] <;> rfl
+  have hGet := getProp_ownData call hObj ordinary hProto
   simp only [classParents, classParentsNonNull, M.bind_apply, hConstructor, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte, hGet]
   rfl
 
 theorem classParents_extends {s t : State W} {a p : Addr} {o : Obj} {f : Func} {closed : Env}
     {fields : List (PropertyKey × Expr)} {w e c : Bool} (call : Call W) (h : Extends s t)
-    (hObj : s.objAt a = some o) (hCode : o.code = some (.closure f closed fields))
+    (hObj : s.objAt a = some o) (ordinary : o.proxy = none) (hCode : o.code = some (.closure f closed fields))
     (hKind : f.kind = .classCtor)
     (hProto : o.props.lookup (PropertyKey.str "prototype") = some (.data (.obj p) w e c)) :
     classParents call (.obj a) t = .ok (a, some p) t :=
-  classParents_ownPrototype call (h.objs a o hObj) hCode hKind hProto
+  classParents_ownPrototype call (h.objs a o hObj) ordinary hCode hKind hProto
 
 /-- Either state can replay heritage lookup when both already contain the constructor record. -/
 theorem classParents_replay {W' : World} {s : State W} {t : State W'} {a p : Addr} {o : Obj}
     {f : Func} {closed : Env} {fields : List (PropertyKey × Expr)} {w e c : Bool}
     {parents : Addr × Option Addr} (call : Call W) (call' : Call W') (hObj : s.objAt a = some o)
-    (hObj' : t.objAt a = some o) (hCode : o.code = some (.closure f closed fields))
+    (hObj' : t.objAt a = some o) (ordinary : o.proxy = none) (hCode : o.code = some (.closure f closed fields))
     (hKind : f.kind = .classCtor)
     (hProto : o.props.lookup (PropertyKey.str "prototype") = some (.data (.obj p) w e c)) :
     classParents call (.obj a) s = .ok parents s ↔
       classParents call' (.obj a) t = .ok parents t := by
-  rw [classParents_ownPrototype call hObj hCode hKind hProto,
-    classParents_ownPrototype call' hObj' hCode hKind hProto]
+  rw [classParents_ownPrototype call hObj ordinary hCode hKind hProto,
+    classParents_ownPrototype call' hObj' ordinary hCode hKind hProto]
   simp
 
+private theorem selfScope_other {env localEnv : Env} {self : Bool} {name x : Name}
+    {s t : State W} (different : x ≠ name) (run : selfScope env self name s = .ok localEnv t) :
+    localEnv.vars.lookup x = env.vars.lookup x := by
+  cases self
+  · cases run; rfl
+  · simp only [selfScope, ↓reduceIte, declare] at run
+    obtain ⟨frame, mid, reserve, h⟩ := bind_ok run
+    unfold newCells at reserve
+    obtain ⟨cell, next, _, rest⟩ := bind_ok reserve
+    unfold newCells at rest
+    cases rest
+    cases h
+    have other : (x == name) = false := by simpa using different
+    simp [List.lookup, other]
+
+/-- Successful heritage from a known class binding performs a lexical read
+and an own data lookup. The remaining work only replaces the subclass's
+region, including its inner name. -/
+theorem derivedHeritageLocal {n id : Nat} {env : Env} {dest parent : Name} {name : DisplayName}
+    {self : Bool} {members : List ClassMember} {ctor : Option (List Stmt × SuperCall × Func)}
+    {s t : State W} {f : Flow} {source : Addr}
+    (different : parent ≠ name.spelling) (src : env.vars.lookup parent = some source)
+    (base : ClassBinding source s) (plain : plainClassMembers members = true)
+    (home : ∀ c, env.vars.lookup dest = some c → c.region = id + 1)
+    (run : runUnit n env id (.decl .let_ dest (.derived name self (.var parent) members ctor)) s = .ok f t) :
+    ∃ action : M W Flow, Local (id + 1) (fun _ => False) action ∧ inRegion id action s = .ok f t := by
+  obtain ⟨mid, step, rfl⟩ := runUnit_ok run
+  cases n with
+  | zero => cases step
+  | succ n =>
+    change ((evalExpr n env (.derived name self (.var parent) members ctor) >>= fun v =>
+      initVar env dest v >>= fun _ => pure .normal) { s with region := id + 1 }) = .ok f mid at step
+    obtain ⟨result, built, initializer, assign⟩ := bind_ok step
+    cases n with
+    | zero => cases initializer
+    | succ n =>
+      unfold evalExpr at initializer
+      obtain ⟨localEnv, ready, scope, heritage⟩ := bind_ok initializer
+      obtain ⟨v, first, parentRead, heritage⟩ := bind_ok heritage
+      cases n with
+      | zero => cases parentRead
+      | succ n =>
+        have baseAtEntry : ClassBinding source { s with region := id + 1 } := base
+        have scopeExt := selfScope_keeps env self name.spelling (Extends.refl { s with region := id + 1 })
+        rw [scope] at scopeExt
+        obtain ⟨a, proto, ctorFun, closed, fields, mutable, binding, _, kind, obj, objAt, ordinary, code, own⟩ :=
+          baseAtEntry.extend scopeExt
+        have resolved := (selfScope_other different scope).trans src
+        change readVar localEnv parent ready = .ok v first at parentRead
+        simp only [readVar, resolved, M.bind_apply, getState, binding] at parentRead
+        obtain ⟨sameValue, sameState⟩ := Res.ok.inj parentRead
+        subst v
+        subst first
+        rw [bind_of_ok (classParents_ownPrototype (callFn (n + 1)) objAt ordinary code kind own)] at heritage
+        have finish :
+            (finishDerived (evalMembers (n + 1)) localEnv name self members (a, some proto) ctor : M W Val) ready =
+              .ok result built := by
+          simpa only [finishDerived, staticInitializers_plain plain, evalStaticInitializers] using heritage
+        let action : M W Flow := do
+          let e ← selfScope env self name.spelling
+          let v ← finishDerived (evalMembers (n + 1)) e name self members (a, some proto) ctor
+          initVar env dest v
+          pure .normal
+        refine ⟨action, ?_, inRegion_of (by simp only [action, bind_of_ok scope, bind_of_ok finish, assign])⟩
+        refine (local_selfScope env self name.spelling).bind fun e ⟨start, _, region, rawScope⟩ => ?_
+        have localSelf (v : Val) : Local (id + 1) (fun _ => False) (initSelf e self name.spelling v : M W Unit) := by
+          cases self with
+          | false => exact local_pure ()
+          | true =>
+            obtain ⟨cell, atName, localCell⟩ := selfScope_lookup rawScope
+            exact local_initVar (fun c hc => by rw [atName] at hc; cases hc; exact localCell.trans region) v
+        refine (local_finishDerived_plain (n + 1) e name self members (a, some proto) ctor plain localSelf).bind'
+          fun v => (local_initVar home v).bind' fun _ => local_pure _
+
 end CoreJS
+
+end

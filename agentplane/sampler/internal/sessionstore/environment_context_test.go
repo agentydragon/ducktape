@@ -331,3 +331,27 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvironmentBaselinePreservesCallerCwd(t *testing.T) {
+	store := newTestStore(t)
+	const cwd = "/fixture/a\x00b"
+	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
+		SessionId: uuid.NewString(),
+		Spec:      &sessionpb.SessionSpec{Cwd: cwd, Model: "fixture-model"},
+	}, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claim(t, store, session)
+	admitInput(t, store, session.ID, "turn", "fixture input")
+	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := store.Read(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseline := conversation.EnvironmentContext; baseline == nil || baseline.Cwd != cwd {
+		t.Fatalf("restored environment baseline = %+v", baseline)
+	}
+}

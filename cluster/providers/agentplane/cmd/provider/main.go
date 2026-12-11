@@ -4,8 +4,10 @@ import (
 	"log/slog"
 	"os"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/environmenttemplate"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice"
@@ -60,6 +62,16 @@ func run() error {
 	}
 	if settings.StandingWorkloadRegistrations {
 		if err := policy.SetupStandingWorkloads(mgr, service); err != nil {
+			return err
+		}
+	}
+	if settings.EnvironmentService != nil {
+		environments, err := settings.EnvironmentService.Dial()
+		if err != nil {
+			return err
+		}
+		defer environments.Close()
+		if err := environmenttemplate.Setup(mgr, environmentpb.NewEnvironmentServiceClient(environments)); err != nil {
 			return err
 		}
 	}

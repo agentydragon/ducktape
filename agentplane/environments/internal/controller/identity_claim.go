@@ -75,12 +75,13 @@ func (s claimSync) Start(ctx context.Context) error {
 	}
 }
 
-// listBindings is every Sandbox that names a live Identity, read from the API server (not the cache, which can lag
-// a bind that registered its claim just before the patch), with the Identity incarnation the view resolves. A Sandbox
-// whose Identity is gone has no claim. A view that is not current fails the sync rather than dropping claims.
+// listBindings is every Sandbox that names a live Identity, read from the API server or the rows (not the cache,
+// which can lag a bind that registered its claim just before the write), with the Identity incarnation the view
+// resolves. A Sandbox whose Identity is gone has no claim. A view that is not current fails the sync rather than
+// dropping claims.
 func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding, error) {
 	var sandboxes sandboxapi.SandboxList
-	if err := r.Objects.List(ctx, &sandboxes); err != nil {
+	if err := r.sandboxes(r.Objects).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
 		return nil, fmt.Errorf("list Sandboxes: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()

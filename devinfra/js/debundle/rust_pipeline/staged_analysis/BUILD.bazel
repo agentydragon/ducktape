@@ -1,0 +1,50 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+rust_library(
+    name = "staged_analysis",
+    srcs = glob([
+        "*.rs",
+        "program_summary/*.rs",
+    ]),
+    crate_root = "mod.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
+        "//devinfra/js/debundle/rust_pipeline:analysis_codec",
+        "//devinfra/js/debundle/rust_pipeline:analysis_projection",
+        "//devinfra/js/debundle/rust_pipeline:prepare_chunks",
+        "//devinfra/js/debundle/rust_pipeline:program_analysis",
+        "//devinfra/js/debundle/rust_pipeline:progress",
+        "//devinfra/js/debundle/rust_pipeline:spec_wire",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/analyze",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/rust_pipeline/chunk_analysis",
+        "//devinfra/js/debundle/rust_pipeline/cross_module_purity",
+        "//devinfra/js/debundle/rust_pipeline/purity",
+        "//devinfra/js/debundle/rust_pipeline/value_flow",
+        "//devinfra/js/debundle/rust_pipeline/vendor",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:rmp-serde",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_test(
+    name = "staged_analysis_unit_test",
+    crate = ":staged_analysis",
+    edition = "2024",
+)

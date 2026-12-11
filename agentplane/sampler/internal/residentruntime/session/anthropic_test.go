@@ -240,7 +240,7 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 		t.Fatal("dispatched request lost its unresolved intent")
 	}
 	var settled bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result IS NOT NULL FROM sampler_intent WHERE id=$1`, intent).Scan(&settled); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent).Scan(&settled); err != nil {
 		t.Fatal(err)
 	}
 	if settled {

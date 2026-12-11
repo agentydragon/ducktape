@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const entry = "entry.mjs";
 const scanner = "scanner.mjs";
@@ -43,8 +42,7 @@ const spec = {
   sequential: true,
 };
 
-// Create physical layouts from the unchanged source slices. Lean re-reads
-// their ASTs separately and checks the positive layout against the planner.
+// Create physical layouts from the unchanged source slices.
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const fromScanner = 'import { nextLineBreak } from "./scanner.mjs";\n';
 const fromEntry = 'import { isNewLine } from "./entry.mjs";\n';
@@ -59,11 +57,6 @@ function writeLayout(name, entryText, scannerText) {
   return dir;
 }
 const normal = writeLayout("cycle", normalEntry, fromEntry + scannerBody);
-const wrong = writeLayout(
-  "wrong-cell",
-  fromScanner + entryBody + "export { getLineInfo, getLineInfo as isNewLine };\n",
-  fromEntry + scannerBody
-);
 const traced = writeLayout(
   "trace",
   fromScanner +
@@ -108,45 +101,3 @@ const node = {
 };
 writeFileSync(path.join(artifacts, "node.json"), JSON.stringify(node, null, 2));
 console.log(JSON.stringify({ node }));
-
-const dump = (parsed) => dumpParsed(parsed, { includeOpaqueCaptures: true });
-const dumpFiles = (dir) =>
-  Object.fromEntries([entry, scanner].map((file) => [file, dump(parse(readFileSync(path.join(dir, file), "utf8")))]));
-const linked = JSON.parse(
-  execFileSync(process.env.CYCLE_CHECKER, {
-    input:
-      JSON.stringify({
-        source: dump(projection),
-        sourceText: code,
-        spec,
-        files: dumpFiles(normal),
-        wrongFiles: dumpFiles(wrong),
-        eagerSource: dump(parse(code + call)),
-        eagerText: code + call,
-        eagerFiles: dumpFiles(eager),
-      }) + "\n",
-    encoding: "utf8",
-  })
-);
-assert.deepEqual(linked.physicalOrder, [scanner, entry]);
-assert.deepEqual(linked.sourceRows, [0, 1, 2, 3, 4]);
-assert.deepEqual(linked.authoredRows, [1, 0, 2, 3, 4, 5]);
-assert.deepEqual(linked.executableRows, [1, 0, 2, 3, 4]);
-assert.deepEqual(linked.sourceCells, {
-  isNewLine: [1, 0],
-  nextLineBreak: [2, 0],
-  Position: [3, 0],
-  getLineInfo: [5, 0],
-});
-assert.deepEqual(linked.candidateCells, linked.sourceCells);
-assert.deepEqual(linked.wrongCapture, [5, 0]);
-assert.equal(linked.wrongReason, "candidate is not the adjacent transposition with identical statement captures");
-assert.deepEqual(linked.eager, {
-  fuel: 128,
-  flat: "ok",
-  split: "TypeError: not a constructor",
-  refusal: linked.wrongReason,
-});
-assert.equal(linked.guardReason, "authored plan does not enumerate every original source ordinal in order");
-writeFileSync(path.join(artifacts, "linked.json"), JSON.stringify(linked, null, 2));
-console.log(JSON.stringify({ linked }));

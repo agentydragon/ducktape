@@ -1,0 +1,11 @@
+[
+  { "source": "lib/provider.mjs", "target": "shared/next-value.mjs", "units": [0] },
+  { "source": "lib/api.mjs", "target": "shared/advance.mjs", "units": [0, 1], "importOrder": ["lib/provider.mjs"] },
+  {
+    "source": "shared/advance.mjs",
+    "target": "shared/tick.mjs",
+    "units": [1],
+    "importOrder": ["lib/provider.mjs"],
+    "imports": { "shared/advance.mjs": ["shared/tick.mjs"] }
+  }
+]

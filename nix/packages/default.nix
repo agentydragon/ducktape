@@ -57,7 +57,11 @@ let
         };
 
         # The upstream overflow assertion races shared singleton state.
-        python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
+        python-ulid = pyprev.python-ulid.overridePythonAttrs (old: {
+          doCheck = false;
+          # python-ulid imports typing_extensions even on Python 3.14.
+          dependencies = (old.dependencies or [ ]) ++ [ pyfinal.typing-extensions ];
+        });
         # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
         rich = pyprev.rich.overridePythonAttrs { doCheck = false; };
 
@@ -72,8 +76,7 @@ let
         # The upstream xdist test intermittently fails with strict XPASS.
         syrupy = pyprev.syrupy.overridePythonAttrs { doCheck = false; };
 
-        # The upstream linkcheck test races under build load. Sphinx 9.1.0 also fails its
-        # C++ template AST test reproducibly on Python 3.14.
+        # The upstream linkcheck test races under build load.
         sphinx = pyprev.sphinx.overridePythonAttrs { doCheck = false; };
         # The upstream strict-rekey assertion races the client/server exchange.
         paramiko = pyprev.paramiko.overridePythonAttrs { doCheck = false; };
@@ -82,33 +85,16 @@ let
 
         # The upstream XML scaling assertion depends on wall-clock build load.
         django = pyprev.django.overridePythonAttrs { doCheck = false; };
-        pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs (old: {
-          # test_ipv6 binds ::1, which is unavailable in our build containers
-          # without IPv6 (socket bind raises EAFNOSUPPORT). This check runs here
-          # only because this closure rebuilds pytest-httpserver from source.
-          disabledTests = (old.disabledTests or [ ]) ++ [ "test_ipv6" ];
-        });
-        aiohttp = pyprev.aiohttp.overridePythonAttrs (old: {
-          # These tests need a usable IPv6 stack: the happy-eyeballs/interleave cases
-          # expect an AF_INET6 candidate to be tried, and the ::1 hostname case binds
-          # ::1. In build containers whose kernel has no IPv6 the socket raises
-          # EAFNOSUPPORT, so the candidate is never attempted.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_tcp_connector_happy_eyeballs"
-            "test_tcp_connector_interleave"
-          ];
-          disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [
-            "tests/test_test_utils.py::test_test_server_hostnames[::1-::1]"
-          ];
-        });
-        uvloop = pyprev.uvloop.overridePythonAttrs {
-          # uvloop/_testbase.py opens an AF_INET6 socket outside any try block at
-          # import time, so every test module fails collection with EAFNOSUPPORT in
-          # build containers whose kernel has no IPv6; no per-test disable can help.
-          # This check runs here only because black pulls uvloop and this closure
-          # rebuilds it from source.
-          doCheck = false;
-        };
+        # test_ipv6 binds ::1, which fails without IPv6 in the build container.
+        pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs { doCheck = false; };
+        # The happy-eyeballs and hostname tests require IPv6 in the build container.
+        aiohttp = pyprev.aiohttp.overridePythonAttrs { doCheck = false; };
+        # test_udp_ipv6 opens an AF_INET6 socket, failing without IPv6.
+        eventlet = pyprev.eventlet.overridePythonAttrs { doCheck = false; };
+        # test_af_inet6 opens an AF_INET6 socket, failing without IPv6.
+        websockets = pyprev.websockets.overridePythonAttrs { doCheck = false; };
+        # Test collection opens an AF_INET6 socket, failing without IPv6.
+        uvloop = pyprev.uvloop.overridePythonAttrs { doCheck = false; };
         # nixpkgs unstable has the newer aiofile release required by
         # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
@@ -354,6 +340,7 @@ let
 
 in
 rec {
+  ducktape-clone-config = import ./ducktape-clone-config.nix { inherit pkgs lib; };
   inherit ducktape-util;
   inherit ducktape-network-monitor;
   inherit ducktape-git-hooks;
@@ -568,7 +555,7 @@ rec {
   inherit aw-importer;
 }
 // lib.optionalAttrs (artifacts ? workspace-gc) {
-  workspace-gc = mkWheel {
+  workspace-gc-python = mkWheel {
     pname = "workspace-gc";
     description = "Reclaim stale Git worktrees, branches, and Bazel output bases";
     mainProgram = "workspace-gc";
@@ -585,6 +572,29 @@ rec {
     ];
   };
 }
+// lib.optionalAttrs (artifacts ? workspace-gc-native) (
+  let
+    native = mkBinaryArtifact {
+      pname = "workspace-gc-native";
+      src = artifacts.workspace-gc-native;
+      description = "Reclaim stale Git worktrees, branches, Bazel output bases, and repository cache entries";
+    };
+  in
+  {
+    workspace-gc-native = native;
+    workspace-gc =
+      pkgs.runCommand "workspace-gc"
+        {
+          meta = native.meta // {
+            mainProgram = "workspace-gc";
+          };
+        }
+        ''
+          mkdir -p "$out/bin"
+          ln -s "${native}/bin/workspace-gc-native" "$out/bin/workspace-gc"
+        '';
+  }
+)
 // lib.optionalAttrs (artifacts ? difftree) {
   difftree = mkWheel {
     pname = "difftree";

@@ -37,7 +37,6 @@ def _settings_fields() -> dict[str, object]:
             scope="actions:operator",
         ),
         "sandbox_namespace": "sandboxes",
-        "runner_gateway_target": "runner-gateway.test:8080",
         "session_dispatcher_target": "session-dispatcher.test:8080",
         "history_service_target": "history.test:8080",
         "policy_service_target": "policy-controller.test:8083",
@@ -47,7 +46,6 @@ def _settings_fields() -> dict[str, object]:
         "policy_service_token_file": Path("/run/policy/token"),
         "notifications_url": "http://notifications.test:8080",
         "notifications_token_file": Path("/run/notifications/token"),
-        "runner_gateway_token_file": Path("/run/runner-gateway/token"),
         "session_dispatcher_token_file": Path("/run/session-dispatcher/token"),
         "history_service_token_file": Path("/run/history/token"),
         "egress_admin_token_file": Path("/run/egress-admin/token"),
@@ -91,8 +89,6 @@ def test_service_svid_callers_need_no_token_file_setting() -> None:
     _settings(
         session_dispatcher_tls=_svid(SESSION_DISPATCHER_URI),
         session_dispatcher_token_file=None,
-        runner_gateway_tls=_svid(SESSION_DISPATCHER_URI),
-        runner_gateway_token_file=None,
         history_service_tls=_svid(HISTORY_SERVICE_URI),
         history_service_token_file=None,
         policy_service_tls=_svid(POLICY_CONTROLLER_URI),
@@ -111,11 +107,6 @@ def test_bearer_callers_state_their_token_file_explicitly() -> None:
     del unset["session_dispatcher_token_file"]
     with pytest.raises(ValidationError, match="session_dispatcher caller authentication"):
         Settings.model_validate(unset)
-
-
-@pytest.mark.parametrize("server_uri", [SESSION_DISPATCHER_URI, SANDBOX_CONTROLLER_URI])
-def test_runtime_proxy_peer_accepts_each_cutover_receiver(server_uri: str) -> None:
-    _settings(runner_gateway_tls=_svid(server_uri), runner_gateway_token_file=None)
 
 
 def test_environment_service_peer_is_required() -> None:
@@ -145,10 +136,6 @@ def test_environment_service_peer_is_required() -> None:
             "client_uri must be",
         ),
         ({"session_dispatcher_tls": None, "session_dispatcher_token_file": None}, "a token file is required"),
-        (
-            {"runner_gateway_tls": _svid(HISTORY_SERVICE_URI), "runner_gateway_token_file": None},
-            "runner_gateway_tls.server_uri must identify",
-        ),
         (
             {"session_dispatcher_tls": _svid(SANDBOX_CONTROLLER_URI), "session_dispatcher_token_file": None},
             "session_dispatcher_tls.server_uri must identify",

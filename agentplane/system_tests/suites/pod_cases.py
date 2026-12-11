@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from agentplane.app.testing.client import Client
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair, run_harness_pair_in_own_sandboxes
 from agentplane.system_tests.driver.native_platform import sandbox_harness_host
@@ -145,11 +144,6 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
         )
 
 
-async def an_unknown_history_session_is_not_found(worker: Worker) -> None:
-    async with Client.connect(base_url=worker.base_url, token=worker.token, dispatcher=worker.dispatcher) as client:
-        await thread_history.an_unknown_history_session_is_not_found(client)
-
-
 async def every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(worker: Worker) -> None:
     async with worker.reused_sandbox() as case:
         await run_harness_pair(
@@ -206,5 +200,4 @@ SCENARIOS = (
     ),
     pytest.param(codex_standing_instructions_after_suspend_and_compact, marks=pytest.mark.scripted_model),
     pytest.param(two_harness_threads_keep_their_context_after_sandbox_suspend_resume, marks=pytest.mark.scripted_model),
-    pytest.param(an_unknown_history_session_is_not_found),
 )

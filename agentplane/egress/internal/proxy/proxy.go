@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
@@ -39,6 +40,8 @@ import (
 // Options is everything the proxy needs to run; none of it has a default.
 type Options struct {
 	TLSPassthroughTargets []string
+	FeatureGates          FeatureGates
+	GitHubAuthorTimeout   time.Duration
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
@@ -299,7 +302,9 @@ func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, client *connec
 			return
 		}
 		defer stop()
-		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port))
+		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port), result.authorized, func(reason decision.Reason) {
+			p.recordDenial(req, client, host, int(portNumber), reason, result.caller)
+		})
 	}
 }
 
@@ -328,15 +333,7 @@ type replayedBody struct {
 
 // relay forwards an admitted request to the address the gate pinned for target, with the
 // credentials the decision substituted.
-func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string) {
-	for _, rewrite := range admitted.Rewrites {
-		rewrite.Apply(req.Header)
-	}
-	if admitted.BodyRewrite != nil {
-		req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
-		req.ContentLength = int64(len(admitted.BodyRewrite.Content))
-		req.TransferEncoding = nil
-	}
+func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string, authorized func(known bool) bool, recordDenial func(decision.Reason)) {
 	transport := p.upstreams.transport(upstreamKey{
 		target: strings.ToLower(target),
 		dialed: net.JoinHostPort(pin.Address.Unmap().String(), strconv.Itoa(pin.Port)),
@@ -345,18 +342,60 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		// An upgrade (WebSocket) is HTTP/1.1 only.
 		attemptHTTP2: req.Header.Get("Upgrade") == "",
 	})
+	scoped := admitted.ProtocolRule != nil
+	if scoped {
+		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+			if refusal, ok := err.(githubapi.GraphQLRefusal); ok {
+				recordDenial(decision.ProtocolRuleForbidden)
+				denyGitHubGraphQL(w, refusal)
+				return
+			}
+			reason, detail := protocolRefusal(err)
+			recordDenial(reason)
+			if detail != "" {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+			}
+			deny(w, reason)
+			if detail != "" {
+				io.WriteString(w, "Agentplane egress: "+detail+"\n")
+			}
+			return
+		}
+		if req.Context().Err() != nil || !authorized(false) {
+			deny(w, decision.Unavailable)
+			return
+		}
+	} else {
+		for _, rewrite := range admitted.Rewrites {
+			rewrite.Apply(req.Header)
+		}
+		if admitted.BodyRewrite != nil {
+			req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
+			req.ContentLength = int64(len(admitted.BodyRewrite.Content))
+			req.TransferEncoding = nil
+		}
+	}
 	authority := req.URL.Host
 	(&httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
+		ModifyResponse: func(resp *http.Response) error {
+			// This header identifies a decision made by the proxy, never the upstream.
+			resp.Header.Del(deniedHeader)
+			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
+				return errors.New("protocol upstream redirects are not supported")
+			}
+			return nil
+		},
 		Transport: roundTripperFunc(func(out *http.Request) (*http.Response, error) {
 			if out.URL.Host != authority {
 				return nil, errors.New("authority changed after admission")
 			}
 			return transport.RoundTrip(out)
 		}),
-		// Upstream errors can contain private URLs: report only the status.
+		// Upstream errors can contain private URLs: return only a bounded diagnostic.
 		ErrorLog:     log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { deny(w, decision.Unavailable) },
 	}).ServeHTTP(w, req)
 }
 

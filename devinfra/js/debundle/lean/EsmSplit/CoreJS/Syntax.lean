@@ -27,6 +27,29 @@ namespace CoreJS
 abbrev Name :=
   String
 
+/-- A module-scope binding, as the key of its display name: the graph-wide source unit that declares it (the least
+one, for a `var` declared twice) and its original spelling. Minified code reuses spellings in nested scopes, so the
+spelling alone is not a key; only module-scope bindings get one. -/
+structure DisplayKey where
+  unit : Nat
+  spelling : Name
+  deriving DecidableEq, Hashable, Repr
+
+/-- The name a function or class gets (`SetFunctionName`). The presentation (`Display`, `Value.lean`) decides how a
+binding-derived name reads; a fixed name reads as written. -/
+inductive DisplayName where
+  /-- Derived from a module-scope binding: a declaration, or an anonymous definition that initializes or is
+  assigned to the binding. -/
+  | binding (key : DisplayKey)
+  /-- Fixed by the text: a property key, `"default"`, a nested-scope or global name, or `""`. -/
+  | fixed (text : String)
+  deriving DecidableEq, Repr
+
+/-- The original spelling, which also binds the name inside a self-named function or class. -/
+def DisplayName.spelling : DisplayName → Name
+  | .binding key => key.spelling
+  | .fixed text => text
+
 inductive DeclKind where
   | var
   | let_
@@ -89,22 +112,31 @@ need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
+  | replace
+  | matchSymbol
   | toStringTag
   | hasInstance
   | toPrimitive
+  | split
+  | isConcatSpreadable
   | dispose
   | asyncDispose
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+    .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
+  | .replace => "replace"
+  | .matchSymbol => "match"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
+  | .split => "split"
+  | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
 
@@ -137,9 +169,14 @@ inductive PrivateOp where
 inductive Prim where
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
+  | valueTypeof
+  /-- The IsConcatSpreadable abstract operation's primitive input. -/
+  | isConcatSpreadable
   | globalRef (binding : String)
+  /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
+  | importMeta (key : String)
   /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
-  binding (identity `intrinsic.Symbol`) and its member (`symbolMember`), as the other profiles do,
+  binding (identity `%Symbol%`) and its member (`symbolMember`), as the other profiles do,
   then retire this separate `.property "Symbol" member` observation and its premise. -/
   | wellKnownSymbol (sym : WellKnownSymbol)
   | freshSymbol
@@ -153,12 +190,24 @@ inductive Prim where
   | templateArray (cooked : Bool)
   /-- Allocate an array whose listed indices have no own property. -/
   | sparseArray (holes : List Nat)
+  /-- Replay a host engine's observed order for a guarded string-key comparator.
+  Keys are UTF-16 code units in input order; `order` lists the original indices
+  in the order returned by that engine. -/
+  | sortNumericTuples
+  | sortDistinctStringRecords
+  | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
+  /-- Split a primitive string with a string separator. The host establishes
+  that the intrinsic String.prototype has no own Symbol.split. -/
+  | stringSplit
   | checkArrayFrom
   | templateIterable
   | forInKeys
-  | checkForInWrite
+  | checkForInKeys
   | log
+  | defineProperties
   | defineProperty
+  | getOwnPropertyDescriptor
+  | hasOwnProperty
   | create
   | getPrototypeOf
   | setPrototypeOf
@@ -167,6 +216,17 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  | mapValues
+  | mapIteratorNext
+  /-- Allocate an intrinsic Promise before invoking its executor. -/
+  | allocatePromise
+  | isPromise
+  /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
+  | settlePromise (reject : Bool)
+  /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
+  empty import map guarantees rejection independently of the referrer. Both cases stop modeling
+  at the call, before promise resolution or reactions. -/
+  | unresolvedImport (importer : Option String) (specifier : String)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/
@@ -211,6 +271,14 @@ inductive OpaqueRun where
   | closures (fns : List (String × Nat × Bool))
   deriving DecidableEq
 
+/-- The spine of an ECMAScript optional expression. Parentheses end a guarded
+region but preserve the property receiver for a following call. -/
+inductive ChainStep (α : Type) where
+  | guard
+  | get (key : α)
+  | call (args : List α)
+  | boundary
+
 mutual
 inductive Expr where
   | undef
@@ -230,19 +298,16 @@ inductive Expr where
     /-- A spread operand in a call, construction or array element list. -/
   | spreadArg (source : Expr)
     /-- `class name { … }`; `self` when the body sees the name. -/
-  | cls (name : String) (self : Bool) (ctor : Func) (members : List ClassMember)
+  | cls (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
     /-- A derived class. An explicit constructor separates the prefix, superclass arguments and continuation. -/
   |
-  derived (name : String) (self : Bool) (parent : Expr) (members : List ClassMember)
+  derived (name : DisplayName) (self : Bool) (parent : Expr) (members : List ClassMember)
     (ctor : Option (List Stmt × SuperCall × Func))
   | get (o k : Expr)
     /-- Read from the current prototype of the lexical home object, using the active receiver. -/
   | getSuper (k : Expr)
-    /-- `o?.[k]`: evaluate the receiver once and skip the key on a nullish value. -/
-  | getOptional (o k : Expr)
-    /-- `o?.[k][property]`: carry the optional read's short circuit across one
-    ordinary property access, but do not skip an actual undefined result. -/
-  | getOptionalThen (o k property : Expr)
+    /-- A super property starts with lexical `this` as its call receiver. -/
+  | chain (base : Expr) (steps : List (ChainStep Expr)) (superReceiver : Bool := false)
     /-- `k in o`. -/
   | hasProp (k o : Expr)
   | delete (o k : Expr)
@@ -254,11 +319,7 @@ inductive Expr where
   | call (f : Expr) (args : List Expr)
     /-- `o[k](args)`: the callee is read from `o`, which is `this` in the call. -/
   | callMethod (o k : Expr) (args : List Expr)
-  | callSuper (k : Expr) (args : List Expr) (optional : Bool)
-    /-- `o?.m(args)`: evaluate the receiver once, short circuit a nullish value, and keep the receiver as `this`. -/
-  | callOptionalReceiver (o k : Expr) (args : List Expr)
-    /-- `o.m?.(args)`, optionally followed by a property read within the same chain. -/
-  | callOptionalCallee (o k : Expr) (args : List Expr) (property : Option Expr)
+  | callSuper (k : Expr) (args : List Expr)
   | new (f : Expr) (args : List Expr)
   | prim (p : Prim) (args : List Expr)
   | unary (op : UnOp) (e : Expr)
@@ -297,20 +358,20 @@ inductive ClassMember where
   | staticBlock (body : Func)
 /-- `self`: a named function expression, whose body sees its own name. -/
 inductive Func where
-  | mk (name : String) (kind : FuncKind) (self : Bool) (params : List Name) (body : List Stmt)
+  | mk (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (body : List Stmt)
     /-- Raw argument slots and the observable arity. The body starts by initializing
   the named parameters in a lexical scope around the original function body. -/
   |
-  withDefaults (name : String) (kind : FuncKind) (self : Bool) (params : List Name) (arity : Nat)
+  withDefaults (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (arity : Nat)
     (body : List Stmt)
   |
-  withRest (name : String) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
+  withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
     /-- Deferred code: creation captures `free` cells. Invocation either refuses for the given
   reason or gives the world the callee, receiver and raw arguments. `code` is the containing
   source unit's stable ID; `part` identifies a lexical function within it. -/
   |
-  opaque (name : String) (kind : FuncKind) (self : Bool) (length code part : Nat) (free : List Name)
+  opaque (name : DisplayName) (kind : FuncKind) (self : Bool) (length code part : Nat) (free : List Name)
     (refusal : Option String)
 /-- A binding pattern initializes cells in its enclosing scope. Object properties
 evaluate their keys and bind their values from left to right. -/
@@ -361,8 +422,12 @@ def opaqueNames (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (fre
     List Name :=
   decls.map (·.1) ++ (funs.map (·.1) ++ free)
 
-def Func.name : Func → String
+def Func.display : Func → DisplayName
   | .mk n .. | .withDefaults n .. | .withRest n .. | .opaque n .. => n
+
+/-- The name a self-named function binds, and a declaration declares. -/
+def Func.name (f : Func) : Name :=
+  f.display.spelling
 
 def Func.kind : Func → FuncKind
   | .mk _ k .. | .withDefaults _ k .. | .withRest _ k .. | .opaque _ k .. => k
@@ -530,12 +595,12 @@ def Expr.free : Expr → List Name
   | .arr elems => freeExprs elems
   | .spreadArg source => source.free
   | .cls name self ctor members =>
-    (ctor.free ++ freeMembers members).filter fun x => !(self && x == name)
+    (ctor.free ++ freeMembers members).filter fun x => !(self && x == name.spelling)
   | .derived name self parent members ctor =>
     ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor).filter fun x =>
-      !(self && x == name)
-  | .get o k | .getOptional o k => o.free ++ k.free
-  | .getOptionalThen o k property => o.free ++ k.free ++ property.free
+      !(self && x == name.spelling)
+  | .get o k => o.free ++ k.free
+  | .chain base steps _ => base.free ++ freeChain steps
   | .getSuper k => k.free
   | .hasProp k o => k.free ++ o.free
   | .delete o k => o.free ++ k.free
@@ -544,11 +609,8 @@ def Expr.free : Expr → List Name
   | .assignLogical t _ rhs => t.free ++ rhs.free
   | .update t _ _ => t.free
   | .call f args => f.free ++ freeExprs args
-  | .callMethod o k args | .callOptionalReceiver o k args | .callOptionalCallee o k args none =>
-    o.free ++ (k.free ++ freeExprs args)
-  | .callOptionalCallee o k args (some property) =>
-    o.free ++ (k.free ++ (freeExprs args ++ property.free))
-  | .callSuper k args _ => k.free ++ freeExprs args
+  | .callMethod o k args => o.free ++ (k.free ++ freeExprs args)
+  | .callSuper k args => k.free ++ freeExprs args
   | .new f args => f.free ++ freeExprs args
   | .prim _ args => freeExprs args
   | .unary _ e => e.free
@@ -556,6 +618,11 @@ def Expr.free : Expr → List Name
   | .logical _ a b => a.free ++ b.free
   | .cond c t e => c.free ++ (t.free ++ e.free)
   | .seq a b => a.free ++ b.free
+def freeChain : List (ChainStep Expr) → List Name
+  | [] => []
+  | .guard :: steps | .boundary :: steps => freeChain steps
+  | .get key :: steps => key.free ++ freeChain steps
+  | .call args :: steps => freeExprs args ++ freeChain steps
 def Target.free : Target → List Name
   | .var x | .frozen x => [x]
   | .member o k => o.free ++ k.free
@@ -587,12 +654,12 @@ def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
   | none => []
 /-- The names of the scope around a function that its code can mean. -/
 def Func.free : Func → List Name
-  | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name)
+  | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name.spelling)
   | .mk name kind self params body | .withDefaults name kind self params _ body =>
-    freeFunctionNames (if self then name :: params else params) body
+    freeFunctionNames (if self then name.spelling :: params else params) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
   | .withRest name kind self fixed rest body =>
-    freeFunctionNames ((if self then name :: fixed else fixed) ++ [rest]) body
+    freeFunctionNames ((if self then name.spelling :: fixed else fixed) ++ [rest]) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
 def BindingPattern.free : BindingPattern → List Name
   | .name x => [x]

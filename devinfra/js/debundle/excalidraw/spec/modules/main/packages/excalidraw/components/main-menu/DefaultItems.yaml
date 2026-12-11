@@ -1,0 +1,15 @@
+# Upstream owner: packages/excalidraw/components/main-menu/DefaultItems.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var MainMenu = Object.assign(EXPR, {
+        Trigger: EXPR,
+        Item: EXPR,
+        ItemLink: EXPR,
+        ItemCustom: EXPR,
+        Group: EXPR,
+        Separator: EXPR,
+        DefaultItems: DefaultItems_exports
+      });
+    bindings:
+      - local: DefaultItems_exports
+        name: DefaultItems_exports

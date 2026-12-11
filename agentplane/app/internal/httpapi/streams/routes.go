@@ -149,7 +149,11 @@ func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment Service is not configured")
 		return
 	}
-	ctx, cancel, err := r.callerLifetime(request)
+	lifetime := r.callerLifetime
+	if path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
+		lifetime = r.operatorLifetime
+	}
+	ctx, cancel, err := lifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
 		return

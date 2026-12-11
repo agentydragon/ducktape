@@ -159,14 +159,6 @@ def _detached_command(marker: str) -> str:
     return f"setsid sh -c {shlex.quote(script)} {shlex.quote(marker)} </dev/null >/dev/null 2>&1 &"
 
 
-async def _codex_process(driver: RunnerDriver) -> session_pb2.HarnessProcessStatus:
-    runner = await driver.gateway.control.runner()
-    status: session_pb2.EnvironmentRuntimeStatus = await runner.GetStatus(session_pb2.GetStatusRequest())
-    (process,) = status.processes
-    assert process.harness == session_pb2.HARNESS_CODEX
-    return process
-
-
 async def _reply_to_tool(
     model: ScriptedModel, session: SessionFollow, call_id: str, command: str, result_text: str, expected_output: str
 ) -> None:
@@ -242,7 +234,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     initial_executor = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
     assert initial_executor.owned
     await asyncio.to_thread(executor_companion.check_health)
-    initial_app_server = await _codex_process(driver)
+    initial_app_server = await driver.codex_process()
     assert initial_app_server.HasField("pid")
 
     await asyncio.to_thread(_kill_execution_backend, executor_companion)
@@ -251,7 +243,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     restarted_executor = await _wait_for_generation(executor_companion.socket, initial_executor.generation, owned=True)
     await asyncio.to_thread(executor_companion.check_health)
 
-    recovered_app_server = await _codex_process(driver)
+    recovered_app_server = await driver.codex_process()
     assert recovered_app_server.pid == initial_app_server.pid
 
     second_detached_marker = f"detached-child-{uuid4().hex}"
@@ -266,7 +258,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     )
     second_detached_host_pid = await asyncio.to_thread(_wait_for_host_pid, executor_companion, second_detached_marker)
     assert restarted_executor.generation != initial_executor.generation
-    assert (await _codex_process(driver)).pid == initial_app_server.pid
+    assert (await driver.codex_process()).pid == initial_app_server.pid
 
     await runner.crash()
     await asyncio.wait_for(wait_for_exit(second_detached_host_pid), timeout=30)
@@ -289,7 +281,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     assert owned_executor.generation == idle_executor.generation
 
     third_detached_host_pid = await asyncio.to_thread(_wait_for_host_pid, executor_companion, third_detached_marker)
-    app_server = await _codex_process(driver)
+    app_server = await driver.codex_process()
     assert app_server.HasField("pid")
     app_server_host_pid = await runner.host_pid(app_server.pid)
     quiescing = asyncio.create_task(driver.quiesce())

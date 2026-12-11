@@ -29,7 +29,7 @@ Session Identity on delegated service calls.
 **Still require design:** admission of central Sessions with no required environment, setup
 ownership, optional attachment semantics and authorization, notification and wake behavior
 without an environment, native harness-store mapping, and explicit Session deletion across stores. The
-explicit [central Session environment-independence task](task_dag.md#central-session-environment-independence)
+explicit [central Session environment-independence task](task_dag.md#central_session_without_environment--central-session-without-an-environment)
 tracks these prerequisites and the later data-preserving migration.
 
 The remaining authority decisions include who can name or use an Identity, exact-incarnation
@@ -51,7 +51,7 @@ still used by current notification and wake paths. On Environment deletion, Disp
 the Session row with `required_environment=DELETED`; this does not add an alternate executor, allow
 environment-free admission or make the central Session independent of that required Environment.
 The executor is not an optional attachment. The later task is linked from the
-[task DAG](task_dag.md#central-session-environment-independence).
+[task DAG](task_dag.md#central_session_without_environment--central-session-without-an-environment).
 
 Before removing this requirement, settle who can create, read or send to a central Session
 independently of an attached environment; define Dispatcher and sampler admission when
@@ -596,36 +596,23 @@ The app stores each Thread’s name and archive flag in its own database. Its ar
 ### Environment deletion
 
 Dispatcher retains the Session row with its exact placement
-([deletion fence](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)); this does not
-retain inboxes or make central V1 environment-independent. Kubernetes deletion and a Dispatcher
-transaction are separate; preserve evidence required by each owner's contract.
+([deletion fence](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Central V1 still needs its exact executor Environment.
 
 Existing managed Sandbox teardown quiesces the runtime, waits for History ingress to acknowledge the Session seals, and only then releases its finalizer and state PVC. Dispatcher cleanup should use that established lifecycle rather than inventing an app-archive handoff. The Environment Service issues the UID-fenced deletion; the Sandbox controller manages the actual finalizer. Forced deletion or bypassed finalization can lose unexported data and needs an honest outcome, not a claim that History is complete.
 
 Environment loss leaves the native Session record addressable, but its harness continuation is
 unavailable unless the actual store is retained and a supported recovery path exists. The Session
-row and the Notification inbox have separate cleanup owners, so inbox/subscription behavior remains
-a gap against the selected lifetime direction.
+row and mailbox now share a Dispatcher owner; Notifications owns the subscriptions.
 
 ### Decision: Session and inbox lifetimes after environment deletion
 
-The operator asked to resolve Dispatcher Session-record lifetime and Notification inbox lifetime
-together. The Notification worker [resolves the Session by ID
-and checks the Identity it records against the inbox owner](../notification_service/internal/worker/worker.go),
-and a missing or unplaced destination only postpones delivery. [Retiring an inbox and cancelling its
-subscriptions](../notification_service/internal/inbox/inboxes.go) stays an explicit `RetireInbox` call
-that the worker never makes, so a disappearing environment cannot retire an inbox.
+Environment loss alone should leave the Session addressable and its subscriptions able to collect
+authorized events while delivery is unavailable. Do not silently bind a replacement or promise
+native continuation without the actual harness state. History follows its own retention policy.
+The [mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover)
+moved entry storage, acknowledgement and notice scheduling to Dispatcher. Evaluate lifetime
+behavior at those boundaries and at the Notifications subscription store.
 
-The selected policy is an independent Session lifetime: deleting a native Session's required
-Environment leaves its Session addressable while the native harness is unavailable. History remains
-in its separate store and follows its own retention and read policy. Dispatcher already retains the
-Session row; the selected inbox/subscription retention is not implemented. Do not silently bind a replacement or claim native continuation
-without its actual state and a separately authorized recovery path.
-The intended inbox behavior is to keep subscriptions active and collect authorized events and
-messages while delivery is unavailable, which is what the worker does today: it retains the inbox and
-its subscriptions and retries on the long unavailable-destination interval. Sustained collection
-efficiency can be revisited if costs warrant it. Central V1 still
-requires its exact executor Environment; retained identity is not environment-independent execution.
 Explicit Session deletion, deletion of inbox contents and History, and subscription behavior after
 explicit deletion remain separate work. Suspension, an unavailable Runtime, and a deleted or
 replaced Sandbox are distinct observations; none proves an in-flight effect failed.

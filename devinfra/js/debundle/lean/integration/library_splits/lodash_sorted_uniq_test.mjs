@@ -7,8 +7,7 @@ import path from "node:path";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import sortedUniq from "lodash-es/sortedUniq.js";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const resolve = createRequire(import.meta.url).resolve;
 const manifest = resolve("lodash-es/package.json");
@@ -59,30 +58,6 @@ assert.notEqual(uniq, input);
 assert.deepEqual(input, [-0, 0, NaN, NaN, a, a, b, b]);
 assert.notEqual(sortedUniq([]), sortedUniq([]));
 
-const observed = JSON.parse(
-  execFileSync(process.env.LINKED_INPUT_CHECKER, {
-    encoding: "utf8",
-    input:
-      JSON.stringify(
-        [...sources].slice(0, 2).map(([entry, { parsed }]) => ({
-          kind: "sourceClassification",
-          input: { entry, source: dumpParsed(parsed, { includeOpaqueCaptures: true }) },
-        }))
-      ) + "\n",
-  })
-);
-const [targetShape, providerShape] = observed.map(({ output }) => output);
-assert.deepEqual(targetShape.imports, [["eq.js", [["default", "eq"]]]]);
-assert.deepEqual(targetShape.units, [0, 1, 2]);
-assert.deepEqual(targetShape.exports, [["default", "default"]]);
-assert.deepEqual(targetShape.body, [
-  { id: 1, bindings: ["baseSortedUniq"], free: ["baseSortedUniq", "eq"], functionDeclaration: true },
-  { id: 2, bindings: ["default"], free: ["default", "baseSortedUniq"], functionDeclaration: false },
-]);
-assert.deepEqual(providerShape.imports, []);
-assert.deepEqual(providerShape.units, [0, 1]);
-assert.deepEqual(providerShape.exports, [["default", "default"]]);
-
 // The package manifest controls how Node loads the original .js routes.
 const prior = path.join(process.env.TEST_TMPDIR, "prior");
 mkdirSync(prior);
@@ -118,4 +93,3 @@ function seesHelper(cwd) {
 assert.equal(seesHelper(root), "false");
 writeFileSync(path.join(root, "sorted-uniq.mjs"), "export const internal = true;");
 assert.equal(seesHelper(root), "true");
-console.log(JSON.stringify({ workload: "lodash-es/_baseSortedUniq.js", decoded: observed }));

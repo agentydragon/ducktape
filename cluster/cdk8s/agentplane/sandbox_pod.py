@@ -250,7 +250,7 @@ def pod_spec(
     """`workload` and additional workloads as uid 1000, with no automatically mounted ServiceAccount
     token (agentplane/action_service/sandbox/README.md).
     The Sandbox controller sets the Sandbox's ServiceAccount. Command boxes use the namespace's
-    default ServiceAccount and carry their effective Identity only in the WorkloadCredential.
+    default ServiceAccount and carry their effective Identity only in their workload registration.
     `additional_workloads` are other workload containers. `sidecar_settings` is the sidecar's
     settings file (`add_sidecar_settings`). `workload_volumes`
     are Pod volumes the workload mounts beyond the trust and tool-config
@@ -259,13 +259,11 @@ def pod_spec(
     tracing shutdown; `keep_sidecar_until_workload_exit` uses Kubernetes' native sidecar lifecycle.
     A caller-supplied `security_context` carries its own fsGroup policy; `fs_group_change_policy` applies
     to the default context. Stateful Sandbox templates set it, while command boxes leave it unset."""
-    settings = sidecar_settings.pod_wiring(
-        volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.Settings.config_file_env
-    )
+    settings = _sidecar_wiring(sidecar_settings)
     sidecar = _egress_sidecar(
         env,
         settings,
-        sidecar_resources or container_resources(cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="128Mi"),
+        _sidecar_resources(sidecar_resources),
         telemetry_enabled=enable_telemetry,
         restart_policy="Always" if keep_sidecar_until_workload_exit else None,
         volume_mounts=sidecar_mounts,
@@ -278,24 +276,63 @@ def pod_spec(
         automount_service_account_token=False,
         # Container restarts create a fresh PID namespace for the isolated Codex executor.
         restart_policy=restart_policy,
-        image_pull_secrets=(
-            [k8s.LocalObjectReference(name=image_pull_secret_name)] if image_pull_secret_name is not None else None
-        ),
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
         node_selector=dict(node_selector) if node_selector is not None else None,
         # Do not let a runner or command process inspect another container's processes.
         share_process_namespace=False,
         termination_grace_period_seconds=60,
-        security_context=security_context
-        or k8s.PodSecurityContext(
-            run_as_non_root=True,
-            run_as_user=1000,
-            run_as_group=1000,
-            fs_group=1000,
-            fs_group_change_policy=fs_group_change_policy,
-            seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
-        ),
+        security_context=security_context or _pod_security_context(fs_group_change_policy),
         volumes=[*_egress_volumes(env), settings.volume, *workload_volumes],
     )
+
+
+def relay_pod_spec(
+    env: Environment,
+    *,
+    sidecar_settings: SettingsFile,
+    sidecar_resources: k8s.ResourceRequirements | None,
+    image_pull_secret_name: str | None,
+    enable_telemetry: bool,
+) -> k8s.PodSpec:
+    """The egress sidecar `pod_spec` gives a runner with these arguments, alone, as an ordinary container,
+    with its settings volume and pull secret. A VM launcher's relay copies it and its pull secret, and runs
+    it as a native sidecar (launcher_relay.py). A core PodTemplate validates as a whole Pod, which a
+    runner's own spec is not: the Sandbox controller adds its state and workspace volumes."""
+    settings = _sidecar_wiring(sidecar_settings)
+    return k8s.PodSpec(
+        containers=[
+            _egress_sidecar(env, settings, _sidecar_resources(sidecar_resources), telemetry_enabled=enable_telemetry)
+        ],
+        automount_service_account_token=False,
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
+        security_context=_pod_security_context(fs_group_change_policy=None),
+        volumes=[settings.volume],
+    )
+
+
+def _sidecar_wiring(sidecar_settings: SettingsFile) -> PodWiring:
+    return sidecar_settings.pod_wiring(
+        volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.Settings.config_file_env
+    )
+
+
+def _sidecar_resources(resources: k8s.ResourceRequirements | None) -> k8s.ResourceRequirements:
+    return resources or container_resources(cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="128Mi")
+
+
+def _pod_security_context(fs_group_change_policy: str | None) -> k8s.PodSecurityContext:
+    return k8s.PodSecurityContext(
+        run_as_non_root=True,
+        run_as_user=1000,
+        run_as_group=1000,
+        fs_group=1000,
+        fs_group_change_policy=fs_group_change_policy,
+        seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
+    )
+
+
+def _image_pull_secrets(name: str | None) -> list[k8s.LocalObjectReference] | None:
+    return [k8s.LocalObjectReference(name=name)] if name is not None else None
 
 
 def render_pod_template(labels: Mapping[str, str], spec: k8s.PodSpec) -> dict[str, Any]:

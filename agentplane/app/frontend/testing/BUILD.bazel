@@ -111,6 +111,7 @@ ts_library(
         ":mount",
         ":network",
         ":policies",
+        ":realistic_policy_grants",
         ":runtime_diagnostics",
         ":sandbox",
         ":sandbox_inventory",
@@ -244,6 +245,7 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )
@@ -321,3 +323,14 @@ filegroup(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "realistic_policy_grants",
+    srcs = ["realistic_policy_grants.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)

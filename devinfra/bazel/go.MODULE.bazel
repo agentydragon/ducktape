@@ -22,6 +22,38 @@ go_deps = use_extension(
 )
 go_deps.from_file(go_mod = "//third_party:go.mod")
 
+# go-gh's generated api BUILD file imports these runtime modules directly.
+go_deps.module(
+    path = "github.com/cli/shurcooL-graphql",
+    sum = "h1:6MogPnQJLjKkaXPyGqPRXOI2qCsQdqNfUY1QSJu2GuY=",
+    version = "v0.0.4",
+)
+go_deps.module(
+    path = "github.com/cli/safeexec",
+    sum = "h1:e/C79PbXF4yYTN/wauC4tviMxEV13BwljGj0N9j+N00=",
+    version = "v1.0.1",
+)
+go_deps.module(
+    path = "github.com/henvic/httpretty",
+    sum = "h1:U4pKgF9SV4uRrE/7PF85TVnCJxXA91zKFpYU0iFwFOw=",
+    version = "v0.2.0",
+)
+go_deps.module(
+    path = "github.com/thlib/go-timezone-local",
+    sum = "h1:NJAmMmgFfjcyyx+M5EU4sSU35opbw4sVpk5n4Qk/bGk=",
+    version = "v0.0.9",
+)
+go_deps.module(
+    path = "github.com/muesli/termenv",
+    sum = "h1:S5AlUN9dENB57rsbnkPyfdGuWIlkmzJjbFf0Tf5FWUc=",
+    version = "v0.16.0",
+)
+go_deps.module(
+    path = "github.com/aymanbagabas/go-osc52/v2",
+    sum = "h1:HwpRHbFMcZLEVr42D4p7XBqjyuxQH5SMiErDT4WkJ2k=",
+    version = "v2.0.1",
+)
+
 # Isolate the provider's Crossplane/Kubernetes dependency graph from the
 # first-party Go graph, just as the tofu-controller module does.
 buildbuddy_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
@@ -91,6 +123,7 @@ use_repo(
     agentplane_provider_k8s_api = "io_k8s_api",
     agentplane_provider_k8s_apimachinery = "io_k8s_apimachinery",
     agentplane_provider_k8s_client_go = "io_k8s_client_go",
+    agentplane_provider_kubevirt_api = "io_kubevirt_api",
 )
 
 # COSI Runtime's generated BUILD files import this transitive module directly.
@@ -519,12 +552,16 @@ use_repo(
     "cc_mvdan_garble",
     "co_honnef_go_tools",
     "com_github_anthropics_anthropic_sdk_go_v2",
+    "com_github_aymanbagabas_go_osc52_v2",
     "com_github_beorn7_perks",
     "com_github_blacktop_go_dwarf",
     "com_github_blacktop_go_macho",
     "com_github_bradleyfalzon_ghinstallation_v2",
     "com_github_cespare_xxhash_v2",
     "com_github_cheynewallace_tabby",
+    "com_github_cli_go_gh_v2",
+    "com_github_cli_safeexec",
+    "com_github_cli_shurcool_graphql",
     "com_github_coreos_go_iptables",
     "com_github_coreos_go_systemd_v22",
     "com_github_cosi_project_runtime",
@@ -548,6 +585,7 @@ use_repo(
     "com_github_google_uuid",
     "com_github_goretk_gore",
     "com_github_goretk_redress",
+    "com_github_henvic_httpretty",
     "com_github_invopop_jsonschema",
     "com_github_josharian_intern",
     "com_github_k8snetworkplumbingwg_network_attachment_definition_client",
@@ -564,6 +602,7 @@ use_repo(
     "com_github_mfridman_interpolate",
     "com_github_moby_moby_client",
     "com_github_modelcontextprotocol_go_sdk",
+    "com_github_muesli_termenv",
     "com_github_munnerz_goautoneg",
     "com_github_openshift_api",
     "com_github_openshift_client_go",
@@ -587,13 +626,13 @@ use_repo(
     "com_github_spiffe_go_spiffe_v2",
     "com_github_tcm1911_r2g2",
     "com_github_testcontainers_testcontainers_go",
+    "com_github_thlib_go_timezone_local",
     "com_github_tinylib_msgp",
     "com_github_vishvananda_netlink",
     "com_github_yosida95_uritemplate_v3",
     "com_github_zitadel_oidc_v3",
     "dev_dny_code_ssrf",
     "in_gopkg_yaml_v3",
-    "in_yaml_go_yaml_v4",
     "io_etcd_go_bbolt",
     "io_k8s_api",
     "io_k8s_apimachinery",
@@ -620,9 +659,13 @@ use_repo(
     "io_opentelemetry_go_otel_sdk_metric",
     "io_opentelemetry_go_otel_trace",
     "io_opentelemetry_go_proto_otlp",
+    "land_charm_bubbles_v2",
+    "land_charm_bubbletea_v2",
+    "land_charm_lipgloss_v2",
     "org_golang_x_arch",
     "org_golang_x_exp_typeparams",
     "org_golang_x_image",
+    "org_golang_x_term",
     "org_golang_x_time",
     "org_golang_x_tools",
     "org_modernc_sqlite",
@@ -688,6 +731,13 @@ session_go_deps.module(
     sum = "h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=",
     version = "v3.0.6",
 )
+
+# grpc-gateway's descriptor package imports yaml/v4.
+session_go_deps.module(
+    path = "go.yaml.in/yaml/v4",
+    sum = "h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=",
+    version = "v4.0.0",
+)
 session_go_deps.module(
     path = "golang.org/x/net",
     sum = "h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=",
@@ -721,6 +771,7 @@ use_repo(
     "com_github_gorilla_securecookie",
     "com_github_grpc_ecosystem_grpc_gateway_v2",
     "in_yaml_go_yaml_v3",
+    "in_yaml_go_yaml_v4",
     "org_golang_google_genproto_googleapis_api",
     "org_golang_google_genproto_googleapis_rpc",
     "org_golang_google_grpc",

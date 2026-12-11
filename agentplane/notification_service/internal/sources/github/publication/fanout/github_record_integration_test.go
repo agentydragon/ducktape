@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
@@ -41,7 +43,7 @@ func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 	// A failure from an earlier attempt ends with the next success.
-	g.exec(t, `
+	postgres.Exec(t, g.db, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now()
 		WHERE id = $1`, sub.ID)
 	claim := g.claimSubscription(t, sub.ID)
@@ -100,7 +102,7 @@ func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 		"cancelled": func(g githubFixture, t *testing.T, sub githubSubscription) { g.cancel(t, sub.ID) },
 		"renewed":   func(g githubFixture, t *testing.T, sub githubSubscription) { g.renew(t, sub.ID, 1, 7) },
 		"expired": func(g githubFixture, t *testing.T, sub githubSubscription) {
-			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
+			postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -139,7 +141,7 @@ func TestRecordingNeedsTheClaimOfTheSubscription(t *testing.T) {
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
-			g.exec(t, lose, sub.ID)
+			postgres.Exec(t, g.db, lose, sub.ID)
 
 			if err := g.record(t, claim, step); !errors.Is(err, subscriptionstore.ErrClaimLost) {
 				t.Fatalf("recording = %v, want ErrClaimLost", err)
@@ -194,15 +196,15 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 			g.deliver(t, "installation", withAction("suspend"))
 		},
 		"the grant expires": func(g githubFixture, t *testing.T, _ *githubStep) {
-			g.exec(t, `UPDATE github_repository_access SET valid_until = now() WHERE app_id = $1`, g.app)
+			postgres.Exec(t, g.db, `UPDATE github_repository_access SET valid_until = now() WHERE app_id = $1`, g.app)
 		},
 		"the grant fails": func(g githubFixture, t *testing.T, _ *githubStep) {
-			g.exec(t, `
+			postgres.Exec(t, g.db, `
 				UPDATE github_repository_access SET error = 'not installed', error_kind = 'access_denied', error_since = now(),
 					error_observed_at = now(), valid_until = NULL WHERE app_id = $1`, g.app)
 		},
 		"the subject is refreshed again": func(g githubFixture, t *testing.T, _ *githubStep) {
-			g.exec(t, `UPDATE github_subject SET generation = generation + 1 WHERE repository_id = $1`, g.repository)
+			postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1 WHERE repository_id = $1`, g.repository)
 		},
 		"the repair is due": func(_ githubFixture, _ *testing.T, step *githubStep) { step.RepairAt = now().Add(-time.Second) },
 		"no grant was read": func(_ githubFixture, _ *testing.T, step *githubStep) { step.Fences = nil },
@@ -213,7 +215,7 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
-			g.exec(t, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
+			postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
 
 			invalidate(g, t, &step)
 			if err := g.record(t, claim, step); err != nil {
@@ -239,10 +241,10 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testing.T) {
 	for name, lapse := range map[string]func(g githubFixture, t *testing.T, sub githubSubscription){
 		"a grant expires": func(g githubFixture, t *testing.T, _ githubSubscription) {
-			g.exec(t, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
+			postgres.Exec(t, g.db, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
 		},
 		"the subscription expires": func(g githubFixture, t *testing.T, sub githubSubscription) {
-			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
+			postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -264,7 +266,7 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 			if state := g.subscriptionState(t, sub.ID); state.lastSuccess.Valid {
 				t.Errorf("last success = %v, want none recorded", state.lastSuccess)
 			}
-			if got := g.count(t, `SELECT count(*) FROM github_subscription_delivery WHERE subscription_id = $1`, sub.ID); got != 0 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_delivery WHERE subscription_id = $1`, sub.ID); got != 0 {
 				t.Errorf("%d deliveries recorded as given, want none", got)
 			}
 		})
@@ -277,7 +279,7 @@ func TestDeliveryAlreadyRecordedIsNotRecordedAgain(t *testing.T) {
 		githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "follow")
 	delivery := g.deliver(t, string(githubmodel.EventIssueComment), onPullRequest(7), withAction("created"), labelled("recorded"))
 	_, position := g.storedDelivery(t, g.app, delivery.DeliveryID)
-	g.exec(t, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position) VALUES ($1, $2)`, sub.ID, position)
+	postgres.Exec(t, g.db, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position) VALUES ($1, $2)`, sub.ID, position)
 
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t)
@@ -299,7 +301,7 @@ func TestAMailboxThatRefusesTheAppendLeavesTheSubscriptionBehindUntilItAccepts(t
 		t.Errorf("failure = %+v, want unavailable, which is retried", failure)
 	}
 	g.requireDelivered(t)
-	if got := g.count(t, `SELECT count(*) FROM github_subscription_delivery WHERE subscription_id = $1`, sub.ID); got != 0 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_delivery WHERE subscription_id = $1`, sub.ID); got != 0 {
 		t.Errorf("%d deliveries recorded as given, want none", got)
 	}
 

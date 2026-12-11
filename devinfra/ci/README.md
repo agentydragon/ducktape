@@ -52,7 +52,8 @@ which is an external buildbuddy-io binary). Consumed by:
 - <../../.github/workflows/nix-wheel-check.yml> — the PR-time nix
   imports-check gate. Rebuilds artifacts from PR source and feeds them into
   `nix build .#packages.x86_64-linux.<pin>` via `DUCKTAPE_ARTIFACT_OVERRIDES`
-  (see `flake.nix`).
+  (see `flake.nix`). Also builds the pinned public bootstrap closures from
+  `atticPushTargets.x86_64-linux.public`, which the Attic publisher shares.
 
 ### Schema
 
@@ -69,13 +70,15 @@ pins:
 Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.json`. A new
 release can be listed here before its first publish; PR-time source overrides build and check the
 new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
+`//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
+the registered release group and filename in the `release/<group>/sha256-<hash>` namespace.
 
 ```text
 releases:
   <release_name>:
     tests:             (optional) Bazel test targets to run before publishing
-    nixPackage:        (optional, default false) has a `.#packages.x86_64-linux.<release_name>`
-                       flake output the PR gate builds + imports-checks
+    nixPackage:        (optional, default false) enables the PR gate's Nix build check
+                       for the release's package (see nix/flake/artifact-checks.nix)
     bazelFlags:        (optional) extra flags passed to bazel build
     releaseMetadata:   (optional, default false) upload a <binary>.release.json per release binary
     metadataPlatform:  (optional) `platforms` string in that release.json
@@ -83,8 +86,8 @@ releases:
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
 the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. For backward compatibility, a one-asset release retains
-the SHA-256 of that asset as its release identity.
+uploads every asset. The identity uses the unstamped build; for a one-asset
+release it is that build's SHA-256. Uploaded stamped assets may hash differently.
 
 `release_assets.py` resolves each asset path from the build event stream by target
 label and checks its basename against `filename`. The planner uses the same
@@ -95,6 +98,100 @@ matrix for the asset job to resolve after building.
 skips it — typical for binary drops (bbapi, claude-hook, debundle,
 skills) whose nix package is a trivial `install`/`autoPatchelfHook`;
 bazel-ci already rebuilds them from source so the gate would be redundant.
+
+### Automatic pin selection
+
+`sync-pins.yml` runs every 30 minutes. It selects the newest completed push CI
+source on `devel`'s first-parent history. A commit whose only run is an initial
+pending or cancelled attempt has never been eligible, so sync can use its
+ancestor's evidence. Explicit `[skip ci]` commits likewise remain unbuilt.
+A missing ordinary run, a pending or cancelled replacement run, or the
+32-commit scan limit retains the pins. A replacement run may supersede CI
+that already selected the pins, including a source that produced a no-op.
+A completed failure is still the authority for its source, and cancelled Bazel
+jobs supply no normal-build evidence.
+
+The selected immutable SHA supplies the artifact registry, skills registry and
+RBE image pin through GitHub's read API. When it precedes the current branch
+tip, only release groups with identical build definitions and pin ownership at
+both revisions can update. The workflow reads the existing pins at that tip.
+Partial reruns use each record in GitHub's latest-job view and that job's own
+attempt. A newer release matrix invalidates an older package job it omitted;
+historical job lists are never stitched together to recover omitted rows.
+Release creation dates never order promotions: an A → B → A revert selects the
+existing A release again. Old or feature-branch CI runs cannot select pins,
+including after a newer CI source requested A without changing any pins.
+
+| Artifact category                                       | Evidence for the desired release tag                                                                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal workspace targets and skills                     | Deterministic normal-build invocation, exact source, full-sweep patterns, Bazel options and RBE image                                                   |
+| Manual targets, external targets, custom configurations | Same run/attempt's successful package release job and successful deterministic unstamped build, with exact source, targets and observable Bazel options |
+| Multiple assets on one release                          | Complete target/filename/digest set from one invocation; all pins in the group update together                                                          |
+| Stamped assets                                          | Tag identity comes from the unstamped build; downloaded bytes must match GitHub's published asset SHA-256                                               |
+
+A terminal failed workspace build can identify complete outputs already present
+in a published release, just as the release planner skips unchanged content.
+This is not a per-target passing-build verdict: the export does not expose that
+bit. New content still goes through the existing per-release publication gate.
+Custom Starlark options are not exposed in Bazel's explicit command line; their
+provenance comes from the successful package job and its registered configuration.
+
+Pin selection trusts the repository publisher's immutable content-tag contract.
+GitHub's asset digest verifies the downloaded asset bytes, not equality between
+stamped bytes and the unstamped tag hash. A matching complete release originally
+created on a feature branch is reusable when exact devel evidence independently
+selects its content; unrelated feature releases cannot enter the selection.
+
+Before promoting that content, sync checks the selected Bazel job's terminal
+test invocation, following verified cache retries. A recorded failure, timeout,
+or failure to build in a configured test holds that release group's current
+pins. This applies to explicit labels and recursive package patterns such as
+`//pkg/...`. Named external repositories must match the recorded spelling.
+Selectors that require Bazel expansion to map a failure to the release, such as
+test suites and repository aliases, can only hold a pin when the mapping is
+explicit in the selector itself. Missing, unverified, or ambiguous test evidence
+leaves build-based selection in effect. Skills without configured release tests
+keep their existing pin selection. Sync reuses CI and launches no tests.
+
+Missing/expired BuildBuddy build evidence, missing assets or asset digests, and failed
+verification retain the affected pins. An unrelated CI failure does not block
+successful package jobs. Pending first attempts can remain in flight as pins
+advance to the last eligible source. API failures before the final write leave
+the pin file untouched. GitHub appends the pin commit only if `devel` is still at
+the expected tip. A stale-head response restarts selection from the new tip,
+up to four attempts per run.
+
+Automatic convergence is conditional on retained, readable CI evidence; no
+hosted BuildBuddy retention duration is assumed. A service outage retries on
+the next sync. If pruning removes an older, unpinned release after the planner
+has skipped republishing it, pin sync keeps the current pin. A later CI run
+can republish the missing release if the source still produces that content.
+Permanent evidence loss or a pruned release requires rerunning the selected
+**push CI run** or letting a newer ordinary devel push finish CI.
+Standalone `workflow_dispatch` does not replace that recovery path because the
+main CI release job requires a push event. Sync does not launch builds on an
+unclassified read failure.
+
+No-op syncs write neither pins nor provenance metadata, avoiding a commit/CI
+loop. A pin-only sync commit runs CI normally and settles without another pin
+commit when the artifact content is unchanged. Sync reads one normal build,
+only necessary package builds (four concurrent reads), and the selected test
+invocation and any cache-retry lineage (45 seconds per BuildBuddy read).
+Source discovery makes at most two API calls per examined commit, plus three
+registry/image reads and one exact-tag lookup per release group. Unchanged pins need no asset downloads.
+The workflow retains its 10-minute budget; a timeout leaves the remote pins
+unchanged and the next cycle retries.
+
+To inspect a checked-out source without writing pins:
+
+```bash
+uv run devinfra/ci/sync_pins.py --source-commit "$(git rev-parse HEAD)" --dry-run
+```
+
+This needs `GH_TOKEN`, `BUILDBUDDY_API_KEY`, and the devshell's pinned `bbapi`.
+Dry runs may inspect a historical devel snapshot. The selected CI source
+supplies its own registries and image pin; the plan compares against the
+checked-out pin file.
 
 ### Notes on specific entries
 
@@ -112,6 +209,21 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 //aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
+
+## Release refs
+
+Release tags use `release/<component>/sha256-<hash>`. If a component needs a
+maintenance branch, name it `release/<component>/<release-line>`, for example
+`release/agentplane/1.4`. A tag and a branch are separate Git refs.
+
+## Release retention
+
+[Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
+non-draft, non-prerelease releases whose GitHub `published_at` is over 30 days old,
+except pinned releases and the release with the newest source commit date per
+component. Deletion removes the Git tag as well as the GitHub release. Only
+`release/<component>/sha256-<hash>` tags are managed; historical flat tags are
+left in place.
 
 ## Bootstrap dependencies
 

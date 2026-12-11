@@ -9,9 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -44,17 +46,26 @@ type Server struct {
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
-	mu           sync.RWMutex
-	address      string
-	serving      bool
+	// rows answers Sandbox reads.
+	rows    *recordstore.Store
+	mu      sync.RWMutex
+	address string
+	serving bool
 }
 
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector) (*Server, error) {
+// records holds the Sandbox records and the templates, and must be listening.
+func New(
+	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
+	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
+) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
+	}
+	if records == nil {
+		return nil, errors.New("EnvironmentService needs the Sandbox record store")
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -89,30 +100,40 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		},
 		WakeServiceCallers:     c.WakeServiceCallers,
 		OperatorServiceCallers: c.ServiceOperators,
+		Records:                recordstore.Records{Objects: objects, Store: records},
 	})
 	if err != nil {
 		return nil, err
 	}
 	var proxy *runtimeProxy
 	if c.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities)
+		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities, records)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, WorkloadInspector: inspector,
+		Claims: claims, Records: records, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
-		ServiceLaunchers: sets.New(c.ServiceLaunchers...),
+		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
+		TemplateWriters: sets.New(c.TemplateWriters...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
+		serviceOptions.GuestResources = proxy.server
+	}
+	if c.ResourceMetrics != nil {
+		serviceOptions.ResourceMetrics = resourcemetrics.New(*c.ResourceMetrics)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, c.RuntimeCatalog, manager, serviceOptions)
 	if err != nil {
 		return nil, err
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators)
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeExecutors)
+	if err != nil {
+		return nil, err
+	}
+	methods, err = environmentservice.WithTemplateWriters(methods, c.TemplateWriters)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +163,9 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
-	return &Server{config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy}, nil
+	return &Server{
+		config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
+	}, nil
 }
 
 // NeedLeaderElection keeps RPCs and their independent policy watches running on standbys.
@@ -163,7 +186,7 @@ func (s *Server) Check(*http.Request) error {
 	if s.proxy != nil && !s.proxy.health.Available() {
 		return errors.New("Runtime proxy inventory is not ready")
 	}
-	return nil
+	return s.rows.Ready()
 }
 
 func (s *Server) Start(ctx context.Context) error {
@@ -172,6 +195,12 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("EnvironmentService listen: %w", err)
 	}
 	defer listener.Close()
+	// Row changes and LISTEN connection changes re-evaluate gRPC health.
+	rowsChanged, stop, err := s.rows.Subscribe()
+	if err != nil {
+		return err
+	}
+	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchesDone := make(chan struct{})
@@ -208,6 +237,8 @@ func (s *Server) Start(ctx context.Context) error {
 		case <-changed:
 			continue
 		case <-proxyChanged:
+			continue
+		case <-rowsChanged:
 			continue
 		case <-proxyDone:
 			if ctx.Err() == nil {

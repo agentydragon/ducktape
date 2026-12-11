@@ -67,7 +67,7 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 			}
 			intentID := "00000000-0000-4000-8000-000000000001"
 			if scenario == "intent" || scenario == "pending" {
-				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,request) VALUES($1,$2,$3,'{"kind":"tool"}')`, intentID, session.ConversationID, owner.Generation); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,'tool','{"kind":"tool"}')`, intentID, session.ConversationID, owner.Generation); err != nil {
 					t.Fatal(err)
 				}
 			}

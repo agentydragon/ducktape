@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -46,7 +50,7 @@ private def scenario : M World.probe (List String) := do
   let getterObj : Obj :=
     { proto := some functionProto, props := [],
       code :=
-        some (.closure (.mk "get" .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
+        some (.closure (.mk (.fixed "get") .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
   let getter ← alloc getterObj
   defineOwn globalObject (.str "accessor") { get := some (.obj getter), configurable := some true }
   let a ← outcome (read "lexical")
@@ -68,13 +72,17 @@ private def scenario : M World.probe (List String) := do
   pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l]
 
 def main : IO Unit := do
-  let s := { initialState World.probe 1 with region := 1 }
+  let s := { initialState World.probe 1 [] with region := 1 }
   match scenario s with
   | .ok values _ =>
     IO.println (String.intercalate "\n" values)
   | .throw _ _ =>
     throw (IO.userError "scenario unexpectedly threw")
   | .unknown why _ =>
-    throw (IO.userError why)
+    throw (IO.userError why.message)
   | .fuel =>
     throw (IO.userError "scenario exhausted fuel")
+  | .violated promise =>
+    throw (IO.userError s!"scenario violated {promise}")
+
+end

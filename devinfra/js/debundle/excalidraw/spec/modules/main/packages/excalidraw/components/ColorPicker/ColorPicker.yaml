@@ -1,0 +1,22 @@
+# Upstream owner: packages/excalidraw/components/ColorPicker/ColorPicker.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isValidColor = (color) => { let style=new Option().style; STMT_LIST; };
+    bindings:
+      - local: isValidColor
+        name: isValidColor
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ColorPickerTrigger = AST_CONTAINS_STRING("color-picker__button active-color properties-trigger"),
+        DECLARATORS_AFTER = null;
+    bindings: [ColorPickerTrigger]
+
+  - match: |
+      var getColor = color =>
+        isTransparent(color)
+          ? color
+          : isValidColor(`#${color}`)
+            ? `#${color}`
+            : isValidColor(color) ? color : null;
+    bindings: [getColor]

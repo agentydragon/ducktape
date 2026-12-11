@@ -1,4 +1,4 @@
-// Package api defines Agentplane's shared Sandbox and SandboxTemplate Kubernetes API.
+// Package api defines Agentplane's shared Sandbox Kubernetes API and the template spec Sandboxes start from.
 package api
 
 import (
@@ -88,47 +88,21 @@ type SandboxTemplateSpec struct {
 	WorkspaceVolume *WorkspaceVolume               `json:"workspaceVolume,omitempty"`
 }
 
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=sandboxtemplates,singular=sandboxtemplate
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-type SandboxTemplate struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              SandboxTemplateSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type SandboxTemplateList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []SandboxTemplate `json:"items"`
-}
-
 type SandboxSpec struct {
-	// Template names a SandboxTemplate in the Sandbox's namespace, read again at every start.
-	// +kubebuilder:validation:MinLength=1
+	// Template names an Environments template, read again at every start.
 	Template string `json:"template"`
-	// +kubebuilder:default=false
-	// +kubebuilder:validation:Optional
-	Running bool `json:"running"`
+	Running  bool   `json:"running"`
 	// WakeOnSend allows queued delivery to request an automatic resume when it needs a suspended
 	// Sandbox. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
-	// Omitted is false so older Sandbox manifests keep automatic wake disabled.
-	// +kubebuilder:default=false
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`
 	// ResumePolicy controls whether queued work of the Identity the Sandbox acts as may wake it.
 	// Omitted policy and fields default to deny.
 	ResumePolicy *ResumePolicy `json:"resumePolicy,omitempty"`
 	// WakeGeneration is bumped by whoever wakes the Sandbox. An idle-suspended Sandbox runs again once it
 	// differs from the generation it was suspended at.
-	// +kubebuilder:default=0
-	// +kubebuilder:validation:Minimum=0
 	WakeGeneration int64 `json:"wakeGeneration,omitempty"`
 	// IdleSuspendAfter is how long the Sandbox's runner must stay idle before the controller suspends the
 	// Sandbox, at least a minute. Unset, the controller never suspends it for idleness.
-	// +kubebuilder:validation:Type=string
-	// +kubebuilder:validation:MaxLength=32
-	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1m')",message="idleSuspendAfter is at least one minute"
 	IdleSuspendAfter *metav1.Duration `json:"idleSuspendAfter,omitempty"`
 	// Identity is who the Sandbox's workloads act as. It may be set, changed or cleared only while
 	// nothing runs, so an incarnation never changes identity; the next start acts as the new one.
@@ -136,18 +110,13 @@ type SandboxSpec struct {
 	Identity *IdentityRef `json:"identity,omitempty"`
 	// InboxTags are the groups the Sandbox's Session inboxes take messages as: a `session_inbox_access` rule
 	// targeting one of them covers the Sandbox while it holds the tag.
-	// +listType=set
-	// +kubebuilder:validation:items:MinLength=1
-	// +kubebuilder:validation:items:MaxLength=63
 	InboxTags []string `json:"inboxTags,omitempty"`
 	// Bootstrap is the shell source the Sandbox's runner runs once, before its first Session.
-	// +kubebuilder:validation:MaxLength=65536
 	Bootstrap string `json:"bootstrap,omitempty"`
 }
 
 // IdentityRef names an Identity in the Sandbox's namespace.
 type IdentityRef struct {
-	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 }
 
@@ -155,8 +124,6 @@ type IdentityRef struct {
 type ResumePolicy struct {
 	// AllowOwnServiceAccount lets queued work of the Identity the Sandbox acts as wake it while it is
 	// idle-suspended. It grants no explicit resume and does not authorize overriding a requested stop.
-	// +kubebuilder:default=false
-	// +kubebuilder:validation:Optional
 	AllowOwnServiceAccount bool `json:"allowOwnServiceAccount,omitempty"`
 }
 
@@ -174,8 +141,9 @@ type QuiesceAttempt struct {
 	AttemptedAt  metav1.Time `json:"attemptedAt"`
 }
 
+const FirecrackerRunningAnnotation = "agentplane.allegedly.works/firecracker-running"
+
 // RunnerCredentialKind is the workload kind a runner credential generation was issued for.
-// +kubebuilder:validation:Enum=Pod;VM
 type RunnerCredentialKind string
 
 const (
@@ -195,7 +163,6 @@ type RunnerCredential struct {
 }
 
 // AutosuspendBlockerReason is a current runner fact that keeps the Sandbox from being idle.
-// +kubebuilder:validation:Enum=ActiveTurn;PendingCommand;Setup;Activation;Bootstrap;Admission;ExecutorRelay
 type AutosuspendBlockerReason string
 
 const (
@@ -243,7 +210,6 @@ func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 	return nil
 }
 
-// +kubebuilder:validation:XValidation:rule="has(self.suspendedAtWakeGeneration) == (has(self.suspendedBy) && self.suspendedBy == 'Idle')",message="suspendedAtWakeGeneration is set exactly when suspendedBy is Idle"
 type SandboxStatus struct {
 	Volumes     *SandboxVolumes `json:"volumes,omitempty"`
 	Incarnation *Incarnation    `json:"incarnation,omitempty"`
@@ -253,7 +219,6 @@ type SandboxStatus struct {
 	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
 	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
-	// +listType=atomic
 	IdleSuspendBlockers []AutosuspendBlocker `json:"idleSuspendBlockers,omitempty"`
 	// The UID of the last incarnation whose runner sealed every Session, kept after it stops.
 	QuiescedIncarnation *string `json:"quiescedIncarnation,omitempty"`
@@ -267,25 +232,20 @@ type SandboxStatus struct {
 	OperatingMode OperatingMode `json:"operatingMode,omitempty"`
 	// SuspendedBy is why the Sandbox is suspended. `Idle` keeps a Sandbox stopped that `spec.running` says to run,
 	// and SuspendedAtWakeGeneration is the `spec.wakeGeneration` it stopped it at.
-	SuspendedBy *SuspendedBy `json:"suspendedBy,omitempty"`
-	// +kubebuilder:validation:Minimum=0
-	SuspendedAtWakeGeneration *int64 `json:"suspendedAtWakeGeneration,omitempty"`
+	SuspendedBy               *SuspendedBy `json:"suspendedBy,omitempty"`
+	SuspendedAtWakeGeneration *int64       `json:"suspendedAtWakeGeneration,omitempty"`
 	// StopStage is how far the controller has taken stopping the Sandbox's workload; absent while
 	// the workload runs or starts. Readers dispatch on it; condition reasons are display only.
-	StopStage StopStage `json:"stopStage,omitempty"`
-	// +listType=map
-	// +listMapKey=type
+	StopStage  StopStage          `json:"stopStage,omitempty"`
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 type FirecrackerSuspension struct {
-	// +kubebuilder:validation:Minimum=1
 	Generation int64                      `json:"generation"`
 	IdleSince  metav1.MicroTime           `json:"idleSince"`
 	Phase      FirecrackerSuspensionPhase `json:"phase"`
 }
 
-// +kubebuilder:validation:Enum=Preparing;Checkpointing;Resuming;Released
 type FirecrackerSuspensionPhase string
 
 const (
@@ -297,9 +257,7 @@ const (
 
 // WorkspaceBinding projects the creation record and pins the claim's identity.
 type WorkspaceBinding struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +kubebuilder:validation:MinLength=1
+	Name   string       `json:"name"`
 	UID    string       `json:"uid"`
 	Layout VolumeLayout `json:"layout"`
 }
@@ -311,15 +269,11 @@ type SandboxVolumes struct {
 
 // StateBinding projects the state PVC's durable layout record and pins the claim's identity.
 type StateBinding struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +kubebuilder:validation:MinLength=1
-	UID string `json:"uid"`
-	// +kubebuilder:validation:XValidation:rule="self.type == 'DirectoryTree' || self.type == 'RawDiskImage'",message="state volume requires DirectoryTree or RawDiskImage"
+	Name   string       `json:"name"`
+	UID    string       `json:"uid"`
 	Layout VolumeLayout `json:"layout"`
 }
 
-// +kubebuilder:validation:Enum=Running;Suspended
 type OperatingMode string
 
 const (
@@ -327,7 +281,6 @@ const (
 	OperatingModeSuspended OperatingMode = "Suspended"
 )
 
-// +kubebuilder:validation:Enum=Idle;Requested
 type SuspendedBy string
 
 const (
@@ -337,7 +290,6 @@ const (
 	SuspendedByRequested SuspendedBy = "Requested"
 )
 
-// +kubebuilder:validation:Enum=Quiescing;Deleting;Stopped
 type StopStage string
 
 const (
@@ -352,14 +304,6 @@ const (
 )
 
 // +kubebuilder:object:root=true
-// +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Namespaced,path=sandboxes,singular=sandbox
-// +kubebuilder:printcolumn:name="Template",type=string,JSONPath=".spec.template"
-// +kubebuilder:printcolumn:name="Desired",type=boolean,JSONPath=".spec.running"
-// +kubebuilder:printcolumn:name="Running",type=string,JSONPath=".status.conditions[?(@.type==\"Running\")].reason"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="a Sandbox name is at most 63 characters"
-// +kubebuilder:validation:XValidation:rule="(has(self.spec.identity) == has(oldSelf.spec.identity) && (!has(self.spec.identity) || self.spec.identity == oldSelf.spec.identity)) || !has(oldSelf.status) || !has(oldSelf.status.operatingMode) || (has(oldSelf.status.stopStage) && oldSelf.status.stopStage == 'Stopped')",message="spec.identity changes only while nothing runs"
 type Sandbox struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

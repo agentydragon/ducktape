@@ -1,0 +1,6 @@
+# Upstream owner: packages/excalidraw/binaryheap.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var BinaryHeap = AST_CONTAINS_STRING("content");
+    bindings:
+      - BinaryHeap

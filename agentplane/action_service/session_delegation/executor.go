@@ -1,4 +1,4 @@
-// Package sessiondelegation runs reviewed Actions at the authority of their authenticated caller.
+// Package sessiondelegation runs reviewed Actions on existing Environments, Sessions and retained History.
 package sessiondelegation
 
 import (
@@ -13,13 +13,14 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	sessionclient "github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -27,20 +28,68 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/code"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
-// Executor forwards the identity recorded when an Action was admitted. Its destination clients use only
-// Actions' projected audience credentials plus that explicit, per-call delegation envelope.
+type identityReader interface {
+	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
+}
+
+// Peers is a set of backend clients configured to use the same authority.
+type Peers struct {
+	Environment environmentpb.EnvironmentServiceClient
+	Dispatcher  dispatcherpb.SessionDispatcherClient
+	History     historypb.HistoryServiceClient
+	Identities  identityReader
+}
+
+// ServicePeerRequirements names which direct clients an Action uses with a service profile.
+type ServicePeerRequirements struct {
+	Environment bool
+	Dispatcher  bool
+	History     bool
+	Identities  bool
+}
+
+func RequiredServicePeers(group, action string) ServicePeerRequirements {
+	switch group {
+	case contract.GroupEnvironments:
+		switch action {
+		case contract.ActionListEnvironments, contract.ActionGetEnvironment, contract.ActionResumeEnvironment:
+			return ServicePeerRequirements{Environment: true}
+		}
+	case contract.GroupSessions:
+		switch action {
+		case contract.ActionCreateSession:
+			return ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
+		case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
+			return ServicePeerRequirements{Environment: true, Dispatcher: true}
+		case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
+			return ServicePeerRequirements{Dispatcher: true}
+		}
+	case contract.GroupHistory:
+		switch action {
+		case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionReadTurns, contract.ActionWaitForTurn:
+			return ServicePeerRequirements{History: true}
+		}
+	}
+	return ServicePeerRequirements{}
+}
+
 type Executor struct {
-	group       string
-	environment environmentpb.EnvironmentServiceClient
-	dispatcher  dispatcherpb.SessionDispatcherClient
-	history     historypb.HistoryServiceClient
-	inputs      contract.Inputs
+	group     string
+	delegated Peers
+	service   Peers
+	inputs    contract.Inputs
+}
+
+type executionPeers struct {
+	Peers
+	service bool
 }
 
 func NewExecutor(
@@ -50,11 +99,34 @@ func NewExecutor(
 	history historypb.HistoryServiceClient,
 	patternBudget time.Duration,
 ) (*Executor, error) {
+	return NewExecutorWithProfiles(group, Peers{Environment: environment, Dispatcher: dispatcher, History: history}, Peers{}, patternBudget)
+}
+
+func NewExecutorWithProfiles(group string, delegated, service Peers, patternBudget time.Duration) (*Executor, error) {
 	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}
-	return &Executor{group: group, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
+	return &Executor{group: group, delegated: delegated, service: service, inputs: inputs}, nil
+}
+
+// SupportsExecutionProfile reports the profile modes this executor can apply to the Action.
+func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
+	needs := RequiredServicePeers(e.group, action)
+	if needs == (ServicePeerRequirements{}) {
+		return false
+	}
+	switch mode {
+	case executionprofile.CallerIdentity:
+		return true
+	case executionprofile.ActionService:
+		return (!needs.Environment || e.service.Environment != nil) &&
+			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
+			(!needs.History || e.service.History != nil) &&
+			(!needs.Identities || e.service.Identities != nil)
+	default:
+		return false
+	}
 }
 
 // Actions are only the implemented, reviewed operations belonging to this ActionGroup.
@@ -64,6 +136,8 @@ func (e *Executor) Actions() map[string]catalog.ActionDefinition {
 		return e.inputs.EnvironmentActions()
 	case contract.GroupSessions:
 		return e.inputs.SessionActions()
+	case contract.GroupHistory:
+		return e.inputs.HistoryActions()
 	default:
 		return map[string]catalog.ActionDefinition{}
 	}
@@ -76,11 +150,15 @@ func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, 
 }
 
 func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	delegated, err := e.delegatedContext(ctx, request)
+	backendContext, peers, err := e.selectExecution(ctx, request)
 	if err != nil {
+		var refused *refusal
+		if errors.As(err, &refused) {
+			return worker.Failed(refused.kind, refused.message), nil
+		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
 	}
-	result, err := e.dispatch(delegated, request)
+	result, err := e.dispatch(backendContext, request, peers)
 	var refused *refusal
 	var resumeOutcome *resumeOutcomeError
 	switch {
@@ -95,6 +173,27 @@ func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) 
 	default:
 		return worker.Succeeded(result, nil)
 	}
+}
+
+// selectExecution chooses the context and every backend client from the admitted authority.
+func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, executionPeers, error) {
+	if profile := request.ExecutionProfile; profile != nil {
+		if RequiredServicePeers(e.group, request.Action.Name) == (ServicePeerRequirements{}) {
+			return nil, executionPeers{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
+		}
+		switch profile.Mode {
+		case executionprofile.CallerIdentity:
+		case executionprofile.ActionService:
+			if !e.SupportsExecutionProfile(request.Action.Name, profile.Mode) {
+				return nil, executionPeers{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
+			}
+			return ctx, executionPeers{Peers: e.service, service: true}, nil
+		default:
+			return nil, executionPeers{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
+		}
+	}
+	delegated, err := e.delegatedContext(ctx, request)
+	return delegated, executionPeers{Peers: e.delegated}, err
 }
 
 // delegatedContext names the request's recorded Identity incarnation as the effective caller of every
@@ -122,7 +221,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 	return workloadgrpc.WithDelegation(ctx, envelope)
 }
 
-func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest) (any, error) {
+func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest, peers executionPeers) (any, error) {
 	switch request.Action.Name {
 	case contract.ActionListEnvironments:
 		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
@@ -130,10 +229,10 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, err
 		}
 		var pageToken string
-		if args.After != nil {
-			pageToken = *args.After
+		if args.PageToken != nil {
+			pageToken = *args.PageToken
 		}
-		response, err := e.environment.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(args.Limit), PageToken: pageToken})
+		response, err := peers.Environment.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(args.Limit), PageToken: pageToken})
 		if err != nil {
 			return nil, readFailure("Environment Service", err)
 		}
@@ -143,7 +242,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		response, err := e.environment.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
+		response, err := peers.Environment.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
 			Target: &identitypb.EnvironmentTarget{
 				Namespace: args.Target.Namespace,
 				Name:      args.Target.Name,
@@ -155,15 +254,16 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, resumeWriteFailure(err)
 		}
 		return protoResult(response)
-	case "get":
-		switch e.group {
-		case contract.GroupEnvironments:
-			return e.getEnvironment(ctx, request)
-		case contract.GroupSessions:
-			return e.getSession(ctx, request)
-		default:
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
-		}
+	case contract.ActionGetEnvironment:
+		return e.getEnvironment(ctx, request, peers)
+	case contract.ActionGetSessionSummary:
+		return e.getSessionSummary(ctx, request, peers)
+	case contract.ActionReadSessionEvents:
+		return e.readSessionEvents(ctx, request, peers)
+	case contract.ActionReadTurns:
+		return e.readTurns(ctx, request, peers)
+	case contract.ActionWaitForTurn:
+		return e.waitForTurn(ctx, request, peers)
 	case contract.ActionCreateSession:
 		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -176,17 +276,17 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
-		identity, err := e.sandboxIdentity(ctx, request, args.Target)
+		identity, err := peers.sandboxIdentity(ctx, request, args.Target)
 		if err != nil {
 			return nil, err
 		}
 		request := &dispatcherpb.CreateSessionRequest{
-			SessionId:   args.SessionID,
+			SessionId:   args.SessionID.String(),
 			SetupScript: args.SetupScript,
 			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
-				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
+				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 				ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.AdditionalInstructions,
 			},
 		}
@@ -196,7 +296,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		} else {
 			request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: target, Harness: harness}}}
 		}
-		response, err := e.dispatcher.CreateSession(ctx, request)
+		response, err := peers.Dispatcher.CreateSession(ctx, request)
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
 		}
@@ -206,64 +306,43 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		response, err := e.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, Text: args.Text,
+		if err := peers.checkBrokeredTarget(ctx, args.Target); err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Text: args.Text,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
-	case contract.ActionObserveInput:
-		args, err := e.inputs.ObserveInput.Decode(ctx, request.Arguments)
+	case contract.ActionDispatcherSession:
+		args, err := e.inputs.DispatcherSession.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
-		result, err := sessionclient.ObserveInput(ctx, e.dispatcher, e.history, sessionclient.ObserveInputRequest{
-			SessionID: args.SessionID, CommandID: args.CommandID, WaitSeconds: args.WaitSeconds, ResumeToken: args.ResumeToken,
-		})
-		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				result.Dispatch.Kind = "not_observed"
-				return result, nil
-			}
-			// Dispatcher lookup errors are source facts. History errors are captured separately inside
-			// ObserveInput's observation projection and return without entering this error path.
-			result.Dispatch.Kind = "partial"
-			result.Dispatch.Error = sessionclient.NewSourceError(err)
-			return result, nil
-		}
-		return result, nil
-	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
+		response, err := peers.Dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: args.SessionID})
+		return rpcReadResult("Session Dispatcher", response, err)
+	case contract.ActionListSessions:
+		args, err := e.inputs.ListSessions.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
-		sessionID, err := uuid.Parse(args.SessionID)
+		response, err := peers.Dispatcher.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: args.Limit, PageToken: args.PageToken})
+		return rpcReadResult("Session Dispatcher", response, err)
+	case contract.ActionGetDispatch:
+		args, err := e.inputs.GetDispatch.Decode(ctx, request.Arguments)
 		if err != nil {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
+			return nil, err
 		}
-		var pageCursor string
-		if args.PageCursor != nil {
-			pageCursor = *args.PageCursor
-		}
-		page, err := sessionclient.ReadTurns(ctx, e.history, sessionclient.ReadTurnsRequest{
-			SessionID: sessionID, Count: uint32(args.Count), PageCursor: pageCursor,
-		})
-		if err != nil {
-			if status.Code(err) == codes.InvalidArgument {
-				return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "History rejected the Session page cursor or count")
-			}
-			// ReadTurns can return already projected turns alongside a context error. Its coverage
-			// error belongs to History, so attach it there and keep the partial page.
-			page.Error = sessionclient.NewSourceError(err)
-		}
-		return page, nil
+		response, err := peers.Dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
+		return rpcReadResult("Session Dispatcher", response, err)
 	case contract.ActionCancelInput:
 		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
-		receipt, err := e.dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
+		receipt, err := peers.Dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
 				return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command exists for this command ID")
@@ -271,13 +350,13 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, readFailure("Session Dispatcher", err)
 		}
 		dispatch := receipt.GetDispatch()
-		if dispatch == nil || dispatch.GetCommandId() != args.CommandID || dispatch.GetSessionId() != args.SessionID {
+		if dispatch == nil || dispatch.GetCommandId() != args.CommandID.String() || dispatch.GetSessionId() != args.SessionID.String() {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND, "no input command belongs to the supplied Session")
 		}
 		if dispatch.GetOperation() != commandpb.Operation_OPERATION_SUBMIT_INPUT {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_NOT_INPUT, "command_id does not identify submitted input")
 		}
-		cancelled, err := e.dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID})
+		cancelled, err := peers.Dispatcher.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args.CommandID.String()})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
 		}
@@ -287,8 +366,41 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if err != nil {
 			return nil, err
 		}
-		response, err := e.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID, SessionId: args.SessionID, ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+		if err := peers.checkBrokeredTarget(ctx, args.Target); err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+		})
+		if err != nil {
+			return nil, writeFailure("Session Dispatcher", err)
+		}
+		return protoEnvelope("dispatch", response.GetDispatch())
+	case contract.ActionChangeModel:
+		args, err := e.inputs.ChangeModel.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if err := peers.checkBrokeredTarget(ctx, args.Target); err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Model: args.Model,
+		})
+		if err != nil {
+			return nil, writeFailure("Session Dispatcher", err)
+		}
+		return protoEnvelope("dispatch", response.GetDispatch())
+	case contract.ActionChangeEffort:
+		args, err := e.inputs.ChangeEffort.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if err := peers.checkBrokeredTarget(ctx, args.Target); err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
 		})
 		if err != nil {
 			return nil, writeFailure("Session Dispatcher", err)
@@ -299,69 +411,81 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 	}
 }
 
-func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest) (any, error) {
+// checkBrokeredTarget rechecks the exact Environment before a direct Session command. The Dispatcher
+// independently fences the write on the expected UID.
+func (p executionPeers) checkBrokeredTarget(ctx context.Context, target contract.TargetRef) error {
+	if !p.service {
+		return nil
+	}
+	_, err := p.environmentDescriptor(ctx, target)
+	return err
+}
+
+func (p executionPeers) environmentDescriptor(ctx context.Context, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
+	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
+		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
+	}})
+	if status.Code(err) == codes.NotFound {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
+	}
+	if err != nil {
+		return nil, readFailure("Environment Service", err)
+	}
+	if p.service {
+		confirmed := response.GetTarget()
+		if confirmed.GetNamespace() != target.Namespace || confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
+		}
+	}
+	return response, nil
+}
+
+func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest, peers executionPeers) (any, error) {
 	args, err := e.inputs.GetEnvironment.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}
-	getRequest := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: args.Target.Namespace, Name: args.Target.Name, Uid: args.Target.UID,
-	}}
-	response, err := e.environment.GetEnvironment(ctx, getRequest)
+	response, err := peers.environmentDescriptor(ctx, args.Target)
 	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
-		}
-		return nil, readFailure("Environment Service", err)
+		return nil, err
 	}
 	return protoResult(response)
 }
 
-// sandboxIdentity is the exact Identity the target Sandbox runs as, which a delegated Session runs as. The Environment
-// Service names it, as the effective caller sees the Sandbox, but not its UID, and this executor has no other
-// reader of another Identity's UID. A Sandbox acting as the effective caller itself is therefore the case it can
-// name, with the UID recorded at admission; any other Identity is refused. The Dispatcher checks the live incarnation.
-func (e *Executor) sandboxIdentity(ctx context.Context, request store.ExecutionRequest, target contract.TargetRef) (*identitypb.Identity, error) {
-	caller, ok := request.Caller.(store.IdentityCaller)
-	if !ok {
-		return nil, errors.New("the Action caller is not an Identity")
-	}
-	descriptor, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
-	}})
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
-		}
-		return nil, readFailure("Environment Service", err)
-	}
-	if descriptor.IdentityName == nil || *descriptor.IdentityName != caller.Identity.Name {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
-	}
-	return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
-}
-
-func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
+// sandboxIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
+// the binding and incarnation when committing a new Session.
+func (p executionPeers) sandboxIdentity(ctx context.Context, request store.ExecutionRequest, target contract.TargetRef) (*identitypb.Identity, error) {
+	descriptor, err := p.environmentDescriptor(ctx, target)
 	if err != nil {
 		return nil, err
 	}
-	sessionID, err := uuid.Parse(args.SessionID)
-	if err != nil {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "session_id must be a UUID")
+	if !p.service {
+		caller, ok := request.Caller.(store.IdentityCaller)
+		if !ok {
+			return nil, errors.New("the Action caller is not an Identity")
+		}
+		if descriptor.GetIdentityName() != caller.Identity.Name {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
+		}
+		return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
 	}
-	snapshot, err := sessionclient.GetSession(ctx, e.dispatcher, e.history, sessionID)
-	if err != nil {
-		// GetSession may return facts read before the context ended. Keep those facts and report
-		// the aggregate interruption without misattributing it to either source.
-		return sessionSnapshotResult{SessionSnapshot: snapshot, ReadError: sessionclient.NewSourceError(err)}, nil
+	name := descriptor.GetIdentityName()
+	if name == "" || descriptor.GetObservedState().GetDeletionRequestedAt() != nil {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
-	return sessionSnapshotResult{SessionSnapshot: snapshot}, nil
-}
-
-type sessionSnapshotResult struct {
-	sessionclient.SessionSnapshot
-	ReadError *sessionclient.SourceError `json:"read_error,omitempty"`
+	response, err := p.Identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: name})
+	if status.Code(err) == codes.NotFound {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
+	}
+	if err != nil {
+		return nil, readFailure("Policy Service", err)
+	}
+	identity := response.GetIdentity()
+	record := identity.GetIdentity()
+	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() == "" {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
+	}
+	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
 }
 
 type refusal struct {
@@ -412,7 +536,7 @@ func writeFailure(source string, err error) error {
 	case codes.AlreadyExists:
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED, "%s reports that a caller ID was used for different work", source)
 	case codes.PermissionDenied, codes.Unauthenticated:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED, "%s refused the delegated caller", source)
+		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED, "%s refused the request", source)
 	case codes.FailedPrecondition:
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "%s rejected the current resource state", source)
 	case codes.ResourceExhausted:

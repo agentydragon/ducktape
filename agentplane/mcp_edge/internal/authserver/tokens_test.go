@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"golang.org/x/oauth2"
 
@@ -41,13 +43,13 @@ func TestAnAccessTokenLapsesWithTheOperatorsUpstreamSession(t *testing.T) {
 	if tokens.ExpiresIn > 600 {
 		t.Errorf("an access token for %d seconds of a 600-second upstream session", tokens.ExpiresIn)
 	}
-	h.exec(t, `UPDATE oauth_token SET expires_at = now() - interval '1 second' WHERE token_hash = $1`,
+	postgres.Exec(t, h.db, `UPDATE oauth_token SET expires_at = now() - interval '1 second' WHERE token_hash = $1`,
 		digest(tokens.AccessToken))
 	h.wantInvalid(t, "an expired access token", tokens.AccessToken)
 
 	r := newRequest(clientID)
 	code := h.code(t, r)
-	h.exec(t, `UPDATE oauth_authorization SET upstream_expires_at = now() - interval '1 second' WHERE exchanged_at IS NULL`)
+	postgres.Exec(t, h.db, `UPDATE oauth_authorization SET upstream_expires_at = now() - interval '1 second' WHERE exchanged_at IS NULL`)
 	wantRefused(t, "an exchange after the upstream session lapsed", h.exchange(t, r, code, nil), http.StatusBadRequest,
 		"invalid_grant", upstreamLapsed)
 }
@@ -86,7 +88,7 @@ func TestAnExpiredCodeIsRefused(t *testing.T) {
 	h := start(t)
 	r := newRequest(h.client(t))
 	code := h.code(t, r)
-	h.exec(t, `UPDATE oauth_authorization SET signed_in_at = $1`, time.Now().Add(-codeLifetime-time.Second))
+	postgres.Exec(t, h.db, `UPDATE oauth_authorization SET signed_in_at = $1`, time.Now().Add(-codeLifetime-time.Second))
 	wantRefused(t, "an expired code", h.exchange(t, r, code, nil), http.StatusBadRequest, "invalid_grant", codeInvalid)
 }
 
@@ -271,12 +273,12 @@ func TestARefreshTokenIsRedeemedOnlyByItsClientWhileItLasts(t *testing.T) {
 			return h.refresh(t, clientID, "test-unknown-token")
 		}, "invalid_grant", grantInvalid},
 		{"an expired refresh token", func(tokens tokenAnswer) tokenAnswer {
-			h.exec(t, `UPDATE oauth_token SET expires_at = now() - interval '1 second' WHERE token_hash = $1`,
+			postgres.Exec(t, h.db, `UPDATE oauth_token SET expires_at = now() - interval '1 second' WHERE token_hash = $1`,
 				digest(tokens.RefreshToken))
 			return h.refresh(t, clientID, tokens.RefreshToken)
 		}, "invalid_grant", grantInvalid},
 		{"a refresh token of a sign-in nothing renews", func(tokens tokenAnswer) tokenAnswer {
-			h.exec(t, `
+			postgres.Exec(t, h.db, `
 				UPDATE oauth_authorization SET upstream_refresh_token = NULL
 				WHERE id = (SELECT authorization_id FROM oauth_token WHERE token_hash = $1)`, digest(tokens.RefreshToken))
 			return h.refresh(t, clientID, tokens.RefreshToken)

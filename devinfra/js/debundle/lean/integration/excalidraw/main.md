@@ -10,12 +10,12 @@ its static closure. The renderer probe checks the issued `beginPath`,
 
 The [pinned main trial](https://app.buildbuddy.io/invocation/8c4a747d-bf15-47bb-a118-23752040cdd1)
 selected `strokeEllipseWithRotation` in its canonical owner
-[`packages/excalidraw/renderer/interactiveScene.ts`](../../../excalidraw/spec/modules/main/packages/excalidraw/renderer/interactiveScene.yaml).
+[`packages/excalidraw/renderer/interactiveScene.ts`](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/main/packages/excalidraw/renderer/interactiveScene.yaml).
 Rust placed unit 1486 of 1,628. Lean checked the original esbuild entry at its public URL with its real providers
 and the browser deployment. Before emission it rejected **retained** unit 23: `expected import.meta.url`.
 A function there reads `import.meta.env.MODE`. Selecting a different renderer cannot remove that read from the source.
 
-The [reproducer](../../approaches/ordered_plan/linked/module_metadata_test.mjs) moves only `render`:
+The historical reproducer moved only `render`:
 
 ```js
 var read = () => import.meta.env.MODE;
@@ -34,7 +34,7 @@ and had an empty main namespace. There is no certified main output from this tri
 
 ## Native browser initialization
 
-With the `native-browser-record@1` deployment premise, the [reduced reader certifies on emission and from disk](https://app.buildbuddy.io/invocation/6e7fb1dd-5286-4df9-880e-1d9e3c942e2b). The [pinned Chromium measurement](https://app.buildbuddy.io/invocation/708fa6a9-9448-4574-b836-17dd8d170c5f) observed the fresh null prototype, native data descriptors, a distinct resolver per module, and a later getter returning two different results after a write. The preset concerns creation; it does not make `env.MODE` a stable read. The generic host counterexample below still applies outside that premise.
+With the `native-browser-record` deployment premise, the [reduced reader certifies on emission and from disk](https://app.buildbuddy.io/invocation/6e7fb1dd-5286-4df9-880e-1d9e3c942e2b). The [pinned Chromium measurement](https://app.buildbuddy.io/invocation/708fa6a9-9448-4574-b836-17dd8d170c5f) observed the fresh null prototype, native data descriptors, a distinct resolver per module, and a later getter returning two different results after a write. The preset concerns creation; it does not make `env.MODE` a stable read. The generic host counterexample below still applies outside that premise.
 
 The [main replay with the preset](https://app.buildbuddy.io/invocation/5d282780-a1a3-46be-bbcc-5c9f43c4fecb) matched the same source digest and selected only renderer unit 1486 through the neutral resolver. Deployment checking passed unit 23 and stopped at unit 1379: `expected a relative module request`. No full main output was published.
 
@@ -48,7 +48,7 @@ useState({ loaded: false, api: import("@excalidraw/mermaid-to-excalidraw") });
 
 The operand is a string literal with a bare package name. The containing component function is deferred at module initialization. On render, JavaScript evaluates the import while constructing the argument to `useState`; an effect subsequently awaits the promise. Esbuild explicitly leaves this package external. In the [original Chromium run](https://app.buildbuddy.io/invocation/21f9b802-4f6b-4f52-9ce1-1f9c4dc712bc) the page had no import map or corresponding startup rejection. Opening **More tools → Mermaid** produced unhandled `TypeError` rejections naming that specifier.
 
-The [changed-map control](https://app.buildbuddy.io/invocation/3100e26d-af5c-4ea5-a49c-e0c3e5db1f68) serves identical entry and target bytes at the same URLs. Without a map, two calls return distinct promises that reject without fetching the target. An unhandled call reports the actual promise and reason. With a mapping, both calls fulfill and the target evaluates once. Only the unmapped deployment is certified under `empty@1`.
+The [changed-map control](https://app.buildbuddy.io/invocation/3100e26d-af5c-4ea5-a49c-e0c3e5db1f68) serves identical entry and target bytes at the same URLs. Without a map, two calls return distinct promises that reject without fetching the target. An unhandled call reports the actual promise and reason. With a mapping, both calls fulfill and the target evaluates once. Only the unmapped deployment is certified under the empty import-map premise.
 
 The [selected main replay](https://app.buildbuddy.io/invocation/f827354b-83ae-46d2-b84c-23a5b060ba7f) used both the native metadata preset and the empty-map premise. It selected only `strokeEllipseWithRotation` at unit 1486 against the same digest and original providers. Linked lowering then refused statement 1256: `unsupported opaque generator function declaration`. No full main output was available to reparse or replay.
 
@@ -58,7 +58,7 @@ The [selected main replay](https://app.buildbuddy.io/invocation/f827354b-83ae-46
 retention in the entry, and effective URL. [LinkedDeployment.check](../../EsmSplit/CoreJS/LinkedDeployment.lean)
 gives an opaque unit extra live **binding cells** for imports reachable through its dynamic targets.
 A checked `import.meta.url` contributes no cell. Neither check supplies the module record's metadata object.
-A [CoreJS closure](../../EsmSplit/CoreJS/Value.lean) retains lexical bindings and its receiver;
+A [CoreJS closure](../../EsmSplit/CoreJS/ObjectModel.lean) retains lexical bindings and its receiver;
 an opaque closure retains its code and binding slots. The opaque world can store state, but
 passing the same code ordinal to that world does not prove how a JavaScript metadata read resolves.
 The [stable host read](../../EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result
@@ -84,7 +84,7 @@ calls to exported functions; keep the getter and mutation observations as behavi
 
 ## Receiver-cell experiment
 
-The [Lean prototype](../../EsmSplit/CoreJS/MetadataCell.lean) checks a hidden immutable cell and its current heap object in both scopes. Given a common starting state, its certificate equates the results of the two captured reads for every world and fuel bound sufficient to reach the property expressions. Both reads dispatch through the ordinary evaluator: the outer getter can change state before the inner lookup. The fixture changes a getter's captured binding to a second object and observes its distinct address. A getter that reaches unsupported code produces `unknown` even when the receiver check succeeds.
+The [Lean prototype](../../x/corejs_research/CoreJSResearch/MetadataCell.lean) checks a hidden immutable cell and its current heap object in both scopes. Given a common starting state, its certificate equates the results of the two captured reads for every world and fuel bound sufficient to reach the property expressions. Both reads dispatch through the ordinary evaluator: the outer getter can change state before the inner lookup. The fixture changes a getter's captured binding to a second object and observes its distinct address. A getter that reaches unsupported code produces `unknown` even when the receiver check succeeds.
 
 The remaining obligation is to **supply** the root. In `missing_linked_root`, the actual linker succeeds and leaves the hidden cell absent, even though a hoisted opaque function requests it. A loader extension needs a record-to-cell mapping shared across source and candidate, with an immutable binding to the metadata object and world-specific property state. It must account for initialization on first access and for any already reachable references. In particular, [link transport](../../EsmSplit/CoreJS/LinkWorld.lean) currently reuses the probe's heap across worlds. Adding an arbitrary host-supplied metadata heap to the probe is not justified by that theorem. Until the producer and its transport are proved, the prototype does not participate in the splitter's verdict.
 
@@ -92,9 +92,9 @@ The [neutral resolver replay](https://app.buildbuddy.io/invocation/7f4592ee-b421
 
 ## Linking the receiver before hoisting
 
-[MetadataLink.linkRecord](../../EsmSplit/CoreJS/MetadataLink.lean) installs an immutable receiver cell in the entry's actual linked scope after imports resolve and before functions capture bindings. The caller supplies an already provisioned record; no stable-read premise is used. This solves capture for a given world. It also makes the limitation of the production [link transport](../../EsmSplit/CoreJS/LinkWorld.lean) observable.
+[MetadataLink.linkRecord](../../x/corejs_research/CoreJSResearch/MetadataLink.lean) installs an immutable receiver cell in the entry's actual linked scope after imports resolve and before functions capture bindings. The caller supplies an already provisioned record; no stable-read premise is used. This solves capture for a given world. It also makes the limitation of the production [link transport](../../EsmSplit/CoreJS/LinkWorld.lean) observable.
 
-A retained function reads `import.meta.env.MODE` before an exported `var pivot = "ready"` initializes. The two layouts have the same entry URL and public names. One host supplies a data property containing `undefined`. The other installs a getter for `MODE` that reads the entry's live `pivot` export. Moving the initializer to an earlier module changes the getter's answer from `undefined` to `"ready"`; the data property's answer stays `undefined`. The [native ESM control](../../approaches/ordered_plan/linked/metadata_link_worlds_test.mjs) exercises the same two hosts using the module record passed to the loader's metadata hook.
+A retained function reads `import.meta.env.MODE` before an exported `var pivot = "ready"` initializes. The two layouts have the same entry URL and public names. One host supplies a data property containing `undefined`. The other installs a getter for `MODE` that reads the entry's live `pivot` export. Moving the initializer to an earlier module changes the getter's answer from `undefined` to `"ready"`; the data property's answer stays `undefined`. The native ESM control exercised the same two hosts using the module record passed to the loader's metadata hook.
 
 Lean checks both executions. It also proves `no_common_probe`: the metadata getter captures the cell of `pivot`, so the frame check excluding that region fails in the getter world and passes in the data world. Both hosts allocate at the same addresses. Transporting one probe snapshot copies its heap and cells, giving the same answer in both worlds. Consequently the experimental linker cannot supply the existing structural certificate for arbitrary metadata.
 
@@ -104,6 +104,6 @@ The next step is to parameterize the **ready heap and the frame proof**, not jus
 
 In the [original editor provider](https://app.buildbuddy.io/invocation/4aefef28-161c-4bb7-b15b-a182849456e9), unit 354 conditionally imports either `./file-open-002ab408-75HCAGST.js` or `./file-open-7c801643-M7Y3IQ2R.js`. Both resolve from the URL of `chunk-PN7KOLDJ.js`. Another lazy import in this provider re-enters its linked exports through the image module.
 
-The checker collects these dependency graphs from the actual provider files and assigns their live import cells to the originating provider units. With native metadata enabled, each referring module gets its own metadata object. The [provider fixture](../../approaches/ordered_plan/linked/provider_location_test.mjs) distinguishes same-named targets in two directories, exercises a lazy cycle, and rejects moving a binding captured by a provider hoist through a lazy dependency.
+The checker collects these dependency graphs from the actual provider files and assigns their live import cells to the originating provider units. With native metadata enabled, each referring module gets its own metadata object. The historical provider fixture distinguished same-named targets in two directories, exercised a lazy cycle, and rejected moving a binding captured by a provider hoist through a lazy dependency.
 
 The [full main replay](https://app.buildbuddy.io/invocation/77fdabaf-e337-45e6-aab3-39a36b7149ae) selected renderer unit 1486 at the original main digest, with generator hoists, native entry metadata and an empty browser import map. Both graphs decoded and passed the scope comparison. The structural schedule checker did not return within the 900-second diagnostic budget. This establishes neither a failed move nor a certified main output.

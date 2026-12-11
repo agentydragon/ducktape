@@ -17,6 +17,7 @@ go_library(
         "//agentplane/action_service/api/contracts:linkage_service_go_proto",
         "//agentplane/configfile",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
@@ -105,4 +106,8 @@ go_binary(
     name = "mcp-edge",
     embed = [":mcp_edge_lib"],
     pure = "on",
+    visibility = [
+        "//agentplane/app:__pkg__",
+        "//agentplane/mcp_edge:__subpackages__",
+    ],
 )

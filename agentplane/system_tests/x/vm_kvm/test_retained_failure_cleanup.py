@@ -18,10 +18,14 @@ from uuid import uuid4
 import pytest
 import pytest_bazel
 
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
+from agentplane.environments.v1 import environment_service_pb2
+from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
+from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, create_scenario_identity
+from agentplane.system_tests.driver.native_platform import native_sandbox_clients
+from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -212,24 +216,19 @@ def _run_snapshot(
     k3s: baseline.K3s,
     marker: dict[str, Any],
     namespace: str,
-    sandbox_name: str,
-    sandbox_uid: str,
+    sandbox: environment_service_pb2.EnvironmentDescriptor,
     loop_index: int,
     backing_file: str,
     device_fd: int,
 ) -> dict[str, Any]:
-    sandbox = _resource(k3s, "get", "sandbox", sandbox_name, "-n", namespace)
-    vmis = _resource(k3s, "get", "vmi", "-n", namespace)["items"]
-    vmi = next((item for item in vmis if _owner_uid(item, sandbox_uid)), None)
-    if vmi is None:
-        # The VMI is owned by its VM; the VM itself is owned by the Sandbox.
-        vms = _resource(k3s, "get", "vm", "-n", namespace)["items"]
-        vm = next((item for item in vms if _owner_uid(item, sandbox_uid)), None)
-        if vm is None:
-            raise AssertionError(f"no VM owned by Sandbox {sandbox_name} ({sandbox_uid})")
-        vmi = next((item for item in vmis if item["metadata"]["name"] == vm["metadata"]["name"]), None)
-    if vmi is None:
-        raise AssertionError(f"no VMI found for Sandbox {sandbox_name} ({sandbox_uid})")
+    sandbox_uid = sandbox.target.uid
+    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{SANDBOX_UID_LABEL}={sandbox_uid}")["items"]
+    if len(vms) != 1:
+        raise AssertionError(
+            f"expected one VM labelled for Sandbox {sandbox.target.name} ({sandbox_uid}), got {len(vms)}"
+        )
+    # KubeVirt names a VM's VMI after the VM.
+    vmi = _resource(k3s, "get", "vmi", vms[0]["metadata"]["name"], "-n", namespace)
     launcher = _launcher_for_vmi(k3s, namespace, vmi)
     volumes = vmi.get("spec", {}).get("volumes", [])
     matching_pvs = [
@@ -262,16 +261,9 @@ def _run_snapshot(
     k3s_pid = int(identity["pid"])
     return {
         "sandbox": {
-            "name": sandbox_name,
+            "name": sandbox.target.name,
             "uid": sandbox_uid,
-            "ready_condition": next(
-                (
-                    condition
-                    for condition in sandbox.get("status", {}).get("conditions", [])
-                    if condition.get("type") == "Ready"
-                ),
-                None,
-            ),
+            "readiness": environment_service_pb2.ReadinessState.Name(sandbox.observed_state.readiness.state),
         },
         "vmi": {
             "name": vmi["metadata"]["name"],
@@ -304,6 +296,22 @@ def _run_snapshot(
         },
         "container_tasks": task_processes,
     }
+
+
+async def _start_sandbox(
+    cluster: Cluster, name: str, evidence: dict[str, Any], evidence_path: Path
+) -> environment_service_pb2.EnvironmentDescriptor:
+    """Create a VM Sandbox through EnvironmentService and wait until it is Ready; stack teardown removes it."""
+    identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+    async with native_sandbox_clients(cluster) as platform:
+        target = await platform.environment.create_environment(
+            environment_service_pb2.CreateEnvironmentRequest(
+                name=name, template=SUPERVISION_TEMPLATE, identity=identity["name"]
+            )
+        )
+        evidence["sandbox"] = {"name": target.name, "uid": target.uid}
+        _save(evidence_path, evidence)
+        return await wait_until_running(platform.environment, target)
 
 
 def test_retained_failure_cleanup(
@@ -375,8 +383,7 @@ def test_retained_failure_cleanup(
                     k3s,
                     marker,
                     stack_inputs.fixture.namespace,
-                    evidence["sandbox"]["name"],
-                    evidence["sandbox"]["uid"],
+                    runtime_holder["sandbox"],
                     device.index,
                     str(device.backing_file),
                     device.device_fd,
@@ -442,21 +449,8 @@ def test_retained_failure_cleanup(
             monkeypatch.setattr(baseline, "stop_owned", observe_stop_owned)
             sandbox_name = f"cleanup-qualification-{uuid4().hex[:10]}"
             namespace = stack_inputs.fixture.namespace
-            asyncio.run(create_scenario_identity(stack.cluster, sandbox_name, list(LAUNCH_DEFAULT_POLICY_SETS)))
-            sandbox_body = {
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": "Sandbox",
-                "metadata": {"name": sandbox_name, "namespace": namespace},
-                "spec": {"template": SUPERVISION_TEMPLATE, "running": True, "identity": {"name": sandbox_name}},
-            }
-            created = json.loads(
-                stack.k3s.kubectl("create", "-f", "-", "-o", "json", input_text=json.dumps(sandbox_body))
-            )
-            evidence["sandbox"] = {"name": sandbox_name, "uid": created["metadata"]["uid"]}
-            _save(evidence_path, evidence)
-            stack.k3s.kubectl(
-                "wait", f"sandbox/{sandbox_name}", "--for=condition=Ready", "--timeout=300s", "-n", namespace
-            )
+            sandbox = asyncio.run(_start_sandbox(stack.cluster, sandbox_name, evidence, evidence_path))
+            runtime_holder["sandbox"] = sandbox
             capabilities = runtime_holder["capabilities"]
             devices = capabilities.workspace_storage._storage.devices
             assert len(devices) == 1, f"expected one raw workspace loop, got {len(devices)}"
@@ -465,8 +459,7 @@ def test_retained_failure_cleanup(
                 stack.k3s,
                 json.loads(baseline._BASELINE_MARKER.read_text()),
                 namespace,
-                sandbox_name,
-                created["metadata"]["uid"],
+                sandbox,
                 device.index,
                 str(device.backing_file),
                 device.device_fd,

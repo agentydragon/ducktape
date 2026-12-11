@@ -1,0 +1,1013 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("@rules_rust_prost//:defs.bzl", "rust_prost_library", "rust_prost_transform")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":analysis_identity.bzl", "analysis_identity")
+
+# Nothing outside `rust_pipeline/` may depend on it, so the folder can be
+# deleted whole. Public targets are what
+# agentydragon/gaffer-private loads through `pipeline.bzl` and
+# `debundle_cli.bzl`, or runs: `debundle_cli.sh`, the `debundler`, `runner`,
+# `analyzer` and `projector` flags, `debundle` and `debundle-run`.
+# gazelle:proto disable
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+exports_files(
+    [
+        "SPEC.md",
+        "perf_wrapper.sh",
+    ],
+)
+
+exports_files(
+    ["debundle_cli.sh"],
+    visibility = ["//visibility:public"],
+)
+
+py_binary(
+    name = "analysis_identity_hasher_bin",
+    main_module = "devinfra.js.debundle.rust_pipeline.analysis_identity_hasher",
+    deps = [":analysis_identity_hasher"],
+)
+
+py_library(
+    name = "analysis_identity_hasher",
+    srcs = ["analysis_identity_hasher.py"],
+)
+
+py_test(
+    name = "analysis_identity_hasher_test",
+    srcs = ["analysis_identity_hasher_test.py"],
+    deps = [
+        ":analysis_identity_hasher",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+analysis_identity(
+    name = "analysis_identity_source",
+    engine = "//devinfra/js/debundle/rust_pipeline/staged_analysis:staged_analysis",
+)
+
+rust_library(
+    name = "analysis_identity",
+    srcs = [":analysis_identity_source"],
+    crate_root = ":analysis_identity_source",
+    edition = "2024",
+)
+
+rust_library(
+    name = "telemetry",
+    srcs = ["telemetry.rs"],
+    crate_root = "telemetry.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:anyhow",
+        "@crates//:opentelemetry",
+        "@crates//:opentelemetry-proto",
+        "@crates//:opentelemetry_sdk",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "telemetry_test",
+    crate = ":telemetry",
+    edition = "2024",
+    deps = ["@crates//:tempfile"],
+)
+
+rust_library(
+    name = "analysis_codec",
+    srcs = ["analysis_codec.rs"],
+    crate_root = "analysis_codec.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:anyhow",
+        "@crates//:rmp-serde",
+        "@crates//:serde",
+        "@crates//:swc_atoms",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+        "@crates//:zstd",
+    ],
+)
+
+rust_test(
+    name = "analysis_codec_test",
+    crate = ":analysis_codec",
+    edition = "2024",
+)
+
+rust_library(
+    name = "source_inspection",
+    srcs = ["source_inspection.rs"],
+    crate_root = "source_inspection.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_library(
+    name = "reconstruction",
+    srcs = [
+        "reconstruction.rs",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:browser_harness_plan.rs",
+    ],
+    compile_data = ["//devinfra/js/debundle/rust_pipeline/artifacts:harness_monitor.html"],
+    crate_root = "reconstruction.rs",
+    edition = "2024",
+    deps = [
+        ":final_global_resolution",
+        ":gate",
+        ":validate_emitted_exports",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/rust_pipeline/lowering",
+        "//devinfra/js/debundle/rust_pipeline/vendor",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:lol_html",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:url",
+    ],
+)
+
+rust_library(
+    name = "validate_emitted_exports",
+    srcs = ["validate_emitted_exports.rs"],
+    crate_root = "validate_emitted_exports.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/source:source_line_index",
+        "@crates//:anyhow",
+        "@crates//:strum",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_test(
+    name = "validate_emitted_exports_test",
+    crate = ":validate_emitted_exports",
+    edition = "2024",
+    deps = ["//devinfra/js/debundle/source:binding_targets"],
+)
+
+rust_library(
+    name = "prune_module_exports",
+    srcs = ["prune_module_exports.rs"],
+    crate_root = "prune_module_exports.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:binding_targets",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_test(
+    name = "prune_module_exports_test",
+    crate = ":prune_module_exports",
+    edition = "2024",
+    deps = ["//devinfra/js/debundle/source:js_ast"],
+)
+
+rust_library(
+    name = "prune_dead_imports",
+    srcs = ["prune_dead_imports.rs"],
+    crate_root = "prune_dead_imports.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:binding_targets",
+        "@crates//:swc_atoms",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_test(
+    name = "prune_dead_imports_test",
+    crate = ":prune_dead_imports",
+    edition = "2024",
+    deps = ["//devinfra/js/debundle/source:js_ast"],
+)
+
+rust_library(
+    name = "final_global_resolution",
+    srcs = ["final_global_resolution.rs"],
+    crate_root = "final_global_resolution.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:serde",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_transforms_base",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+# The `globals` package's environment lists name the hosts' standard global
+# properties (rust_pipeline/SPEC.md § Predefined globals).
+genrule(
+    name = "standard_globals_json",
+    srcs = ["//:node_modules/globals"],
+    outs = ["standard_globals.json"],
+    cmd = "for f in $(SRCS); do if [ -f $$f/globals.json ]; then cp $$f/globals.json $@; fi; done; test -s $@",
+)
+
+rust_library(
+    name = "progress",
+    srcs = ["progress.rs"],
+    edition = "2024",
+    deps = ["@crates//:strum"],
+)
+
+rust_library(
+    name = "work_metrics",
+    srcs = ["work_metrics.rs"],
+    edition = "2024",
+    deps = [
+        "@crates//:opentelemetry",
+        "@crates//:strum",
+    ],
+)
+
+rust_test(
+    name = "work_metrics_test",
+    crate = ":work_metrics",
+    edition = "2024",
+    deps = [
+        ":telemetry",
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+    ],
+)
+
+rust_library(
+    name = "analysis",
+    srcs = [
+        "diagnostics.rs",
+        "facts/analyze.rs",
+        "facts/at_init_fallback.rs",
+        "facts/binding_effect_coverage.rs",
+        "facts/cell_overlap.rs",
+        "facts/collector.rs",
+        "facts/evaluation_effects.rs",
+        "facts/flow_calls.rs",
+        "facts/global_object.rs",
+        "facts/heap_contents.rs",
+        "facts/initialization_effects.rs",
+        "facts/local_effect_targets.rs",
+        "facts/local_effects.rs",
+        "facts/mod.rs",
+        "facts/purity_classification.rs",
+        "facts/saved.rs",
+        "facts/source_unit_read_closure.rs",
+        "facts/standard_globals.rs",
+        "facts/statement_facts.rs",
+        "ids.rs",
+        "lib.rs",
+        "loader_closure.rs",
+        "reports/author_inputs.rs",
+        "reports/mod.rs",
+        "reports/spec_lint.rs",
+    ],
+    compile_data = [":standard_globals_json"],
+    crate_root = "lib.rs",
+    edition = "2024",
+    rustc_env = {"STANDARD_GLOBALS_JSON": "$(execpath :standard_globals_json)"},
+    deps = [
+        ":analysis_codec",
+        ":progress",
+        ":work_metrics",
+        "//devinfra/js/debundle/rust_pipeline/analysis_domain",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/inference",
+        "//devinfra/js/debundle/rust_pipeline/purity",
+        "//devinfra/js/debundle/rust_pipeline/value_flow",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:lazy_boundary",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:petgraph",
+        "@crates//:roaring",
+        "@crates//:rustc-hash",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:strum",
+        "@crates//:swc_atoms",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_test(
+    name = "analysis_test",
+    crate = ":analysis",
+    edition = "2024",
+    deps = [
+        "@crates//:rmp-serde",
+    ],
+)
+
+# TODO(option C, TODO.md § Selector reference census): delete with the census.
+rust_test(
+    name = "source_unit_census_equivalence_test",
+    srcs = ["source_unit_census_equivalence_test.rs"],
+    crate_root = "source_unit_census_equivalence_test.rs",
+    data = [
+        "//devinfra/js/debundle/cases:corpus_files",
+        "//devinfra/js/debundle/excalidraw:bundle",
+    ],
+    edition = "2024",
+    env = {
+        "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath //devinfra/js/debundle/cases:corpus_files)",
+        "EXCALIDRAW_OUTPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:bundle)",
+    },
+    deps = [
+        ":analysis",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
+        "//devinfra/js/debundle/source:js_ast",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:swc_ecma_ast",
+        "@rules_rust//tools/runfiles",
+    ],
+)
+
+_GATE_SRCS = [
+    "assignment_analysis.rs",
+    "assignment_analysis/tests.rs",
+    "assignment_inputs.rs",
+    "gate.rs",
+    "realizability/effect_translation_validation.rs",
+    "realizability/esm_simulator.rs",
+    "realizability/mod.rs",
+    "realizability/tests.rs",
+    "realizability/translation_validation.rs",
+    "report_builders.rs",
+    "validation.rs",
+    "validation/render.rs",
+    "validation/report.rs",
+]
+
+_GATE_DEPS = [
+    ":analysis",
+    "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+    "//devinfra/js/debundle/source:js_ast",
+    "//devinfra/js/debundle/artifacts:report_io",
+    "//devinfra/js/debundle/source:source_identity",
+    "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+    "//devinfra/js/debundle/rust_pipeline/graph",
+    "//devinfra/js/debundle/spec",
+    "@crates//:petgraph",
+    "@crates//:rayon",
+    "@crates//:rustc-hash",
+    "@crates//:serde",
+    "@crates//:serde_json",
+    "@crates//:strum",
+    "@crates//:swc_atoms",
+    "@crates//:swc_ecma_ast",
+    "@crates//:thiserror",
+]
+
+rust_library(
+    name = "gate",
+    srcs = _GATE_SRCS,
+    crate_root = "gate.rs",
+    edition = "2024",
+    deps = _GATE_DEPS + ["//devinfra/js/debundle/rust_pipeline/esm_schedule"],
+)
+
+# Compiled from the gate sources rather than `crate = ":gate"` so its
+# realizability oracles link the `esm_schedule` crate with the test-only
+# schedule-construction oracle.
+rust_test(
+    name = "gate_test",
+    srcs = _GATE_SRCS,
+    crate_root = "gate.rs",
+    edition = "2024",
+    deps = _GATE_DEPS + [
+        ":raw_js_test_support",
+        ":report_fixtures",
+        "//devinfra/js/debundle/rust_pipeline/analyze",
+        "//devinfra/js/debundle/rust_pipeline/esm_schedule:esm_schedule_test_oracle",
+        "@crates//:swc_common",
+    ],
+)
+
+# Test-only helpers for building dependency graph wire fixtures (the module
+# table + interned ModuleKey references) for the gate crate's tests.
+rust_library(
+    name = "report_fixtures",
+    testonly = True,
+    srcs = ["report_fixtures.rs"],
+    crate_root = "report_fixtures.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+    ],
+)
+
+rust_library(
+    name = "analysis_projection",
+    srcs = [
+        "analysis_projection.rs",
+        "analysis_projection_wire.rs",
+        "analysis_projection_wire_test.rs",
+    ],
+    crate_root = "analysis_projection.rs",
+    edition = "2024",
+    deps = [
+        ":analysis_projection_wire_rust_proto",
+        ":spec_wire",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_wire_rust_proto",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@rules_rust_prost//private/3rdparty/crates:prost",
+    ],
+)
+
+rust_library(
+    name = "frontend_elaboration",
+    srcs = [
+        "frontend_elaboration.rs",
+        "frontend_elaboration/binding_contracts.rs",
+        "frontend_elaboration/elaboration.rs",
+        "frontend_elaboration/source_sites.rs",
+    ],
+    crate_root = "frontend_elaboration.rs",
+    edition = "2024",
+    deps = [
+        ":analysis",
+        ":analysis_projection",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/resolver:source_layout",
+        "//devinfra/js/debundle/resolver:spec_resolution",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/selectors/ownership:selector_ownership",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_library(
+    name = "program_analysis",
+    srcs = [
+        "loader_phase.rs",
+        "loader_reach.rs",
+        "program_analysis.rs",
+    ],
+    crate_root = "program_analysis.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/rust_pipeline/analysis_domain",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:lazy_boundary",
+        "//devinfra/js/debundle/source:source_line_index",
+        "//devinfra/js/debundle/spec",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_test(
+    name = "program_analysis_test",
+    crate = ":program_analysis",
+    edition = "2024",
+)
+
+rust_library(
+    name = "prepare_chunks",
+    srcs = ["prepare_chunks.rs"],
+    crate_root = "prepare_chunks.rs",
+    edition = "2024",
+    deps = [
+        ":program_analysis",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:parse_chunks",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+    ],
+)
+
+rust_test(
+    name = "prepare_chunks_test",
+    crate = ":prepare_chunks",
+    edition = "2024",
+    deps = [
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
+    ],
+)
+
+rust_library(
+    name = "identifier_rename_queue",
+    srcs = ["identifier_rename_queue.rs"],
+    crate_root = "identifier_rename_queue.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_library(
+    name = "command_diagnostics",
+    srcs = ["command_diagnostics.rs"],
+    edition = "2024",
+    deps = [
+        ":analysis",
+        ":progress",
+        ":telemetry",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "@crates//:anyhow",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_test(
+    name = "command_diagnostics_test",
+    crate = ":command_diagnostics",
+    edition = "2024",
+)
+
+rust_library(
+    name = "analyze_command",
+    srcs = ["analyze_command.rs"],
+    edition = "2024",
+    deps = [
+        ":command_diagnostics",
+        "//devinfra/js/debundle/resolver:package_args",
+        "//devinfra/js/debundle/rust_pipeline/staged_analysis",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_library(
+    name = "transform_command",
+    srcs = ["transform_command.rs"],
+    edition = "2024",
+    deps = [
+        ":command_diagnostics",
+        ":pipeline",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_library(
+    name = "pipeline",
+    srcs = [
+        "apply_projection_codec.rs",
+        "apply_projection_codec_tests.rs",
+        "pipeline.rs",
+        "pipeline/apply_projection.rs",
+        "pipeline/preflight.rs",
+        "pipeline/probes.rs",
+        "pipeline/provenance.rs",
+        "pipeline/selected_ownership.rs",
+    ],
+    crate_root = "pipeline.rs",
+    edition = "2024",
+    deps = [
+        ":analysis",
+        ":analysis_projection",
+        ":apply_projection_wire_rust_proto",
+        ":final_global_resolution",
+        ":frontend_elaboration",
+        ":gate",
+        ":prepare_chunks",
+        ":reconstruction",
+        ":spec_wire",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/resolver:ownership_subset",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:emit_harness",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:write_tree",
+        "//devinfra/js/debundle/rust_pipeline/lowering",
+        "//devinfra/js/debundle/rust_pipeline/vendor",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "//devinfra/js/debundle/spec:spec_wire_rust_proto",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@rules_rust_prost//private/3rdparty/crates:prost",
+    ],
+)
+
+rust_test(
+    name = "pipeline_test",
+    crate = ":pipeline",
+    edition = "2024",
+    deps = [
+        "@crates//:serde",
+        "@crates//:tempfile",
+    ],
+)
+
+rust_test(
+    name = "command_output_test",
+    crate = ":command_output",
+    edition = "2024",
+)
+
+label_flag(
+    name = "debundler",
+    build_setting_default = ":debundle",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "runner",
+    build_setting_default = ":debundle-run",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "analyzer",
+    build_setting_default = ":debundle_analyze",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "projector",
+    build_setting_default = ":debundle_project_analysis",
+    visibility = ["//visibility:public"],
+)
+
+rust_binary(
+    name = "debundle_analyze",
+    srcs = ["analyze_main.rs"],
+    crate_root = "analyze_main.rs",
+    edition = "2024",
+    deps = [
+        ":analysis_identity",
+        ":analyze_command",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+        "@crates//:clap",
+    ],
+)
+
+rust_binary(
+    name = "debundle_project_analysis",
+    srcs = ["project_analysis_main.rs"],
+    crate_root = "project_analysis_main.rs",
+    edition = "2024",
+    deps = [
+        ":transform_command",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "@crates//:clap",
+    ],
+)
+
+rust_binary(
+    name = "debundle_project_apply",
+    srcs = ["project_apply_main.rs"],
+    crate_root = "project_apply_main.rs",
+    edition = "2024",
+    deps = [
+        ":transform_command",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "@crates//:clap",
+    ],
+)
+
+rust_library(
+    name = "run_command",
+    srcs = ["run_command.rs"],
+    edition = "2024",
+    deps = [
+        ":command_diagnostics",
+        ":command_output",
+        ":pipeline",
+        "//devinfra/js/debundle/resolver:ownership_subset",
+        "//devinfra/js/debundle/rust_pipeline/cli:run_args",
+        "//devinfra/js/debundle/rust_pipeline/lowering",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_binary(
+    name = "debundle-run",
+    srcs = ["run_main.rs"],
+    crate_root = "run_main.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":analysis_identity",
+        ":run_command",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+    ],
+)
+
+rust_binary(
+    name = "debundle",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    data = [":runner"],
+    edition = "2024",
+    rustc_env = {"DEBUNDLE_RUN_RUNFILE": "$(rlocationpath :runner)"},
+    visibility = ["//visibility:public"],
+    deps = [
+        ":analysis_identity",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+        "//devinfra/js/debundle/rust_pipeline/cli",
+        "//devinfra/js/debundle/source:graph_provenance",
+    ],
+)
+
+# Keep the authoring executable small in test runfiles. Tests run the same
+# transform executable as production because graph provenance checks its bytes.
+rust_binary(
+    name = "debundle_e2e",
+    testonly = True,
+    srcs = ["main.rs"],
+    crate_name = "debundle",
+    crate_root = "main.rs",
+    data = [":runner"],
+    edition = "2024",
+    rustc_env = {"DEBUNDLE_RUN_RUNFILE": "$(rlocationpath :runner)"},
+    rustc_flags = ["-Cstrip=symbols"],
+    visibility = [
+        "//devinfra/js/debundle/rust_pipeline/e2e:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline/e2e/bench:__pkg__",
+    ],
+    deps = [
+        ":analysis_identity",
+        "//devinfra/js/debundle/resolver:analysis_thread",
+        "//devinfra/js/debundle/rust_pipeline/cli",
+        "//devinfra/js/debundle/source:graph_provenance",
+    ],
+)
+
+rust_library(
+    name = "raw_js_test_support",
+    testonly = True,
+    srcs = ["raw_js_test_support.rs"],
+    crate_root = "raw_js_test_support.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_parser",
+    ],
+)
+
+rust_library(
+    name = "analysis_test_support",
+    testonly = True,
+    srcs = ["analysis_test_support.rs"],
+    crate_root = "analysis_test_support.rs",
+    edition = "2024",
+    deps = [
+        ":analysis",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/analyze",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+py_test(
+    name = "perf_wrapper_test",
+    srcs = ["perf_wrapper_test.py"],
+    data = ["perf_wrapper.sh"],
+    deps = [
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+rust_library(
+    name = "command_output",
+    srcs = ["command_output.rs"],
+    edition = "2024",
+    deps = [
+        ":command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline/peel:output_format",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_prost_transform(
+    name = "debundle_btree_maps",
+    prost_opts = ["btree_map=."],
+)
+
+rust_library(
+    name = "spec_wire",
+    srcs = [
+        "spec_wire.rs",
+        "spec_wire/contracts.rs",
+        "spec_wire/selectors.rs",
+        "spec_wire/vendor_marks.rs",
+    ],
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_wire_rust_proto",
+        "@crates//:anyhow",
+    ],
+)
+
+proto_library(
+    name = "apply_projection_wire_proto",
+    srcs = ["apply_projection_wire.proto"],
+    data = [":debundle_btree_maps"],
+    deps = ["//devinfra/js/debundle/spec:spec_wire_proto"],
+)
+
+rust_prost_library(
+    name = "apply_projection_wire_rust_proto",
+    proto = ":apply_projection_wire_proto",
+)
+
+proto_library(
+    name = "analysis_projection_wire_proto",
+    srcs = ["analysis_projection_wire.proto"],
+    data = [":analysis_projection_wire_options"],
+    deps = [
+        "//devinfra/js/debundle/spec:spec_wire_proto",
+    ],
+)
+
+proto_library(
+    name = "saved_purity_proto",
+    srcs = ["saved_purity.proto"],
+    data = [":saved_purity_options"],
+    deps = ["//devinfra/js/debundle/spec:spec_wire_proto"],
+)
+
+rust_prost_library(
+    name = "saved_purity_rust_proto",
+    proto = ":saved_purity_proto",
+)
+
+rust_prost_transform(
+    name = "saved_purity_options",
+    prost_opts = [
+        "type_attribute=debundle.saved_purity.PurityRule=#[derive(::serde::Serialize)]",
+        "type_attribute=debundle.saved_purity.PurityRule=#[derive(::serde::Deserialize)]",
+        "type_attribute=debundle.saved_purity.PurityRule=#[derive(::strum::Display)]",
+        "type_attribute=debundle.saved_purity.PurityRule=#[derive(::strum::IntoStaticStr)]",
+        "type_attribute=debundle.saved_purity.PurityRule=#[serde(rename_all = \"snake_case\")]",
+        "type_attribute=debundle.saved_purity.PurityRule=#[strum(serialize_all = \"snake_case\")]",
+        "type_attribute=debundle.saved_purity.ProgramPremiseKey=#[derive(::serde::Serialize)]",
+        "type_attribute=debundle.saved_purity.ProgramPremiseKey=#[derive(::serde::Deserialize)]",
+        "type_attribute=debundle.saved_purity.ProgramPremiseKey=#[derive(::strum::Display)]",
+        "type_attribute=debundle.saved_purity.ProgramPremiseKey=#[serde(rename_all = \"snake_case\")]",
+        "type_attribute=debundle.saved_purity.ProgramPremiseKey=#[strum(serialize_all = \"snake_case\")]",
+    ],
+    deps = [
+        "@crates//:serde",
+        "@crates//:strum",
+    ],
+)
+
+rust_prost_library(
+    name = "analysis_projection_wire_rust_proto",
+    proto = ":analysis_projection_wire_proto",
+)
+
+rust_prost_transform(
+    name = "analysis_projection_wire_options",
+    prost_opts = [
+        "btree_map=.",
+        "type_attribute=debundle.analysis_projection.KnownEffect=#[derive(::serde::Serialize)]",
+        "type_attribute=debundle.analysis_projection.KnownEffect=#[derive(::serde::Deserialize)]",
+        "type_attribute=debundle.analysis_projection.KnownEffect=#[serde(rename_all = \"snake_case\")]",
+        "type_attribute=debundle.analysis_projection.LocalEffectPolicy=#[derive(::serde::Serialize)]",
+        "type_attribute=debundle.analysis_projection.LocalEffectPolicy=#[derive(::serde::Deserialize)]",
+        "type_attribute=debundle.analysis_projection.LocalEffectPolicy=#[serde(rename_all = \"snake_case\")]",
+    ],
+    deps = ["@crates//:serde"],
+)
+
+rust_test(
+    name = "analysis_projection_test",
+    crate = ":analysis_projection",
+    edition = "2024",
+    deps = ["@crates//:serde_yaml"],
+)
+
+rust_library(
+    name = "anonymous_resolution",
+    srcs = ["anonymous_resolution.rs"],
+    crate_root = "anonymous_resolution.rs",
+    edition = "2024",
+    deps = [
+        ":analysis",
+        "//devinfra/js/debundle/resolver:spec_resolution",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "@crates//:anyhow",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_test(
+    name = "anonymous_resolution_test",
+    crate = ":anonymous_resolution",
+    edition = "2024",
+)

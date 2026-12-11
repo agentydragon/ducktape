@@ -75,7 +75,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
 		Store: queueStore, DispatcherServices: sets.New(actor), Sandboxes: inventory,
 		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
-		Hub: hub, WatchLease: 10 * time.Second,
+		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &CentralTarget{Target: "sampler.example:8080"},
 	})
 	serverAddr := grpcserver.Serve(t, server)
 	leaf := ca.Issue(t, actor)
@@ -168,8 +168,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}
 		if _, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
 			CommandId: uuid.NewString(), SessionId: foreign, ExpectedSandboxUid: ownerSandbox.UID, Text: "foreign",
-		}); status.Code(err) != codes.NotFound {
-			t.Fatalf("delegated Identity wrote to a Session it does not own: %v", err)
+		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send" {
+			t.Fatalf("delegated input to another Identity's Session should be refused with an inbox hint: %v", err)
 		}
 	}
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
@@ -226,7 +226,28 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.GetSession(actingFor(otherIdentity), &dispatcherpb.GetSessionRequest{SessionId: createdID}); status.Code(err) != codes.NotFound {
 		t.Fatalf("creator received Session ownership from receipt authority: %v", err)
 	}
+	central := &dispatcherpb.CreateSessionRequest{
+		SessionId: uuid.NewString(), Identity: ownerIdentity,
+		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}},
+		}}},
+	}
+	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
+	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
+		t.Fatalf("delegated cross-Identity central create = %v, %v", centralCreated, err)
+	}
+	if _, err := client.GetSession(actingFor(ownerIdentity), &dispatcherpb.GetSessionRequest{SessionId: central.SessionId}); err != nil {
+		t.Fatalf("execution Identity cannot read central Session: %v", err)
+	}
+	if _, err := client.GetSession(actingFor(otherIdentity), &dispatcherpb.GetSessionRequest{SessionId: central.SessionId}); status.Code(err) != codes.NotFound {
+		t.Fatalf("central Session creator gained execution ownership: %v", err)
+	}
 	rules.DeleteBinding("delegated-bind-session")
+	ungranted := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	ungranted.SessionId = uuid.NewString()
+	if _, err := client.CreateSession(actingFor(otherIdentity), ungranted); status.Code(err) != codes.NotFound {
+		t.Fatalf("cross-Identity central create without grant = %v, want NotFound", err)
+	}
 	policyError = errors.New("environment rule watch unavailable")
 	inventory.mu.Lock()
 	inventory.sandbox = SandboxSnapshot{Name: "replacement-sandbox", Namespace: ownerSandbox.Namespace, UID: uuid.NewString()}

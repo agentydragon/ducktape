@@ -1,14 +1,13 @@
 // Package issuer is the workload-identity component's reconciler, hosted in the Policy Controller.
-// It is the only writer of workload Certificates and of WorkloadCredential status: it mints each
-// record's credential ID and URI, has cert-manager issue them, and reports the result. It reads
-// owner references as data and never reads an owner.
+// It is the only writer of workload Certificates and of registration status: it mints each
+// registration's credential ID and URI, has cert-manager issue them, and reports the result. It
+// never reads an owner.
 package issuer
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -37,39 +36,25 @@ const (
 	retry = 5 * time.Second
 )
 
-// Reconciler provisions Certificates for one registration source.
+// Registrations is the issuer's view of registration metadata. Certificates and Secrets always
+// go through the Kubernetes client. UpdateStatus must compare both the UID and version of the
+// supplied observation, and reject stale writes with Conflict.
+type Registrations interface {
+	Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error)
+	List(ctx context.Context, namespace string) ([]workloadapi.WorkloadCredential, error)
+	UpdateStatus(ctx context.Context, record *workloadapi.WorkloadCredential, status workloadapi.WorkloadCredentialStatus) error
+}
+
+// Reconciler provisions Certificates for PolicyService's registrations. Its caller drives it: a
+// Reconcile per registration, and SweepRevoked per namespace.
 type Reconciler struct {
-	// Registrations defaults to the Kubernetes WorkloadCredential store. A non-native source
-	// needs its own event driver; SetupWithManager installs only the native watches.
 	Registrations Registrations
-	// AllowDetachedCertificates recognizes Certificates explicitly transferred from the native
-	// registration. Only enable it with a controller that also sweeps detached artifacts.
-	AllowDetachedCertificates bool
-	// NativeAuthority can fence the whole native reconcile during a registration handoff.
-	// It runs the operation only while native registration is authoritative.
-	NativeAuthority func(context.Context, func() error) error
-	// Client reads Certificates from the cache and writes through the API server. It is also
-	// the default native registration client.
+	// Client reads Certificates from the cache and writes through the API server.
 	Client client.Client
 	// APIReader reads Secrets, which the cache does not hold, and lists by label for cleanup.
 	APIReader client.Reader
 	// Issuer is the cert-manager ClusterIssuer that signs workload certificates.
 	Issuer string
-}
-
-// SetupWithManager registers the reconciler: a Certificate it owns maps back to its record.
-func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if r.Client == nil || r.APIReader == nil || r.Issuer == "" {
-		return errors.New("the WorkloadCredential issuer needs a client, an API reader and an issuer")
-	}
-	if r.Registrations != nil {
-		return errors.New("a non-native registration source needs its own issuer event driver")
-	}
-	return ctrl.NewControllerManagedBy(mgr).
-		Named("workloadcredential").
-		For(&workloadapi.WorkloadCredential{}).
-		Owns(NewCertificate()).
-		Complete(r)
 }
 
 // outcome is the Ready condition a reconcile ends with.
@@ -79,20 +64,7 @@ type outcome struct {
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
-	if r.NativeAuthority == nil {
-		return r.reconcile(ctx, request)
-	}
-	var result ctrl.Result
-	err := r.NativeAuthority(ctx, func() error {
-		var err error
-		result, err = r.reconcile(ctx, request)
-		return err
-	})
-	return result, err
-}
-
-func (r *Reconciler) reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
-	record, err := r.registrations().Get(ctx, request.NamespacedName)
+	record, err := r.Registrations.Get(ctx, request.NamespacedName)
 	if apierrors.IsNotFound(err) {
 		return r.sweep(ctx, request.Namespace)
 	} else if err != nil {
@@ -101,15 +73,6 @@ func (r *Reconciler) reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 	if !record.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
 	}
-	if record.Spec.Subject.Identity == nil || record.Spec.Subject.Identity.Name == "" {
-		status := *record.Status.DeepCopy()
-		status.ObservedGeneration = record.Generation
-		meta.SetStatusCondition(&status.Conditions, condition(record, outcome{
-			reason: "IdentityRequired", message: "WorkloadCredential has no Identity subject",
-		}))
-		return r.writeStatus(ctx, record, status, ctrl.Result{})
-	}
-
 	status := *record.Status.DeepCopy()
 	// A credential ID lives exactly as long as the binding it was accepted for.
 	if !validCredentialID(status.CredentialID) || (status.AcceptedBinding != nil && !sameBinding(record.Spec.Binding, status.AcceptedBinding)) {
@@ -156,7 +119,7 @@ func (r *Reconciler) writeStatus(ctx context.Context, record *workloadapi.Worklo
 	if equality.Semantic.DeepEqual(record.Status, status) {
 		return result, nil
 	}
-	if err := r.registrations().UpdateStatus(ctx, record, status); err != nil {
+	if err := r.Registrations.UpdateStatus(ctx, record, status); err != nil {
 		if apierrors.IsConflict(err) {
 			return ctrl.Result{Requeue: true}, nil
 		}
@@ -177,13 +140,13 @@ func condition(record *workloadapi.WorkloadCredential, result outcome) metav1.Co
 }
 
 // The Secret belongs to the credential ID, including while its first Pod binding is accepted.
-// An initially ownerless, unbound record gets the stable name a standing Deployment needs;
-// rotating its ID later always selects a fresh name, even when the binding was cleared.
+// An initially unbound record of no Sandbox's, a standing workload's, gets the stable name its
+// Deployment needs; rotating its ID later always selects a fresh name, even when the binding was cleared.
 func secretName(record *workloadapi.WorkloadCredential, id string) string {
 	if id == record.Status.CredentialID && record.Status.SecretName != "" {
 		return record.Status.SecretName
 	}
-	if record.Status.CredentialID == "" && record.Status.SecretName == "" && metav1.GetControllerOfNoCopy(record) == nil && record.Spec.Binding == nil {
+	if _, _, isSandbox := record.Sandbox(); record.Status.CredentialID == "" && record.Status.SecretName == "" && !isSandbox && record.Spec.Binding == nil {
 		return "svid-" + record.Name
 	}
 	return "svid-" + record.Name + "-" + id
@@ -195,10 +158,6 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 	current := NewCertificate()
 	err := r.Client.Get(ctx, types.NamespacedName{Namespace: record.Namespace, Name: name}, current)
 	if apierrors.IsNotFound(err) {
-		if r.AllowDetachedCertificates {
-			desired.SetOwnerReferences(nil)
-			desired.SetAnnotations(map[string]string{RegistrationOwnerAnnotation: string(record.UID)})
-		}
 		if err := r.Client.Create(ctx, desired); err != nil && !apierrors.IsAlreadyExists(err) {
 			return outcome{}, fmt.Errorf("create Certificate %s/%s: %w", record.Namespace, name, err)
 		}
@@ -211,16 +170,6 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
 	}
 	if !r.ownsCertificate(current, record) {
-		if controller := metav1.GetControllerOfNoCopy(current); controller != nil && controller.Kind == workloadapi.Kind &&
-			controller.APIVersion == workloadapi.SchemeGroupVersion.String() && controller.Name == record.Name {
-			// An earlier record of this name is gone, and the garbage collector has yet to remove
-			// its Certificate.
-			uid := current.GetUID()
-			if err := r.Client.Delete(ctx, current, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
-				return outcome{}, err
-			}
-			return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s belonged to an earlier record and is being deleted", name)}, nil
-		}
 		return outcome{reason: "CertificateConflict", message: fmt.Sprintf("Certificate %s is not this record's", name)}, nil
 	}
 	currentSpec, _, err := unstructured.NestedMap(current.Object, "spec")
@@ -294,10 +243,10 @@ func (r *Reconciler) deleteSuperseded(ctx context.Context, record *workloadapi.W
 	return pending, nil
 }
 
-// sweep removes the Secrets of namespace's records that are gone, once their Certificate is: the
-// garbage collector removes the Certificate, and nothing else would remove the Secret.
+// sweep removes the Secrets of namespace's records that are gone, once their Certificate is:
+// cert-manager sets no owner on a Secret, so nothing else would remove it.
 func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, error) {
-	records, err := r.registrations().List(ctx, namespace)
+	records, err := r.Registrations.List(ctx, namespace)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -321,8 +270,8 @@ func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, 
 		}
 		certificate := NewCertificate()
 		err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(secret), certificate)
-		if err == nil && (r.AllowDetachedCertificates || certificate.GetDeletionTimestamp().IsZero()) {
-			// Its Certificate would reissue it: wait for the garbage collector.
+		if err == nil {
+			// Its Certificate would reissue it: wait for SweepRevoked to delete that.
 			pending = true
 			continue
 		}

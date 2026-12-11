@@ -1,0 +1,10 @@
+# Source: react@19.3.0 / react/cjs/react-jsx-runtime.production.js.
+source_matches:
+  - match: |
+      var requireJsxRuntimeProduction = __commonJSMin((exports) => {
+        "use strict";
+        var REACT_ELEMENT_TYPE = Symbol.for("react.transitional.element"),
+          REACT_FRAGMENT_TYPE = Symbol.for("react.fragment");
+        STMT_LIST;
+      });
+    bindings: [requireJsxRuntimeProduction]

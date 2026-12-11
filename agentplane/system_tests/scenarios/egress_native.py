@@ -3,27 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import secrets
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from google.protobuf import json_format
 from more_itertools import one
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress import sidecar_config
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.environments.v1 import environment_service_pb2
+from agentplane.policy.v1 import policy_service_pb2
+from agentplane.proto import identity_pb2
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
+from agentplane.system_tests.driver.policy_service import actions_policy_client, policy_manager_client
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.driver.workload_registrations import live_registration
 from agentplane.system_tests.scenarios.egress_platform import (
     BINDING_SECONDS,
     KUBERNETES_HOST,
@@ -66,7 +71,7 @@ async def _egress_refusal(cluster: Cluster, pod: str, url: str, *headers: str) -
         "-c",
         """response=$("$0" "$@")
 status=$?
-if [ "$status" -eq 56 ] && printf '%s\\n' "$response" | grep -Eiq '^[[:space:]]*X-Agentplane-Egress:[[:space:]]*denied;[[:space:]]*reason='; then
+if [ "$status" -eq 56 ] && printf '%s\\n' "$response" | grep -Eiq '^[[:space:]]*X-Agentplane-Egress:'; then
   printf '%s\\n' "$response"
   exit 0
 fi
@@ -92,7 +97,10 @@ exit "$status"
     for line in response.splitlines():
         name, _, value = line.partition(":")
         if name.strip().lower() == "x-agentplane-egress":
-            return value.strip().removeprefix("denied; reason=")
+            reason = json.loads(value.strip())["reason"]
+            if not isinstance(reason, str):
+                raise ValueError("egress refusal reason must be a string")
+            return reason
     return None
 
 
@@ -253,7 +261,7 @@ async def a_command_box_presents_its_own_svid(
             )
             assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, printed
             await cluster.kubectl("wait", "--for=condition=Ready", "pod/" + pod, "--timeout=120s")
-            record = json.loads(await cluster.kubectl("get", "workloadcredentials", pod, "-o", "json"))
+            record = await live_registration(cluster, pod)
             box_identity = record["spec"]["subject"]["identity"]
             assert box_identity["name"] == caller
             assert box_identity["uid"]
@@ -295,81 +303,95 @@ async def a_command_box_presents_its_own_svid(
                 f"test ! -e {_BOX_SVID_DIR} && test ! -e /run/agentplane/environment-runtime-tls/tls.key",
             )
 
-            # Revoked, as dispose does first; orphaning keeps the Pod, whose SVID now names no record.
-            await cluster.kubectl("delete", "workloadcredentials", pod, "--cascade=orphan", "--wait=true")
+            # Revoked, as dispose does first; the Pod stays, and its SVID now names no registration.
+            await _revoke_box_registration(cluster, pod)
             await in_box("/bin/bash", "-c", f"! {CLI} egress rules --json >/dev/null 2>&1")
         finally:
+            with contextlib.suppress(LookupError):
+                await _revoke_box_registration(cluster, pod)
             await cluster.kubectl("delete", "pod", pod, "--wait=true", "--timeout=60s", "--ignore-not-found")
-            await cluster.kubectl("delete", "workloadcredentials", pod, "--ignore-not-found")
+
+
+async def _revoke_box_registration(cluster: Cluster, pod: str) -> None:
+    """Revoke the box's live registration as the Action Service; LookupError when it has none."""
+    record = await live_registration(cluster, pod)
+    subject = record["spec"]["subject"]["identity"]
+    pod_uid = json.loads(await cluster.kubectl("get", "pod", pod, "-o", "json"))["metadata"]["uid"]
+    async with actions_policy_client(cluster) as actions:
+        await actions.revoke_action_box_registration(
+            policy_service_pb2.WorkloadRegistrationOwner(
+                namespace=cluster.namespace,
+                name=pod,
+                subject=identity_pb2.Identity(name=subject["name"], uid=subject["uid"]),
+            ),
+            record_uid=record["metadata"]["uid"],
+            pod_uid=pod_uid,
+            credential_id=record["status"]["credentialID"],
+        )
 
 
 async def a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    """Two replicas of a Deployment share a standing Identity WorkloadCredential: no owner and no
-    binding, so its Secret name is stable and no Pod is proven. Both authenticate as its subject, and
-    deleting the record revokes both."""
+    """Two replicas of a Deployment share a standing registration: no owner and no binding, so its
+    Secret name is stable and no Pod is proven. Both authenticate as its subject, and revoking the
+    registration, as its declaration's deletion does, revokes both."""
     name = "standing-" + secrets.token_hex(6)
     assert view.identity_name
-    await cluster.kubectl(
-        "create",
-        "-f",
-        "-",
-        body={
-            "apiVersion": f"{GROUP}/{VERSION}",
-            "kind": "WorkloadCredential",
-            "metadata": {"name": name},
-            "spec": {"subject": {"identity": {"name": view.identity_name}}},
-        },
+    # The policy-manager test client stands in for the Crossplane provider's declaration.
+    owner = policy_service_pb2.StandingWorkloadRegistration(
+        namespace=cluster.namespace, name=name, declaration_uid=str(uuid4())
     )
-    try:
-        async for attempt in AsyncRetrying(stop=stop_after_delay(_STANDING_SECONDS), wait=wait_fixed(1), reraise=True):
-            with attempt:
-                status = json.loads(await cluster.kubectl("get", "workloadcredential", name, "-o", "json"))["status"]
-                assert any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]), status
-        assert status["secretName"] == f"svid-{name}"
-        assert "acceptedBinding" not in status
-        runner = json.loads(await cluster.kubectl("get", "pod", view.kubernetes_diagnostics.pod.name, "-o", "json"))
-        box_labels = json.loads(await cluster.kubectl("get", "podtemplate", "sandbox", "-o", "json"))["template"][
-            "metadata"
-        ]["labels"]
-        template = _standing_pod_spec(runner, {**box_labels, "app": name}, status["secretName"])
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {"replicas": 2, "selector": {"matchLabels": {"app": name}}, "template": template},
-            },
-        )
-        await cluster.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s", timeout_s=200)
-        pods = [
-            pod["metadata"]["name"]
-            for pod in json.loads(await cluster.kubectl("get", "pods", "-l", f"app={name}", "-o", "json"))["items"]
-            if not pod["metadata"].get("deletionTimestamp")
-        ]
-        assert len(pods) == 2, pods
-        for pod in pods:
-            # Authenticated as the subject, whose policies name no such host.
-            assert await _egress_refusal(cluster, pod, f"http://{UNLISTED_HOST}/") == "no-rule"
-            # This Identity has no Kubernetes host grant, even when the request presents a placeholder.
-            assert (
-                await _egress_refusal(
-                    cluster,
-                    pod,
-                    f"https://{KUBERNETES_HOST}/api",
-                    f"Authorization: Bearer {placeholder_of('kubernetes-workload')}",
-                )
-                == "no-rule"
+    async with policy_manager_client(cluster) as policy:
+        registration = await policy.ensure_standing_registration(owner, identity_name=view.identity_name)
+        try:
+            async for attempt in AsyncRetrying(
+                stop=stop_after_delay(_STANDING_SECONDS), wait=wait_fixed(1), reraise=True
+            ):
+                with attempt:
+                    assert (await policy.get_standing_registration(owner)).ready
+            status = (await live_registration(cluster, name))["status"]
+            assert status["secretName"] == f"svid-{name}"
+            assert "acceptedBinding" not in status
+            runner = json.loads(await cluster.kubectl("get", "pod", view.kubernetes_diagnostics.pod.name, "-o", "json"))
+            box_labels = json.loads(await cluster.kubectl("get", "podtemplate", "sandbox", "-o", "json"))["template"][
+                "metadata"
+            ]["labels"]
+            template = _standing_pod_spec(runner, {**box_labels, "app": name}, status["secretName"])
+            await cluster.kubectl(
+                "create",
+                "-f",
+                "-",
+                body={
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "metadata": {"name": name},
+                    "spec": {"replicas": 2, "selector": {"matchLabels": {"app": name}}, "template": template},
+                },
             )
-        await cluster.kubectl("delete", "workloadcredential", name, "--wait=true", "--timeout=60s")
-        for pod in pods:
-            assert await _egress_refusal(cluster, pod, f"http://{UNLISTED_HOST}/") == "token-rejected"
-    finally:
-        await cluster.kubectl("delete", "deployment", name, "--ignore-not-found", "--wait=true", "--timeout=60s")
-        await cluster.kubectl(
-            "delete", "workloadcredential", name, "--ignore-not-found", "--wait=true", "--timeout=60s"
-        )
+            await cluster.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s", timeout_s=200)
+            pods = [
+                pod["metadata"]["name"]
+                for pod in json.loads(await cluster.kubectl("get", "pods", "-l", f"app={name}", "-o", "json"))["items"]
+                if not pod["metadata"].get("deletionTimestamp")
+            ]
+            assert len(pods) == 2, pods
+            for pod in pods:
+                # Authenticated as the subject, whose policies name no such host.
+                assert await _egress_refusal(cluster, pod, f"http://{UNLISTED_HOST}/") == "no-rule"
+                # This Identity has no Kubernetes host grant, even when the request presents a placeholder.
+                assert (
+                    await _egress_refusal(
+                        cluster,
+                        pod,
+                        f"https://{KUBERNETES_HOST}/api",
+                        f"Authorization: Bearer {placeholder_of('kubernetes-workload')}",
+                    )
+                    == "no-rule"
+                )
+            await policy.revoke_standing_registration(owner, record_uid=registration.uid)
+            for pod in pods:
+                assert await _egress_refusal(cluster, pod, f"http://{UNLISTED_HOST}/") == "token-rejected"
+        finally:
+            await cluster.kubectl("delete", "deployment", name, "--ignore-not-found", "--wait=true", "--timeout=60s")
+            await policy.revoke_standing_registration(owner, record_uid=registration.uid)

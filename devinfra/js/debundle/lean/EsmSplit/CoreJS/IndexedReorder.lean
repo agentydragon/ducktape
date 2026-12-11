@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.IndexedConstLink
-import EsmSplit.CoreJS.IndexedSortedScopes
-import EsmSplit.CoreJS.LiteralSwapCheck
+module
+
+public import EsmSplit.CoreJS.IndexedConstLink
+public import EsmSplit.CoreJS.IndexedSortedScopes
+public import EsmSplit.CoreJS.LiteralSwapCheck
+
+@[expose] public section
 
 /-! Exact schedule steps for const declarations in the existing indexed
 constructor. The source, allocation, and authored plan determine the linked
@@ -14,15 +18,15 @@ open LiteralSwapCheck
 Both primitive and allocation-only schedule theorems use this evidence, so
 they reason about the same source allocation and generated module scopes. -/
 structure ScheduleLinks {B : EsmSplit.Bundle} {P : EsmSplit.Plan} (original : Program)
-    (source : Module) (scheduled : List (Nat × Stmt)) (w : World) where
+    (source : Module) (scheduled : List (Nat × Stmt)) (w : World) (display : Display) where
   frames : List (Nat × List (Name × Addr))
   ready : State w
-  allocated : declareTops source.body (initialState w original.regions) = .ok frames ready
+  allocated : declareTops source.body (initialState w original.regions display) = .ok frames ready
   env : Env
   envMatches : env = { vars := source.scope frames, this := .undef }
-  before : LinkedBehavior.CheckedLink original w
+  before : LinkedBehavior.CheckedLink original w display
   beforeReady : before.ready = ready
-  after : LinkedBehavior.CheckedLink (splitProgramIndexed source.body B P) w
+  after : LinkedBehavior.CheckedLink (splitProgramIndexed source.body B P) w display
   afterReady : after.ready = ready
   same : SameUnits (inScope env scheduled) (unitsOf after.linked)
   sourceUnits : unitsOf before.linked = inScope env source.body
@@ -39,8 +43,8 @@ theorem checkedScheduleLinks {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmS
     (ordered : source.body.Pairwise (fun a b => a.1 ≤ b.1))
     (consts : ∀ p ∈ source.body, ∃ name init, p.2 = .decl .const name init)
     {scheduled : List (Nat × Stmt)} (permutation : scheduled.Perm source.body)
-    (ids : SparseProjectedOrder.executableIds source.body P = scheduled.map Prod.fst) (w : World) :
-    Nonempty (ScheduleLinks (B := B) (P := P) original source scheduled w) := by
+    (ids : SparseProjectedOrder.executableIds source.body P = scheduled.map Prod.fst) (w : World)
+    (display : Display) : Nonempty (ScheduleLinks (B := B) (P := P) original source scheduled w display) := by
   let output := splitProgramIndexed source.body B P
   have unique := footprints.uniqueIds
   have covered :
@@ -52,10 +56,10 @@ theorem checkedScheduleLinks {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmS
   have regions : output.regions = original.regions := by
     rw [SparseProjectedOrder.split_indexed_regions_of_perm unique covered,
       IndexedEntryLink.singleton_source_regions single]
-  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_allocation rfl single consts w
+  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_allocation rfl single consts w display
   have frameNames := declareTops_names _ allocated
   let env : Env := { vars := source.scope frames, this := .undef }
-  let before : LinkedBehavior.CheckedLink original w :=
+  let before : LinkedBehavior.CheckedLink original w display :=
     ⟨[(source, env)], ready,
       IndexedEntryLink.link_after_const_allocation
         (IndexedEntryLink.import_free_source_tops found imports ordered) unique allocated
@@ -64,7 +68,7 @@ theorem checkedScheduleLinks {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmS
   obtain ⟨linked, scopes, keys, agree⟩ :=
     IndexedUnitsAgree.indexed_units_agree valid footprints free complete frameNames (source :=
       source) rfl
-  let after : LinkedBehavior.CheckedLink output w :=
+  let after : LinkedBehavior.CheckedLink output w display :=
     ⟨linked, ready, by
       rw [regions]
       exact
@@ -95,7 +99,7 @@ theorem normal_of_unit_schedule {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : E
     {scheduled : List (Nat × Stmt)} (permutation : scheduled.Perm source.body)
     (ids : SparseProjectedOrder.executableIds source.body P = scheduled.map Prod.fst)
     (unitSchedule :
-      ∀ {w} (links : ScheduleLinks (B := B) (P := P) original source scheduled w) (fuel : Nat)
+      ∀ {w display} (links : ScheduleLinks (B := B) (P := P) original source scheduled w display) (fuel : Nat)
         (final : State w),
         runUnits fuel (inScope links.env source.body) links.ready = .ok () final ↔
           runUnits fuel (inScope links.env scheduled) links.ready = .ok () final) :
@@ -103,18 +107,18 @@ theorem normal_of_unit_schedule {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : E
       (splitProgramIndexed source.body B P) := by
   change
     LinkedBehavior.NormalEquivalent (fun _ => True) original (splitProgramIndexed source.body B P)
-  intro w _ final
+  intro w _ display final
   constructor
   · rintro ⟨fuel, hrun, hnotFuel⟩
     obtain ⟨links⟩ :=
       checkedScheduleLinks valid single imports found footprints free complete ordered consts
-        permutation ids w
+        permutation ids w display
     have sourceRun : runUnits fuel (inScope links.env source.body) links.ready = .ok () final := by
       rw [← links.beforeReady, ← links.sourceUnits, ←
         LinkedBehavior.run_after_link fuel links.before]
       exact hrun
     have targetUnits := (unitSchedule links fuel final).mp sourceRun
-    have targetRun : runProgram w fuel (splitProgramIndexed source.body B P) = .ok () final := by
+    have targetRun : runProgram w display fuel (splitProgramIndexed source.body B P) = .ok () final := by
       rw [LinkedBehavior.run_after_link fuel links.after, links.afterReady, ←
         congrFun (runUnits_same fuel links.same) links.ready]
       exact targetUnits
@@ -122,13 +126,13 @@ theorem normal_of_unit_schedule {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : E
   · rintro ⟨fuel, hrun, hnotFuel⟩
     obtain ⟨links⟩ :=
       checkedScheduleLinks valid single imports found footprints free complete ordered consts
-        permutation ids w
+        permutation ids w display
     have candidateUnits :
       runUnits fuel (unitsOf links.after.linked) links.ready = .ok () final := by
       rw [← links.afterReady, ← LinkedBehavior.run_after_link fuel links.after]
       exact hrun
     have targetUnits := (congrFun (runUnits_same fuel links.same) links.ready).trans candidateUnits
-    have sourceRun : runProgram w fuel original = .ok () final := by
+    have sourceRun : runProgram w display fuel original = .ok () final := by
       rw [LinkedBehavior.run_after_link fuel links.before, links.beforeReady, links.sourceUnits]
       exact (unitSchedule links fuel final).mpr targetUnits
     exact ⟨fuel, sourceRun, by simp⟩
@@ -145,12 +149,12 @@ theorem run_of_schedule {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.
     (ordered : source.body.Pairwise (fun a b => a.1 ≤ b.1))
     (consts : ∀ p ∈ source.body, ∃ name init, p.2 = .decl .const name init)
     {scheduled : List (Nat × Stmt)} (steps : SourceSchedule source.body scheduled)
-    (ids : SparseProjectedOrder.executableIds source.body P = scheduled.map Prod.fst) (w : World)
+    (ids : SparseProjectedOrder.executableIds source.body P = scheduled.map Prod.fst) (w : World) (display : Display)
     (fuel : Nat) :
-    runProgram w fuel original = runProgram w fuel (splitProgramIndexed source.body B P) := by
+    runProgram w display fuel original = runProgram w display fuel (splitProgramIndexed source.body B P) := by
   obtain ⟨links⟩ :=
     checkedScheduleLinks valid single imports found footprints free complete ordered consts
-      steps.perm ids w
+      steps.perm ids w display
   have cells :
     ∀ id x e, (id, .decl .const x e) ∈ source.body → ∃ a, links.env.vars.lookup x = some a := by
     intro id x e member
@@ -269,10 +273,10 @@ theorem same_inline_exports_of_unhoisted {B : EsmSplit.Bundle} {S : EsmSplit.Spe
   have regions : output.regions = original.regions := by
     rw [SparseProjectedOrder.split_indexed_regions_of_perm unique covered,
       IndexedEntryLink.singleton_source_regions single]
-  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_tops_allocation rfl single w
+  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_tops_allocation rfl single w []
   have frameNames := declareTops_names _ allocated
   let env : Env := { vars := source.scope frames, this := .undef }
-  let before : LinkedBehavior.CheckedLink original w :=
+  let before : LinkedBehavior.CheckedLink original w [] :=
     ⟨[(source, env)], ready,
       IndexedEntryLink.link_after_const_allocation
         (IndexedEntryLink.import_free_source_tops found imports ordered) unique allocated
@@ -282,7 +286,7 @@ theorem same_inline_exports_of_unhoisted {B : EsmSplit.Bundle} {S : EsmSplit.Spe
     IndexedEntryLink.indexed_scopes_success valid footprints complete frameNames (source := source)
       rfl
   have init := IndexedEntryLink.indexed_initFunctions_unhoisted (W := w) scopes unhoisted
-  let after : LinkedBehavior.CheckedLink output w :=
+  let after : LinkedBehavior.CheckedLink output w [] :=
     ⟨linked, ready, by
       rw [regions]
       exact IndexedEntryLink.link_after_const_allocation tops unique allocated scopes init⟩
@@ -314,8 +318,8 @@ theorem inline_links_of_order_kept {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P 
     (kept : SparseProjectedOrder.OrderKept source.body P) {entry : EsmSplit.Module}
     (planEntry : P.find P.entry = some entry) (own : InlineExportsOwned source B entry)
     (table : (moduleOfIndexed source.body B P entry).exports = source.exports) {w : World}
-    (before : LinkedBehavior.CheckedLink original w) :
-    ∃ after : LinkedBehavior.CheckedLink (splitProgramIndexed source.body B P) w,
+    (before : LinkedBehavior.CheckedLink original w display) :
+    ∃ after : LinkedBehavior.CheckedLink (splitProgramIndexed source.body B P) w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         ∃ exports,
@@ -339,3 +343,5 @@ theorem inline_links_of_order_kept {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P 
   exact inline_tables valid found footprints complete frameNames afterScopes planEntry own table
 
 end CoreJS.IndexedReorder
+
+end

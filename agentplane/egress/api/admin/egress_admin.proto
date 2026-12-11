@@ -50,7 +50,7 @@ message Decision {
     OUTCOME_ALLOW = 1;
     OUTCOME_DENY = 2;
   }
-  // Why the proxy refused; `decision.Reason` names each, as the `x-agentplane-egress` header and
+  // Why the proxy refused; `decision.Reason` names each, as the `reason` field in the JSON `x-agentplane-egress` header and
   // history spell it.
   enum Reason {
     REASON_UNSPECIFIED = 0;

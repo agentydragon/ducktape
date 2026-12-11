@@ -47,6 +47,10 @@ NAMESPACE_DIAGNOSTICS = {
     "nvidia-device-plugin": AgentReadable.LOGS,
     "oci-cache": AgentReadable.LOGS,
     "ollama": AgentReadable.LOGS,
+    # The internal.linstor.linbit.com mirror keeps LINSTOR placement rows but no device path or
+    # disk state, so a volume that is Bound and attached yet missing on the node is explained only
+    # in the satellite and CSI node logs: the refused device creation and the failed mount.
+    "piraeus-datastore": AgentReadable.LOGS,
     "proxmox-proxy": AgentReadable.LOGS,
     "public-coder-agent": AgentReadable.METADATA,
     "study-casino": AgentReadable.LOGS,

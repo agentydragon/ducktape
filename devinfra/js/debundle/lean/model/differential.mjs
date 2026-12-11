@@ -56,8 +56,9 @@ import {
 } from "./generate.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
+import { hostRequestCases } from "./host_request_cases.mjs";
 import { BINARY, LOGICAL, UNARY, WELL_KNOWN_SYMBOLS, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
-import { acorn, dump, eslintScope } from "../translation/parser.mjs";
+import { acorn, dump, eslintScope } from "../frontend/parser.mjs";
 
 const option = (name, fallback) => {
   const i = process.argv.lastIndexOf(`--${name}`);
@@ -163,6 +164,8 @@ const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "str
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
+// The registry's methods, recorded as `<member>Registry` while the intrinsic still holds them.
+const registryMethods = { for: Symbol.for, keyFor: Symbol.keyFor };
 // Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
 // defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
 const wellKnownSymbols = Object.fromEntries(
@@ -185,6 +188,12 @@ function symbolObservations() {
   return {
     symbolConstructor: stableConstructor,
     ...Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])),
+    ...Object.fromEntries(
+      Object.entries(registryMethods).map(([key, method]) => [
+        `${key}Registry`,
+        stableConstructor && Object.getOwnPropertyDescriptor(symbolConstructor, key)?.value === method,
+      ])
+    ),
   };
 }
 /** A primitive as `Decode.recordedPrimitive` of `Run.lean` reads it. */
@@ -251,7 +260,7 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
         }
       },
     });
-    return { owner, key, descriptor, proxy };
+    return { owner, key, descriptor, proxy, namespace: !method && keys.length === 1 ? keys[0] : undefined };
   }
 );
 
@@ -280,6 +289,9 @@ async function runFileInNode(file) {
   } catch (e) {
     ending = { end: "throw", detail: null, thrown: e };
   }
+  const nativeMembers = wrapped
+    .filter((w) => w.namespace && Object.getOwnPropertyDescriptor(w.owner, w.key)?.value === w.proxy)
+    .map((w) => [w.namespace, w.key]);
   for (const w of wrapped) Object.defineProperty(w.owner, w.key, w.descriptor);
   recording = null;
   console.log = log;
@@ -290,6 +302,7 @@ async function runFileInNode(file) {
     end: ending.end,
     detail: ending.detail,
     world: activeRecording.calls,
+    nativeMembers,
     symbols: Object.fromEntries(
       Object.keys(initialSymbols).map((key) => [key, initialSymbols[key] && finalSymbols[key]])
     ),
@@ -341,8 +354,9 @@ function runCorejs(args, lines, label) {
  * through the linked rules (`corejs --ast`); one with `program` is already CoreJS.
  */
 function runModel(jobs) {
-  const recorded = (input, { world, symbols }) => ({
+  const recorded = (input, { world, symbols, nativeMembers }) => ({
     ...input,
+    hostMembers: [...(input.hostMembers ?? []), ...nativeMembers],
     world,
     ...symbols,
   });
@@ -595,6 +609,23 @@ for (const c of allOpaqueCases) {
     opaqueCase: c,
   });
 }
+for (const c of broad ? hostRequestCases : []) {
+  jobs.push({
+    label: `host request: ${c.name}`,
+    source: c.source,
+    ast: {
+      ...astOf(c.source),
+      profile: c.profile,
+      hostBindings: c.hostBindings,
+      hostMembers: c.hostMembers,
+      hostScripts: c.hostScripts,
+      hostTypes: c.hostTypes,
+    },
+    expectEnd: "normal",
+    set: null,
+    hostRequestCase: c,
+  });
+}
 await runNode(jobs);
 runModel(jobs);
 
@@ -744,6 +775,15 @@ for (const job of jobs.filter((j) => j.opaqueCase))
       `${job.label}: the model differs from Node: ${JSON.stringify(job.result)} ${JSON.stringify(job.node)}`
     );
 
+// Host request cases agree with Node, and the model makes every call their world scripts.
+for (const job of jobs.filter((j) => j.hostRequestCase)) {
+  if (!job.node || !sameRun(job.result, job.node))
+    failures.push(
+      `${job.label}: the model differs from Node: ${JSON.stringify(job.result)} ${JSON.stringify(job.node)}`
+    );
+  if (job.result.hostLeft !== 0) failures.push(`${job.label}: the model left ${job.result.hostLeft} host scripts`);
+}
+
 // The members the model gives the host's prototypes are the ones this Node has, and the front end lets through the
 // globals the model has a rule for.
 if (!same([...host.globals].sort(), [...HOST_GLOBALS].sort()))
@@ -776,6 +816,7 @@ console.log(`refused by the linked rules, as expected: ${refusedByLowering.lengt
 console.log("unknown code that units of generated programs were left out for:", reasons);
 console.log(`model endings: ${JSON.stringify(ends)}; corejs took ${modelSeconds.toFixed(1)} s`);
 console.log(`opaque cases: ${allOpaqueCases.length} original inputs compared with Node`);
+console.log(`host request cases: ${broad ? hostRequestCases.length : 0} compared with Node`);
 const total = (key) => summary.reduce((sum, s) => sum + s[key], 0);
 const focusedCoverage = {};
 for (const job of jobs.filter((j) => j.focused)) {

@@ -127,7 +127,7 @@ compare each exact required CheckRun name's latest visible timestamps with the P
 ```bash
 python3 scripts/merge_census.py "$REPO" "$SINCE" "$UNTIL" "$OUT/merged-pr-census.json" \
   --gate "bazel-ci / Test & Build" \
-  --gate "Pre-commit checks" \
+  --gate "Lint and syntax checks" \
   --gate "Build artifacts + imports check"
 ```
 

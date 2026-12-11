@@ -76,7 +76,7 @@ from agentplane.app.settings import (
     Settings,
     TraceSearchSettings,
 )
-from agentplane.env.config import CodexReadiness, Executor, SystemdExecutorOwner
+from agentplane.env.config import CodexReadiness, Executor, ExecutorShell, SystemdExecutorOwner
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
@@ -94,6 +94,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -268,6 +269,7 @@ BACKEND_DATABASES = (
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
     Database.POLICY,
+    Database.ENVIRONMENTS,
 )
 
 
@@ -310,8 +312,6 @@ def app_props(
             egress_admin_url=AnyHttpUrl(egress.admin(NAMESPACE).url),
             egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
             sandbox_namespace=NAMESPACE,
-            runner_gateway_target=environment_service.environments_service(NAMESPACE).authority,
-            runner_gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
             session_dispatcher_target=(runner_gateway.sessions_service(NAMESPACE).authority),
             session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
             environment_service=EnvironmentServicePeer(
@@ -453,6 +453,7 @@ def environment(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
         ),
         egress=EgressProps(
+            basic_action_rules=(egress.unprofiled_session_rule(),),
             ca_secret_name=_EGRESS_CA,
             credentials_namespace=CREDENTIALS_NAMESPACE,
             replicas=_ONE_REPLICA,
@@ -464,7 +465,12 @@ def environment(
         vm_sandboxes=runtime is SandboxRuntime.KUBEVIRT,
         firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
         vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,
-        vm_executor=Executor(url="ws://127.0.0.1:4501", owner=SystemdExecutorOwner(), placement="systemd")
+        vm_executor=Executor(
+            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+            url="ws://127.0.0.1:4501",
+            owner=SystemdExecutorOwner(),
+            placement="systemd",
+        )
         if runtime is not SandboxRuntime.POD
         else None,
         vm_console_autologin=True,
@@ -557,7 +563,6 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
     names_by_certificate = {
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
-        "history-service-workload": f"history-service.{NAMESPACE}.svc.cluster.local",
         "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
@@ -568,6 +573,8 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
     }
     for certificate_name, dns_name in names_by_certificate.items():
         certificates[certificate_name]["dnsNames"] = [dns_name]
+    if history := certificates.get("history-service-workload"):
+        history["dnsNames"] = [f"history-service.{NAMESPACE}.svc.cluster.local"]
     certificates["sessions-workload"]["ipAddresses"] = ["127.0.0.1"]
     if sampler := certificates.get("central-sampler-workload"):
         sampler["dnsNames"] = [f"central-sampler.{NAMESPACE}.svc.cluster.local"]
@@ -639,6 +646,7 @@ def add_backend_services(
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
     notification_callers: Sequence[Pods],
+    include_history_and_notifications: bool = True,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -653,6 +661,15 @@ def add_backend_services(
         memory_limit=None,
     )
     database_env = {"PGSSLMODE": EnvValue.from_value("disable")}
+    session_receivers = (
+        [
+            history_service.service(env.namespace),
+            llm_ingress.service(env.namespace),
+            notifications.service(env.namespace),
+        ]
+        if include_history_and_notifications
+        else [llm_ingress.service(env.namespace)]
+    )
     egress.Egress(
         chart,
         "egress",
@@ -667,21 +684,19 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
         tls_passthrough_services=[
-            history_service.service(env.namespace),
-            llm_ingress.service(env.namespace),
-            notifications.service(env.namespace),
+            *session_receivers,
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(NAMESPACE),
         ],
     )
-    notifications_caller = {
-        ServiceAccountRef(namespace=NAMESPACE, name=notifications.NAME): notifications.service(NAMESPACE).pods
-    }
-    orchestration_caller = actions.orchestration_callers(env)
-    environment_service_delegation_actor = (
-        ServiceAccountRef(namespace=NAMESPACE, name=actions.NAME) if env.actions.orchestration_v1 is not None else None
+    notifications_caller = (
+        {ServiceAccountRef(namespace=NAMESPACE, name=notifications.NAME): notifications.service(NAMESPACE).pods}
+        if include_history_and_notifications
+        else {}
     )
+    orchestration_caller = actions.orchestration_callers(env)
+    environment_service_delegation_actor = sandbox_controller.action_delegation_actor(env)
     gateway_callers = platform_callers | notifications_caller
     runner_gateway_workload.add_service(chart, env)
     runner_gateway_workload.RunnerGateway(
@@ -690,7 +705,6 @@ def add_backend_services(
         env,
         dispatcher_callers=gateway_callers | orchestration_caller,
         orchestration_callers=orchestration_caller,
-        wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
         delegation_actor=environment_service_delegation_actor,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
@@ -700,19 +714,20 @@ def add_backend_services(
         memory_request=Size.mebibytes(64),
         memory_limit=None,
     )
-    history_service.HistoryService(
-        chart,
-        "history-service",
-        env,
-        database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-        callers=platform_callers | notifications_caller | orchestration_caller,
-        delegation_actor=environment_service_delegation_actor,
-        placement=None,
-        registry_secret_name=None,
-        container_env=database_env,
-        memory_request=Size.mebibytes(48),
-        memory_limit=None,
-    )
+    if include_history_and_notifications:
+        history_service.HistoryService(
+            chart,
+            "history-service",
+            env,
+            database_url=Database.HISTORY.url(chart, namespace=env.namespace),
+            callers=platform_callers | notifications_caller | orchestration_caller,
+            delegation_actor=environment_service_delegation_actor,
+            placement=None,
+            registry_secret_name=None,
+            container_env=database_env,
+            memory_request=Size.mebibytes(48),
+            memory_limit=None,
+        )
     sandbox_controller.SandboxController(
         chart,
         "environments",
@@ -726,6 +741,10 @@ def add_backend_services(
             delegate_to_actions=environment_service_delegation_actor is not None,
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
+        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
+        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(48),
@@ -749,20 +768,21 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
     )
-    notifications.Notifications(
-        chart,
-        "notifications",
-        env,
-        database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
-        actions=actions.service(NAMESPACE),
-        dispatcher=runner_gateway.sessions_service(NAMESPACE),
-        callers=list(notification_callers),
-        placement=None,
-        registry_secret_name=None,
-        container_env=database_env,
-        memory_request=Size.mebibytes(32),
-        memory_limit=None,
-    )
+    if include_history_and_notifications:
+        notifications.Notifications(
+            chart,
+            "notifications",
+            env,
+            database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
+            actions=actions.service(NAMESPACE),
+            dispatcher=runner_gateway.sessions_service(NAMESPACE),
+            callers=list(notification_callers),
+            placement=None,
+            registry_secret_name=None,
+            container_env=database_env,
+            memory_request=Size.mebibytes(32),
+            memory_limit=None,
+        )
     return action_service
 
 
@@ -937,7 +957,11 @@ def add_vm_templates(
     scope = chart
     relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
     launcher_relay.LauncherRelayPolicy(
-        scope, "launcher-relay", namespace=env.namespace, template_name=POD_TEMPLATE, settings_config_map=relay_settings
+        scope,
+        "launcher-relay",
+        namespace=env.namespace,
+        relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
+        settings_config_map=relay_settings,
     )
     state_storage_class = env.vm_storage_class or runner_template.storage_class
     config_data = environment_guest.guest_config_data(
@@ -1051,11 +1075,16 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
-        # The standalone ingress uses this reader even while testing a legacy false selector.
+        # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
+        workload_writer_namespaces=WorkloadWriterNamespaces(
+            sandbox_controller={NAMESPACE}, actions={NAMESPACE}, standing={NAMESPACE}
+        ),
+        # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
         workload_reader_namespaces={
             ACTIONS_URI: {NAMESPACE},
             EGRESS_PROXY_URI: {NAMESPACE},
             GATEWAY_SESSIONS_URI: {NAMESPACE},
+            HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
             NOTIFICATIONS_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},

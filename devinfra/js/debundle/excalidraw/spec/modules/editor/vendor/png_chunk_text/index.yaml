@@ -1,0 +1,10 @@
+# Upstream: png-chunk-text@1.0.0 index.js.
+source_matches:
+  - match: |
+      var require_png_chunk_text = __commonJSMin((exports) => {
+        exports.encode = requireEncode();
+        exports.decode = requireDecode();
+      });
+    bindings:
+      - local: require_png_chunk_text
+        name: requirePngChunkText

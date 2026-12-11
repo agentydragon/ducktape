@@ -45,6 +45,10 @@ can be ahead of a full page. Completion predicates belong to the reader: waiting
 turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
 clients can use History's `FollowSession` gRPC stream.
 
+## Environments health configuration rollout
+
+The status page probes the same `environment_service` peer that the App uses for Sandbox operations.
+
 ## Sandbox lifecycle ownership
 
 The Sandbox Controller serves `EnvironmentService` on every replica for Sandbox creation, templates, suspend, delete, wake
@@ -503,10 +507,9 @@ integration app
                                                                model traffic through egress
 ```
 
-Kubernetes is the sandbox inventory, including a compact annotation holding its live preset
-association plus explicit thread-default edits; the runner holds the live session;
-PostgreSQL holds the raw event archive and materialized fold that outlives the sandbox. Preset definitions remain app
-configuration, and each launch sends only resolved concrete fields to the runtime.
+Environments owns Sandbox inventory and reconciles workloads in Kubernetes. A Sandbox carries its
+preset label; the app resolves Session defaults from its configured catalog at launch. History
+retains the event archive and Thread projection after a Sandbox is deleted.
 
 ## External-client consent
 
@@ -689,28 +692,13 @@ up.
 
 ## Policy bindings
 
-The Sandbox page's Policies tab, carried in the live snapshot frame, lists every `PolicyBinding` naming
-the Identity the Sandbox acts as, from the generated PolicyService watch.
-A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
-Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
-catalog issues and current PolicyBinding conditions, such as `KubernetesReady` and `EnvironmentReady`.
-Expand **Rules** for missing sets, invalid egress rules and their errors, and the specific
-egress rules that still resolve. A binding can have issues and still grant access through its valid
-sets. These catalog diagnostics do not check credentials or propagation to a proxy; verify actual
-access through the proxy you are using.
-
-Revoke requests deletion of an operator's grant; the Policy Controller refuses bindings from git or
-the Sandbox's own, since each would be applied again. **Grant policy sets** requests a binding naming
-the exact Sandbox UID and is, with revocation and the launch pick (drawn from `AppService.GetSandboxForm`,
-the namespace's PolicySet names), the only write the tab makes. The app sends those mutations through
-the operator-authenticated generated PolicyService facade; the Policy Controller validates ownership
-and performs the Kubernetes writes.
-
-Below the bindings, **Auto-approve if** follows the Action Service's generated
-`/upstream/actions/v1/action-policy:watch` facade for the execution ServiceAccount. Each protobuf snapshot is
-Action Service's own effective policy, including whether its index is synced. The watch is independent of the
-binding inventory; a failure is shown rather than presented as an empty policy. Reconnection starts with a fresh
-snapshot, and changing the Environment incarnation or account discards the prior result.
+The Sandbox page's Identity tab lists the bindings of the Identity it acts as. The Identity's
+Bindings tab manages grants, which apply to all clients and workloads using that Identity. Grant
+policy sets creates an Identity-owned binding with an optional expiry. Identity-owned grants can be
+revoked there, as can existing Sandbox-owned operator grants; the latter retain their Sandbox
+lifecycle. Flux-managed and controller-owned bindings are not revoked from the UI. Binding rows
+show provenance, expiry, sets, and catalog diagnostics. A binding with issues can still grant
+access through its valid sets; verify actual access through the proxy in use.
 
 ## Decisions
 

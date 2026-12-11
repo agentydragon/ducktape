@@ -1,8 +1,6 @@
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING,
-        Card = ({ children: ANYTHING, color: ANYTHING }) =>
-          ANYTHING("div", { className: "Card", ANYTHING }),
-        ANYTHING = ANYTHING;
-    bindings:
-      - Card
+      var DECLARATORS_BEFORE = null,
+        Card = AST_CONTAINS_STRING("var(--color-primary-darkest)"),
+        DECLARATORS_AFTER = null;
+    bindings: [Card]

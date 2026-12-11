@@ -68,14 +68,6 @@ async def _requests_by_session(model: ScriptedModel, count: int) -> dict[str, Mo
     return requests
 
 
-async def _codex_process(driver: RunnerDriver) -> session_pb2.HarnessProcessStatus:
-    runner = await driver.gateway.control.runner()
-    status: session_pb2.EnvironmentRuntimeStatus = await runner.GetStatus(session_pb2.GetStatusRequest())
-    (process,) = status.processes
-    assert process.harness == session_pb2.HARNESS_CODEX
-    return process
-
-
 async def test_codex_sessions_share_one_app_server_and_keep_their_own_turns_and_tools(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec, workspace: Path
 ) -> None:
@@ -107,7 +99,7 @@ async def test_codex_sessions_share_one_app_server_and_keep_their_own_turns_and_
         events.assert_contiguous(session.seen)
         events.assert_sourced(session.seen)
     (pid,) = started_pids
-    process = await _codex_process(driver)
+    process = await driver.codex_process()
     assert process.pid == pid
     assert set(process.assigned_session_ids) == {session.attached.session_id for session in sessions.values()}
 
@@ -145,7 +137,7 @@ async def test_a_shared_app_server_crash_loses_every_hosted_turn_and_each_sessio
         await model.hold(request)
     for session in sessions.values():
         await session.until(events.is_kind("harness_user_message_confirmed"))
-    crashed = await _codex_process(driver)
+    crashed = await driver.codex_process()
 
     control = await driver.gateway.control.runner()
     await kill_harness(
@@ -167,7 +159,7 @@ async def test_a_shared_app_server_crash_loses_every_hosted_turn_and_each_sessio
         started = events.of_kind(session.seen, "harness_started")
         assert len(started) == 2
         assert started[-1].event.harness_started.resumed
-    resumed = await _codex_process(driver)
+    resumed = await driver.codex_process()
     assert resumed.process_id != crashed.process_id
     assert set(resumed.assigned_session_ids) == {session.attached.session_id for session in sessions.values()}
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -16,7 +17,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -26,7 +26,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
@@ -105,7 +104,7 @@ func waitForCreateSessionBlockedBySandboxLock(t *testing.T, queueStore *store.St
 	}
 }
 
-func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
+func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	policy := policyservicetesting.NewFromConfig(t, api.Config, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "native-bind-session-owner")
@@ -115,8 +114,8 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	var policyError error
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules,
-		func() error { return policyError })
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules,
+		func() error { return policyError }, func(s *Service) { s.CentralTarget = &CentralTarget{Target: "sampler.example:8080"} })
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {
 		return nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
@@ -179,16 +178,38 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}},
 		}}},
 	}
-	if _, err := client.CreateSession(t.Context(), central); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Identity caller used central placement: %v, want PermissionDenied", err)
+	centralCreated, err := client.CreateSession(t.Context(), central)
+	if err != nil {
+		t.Fatalf("Identity caller central placement with bind grant: %v", err)
 	}
+	if !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
+		t.Fatalf("central Session identity: %v", centralCreated.GetSession().GetIdentity())
+	}
+	if !proto.Equal(centralCreated.GetSession().GetPlacement(), central.GetSpec().GetPlacement()) {
+		t.Fatalf("central Session placement: %v", centralCreated.GetSession().GetPlacement())
+	}
+	centralStored, err := queueStore.GetSession(t.Context(), central.GetSessionId())
+	if err != nil || !proto.Equal(centralStored.ExecutionIdentity, ownerIdentity) {
+		t.Fatalf("central stored execution identity: %v, %v", centralStored, err)
+	}
+	rules.DeleteBinding("live-bind-session")
+	recovered, err := client.CreateSession(t.Context(), central)
+	if err != nil || !proto.Equal(recovered, centralCreated) {
+		t.Fatalf("retry after grant revocation = %v, %v, want original receipt %v", recovered, err, centralCreated)
+	}
+	newCentral := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	newCentral.SessionId = uuid.NewString()
+	if _, err := client.CreateSession(t.Context(), newCentral); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("central creation without bind grant = %v, want PermissionDenied", err)
+	}
+	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}, nil)
 
 	inventory.mu.Lock()
 	inventory.identityMissing = true
-	inventory.environment = &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-	}}
-	inventory.environment.Spec.Running = true
+	inventory.environment = &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
 		t.Fatalf("Identity caller created on an unbound Sandbox: %v, want NotFound", err)
@@ -197,11 +218,11 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.mu.Lock()
 	inventory.identityMissing = false
 	inventory.identity = ownerIdentity
-	inventory.environment = &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-	}}
-	inventory.environment.Spec.Identity = &sandboxapi.IdentityRef{Name: ownerIdentity.GetName()}
-	inventory.environment.Spec.Running = false
+	inventory.environment = &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: false},
+		IdentityName:  new(ownerIdentity.GetName()),
+	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Identity caller created on a stopped Sandbox: %v, want FailedPrecondition", err)
@@ -220,7 +241,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
 	}, nil)
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules, func() error { return nil })
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
 
@@ -259,7 +280,7 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 	addEnvironmentGrant(rules, "deleted-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
 	}, nil)
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules, func() error { return nil })
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
 

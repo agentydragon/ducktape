@@ -1,0 +1,34 @@
+# Upstream owner: packages/excalidraw/components/Stats/MultiPosition.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        moveElements = (property, changeInTopX, changeInTopY, elements, originalElements, elementsMap, originalElementsMap, scene) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: multiPositionSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        moveElements = (property, changeInTopX, changeInTopY, elements, originalElements, elementsMap, originalElementsMap, scene) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: moveElements
+        name: moveElements
+
+  - match: |
+      var moveGroupTo = (nextX, nextY, originalElements, elementsMap, elements, originalElementsMap, scene) => { let[x1,y1,,]=getCommonBounds(originalElements),offsetX=nextX-x1,offsetY=nextY-y1; STMT_LIST; };
+    bindings:
+      - local: moveGroupTo
+        name: moveGroupTo
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        moveGroupTo = (nextX, nextY, originalElements, elementsMap, elements, originalElementsMap, scene) => { STMT_LIST; },
+        handlePositionChange = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handlePositionChange
+        name: multiPositionHandlePositionChange

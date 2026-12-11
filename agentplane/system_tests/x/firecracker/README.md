@@ -1,6 +1,6 @@
 # Firecracker fixture-lifetime benchmark
 
-These `manual`, `bench` targets run the existing two Firecracker scenarios on `kvm-vm`.
+These `manual`, `bench` targets run the Firecracker trust and lifecycle checks on a single `kvm-vm` guest.
 Both use the same private ext4 K3s directory, receipt plugin and 4-CPU/6-GB/20-GB scheduling
 estimates. The control always discards its container; the candidate permits Docker recycling.
 The required suite uses the same retained lifecycle; its cold-start acceptance target is

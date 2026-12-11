@@ -88,13 +88,13 @@ model limit or compare the short-prompt mean as a controlled backend benchmark.
 
 ### Daily OpenCode and evaluation harness
 
-`rugged-opencode-offline` launches normal OpenCode with a local model selected. It keeps cwd,
-HOME, XDG dirs, environment, history, credentials, Git, plugins, MCP servers, skills, permissions
-and agent settings; "offline" means local inference is available, not that tools or networking are
+`rugged-opencode-offline` launches OpenCode's mini interface with a local model selected, or
+passes `run` and `mini` through with the selected model. It keeps cwd, HOME, XDG dirs,
+environment, history, credentials, Git, plugins, MCP servers, skills, permissions and agent
+settings; "offline" means local inference is available, not that tools or networking are
 restricted. The same roster is under the `rugged` provider in plain `opencode`. Provider timeouts are
 off for long prefill. `RUGGED_OPENCODE_MODEL` picks the starting model (default `qwen3-4b`);
-`acp` and `models` pass through without a model flag. List choices and limits with
-`rugged-opencode-offline models rugged --verbose`.
+other subcommands pass through. List choices with `rugged-opencode-offline models`.
 
 ```bash
 rugged-opencode-offline run "Fix the failing tests, run them, and summarize the change."
@@ -104,8 +104,8 @@ RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental rugged-opencode-offlin
 
 `rugged-opencode-eval` is the separate evaluation launcher: disposable HOME and state, cleared
 environment, writable project bind at its original absolute path, read-only Git metadata. Its
-`local-build` agent allows file/shell tools, no delegation, no plugins/MCP, 20 steps, temperature
-0.2, top-p 0.95, reasoning off. It connects to port `11436` (override for mock servers:
+`local-build` agent allows file/shell tools, denies other tool permissions including delegation
+and MCP, uses 20 steps, temperature 0.2, top-p 0.95, and reasoning off. It connects to port `11436` (override for mock servers:
 `RUGGED_OPENCODE_BACKEND_PORT`, eval command only; the daily endpoint is owned by Home Manager).
 It keeps host network access; `offline_exec` gives network isolation. Tool discovery needs
 permissions alone (wildcard denial, then explicit grants): combining deprecated `agent.tools` with
@@ -184,8 +184,8 @@ verifier results: [frozen task run](runs/2026-10-13_rugged_coding/smoke_7910/).
 Tool calling works against Ollama and Gemma 4 E2B QAT: 3 of 3 raw `/v1/chat/completions`
 probes with one tool returned a well-formed `tool_calls` entry, and OpenCode 1.19.0 completed
 a read, edit, run task (fix `sum(xs) / (len(xs) + 1)` in a small script, run it) in 6 model
-turns, about 97 s. Run it from a scratch environment with a config that sets `tool_call: true`
-on the `rugged` provider (`baseURL` `http://127.0.0.1:11436/v1`, model `gemma4:e2b-it-qat`):
+turns, about 97 s. The historical V1 invocation below used a scratch environment with a config that set
+`tool_call: true` on the `rugged` provider (`baseURL` `http://127.0.0.1:11436/v1`, model `gemma4:e2b-it-qat`):
 
 ```bash
 S=$(mktemp -d); mkdir -p $S/home $S/xdg $S/work

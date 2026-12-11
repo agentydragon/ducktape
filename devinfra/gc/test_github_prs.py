@@ -11,9 +11,10 @@ import pytest_bazel
 import respx
 
 from devinfra.gc import github_prs
+from devinfra.gc.pull_request import PrInfo, PrLookupUnavailable, PrState
 
 _GRAPHQL_URL = "https://api.github.com/graphql"
-_ALIAS_RE = re.compile(r"\b(b\d+): pullRequests\(")
+_ALIAS_RE = re.compile(r"\b(open\d+|landed\d+): pullRequests\(")
 
 
 @pytest.fixture
@@ -32,9 +33,27 @@ def github_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
 
 
 def _merged_nodes_for(request: httpx.Request) -> dict:
-    """Answer every alias the query actually asked for, with one merged PR each."""
+    """Answer every alias with no open PR and one merged PR from this repository."""
     aliases = _ALIAS_RE.findall(json.loads(request.content)["query"])
-    nodes = {alias: {"nodes": [{"number": 1, "state": "MERGED", "headRefOid": "deadbeef"}]} for alias in aliases}
+    nodes = {
+        alias: (
+            {"nodes": [], "pageInfo": {"hasNextPage": False}}
+            if alias.startswith("open")
+            else {
+                "nodes": [
+                    {
+                        "number": 1,
+                        "state": "MERGED",
+                        "headRefOid": "deadbeef",
+                        "baseRefName": "main",
+                        "headRepository": {"nameWithOwner": "owner/name"},
+                    }
+                ],
+                "pageInfo": {"hasNextPage": False},
+            }
+        )
+        for alias in aliases
+    }
     return {"data": {"repository": nodes}}
 
 
@@ -99,26 +118,194 @@ _SECOND_BATCH = _BRANCHES - _FIRST_BATCH
 
 @respx.mock
 async def test_pr_states_keeps_batches_that_resolved_when_another_hits_a_rate_limit(github_repo: pathlib.Path) -> None:
-    """Quota exhaustion in one batch must not discard the PRs the other batches resolved.
-
-    The limit is hourly and shared with every other GitHub caller, so it is an ambient
-    condition rather than a repo problem: the branches already answered stay answered and the
-    rest fall back to git signals. Batches run concurrently, so which batch is refused is
-    independent of which one finished first.
-    """
+    """Quota exhaustion only makes that batch unknown; completed sibling batches stay useful."""
     respx.post(_GRAPHQL_URL).mock(side_effect=_refuse_batch_containing("branch-055", _RATE_LIMITED))
-    assert (await github_prs.pr_states(github_repo, _BRANCHES)).keys() == _FIRST_BATCH
+    results = await github_prs.pr_states(github_repo, _BRANCHES)
+    assert results.keys() == _BRANCHES
+    assert all(isinstance(results[branch], PrInfo) for branch in _FIRST_BATCH)
+    assert all(isinstance(results[branch], PrLookupUnavailable) for branch in _SECOND_BATCH)
 
     respx.post(_GRAPHQL_URL).mock(side_effect=_refuse_batch_containing("branch-000", _RATE_LIMITED))
-    assert (await github_prs.pr_states(github_repo, _BRANCHES)).keys() == _SECOND_BATCH
+    results = await github_prs.pr_states(github_repo, _BRANCHES)
+    assert all(isinstance(results[branch], PrInfo) for branch in _SECOND_BATCH)
+    assert all(isinstance(results[branch], PrLookupUnavailable) for branch in _FIRST_BATCH)
 
 
 @respx.mock
 async def test_pr_states_still_reports_other_graphql_errors(github_repo: pathlib.Path) -> None:
-    """A non-quota GraphQL failure is not the resilient case and must not be silently kept."""
+    """Other GraphQL errors only make their own batch unknown."""
     respx.post(_GRAPHQL_URL).mock(side_effect=_refuse_batch_containing("branch-055", _NOT_FOUND))
 
-    assert await github_prs.pr_states(github_repo, _BRANCHES) == {}
+    results = await github_prs.pr_states(github_repo, _BRANCHES)
+    assert results.keys() == _BRANCHES
+    assert all(isinstance(results[branch], PrInfo) for branch in _FIRST_BATCH)
+    assert all(isinstance(results[branch], PrLookupUnavailable) for branch in _SECOND_BATCH)
+
+
+async def test_missing_github_credentials_leave_pr_state_unknown(
+    github_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN")
+    monkeypatch.setenv("PATH", "")
+
+    results = await github_prs.pr_states(github_repo, {"feature"})
+
+    assert isinstance(results["feature"], PrLookupUnavailable)
+
+
+async def test_non_github_remote_keeps_local_only_behavior(github_repo: pathlib.Path) -> None:
+    process = await asyncio.create_subprocess_exec(
+        "git",
+        "-C",
+        str(github_repo),
+        "remote",
+        "set-url",
+        "origin",
+        "git@forgejo.example:owner/name.git",
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await process.communicate()
+    assert process.returncode == 0, stderr.decode()
+
+    assert await github_prs.pr_states(github_repo, {"feature"}) == {}
+
+
+@respx.mock
+async def test_open_query_finds_open_pr_even_when_recent_results_are_non_open(github_repo: pathlib.Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = json.loads(request.content)["query"]
+        assert 'open0: pullRequests(headRefName: "feature", states: [OPEN], first: 1)' in query
+        assert 'landed0: pullRequests(headRefName: "feature", states: [MERGED, CLOSED], first: 10' in query
+        connections = {}
+        for alias in _ALIAS_RE.findall(query):
+            if alias == "open0":
+                connections[alias] = {
+                    "nodes": [
+                        {
+                            "number": 42,
+                            "state": "OPEN",
+                            "headRefOid": "open-head",
+                            "headRepository": {"nameWithOwner": "owner/name"},
+                        }
+                    ],
+                    "pageInfo": {"hasNextPage": True},
+                }
+            else:
+                connections[alias] = {
+                    "nodes": [
+                        {
+                            "number": number,
+                            "state": "MERGED" if number % 2 else "CLOSED",
+                            "headRefOid": f"old-head-{number}",
+                            "headRepository": {"nameWithOwner": "owner/name"},
+                        }
+                        for number in range(100, 90, -1)
+                    ],
+                    "pageInfo": {"hasNextPage": True},
+                }
+        return httpx.Response(200, json={"data": {"repository": connections}})
+
+    respx.post(_GRAPHQL_URL).mock(side_effect=handler)
+
+    assert await github_prs.pr_states(github_repo, {"feature"}) == {"feature": PrInfo(42, PrState.OPEN, "open-head")}
+
+
+@respx.mock
+async def test_open_fork_result_with_more_pages_is_unknown(github_repo: pathlib.Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        connections = {}
+        for alias in _ALIAS_RE.findall(json.loads(request.content)["query"]):
+            if alias == "open0":
+                connections[alias] = {
+                    "nodes": [
+                        {
+                            "number": 12,
+                            "state": "OPEN",
+                            "headRefOid": "fork-head",
+                            "headRepository": {"nameWithOwner": "contributor/name"},
+                        }
+                    ],
+                    "pageInfo": {"hasNextPage": True},
+                }
+            else:
+                connections[alias] = {"nodes": [], "pageInfo": {"hasNextPage": False}}
+        return httpx.Response(200, json={"data": {"repository": connections}})
+
+    respx.post(_GRAPHQL_URL).mock(side_effect=handler)
+
+    result = await github_prs.pr_states(github_repo, {"feature"})
+
+    assert isinstance(result["feature"], PrLookupUnavailable)
+    assert "ambiguous" in result["feature"].detail
+
+
+@respx.mock
+async def test_landed_result_with_more_pages_is_unknown_even_if_a_merged_pr_was_found(
+    github_repo: pathlib.Path,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        connections = {}
+        for alias in _ALIAS_RE.findall(json.loads(request.content)["query"]):
+            connections[alias] = (
+                {"nodes": [], "pageInfo": {"hasNextPage": False}}
+                if alias.startswith("open")
+                else {
+                    "nodes": [
+                        {
+                            "number": 8,
+                            "state": "MERGED",
+                            "headRefOid": "possibly-stale-merged-head",
+                            "baseRefName": "main",
+                            "headRepository": {"nameWithOwner": "owner/name"},
+                        }
+                    ],
+                    "pageInfo": {"hasNextPage": True},
+                }
+            )
+        return httpx.Response(200, json={"data": {"repository": connections}})
+
+    respx.post(_GRAPHQL_URL).mock(side_effect=handler)
+
+    result = await github_prs.pr_states(github_repo, {"feature"})
+
+    assert isinstance(result["feature"], PrLookupUnavailable)
+    assert "incomplete" in result["feature"].detail
+
+
+@respx.mock
+async def test_graphql_alias_error_preserves_successful_branch_result(github_repo: pathlib.Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        connections = {
+            "open0": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+            "landed0": {
+                "nodes": [
+                    {
+                        "number": 7,
+                        "state": "MERGED",
+                        "headRefOid": "merged-head",
+                        "headRepository": {"nameWithOwner": "owner/name"},
+                    }
+                ],
+                "pageInfo": {"hasNextPage": False},
+            },
+            "open1": None,
+            "landed1": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+        }
+        return httpx.Response(
+            200,
+            json={
+                "data": {"repository": connections},
+                "errors": [{"message": "open query failed", "path": ["repository", "open1"]}],
+            },
+        )
+
+    respx.post(_GRAPHQL_URL).mock(side_effect=handler)
+
+    results = await github_prs.pr_states(github_repo, {"a-known", "z-unknown"})
+
+    assert results["a-known"] == PrInfo(7, PrState.MERGED, "merged-head")
+    assert isinstance(results["z-unknown"], PrLookupUnavailable)
 
 
 @respx.mock
@@ -126,7 +313,18 @@ async def test_pr_states_resolves_every_branch_when_the_quota_holds(github_repo:
     """The happy path still sweeps every batch — the anchor for the two failure cases."""
     respx.post(_GRAPHQL_URL).mock(side_effect=_always_merged)
 
-    assert (await github_prs.pr_states(github_repo, _BRANCHES)).keys() == _BRANCHES
+    results = await github_prs.pr_states(github_repo, _BRANCHES)
+    assert results.keys() == _BRANCHES
+    assert all(isinstance(result, PrInfo) and result.state is PrState.MERGED for result in results.values())
+
+
+@respx.mock
+async def test_pr_states_preserves_the_pr_target_branch(github_repo: pathlib.Path) -> None:
+    respx.post(_GRAPHQL_URL).mock(side_effect=_always_merged)
+
+    assert await github_prs.pr_states(github_repo, {"feature"}) == {
+        "feature": PrInfo(1, PrState.MERGED, "deadbeef", "main")
+    }
 
 
 @respx.mock

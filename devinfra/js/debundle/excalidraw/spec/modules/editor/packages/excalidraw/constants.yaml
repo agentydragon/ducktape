@@ -202,3 +202,131 @@ source_matches:
       };
     bindings:
       - getFontFamilyFallbacks
+
+  # Upstream owner: packages/excalidraw/constants.ts (v0.18.1).
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FRAME_STYLE = AST_CONTAINS_STRING("#bbb"),
+        MIN_FONT_SIZE = 1,
+        DEFAULT_FONT_SIZE = 20,
+        DEFAULT_FONT_FAMILY = FONT_FAMILY.Excalifont,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - DEFAULT_FONT_FAMILY
+
+  # Upstream: packages/excalidraw/constants.ts, v0.18.1.
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FONT_FAMILY_FALLBACKS = {
+          [CJK_HAND_DRAWN_FALLBACK_FONT]: 100,
+          [WINDOWS_EMOJI_FALLBACK_FONT]: 1e3
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - FONT_FAMILY_FALLBACKS
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LIBRARY_SIDEBAR_TAB = "library",
+        CANVAS_SEARCH_TAB = "search",
+        DEFAULT_SIDEBAR = {name: "default", defaultTab: LIBRARY_SIDEBAR_TAB},
+        DECLARATORS_AFTER = null;
+    bindings:
+      - DEFAULT_SIDEBAR
+
+  # Upstream: packages/excalidraw/constants.ts, v0.18.1.
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_TRANSFORM_HANDLE_SPACING = 2,
+        SIDE_RESIZING_THRESHOLD = 2 * DEFAULT_TRANSFORM_HANDLE_SPACING,
+        EPSILON = 1e-5,
+        DEFAULT_COLLISION_THRESHOLD = 2 * SIDE_RESIZING_THRESHOLD - EPSILON,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - SIDE_RESIZING_THRESHOLD
+      - EPSILON
+      - DEFAULT_COLLISION_THRESHOLD
+
+  # packages/excalidraw/constants.ts; consumes the browser's Math.PI contract.
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SHIFT_LOCKING_ANGLE = Math.PI / 12,
+        DEFAULT_LASER_COLOR = "red",
+        DECLARATORS_AFTER = null;
+    bindings:
+      - SHIFT_LOCKING_ANGLE
+  - match: |
+      var isBrave = () => navigator.brave?.isBrave?.name === "isBrave";
+    bindings: [isBrave]
+
+  - match: |
+      var ORIG_ID = Symbol.for("__test__originalId__");
+    bindings: [ORIG_ID]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isDarwin = /Mac|iPod|iPhone|iPad/.test(navigator.platform),
+        isWindows = /^Win/.test(navigator.platform),
+        isAndroid = /\b(android)\b/i.test(navigator.userAgent),
+        isFirefox =
+          "netscape" in window &&
+          navigator.userAgent.indexOf("rv:") > 1 &&
+          navigator.userAgent.indexOf("Gecko") > 1,
+        isChrome = navigator.userAgent.indexOf("Chrome") !== -1,
+        isSafari = !isChrome && navigator.userAgent.indexOf("Safari") !== -1,
+        isIOS =
+          /iPad|iPhone/.test(navigator.platform) ||
+          (navigator.userAgent.includes("Mac") && "ontouchend" in document),
+        isBrave = () => navigator.brave?.isBrave?.name === "isBrave",
+        supportsResizeObserver = typeof window < "u" && "ResizeObserver" in window,
+        DECLARATORS_AFTER = null;
+    bindings: [isDarwin, isWindows, isAndroid, isFirefox, isChrome, isSafari, isIOS, supportsResizeObserver]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MIME_TYPES = {
+          text: "text/plain",
+          html: "text/html",
+          json: "application/json",
+          excalidraw: "application/vnd.excalidraw+json",
+          excalidrawlib: "application/vnd.excalidrawlib+json",
+          "excalidraw.svg": "image/svg+xml",
+          "excalidraw.png": "image/png",
+          binary: "application/octet-stream",
+          ...IMAGE_MIME_TYPES,
+        },
+        ALLOWED_PASTE_MIME_TYPES = [MIME_TYPES.text, MIME_TYPES.html, ...Object.values(IMAGE_MIME_TYPES)],
+        DECLARATORS_AFTER = null;
+    bindings: [MIME_TYPES, ALLOWED_PASTE_MIME_TYPES]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EXPORT_SOURCE = window.EXCALIDRAW_EXPORT_SOURCE || window.location.origin,
+        DECLARATORS_AFTER = null;
+    bindings: [EXPORT_SOURCE]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_ELEMENT_PROPS = {
+          strokeColor: COLOR_PALETTE.black,
+          backgroundColor: COLOR_PALETTE.transparent,
+          fillStyle: "solid",
+          strokeWidth: 2,
+          strokeStyle: "solid",
+          roughness: ROUGHNESS.artist,
+          opacity: 100,
+          locked: !1,
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_PROPS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LIBRARY_DISABLED_TYPES = new Set(["iframe", "embeddable", "image"]),
+        DECLARATORS_AFTER = null;
+    bindings: [LIBRARY_DISABLED_TYPES]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        UserIdleState = AST_CONTAINS_STRING("active"),
+        DECLARATORS_AFTER = null;
+    bindings: [UserIdleState]

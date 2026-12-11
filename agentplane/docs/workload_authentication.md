@@ -1,10 +1,10 @@
 # Workload authentication and service routes
 
 Sandbox-to-service traffic uses the Runtime SVID issued for the current Sandbox incarnation through
-its [`WorkloadCredential`](#workloadcredentials).
-Command/build boxes and standing workloads present `WorkloadCredential` SVIDs too. Backend services
+its [workload registration](#workload-registrations).
+Command/build boxes and standing workloads present registered SVIDs too. Backend services
 call each other with service SVIDs over mutual TLS, verifying the receiver's service URI and
-workload trust chain on every hop. A service URI is separate from a workload `WorkloadCredential`
+workload trust chain on every hop. A service URI is separate from a workload registration
 and never resolves to an agent `Identity`. Callers read certificate and trust-bundle files;
 authenticating a service peer requires no Kubernetes API call.
 
@@ -18,7 +18,7 @@ A Kubernetes ServiceAccount TokenReview is not a second identity source for agen
 
 ## Sandbox SVID route
 
-Each Sandbox's Runtime certificate is its `WorkloadCredential`'s, with URI SAN
+Each Sandbox's Runtime certificate is its registration's, with URI SAN
 `spiffe://agentplane/<namespace>/<sandbox-name>/<credential-id>`. It has server and client
 authentication usages. The Environment Runtime and egress sidecar receive that
 incarnation's certificate and the trust-manager CA bundle. The sidecar matches a configured
@@ -48,8 +48,8 @@ selected grants. Direct and caller-delegated Identity Session creation and Ident
 remain denied until explicit lifecycle grants exist; an operator-approved broker acts under its own
 platform authority.
 
-For a later roll, observe the `ducktape-flux` Kustomizations `agentplane-crds`, `agentplane-staging`
-and `agentplane-staging-delivery`, their ExternalArtifact revisions, Deployment generations and actual
+For a later roll, observe the `ducktape-flux` Kustomizations `agentplane-staging` and
+`agentplane-staging-delivery`, their ExternalArtifact revisions, Deployment generations and actual
 image IDs. Image pins are owned by the shared `flux-system/all-images` automation. A source merge,
 image publication and applied runtime are separate observations.
 
@@ -60,22 +60,24 @@ its old caches. Use the recorded pre-cutover snapshot as evidence, never as a bl
 Identity-bound work. Preserve new Sessions and workspaces and choose a forward repair or a reviewed
 rollback. The one-time migration was already completed and its script removed; do not rerun it.
 
-## WorkloadCredentials
+## Workload registrations
 
-A workload's SVID is requested by its owner as a `WorkloadCredential`
-(`agentplane/identity/credentials`), named after the owner and controlled by it; an Identity's Action
+A workload's SVID is requested by its owner as a workload registration in PolicyService. The Policy
+Controller stores each in its PostgreSQL database in the shape of a `WorkloadCredential`
+(`agentplane/identity/credentials`), named after the owner and labelled with it; an Identity's Action
 box's record has no owner and lives until the box is disposed of. The owner writes
-`spec`; only the issuer, hosted in the Policy Controller, writes `status` and creates the
-Certificate. The Sandbox Controller requests one per Sandbox, and the Action Service one per command
-or build box ([sandbox Actions](../action_service/sandbox/README.md)). A Sandbox's record:
+`spec` through `EnsureWorkloadRegistration`; only the issuer, hosted in the Policy Controller, writes
+`status` and creates the Certificate. The Sandbox Controller requests one per Sandbox, and the Action
+Service one per command or build box ([sandbox Actions](../action_service/sandbox/README.md)). A
+Sandbox's record:
 
 ```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: WorkloadCredential
 metadata:
   name: agent-123 # the Sandbox's name
   namespace: agentplane-staging
-  ownerReferences: [{ kind: Sandbox, name: agent-123, uid: <sandbox-uid>, controller: true }]
+  labels: # the Sandbox's
+    agentplane.allegedly.works/sandbox: agent-123
+    agentplane.allegedly.works/sandbox-uid: <sandbox-uid>
 spec: # the Sandbox Controller's
   subject: { identity: { name: agent-123, uid: <identity-uid> } }
   binding: { podUID: <pod-uid> } # or { vmiUID: <vmi-uid> }
@@ -89,7 +91,7 @@ status: # the Policy Controller's
   conditions: [{ type: Ready, status: "True" }]
 ```
 
-The issuer reads the owner reference as data and never reads the owner. Its contract is in the
+The issuer reads the Sandbox labels as data and never reads the Sandbox. Its contract is in the
 [Policy Controller SPEC](../policy_controller/SPEC.md#workload-credentials).
 
 - **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. The credential ID is the
@@ -97,47 +99,46 @@ The issuer reads the owner reference as data and never reads the owner. Its cont
 - **Credential IDs** live exactly as long as the binding they were accepted for. The first binding
   after a fresh ID accepts it, since the incarnation was started with it; when `spec.binding` later
   leaves the accepted binding, cleared or replaced, the issuer mints a fresh ID, and nothing else
-  rotates one. A new Pod or a VMI replacement is a new binding. Deleting a record revokes it at
-  once.
+  rotates one. A new Pod or a VMI replacement is a new binding. Revoking a record takes effect at
+  once; its row stays, marked revoked, so its URI is never issued again.
 - **Subjects** change only together with a new binding, and `spec.pod` only with a new binding
-  (CRD transition rules), so a running incarnation is never re-pointed.
-- **Who writes:** the Sandbox Controller and the Action Service may create, update and delete records
-  in their namespace, and Flux applies standing ones; only the Policy Controller may write
-  `workloadcredentials/status`. Each writer has its own upstream gate: who may set
-  `Sandbox.spec.identity`, the Identity caller the Action Service authenticates for a box, and git
-  for a standing record. Flux's kustomize-controller already holds `*`, so a narrower grant to it
-  would record intent without enforcing it; Haku cannot author a record, since the `haku-state`
-  Kustomization impersonates `haku-state-reconciler`, which holds no right on them. A narrower
-  requester could later be admitted by a `ValidatingAdmissionPolicy` calling the CEL `authorizer`
-  for a custom `use` verb on the named Identity.
+  (the store refuses other updates), so a running incarnation is never re-pointed.
+- **Who writes:** the Sandbox Controller and the Action Service ensure and revoke records with their
+  service SVIDs, each only in its `workload_writer_namespaces` scope; only the issuer writes
+  `status`. Each writer has its own upstream gate: who may set `Sandbox.spec.identity`, and the
+  Identity caller the Action Service authenticates for a box.
 
 ### Standing workloads
 
-A record with no owner and no binding is standing: a workload with replicas, not a controller-owned
-incarnation. cdk8s renders Haku UI's (`haku-ui`, a StatefulSet), Anki's (`haku-anki`, a
-Deployment) and Jupyter's (`haku-jupyter`, a Deployment) into `haku-sandbox`
-(`cluster/cdk8s/haku/ui_egress.py`), all acting as the Flux-owned `haku-ui` `Identity` of the
-policy namespace; Haku's deployer Role cannot write a record. The issuer keeps its one credential ID
-and names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
+A registration with no owner and no binding is standing: a workload with replicas, not a
+controller-owned incarnation. Git declares each as a Crossplane `StandingWorkloadRegistration`
+(`agentplane.m.allegedly.works`) in the workload's namespace, and `crossplane-provider-agentplane`
+ensures it through PolicyService, which takes standing writes from the provider only in its
+`workload_writer_namespaces.standing`. cdk8s renders Haku UI's (`haku-ui`, a StatefulSet), Anki's
+(`haku-anki`, a Deployment) and Jupyter's (`haku-jupyter`, a Deployment) into `haku-sandbox`
+(`cluster/cdk8s/haku/ui_egress.py`), all acting as the Flux-owned `haku-ui` `Identity` of the policy
+namespace; Haku cannot author one, since the `haku-state` Kustomization impersonates
+`haku-state-reconciler`, which holds no right on them. The issuer keeps its one credential ID and
+names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
 sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-ci's egress relay
 (`haku-ci-egress`, a Deployment in `haku-ci`; `cluster/cdk8s/haku_ci/egress_gateway.py`) is one
 too, acting as the `haku-ci-egress` `Identity`; only the relay mounts `svid-haku-ci-egress`, so
 builds in the privileged runner Pods never hold it. The Pods keep running as their ServiceAccounts,
-which the proxy's network policies select; those accounts are no policy subject. A standing record
-names its Identity by name alone, since git cannot know the UID Kubernetes will give it; it acts as
-whatever Identity of that name the same Kustomization applies, so a same-name replacement of the
-Identity keeps the credential valid (the standing credential is already the weaker one:
-`plans/task_freezer.md` § `STANDING_WORKLOAD_INCARNATIONS`). Changing a standing record's subject
-replaces the record (the CRD never re-points one), which Flux does for the records'
-`kustomize.toolkit.fluxcd.io/force` annotation; the new record has a new credential ID.
+which the proxy's network policies select; those accounts are no policy subject. A standing
+registration names its Identity by name alone, since git cannot know its UID; it acts as whatever
+Identity of that name is live, so a same-name replacement of the Identity keeps the credential valid
+(the standing credential is already the weaker one: `plans/task_freezer.md` §
+`STANDING_WORKLOAD_INCARNATIONS`). The CRD refuses a changed subject, so changing one replaces the
+declaration, which Flux does for the declarations' `kustomize.toolkit.fluxcd.io/force` annotation;
+deleting a declaration revokes its registration, and the new one has a new credential ID.
 
 Every replica presents the same SVID and proves no Pod: the proxy drops any Pod token such a caller
 forwards, and decisions record no source Pod ([egress SPEC](../egress/SPEC.md)). This is weaker
-than a per-incarnation credential. Revocation is deleting the record, which Flux recreates with a
-fresh ID, or a Flux prune.
+than a per-incarnation credential. Revocation is deleting the declaration, which Flux recreates with
+a fresh ID, or a Flux prune.
 
 **Gotcha:** a running sidecar refuses a reloaded SVID whose URI differs from the first it loaded
-(`peertls` pins it), so after a record is recreated the workload regains
+(`peertls` pins it), so after a registration is recreated the workload regains
 egress only on a rollout restart. Routine renewals keep the URI.
 
 ### How a verifier resolves a peer
@@ -148,7 +149,7 @@ including one inherited through a tunnel:
 1. The TLS listener verifies the chain against the workload CA bundle and the client-auth usage.
 2. The leaf's URI SAN must parse as `spiffe://agentplane/<namespace>/<name>/<credential-id>`, and
    the namespace must be one the verifier serves.
-3. One uncached GET of that record; a missing or deleting record is refused.
+3. PolicyService reads that record, uncached; a missing or revoked record is refused.
 4. `status.credentialID` must equal the URI's last segment and `status.uri` the whole URI. A record
    with a controller owner or a binding also needs `spec.binding` to equal `status.acceptedBinding`,
    so clearing or replacing the binding revokes before the ID rotates. A stale certificate is
@@ -167,9 +168,9 @@ stops resolving once its removal reaches the verifier's view. A view with no com
 whose stream has been broken longer than the grace, vouches for no Identity and refuses every
 request until it resyncs. A name the current view lacks is read through `PolicyService.GetIdentity`,
 so an Identity created moments ago resolves before its watch event arrives. Step 3's
-WorkloadCredential read stays uncached.
+registration read stays uncached.
 
-An API server error on that read, or a stale Identity view, fails closed for every verifier; the Sandbox
+A PolicyService error on that read, or a stale Identity view, fails closed for every verifier; the Sandbox
 Controller gates only starts on a stale view. Headers, metadata and
 request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
@@ -196,42 +197,42 @@ PolicyService exposes native gRPC `ResolveWorkloadCredential`. The
 namespaces. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
 parses the workload URI and checks the calling service's grant before reading the registration.
 Every reader must have an explicit namespace scope; there is no service-wide fallback.
-This controls receiver access to the namespace in existing Kubernetes registration addresses.
-The scope of a future non-Kubernetes registration authority is a separate design decision.
 The verifier still verifies the presenting TLS peer and checks its own
 served namespace. It sends the canonical URI from that peer's leaf over service mTLS and uses the
 returned live Identity UID, accepted Pod or VMI binding, and controller and Pod provenance as
-required by its endpoint. PolicyService reads the Kubernetes registration directly and reads the
-Identity from PostgreSQL. It compares the exact URI and credential ID, and does not treat a
+required by its endpoint. PolicyService reads the registration and the Identity from its PostgreSQL
+database. It compares the exact URI and credential ID, and does not treat a
 controller reference as an independent liveness check of the owner. Neither a lookup grant nor a
 lookup result allows writes.
 
 A non-current credential or subject returns `NOT_FOUND`. An unavailable backend or no
-configured Kubernetes workload lookup returns `UNAVAILABLE`. The caller refuses the workload on
+configured registration lookup returns `UNAVAILABLE`. The caller refuses the workload on
 either error. A service with no grant or a grant that does not cover a served namespace receives
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-Receivers that still support the migration selector choose their reader at startup. Without
-`resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
-setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions, Notifications, Session Dispatcher, EnvironmentService and Egress always
-resolve caller workload credentials through PolicyService. Egress still renders the legacy selector.
-EnvironmentService, Actions, Notifications and Session Dispatcher omit the selector from generated
-settings and reject it in older settings files. Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
-path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
-`ACTIONS_URI` entry in `workload_reader_namespaces` remains required for PolicyService lookup.
-Remove obsolete caller registration permissions only if no other operation needs them. Embedded
-inference uses the egress process's PolicyService client when both listeners run together. Standalone
+All seven staging receivers resolve caller workload credentials through PolicyService. A failed
+lookup denies the request. Egress, EnvironmentService, Actions, Notifications and Session Dispatcher
+have removed their authentication reader selector. Standalone inference also uses only PolicyService
+and rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` settings. Notifications
+has removed its direct-reader Role and API-server egress. Actions uses its `ACTIONS_URI` namespace grant
+for authentication.
+
+History authenticates workload callers through PolicyService. Its deployment omits the Kubernetes
+API token, direct-reader RBAC and API-server egress. History rejects the retired `kubeconfig` and
+`resolve_workloads_via_policy_service` keys.
+
+Embedded inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
 `workload_reader_namespaces`.
 
 Egress always resolves workload credentials through PolicyService and rejects the retired
-`resolve_workloads_via_policy_service` key. To roll back the decoder, keep the selector-free settings
-and roll to the previous PolicyService-only image. To roll back further to an image that selects its
-reader, first roll every Egress replica to an image that accepts both forms. Then restore the key to
-`true` in `egress-go-settings` and verify the updated file is available to all Pods before rolling to
-the older image. Keep the scoped Egress grant throughout.
+`resolve_workloads_via_policy_service` key. Standalone inference rejects the retired
+`resolve_workloads_via_policy_service` and `kubeconfig` keys.
+
+Registrations exist only in PolicyService, so no image that reads them from Kubernetes can work.
+Roll a receiver back only to an image that resolves through PolicyService, and keep its reader
+grant.
 
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
@@ -245,25 +246,7 @@ The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 | Session Dispatcher       | `sessions`                                                                 |
 | EnvironmentService       | `sandbox-controller`                                                       |
 
-First release a PolicyService that understands the RPC and receiver images that accept the new
-setting. Keep the setting absent until all replicas of each receiver understand it and every
-PolicyService replica serves the route for that receiver. Enable receivers one at a time and
-verify requests from an already-running Sandbox using its existing credential. An egress replica
-roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
-address. Check the running Session's next turn as well as egress authorization before proceeding.
-For receivers that still support both readers, remove the receiver setting while it still runs an
-image that understands the setting. Restore any direct registration permissions before the receiver
-starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
-An Actions rollback to a pre-cutover image must use that image's matching legacy settings with
-`resolve_workloads_via_policy_service: true` and keep the `ACTIONS_URI` PolicyService namespace grant.
-The current Actions image rejects the retired key, and the current Role has no direct
-WorkloadCredential read grant.
-
-Before rolling EnvironmentService back to an older image that selects its reader, restore
-`environment_service.resolve_workloads_via_policy_service: true` and keep its PolicyService
-namespace grant.
-
-### Receiver proof and WorkloadCredential access
+### Receiver proof and registration access
 
 Every workload receiver must identify the credential from its own verified TLS peer, enforce its
 served namespaces and resolve the current Identity name and UID. The receiver still authorizes its
@@ -272,28 +255,23 @@ own methods and resources. A registration lookup grants no permission to use a s
 | Receiver                                                            | Proof used after lookup                                                                                                                                             | Authorization and other reads                                                                                                                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod.                  | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
-| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning reads and writes its own credentials independently of admission.                                                                          |
-| [History](../history_service/SPEC.md)                               | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
+| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                           |
+| [History](../history_service/README.md)                             | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
 | [Notifications](../notification_service/README.md)                  | Identity name and UID.                                                                                                                                              | Subscription ownership and Session authority are checked through the existing Notifications and Dispatcher paths.                                                                                        |
 | [Session Dispatcher](../session_dispatcher/README.md)               | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
 | [EnvironmentService](../environments/SPEC.md)                       | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
 | [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
 
-The workload admission cutover switches receivers to PolicyService while Kubernetes registrations
-remain authoritative. The old and new receivers must accept the same live leaf and refuse it after
-replacement or revocation. Keep direct `get` permissions only while a receiver that uses the direct
-reader still runs. The Policy Controller's issuer and reference checks, Actions box provisioning,
-Sandbox reconciliation, `GetEnvironmentIdentityRecord` and VM launcher admission CEL still need
-their own Kubernetes permissions. Roll the PolicyService endpoint and its receiver allowlist before
-enabling a client. On rollback, restore any direct read permissions before selecting the direct
-reader again.
+No receiver or writer reads registrations from Kubernetes. The issuer still creates Certificates
+and reads their Secrets there, and Actions and the Sandbox Controller still manage their Pods and
+VMs there.
 
 ### Why one issuer
 
 Owners only request; one component issues and every verifier links one resolver. The boundary is
-the `WorkloadCredential` kind, the URI form, and the rule that only the issuer creates workload
+the registration API, the URI form, and the rule that only the issuer creates workload
 Certificates and writes their status. Where the issuer runs is not: requesters see only the
-object, so moving it out of the Policy Controller later changes no requester or verifier. It is
+registration, so moving it out of the Policy Controller later changes no requester or verifier. It is
 hosted there because that process already holds identity-scoped authority (binding expiry, grants,
 RoleBindings with `bind` in the subject namespaces), so Certificate create adds no new class of
 trust, and issuance is a reconcile with no serving path of its own.
@@ -318,9 +296,9 @@ The constraints that rejected the alternatives:
   the operator hold every workload key, and adds a controller to renewal. Revisit if push-based
   cross-namespace delivery appears.
 
-The URI never names where the subject lives: under every architecture direction the record,
-Certificate, Secret and workload stay in the workload cluster, and only the subject reference
-crosses to wherever `Identity` lives.
+The URI never names where the subject lives: under every architecture direction the Certificate,
+Secret and workload stay in the workload cluster, and the registration and its `Identity` live in
+PolicyService.
 
 ## The workload CA
 

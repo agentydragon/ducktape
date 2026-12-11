@@ -74,6 +74,8 @@ class DbProps:
     profile: ClusterPlacement
     size: str = "5Gi"
     resize_in_use_volumes: bool | None = None
+    # Log completed statements slower than this environment's configured threshold.
+    log_min_duration_statement: str | None = None
 
 
 class Db(Construct):
@@ -95,6 +97,24 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
+        postgresql_parameters = {
+            "max_slot_wal_keep_size": "512MB",
+            "max_connections": "300",
+            # Capture the blocker before the sampler's journal deadline. Keep bind values out
+            # of both successful statement logs and error reports.
+            "deadlock_timeout": "1s",
+            "log_lock_waits": "on",
+            "log_parameter_max_length": "0",
+            "log_parameter_max_length_on_error": "0",
+            # Setting a pg_stat_statements.* parameter makes CNPG preload the library
+            # (a restart); each Database below creates the extension. Per-statement WAL
+            # and row counts attribute write load to the query that causes it.
+            "pg_stat_statements.max": "5000",
+            "pg_stat_statements.track": "top",
+        }
+        if props.log_min_duration_statement is not None:
+            postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
+
         postgres_cluster = cnpg.cluster(
             self,
             "cluster",
@@ -109,23 +129,7 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(
-                parameters={
-                    "max_slot_wal_keep_size": "512MB",
-                    "max_connections": "300",
-                    # Capture the blocker before the sampler's journal deadline. Keep bind values out
-                    # of both successful statement logs and error reports.
-                    "deadlock_timeout": "1s",
-                    "log_lock_waits": "on",
-                    "log_parameter_max_length": "0",
-                    "log_parameter_max_length_on_error": "0",
-                    # Setting a pg_stat_statements.* parameter makes CNPG preload the library
-                    # (a restart); each Database below creates the extension. Per-statement WAL
-                    # and row counts attribute write load to the query that causes it.
-                    "pg_stat_statements.max": "5000",
-                    "pg_stat_statements.track": "top",
-                }
-            ),
+            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
             managed=ClusterSpecManaged(
@@ -159,10 +163,11 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds the Identity records.
+                # Controller's database holds the Identity records, and the Environments database will
+                # hold the Sandbox records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY}
+                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

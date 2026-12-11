@@ -9,7 +9,6 @@ import pytest_bazel
 import yaml
 from more_itertools import one
 
-from agentplane.crd_group import GROUP
 from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -93,11 +92,8 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert one(port for port in proxy["ports"] if port["containerPort"] == PROXY_PORT)
 
     role = find_resource(staging_manifests, "Role", "egress")
-    sandbox_rules = [rule for rule in role["rules"] if "sandboxes" in rule["resources"]]
-    assert sandbox_rules == [{"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list", "watch"]}]
     # The proxy resolves workload SVIDs through PolicyService; it retains only the Kubernetes reads
-    # needed for Sandbox declarations and ServiceAccount-backed credentials.
-    assert not any("workloadcredentials" in rule["resources"] for rule in role["rules"])
+    # needed for ServiceAccount-backed credentials.
     assert {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]} in role["rules"]
     all_resources = [resource for rule in role["rules"] for resource in rule["resources"]]
     assert "pods" not in all_resources
@@ -120,24 +116,39 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     catalog_manifests: list[dict[str, Any]],
 ) -> None:
     basic = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
-    action_rules = [rule for rule in basic["spec"]["forProvider"]["rules"] if rule["type"] == "action_auto_approve"]
-    assert [rule["policy"] for rule in action_rules] == [
-        {
-            "type": "exact_actions",
-            "actions": {
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            },
+    settings = config_map_yaml(catalog_manifests, "actions-settings", "settings.yaml")
+    profiles = settings["execution_profiles"]
+    grants = [r["policy"] for r in basic["spec"]["forProvider"]["rules"] if r["type"] == "action_auto_approve"]
+    grant = one(grants)
+    assert grant["type"] == "exact_actions"
+    caller_profile = grant["executionProfileId"]
+    assert profiles[caller_profile]["mode"] == "caller_identity"
+    service_profile = one(key for key, profile in profiles.items() if profile["mode"] == "action_service")
+    # Each delegation group names one owning service, so the standing caller grant spans the
+    # History reads next to the Environment and Dispatcher reads.
+    assert set(grant["actions"]) == {"environments", "sessions", "history", "orchestration_v1"}
+    for group, names in grant["actions"].items():
+        definitions = settings["action_groups"][group]["actions"]
+        assert set(names) == {
+            name for name, action in definitions.items() if caller_profile in action["allowed_profiles"]
         }
+        for name in names:
+            action = definitions[name]
+            assert set(action["allowed_profiles"]) == {caller_profile, service_profile}
+            assert action["direct_tool_profile_id"] == caller_profile
+    assert settings["action_groups"]["orchestration_v1"]["actions"]["launch_sandbox"]["allowed_profiles"] == [
+        service_profile
     ]
+
+    # Any other standing grant selecting service authority for these groups would bypass operator review.
+    for obj in catalog_manifests:
+        if obj["kind"] == "PolicySet":
+            for rule in obj["spec"]["forProvider"]["rules"]:
+                if (
+                    rule["type"] == "action_auto_approve"
+                    and rule["policy"].get("executionProfileId") == service_profile
+                ):
+                    assert grant["actions"].keys().isdisjoint(rule["policy"]["actions"])
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):
@@ -210,17 +221,16 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert certificate["spec"]["uris"] == [LLM_INGRESS_URI]
     assert "server auth" in certificate["spec"]["usages"]
 
-    role = find_resource(staging_manifests, "Role", "llm-ingress-sandbox-reader")
-    assert role["rules"] == [
-        {"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list"]},
-        {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]},
-    ]
+    assert pod["automountServiceAccountToken"] is False
+    account = find_resource(staging_manifests, "ServiceAccount", "llm-ingress")
+    assert account["automountServiceAccountToken"] is False
 
     basic_policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     allowed_hosts = [host for rule in basic_policy["spec"]["forProvider"]["rules"] for host in rule.get("hosts", [])]
     assert llm_ingress.service(staging.ENV.namespace).fqdn not in allowed_hosts
 
     network_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", "llm-ingress")["spec"]
+    assert all("kube-apiserver" not in rule.get("toEntities", []) for rule in network_policy["egress"])
     assert any(
         int(port["port"]) == workload.pod_port
         for rule in network_policy["ingress"]
@@ -281,10 +291,10 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         assert route["upstream"] == environments.authority
         assert route["transport"] == {"mode": "tls_connect", "server_uri": SANDBOX_CONTROLLER_URI}
 
-    pod_template = find_resource(staging_manifests, "SandboxTemplate", "environment-tools")
+    pod_template = find_resource(staging_manifests, "EnvironmentTemplate", "environment-tools")
     pod_runner = one(
         container
-        for container in pod_template["spec"]["pod"]["spec"]["containers"]
+        for container in pod_template["spec"]["forProvider"]["pod"]["spec"]["containers"]
         if container["name"] == "environment-runtime"
     )
     pod_env = {entry["name"]: entry["value"] for entry in pod_runner["env"] if "value" in entry}
@@ -295,7 +305,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     assert all(
         source.get("serviceAccountToken", {}).get("audience")
         not in {"session-dispatcher", "agentplane-history-service"}
-        for volume in pod_template["spec"]["pod"]["spec"]["volumes"]
+        for volume in pod_template["spec"]["forProvider"]["pod"]["spec"]["volumes"]
         for source in volume.get("projected", {}).get("sources", [])
     )
 

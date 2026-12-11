@@ -1,0 +1,45 @@
+# Upstream owner: packages/utils/bbox.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      function getBBox(line) {
+        return [Math.min(line[0][0], line[1][0]), Math.min(line[0][1], line[1][1]), Math.max(line[0][0], line[1][0]), Math.max(line[0][1], line[1][1])];
+      }
+    bindings:
+      - getBBox
+  - match: |
+      function doBBoxesIntersect(a, b) {
+        return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+      }
+    bindings:
+      - doBBoxesIntersect
+  - match: |
+      var EPSILON = 1e-6;
+    bindings:
+      - local: EPSILON
+        name: lineIntersectionEpsilon
+  - match: |
+      function isPointOnLine(line, point) {
+        let direction = vectorFromPoint(line[1], line[0]), offset = vectorFromPoint(point, line[0]), cross = vectorCross(direction, offset);
+        return Math.abs(cross) < EXPR;
+      }
+    bindings:
+      - isPointOnLine
+  - match: |
+      function isPointRightOfLine(line, point) {
+        let direction = vectorFromPoint(line[1], line[0]), offset = vectorFromPoint(point, line[0]);
+        return vectorCross(direction, offset) < 0;
+      }
+    bindings:
+      - isPointRightOfLine
+  - match: |
+      function isLineSegmentTouchingOrCrossingLine(a, b) {
+        return isPointOnLine(a, b[0]) || isPointOnLine(a, b[1]) || (isPointRightOfLine(a, b[0]) ? !isPointRightOfLine(a, b[1]) : isPointRightOfLine(a, b[1]));
+      }
+    bindings:
+      - isLineSegmentTouchingOrCrossingLine
+  - match: |
+      function doLineSegmentsIntersect(a, b) {
+        return doBBoxesIntersect(getBBox(a), getBBox(b)) && isLineSegmentTouchingOrCrossingLine(a, b) && isLineSegmentTouchingOrCrossingLine(b, a);
+      }
+    bindings:
+      - doLineSegmentsIntersect

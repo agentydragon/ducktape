@@ -49,25 +49,9 @@ func (g fixture) access() AccessKey {
 func (g fixture) subject(t *testing.T, number int64) SubjectKey {
 	t.Helper()
 	key := SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: fmt.Sprint(number)}
-	g.exec(t, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
 		VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key)
 	return key
-}
-
-func (g fixture) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := g.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (g fixture) count(t *testing.T, query string, args ...any) int64 {
-	t.Helper()
-	var count int64
-	if err := g.db.QueryRowContext(t.Context(), query, args...).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
 }
 
 func (g fixture) status(t *testing.T, subject SubjectKey) Status {
@@ -112,7 +96,7 @@ func (g fixture) refreshSubject(t *testing.T, subject SubjectKey, base AccessFen
 
 func (g fixture) addRevisions(t *testing.T, subject SubjectKey, revisions ...githubmodel.HeadRevision) {
 	t.Helper()
-	err := g.state.transaction(t.Context(), func(tx transaction.Tx) error {
+	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		if err := Lock(t.Context(), tx); err != nil {
 			return err
 		}
@@ -140,7 +124,7 @@ func (g fixture) invalidateInstallation(t *testing.T) {
 	t.Helper()
 	payload := []byte(`{"action":"suspend"}`)
 	digest := sha256.Sum256(append([]byte("installation\x00"), payload...))
-	err := g.state.transaction(t.Context(), func(tx transaction.Tx) error {
+	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		created, err := IngestTx(t.Context(), tx, Ingest{
 			AppID: g.app, InstallationID: g.installation, DeliveryID: uuid.New(),
 			Event: "installation", Digest: digest[:], Payload: payload,

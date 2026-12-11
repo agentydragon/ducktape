@@ -30,7 +30,6 @@ from external_secrets_crds.io.external_secrets import (
 
 from agentplane.action_service.policies.resources import parse_action_rule
 from agentplane.action_service.sandbox.contract.actions import Action
-from agentplane.crd_group import GROUP
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
 from cluster.cdk8s.agentplane import kubernetes_account_ref
@@ -665,8 +664,9 @@ def add_staging_action_policies(
         "role-claude-ai-sandbox-reader",
         metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
         rules=[
+            # Whether the provider wrote each declared template record, and the record's UID.
             RolePolicyRule(
-                resources=[custom_resource(GROUP, "sandboxes"), custom_resource(GROUP, "sandboxtemplates")],
+                resources=[custom_resource("agentplane.m.allegedly.works", "environmenttemplates")],
                 verbs=["get", "list"],
             ),
             # A `kind: vm` Sandbox's guest: state, and `virtctl console` for a runner that never connected.

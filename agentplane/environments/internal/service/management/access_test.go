@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -33,29 +36,112 @@ import (
 
 const namespace = "test-sandboxes"
 
-type assigningClient struct {
-	client.Client
-	created int
+// Test Sandbox UIDs: a row's UID is a UUID.
+const (
+	sandboxUID     = "00000000-0000-4000-8000-0000000000a1"
+	otherUID       = "00000000-0000-4000-8000-0000000000a2"
+	replacementUID = "00000000-0000-4000-8000-0000000000a3"
+)
+
+// sandboxRows are the Sandboxes' rows a test's Access reads and writes.
+type sandboxRows struct {
+	store *recordstore.Store
+	db    *sql.DB
+	// objects serves every other kind, and PolicyService's fixture.
+	objects client.WithWatch
 }
 
-func (c *assigningClient) Create(ctx context.Context, object client.Object, options ...client.CreateOption) error {
-	if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
-		c.created++
-		sandbox.UID = types.UID(fmt.Sprintf("created-%d", c.created))
-		sandbox.CreationTimestamp = metav1.NewTime(time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC))
-	}
-	return c.Client.Create(ctx, object, options...)
-}
-
-func newAccess(t *testing.T, objects ...client.Object) (*Access, client.Client) {
+// newSandboxRows records sandboxes.
+func newSandboxRows(t *testing.T, sandboxes ...*sandboxapi.Sandbox) sandboxRows {
 	t.Helper()
-	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build()
-	objectsClient := &assigningClient{Client: underlying}
-	access, err := New(namespace, objectsClient, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	store, db := recordstoretesting.Listening(t)
+	rows := sandboxRows{store: store, db: db, objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()}
+	for _, sandbox := range sandboxes {
+		rows.record(t, sandbox)
+	}
+	return rows
+}
+
+// record writes sandbox as its row's next version.
+func (r sandboxRows) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	recorded := sandbox.DeepCopy()
+	recorded.ResourceVersion = ""
+	recordstoretesting.Record(t, r.db, recorded)
+}
+
+func (r sandboxRows) records() recordstore.Records {
+	return recordstore.Records{Objects: r.objects, Store: r.store}
+}
+
+// read is the named Sandbox's row.
+func (r sandboxRows) read(t *testing.T, name string) *sandboxapi.Sandbox {
+	t.Helper()
+	sandbox, err := r.store.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return access, objectsClient
+	return sandbox
+}
+
+// exists is whether the named Sandbox has a row.
+func (r sandboxRows) exists(t *testing.T, name string) bool {
+	t.Helper()
+	_, err := r.store.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name})
+	if err != nil && !apierrors.IsNotFound(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// replace records a Sandbox of the named one's spec with replacementUID in its place, as a delete and create by
+// another writer would.
+func (r sandboxRows) replace(t *testing.T, name string) {
+	t.Helper()
+	replacement := r.read(t, name)
+	replacement.UID, replacement.Annotations = replacementUID, nil
+	r.record(t, replacement)
+}
+
+// faultyRecords is Records with a test's faults: afterCreate runs once a create lands, and its error is the
+// create's; beforeWriteSpec runs ahead of each spec write, and its error is the write's.
+type faultyRecords struct {
+	Records
+	afterCreate     func(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+	beforeWriteSpec func(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+}
+
+func (r faultyRecords) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	if err := r.Records.Create(ctx, sandbox); err != nil || r.afterCreate == nil {
+		return err
+	}
+	return r.afterCreate(ctx, sandbox)
+}
+
+func (r faultyRecords) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
+	if r.beforeWriteSpec != nil {
+		if err := r.beforeWriteSpec(ctx, sandbox); err != nil {
+			return err
+		}
+	}
+	return r.Records.WriteSpec(ctx, sandbox, change)
+}
+
+// newAccess is Access, as the app, over rows holding sandboxes.
+func newAccess(t *testing.T, sandboxes ...*sandboxapi.Sandbox) (*Access, sandboxRows) {
+	t.Helper()
+	rows := newSandboxRows(t, sandboxes...)
+	return accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}), rows
+}
+
+// accessOver is Access through records, as actor, with the Identity "agent" live.
+func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *Access {
+	t.Helper()
+	access, err := New(namespace, records, agentView(t, rows.objects), sandboxclaims.Disabled(), actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return access
 }
 
 func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
@@ -70,13 +156,7 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 }
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	objects := &assigningClient{Client: base}
-	caller := Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), caller)
-	if err != nil {
-		t.Fatal(err)
-	}
+	access, rows := newAccess(t)
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
@@ -87,12 +167,9 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Name != request.Name || created.Uid != "created-1" || created.Namespace != namespace {
-		t.Fatalf("created target = %#v", created)
-	}
-	stored := &sandboxapi.Sandbox{}
-	if err := objects.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: request.Name}, stored); err != nil {
-		t.Fatal(err)
+	stored := rows.read(t, request.Name)
+	if created.Name != request.Name || created.Uid != string(stored.UID) || created.Namespace != namespace {
+		t.Fatalf("created target = %#v, recorded UID %s", created, stored.UID)
 	}
 	if stored.Spec.Template != request.Template || !stored.Spec.Running || !stored.Spec.WakeOnSend ||
 		stored.Spec.Identity == nil || stored.Spec.Identity.Name != "agent" ||
@@ -106,10 +183,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
 	}
-	otherCaller, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
 		t.Fatalf("different caller adopted name: %v", err)
 	}
@@ -166,191 +240,143 @@ func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 }
 
 func TestSuspendAndPolicyUpdatesKeepUIDFenceAndWakeGeneration(t *testing.T) {
-	resource := testSandbox("paused", "sandbox-uid", sandboxapi.OperatingModeSuspended)
+	resource := testSandbox("paused", sandboxUID, sandboxapi.OperatingModeSuspended)
 	resource.Spec.Running = false
 	resource.Spec.WakeGeneration = 4
-	access, objects := newAccess(t, resource)
+	access, rows := newAccess(t, resource)
 
 	if err := access.Suspend(context.Background(), "paused", "old-uid"); !isNotFound(err) {
 		t.Fatalf("stale suspend = %v, want NotFound", err)
 	}
-	if err := access.Suspend(context.Background(), "paused", "sandbox-uid"); err != nil {
+	if err := access.Suspend(context.Background(), "paused", sandboxUID); err != nil {
 		t.Fatal(err)
 	}
-	stored := readSandbox(t, objects, "paused")
+	stored := rows.read(t, "paused")
 	if stored.Spec.Running || stored.Spec.WakeGeneration != 4 {
 		t.Fatalf("suspend state = running %v, generation %d", stored.Spec.Running, stored.Spec.WakeGeneration)
 	}
 	if err := access.SetWakeOnSend(context.Background(), "paused", "old-uid", false); !isNotFound(err) {
 		t.Fatalf("stale wake policy update = %v", err)
 	}
-	if err := access.SetWakeOnSend(context.Background(), "paused", "sandbox-uid", true); err != nil {
+	if err := access.SetWakeOnSend(context.Background(), "paused", sandboxUID, true); err != nil {
 		t.Fatal(err)
 	}
-	if !readSandbox(t, objects, "paused").Spec.WakeOnSend {
+	if !rows.read(t, "paused").Spec.WakeOnSend {
 		t.Fatal("wake policy did not update")
 	}
-	if err := access.SetIdleSuspendAfter(context.Background(), "paused", "sandbox-uid", durationpb.New(2*time.Minute)); err != nil {
+	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, durationpb.New(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := readSandbox(t, objects, "paused").Spec.IdleSuspendAfter.Duration; got != 2*time.Minute {
+	if got := rows.read(t, "paused").Spec.IdleSuspendAfter.Duration; got != 2*time.Minute {
 		t.Fatalf("idle suspend duration = %v", got)
 	}
-	if err := access.SetIdleSuspendAfter(context.Background(), "paused", "sandbox-uid", nil); err != nil {
+	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if readSandbox(t, objects, "paused").Spec.IdleSuspendAfter != nil {
+	if rows.read(t, "paused").Spec.IdleSuspendAfter != nil {
 		t.Fatal("nil idle suspend policy did not clear field")
 	}
 }
 
 func TestMutationsRefuseTeardown(t *testing.T) {
-	deleting := metav1.NewTime(time.Now())
-	resource := testSandbox("deleting", "uid-delete", sandboxapi.OperatingModeSuspended)
+	deleting := metav1.NewTime(time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC))
+	resource := testSandbox("deleting", sandboxUID, sandboxapi.OperatingModeSuspended)
 	resource.DeletionTimestamp = &deleting
-	resource.Finalizers = []string{"test-finalizer"}
 	access, _ := newAccess(t, resource)
 	var tearingDown *SandboxTearingDownError
-	if err := access.SetWakeOnSend(context.Background(), "deleting", "uid-delete", true); !errors.As(err, &tearingDown) {
+	if err := access.SetWakeOnSend(context.Background(), "deleting", sandboxUID, true); !errors.As(err, &tearingDown) {
 		t.Fatalf("wake policy during deletion = %v", err)
 	}
 }
 
 func TestDeleteRequiresReportedSuspensionAndUsesUIDFence(t *testing.T) {
-	running := testSandbox("running", "uid-running", sandboxapi.OperatingModeRunning)
-	unknown := testSandbox("unknown", "uid-unknown", "")
-	paused := testSandbox("paused", "uid-paused", sandboxapi.OperatingModeSuspended)
-	access, objects := newAccess(t, running, unknown, paused)
+	running := testSandbox("running", sandboxUID, sandboxapi.OperatingModeRunning)
+	unknown := testSandbox("unknown", otherUID, "")
+	paused := testSandbox("paused", replacementUID, sandboxapi.OperatingModeSuspended)
+	access, rows := newAccess(t, running, unknown, paused)
 	var runningError *SandboxRunningError
-	if err := access.Delete(context.Background(), "running", "uid-running"); !errors.As(err, &runningError) {
+	if err := access.Delete(context.Background(), "running", sandboxUID); !errors.As(err, &runningError) {
 		t.Fatalf("delete running Sandbox = %v", err)
 	}
 	var modeError *SandboxModeUnknownError
-	if err := access.Delete(context.Background(), "unknown", "uid-unknown"); !errors.As(err, &modeError) {
+	if err := access.Delete(context.Background(), "unknown", otherUID); !errors.As(err, &modeError) {
 		t.Fatalf("delete unknown-mode Sandbox = %v", err)
 	}
 	if err := access.Delete(context.Background(), "paused", "old-uid"); !isNotFound(err) {
 		t.Fatalf("stale delete = %v, want NotFound", err)
 	}
-	if err := access.Delete(context.Background(), "paused", "uid-paused"); err != nil {
+	if err := access.Delete(context.Background(), "paused", replacementUID); err != nil {
 		t.Fatal(err)
 	}
-	if err := objects.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: "paused"}, &sandboxapi.Sandbox{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("deleted Sandbox still exists: %v", err)
+	if rows.read(t, "paused").DeletionTimestamp == nil {
+		t.Fatal("the deleted Sandbox's deletion was not requested")
 	}
 }
 
-func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
-	resource := testSandbox("replaceable", "old-uid", sandboxapi.OperatingModeRunning)
-	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource).Build()
-	conflicts := &conflictOnceClient{Client: underlying}
-	access, err := New(namespace, conflicts, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	if err != nil {
+func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
+	resource := testSandbox("replaceable", sandboxUID, sandboxapi.OperatingModeRunning)
+	rows := newSandboxRows(t, resource)
+	writes := 0
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+		writes++
+		if writes == 1 { // Another writer changes the spec after Access read it.
+			current := rows.read(t, sandbox.Name)
+			current.Spec.WakeGeneration++
+			return rows.store.WriteSpec(ctx, current)
+		}
+		return nil
+	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	if err := access.SetWakeOnSend(context.Background(), "replaceable", sandboxUID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := access.SetWakeOnSend(context.Background(), "replaceable", "old-uid", true); err != nil {
-		t.Fatal(err)
-	}
-	if conflicts.patches != 2 || !readSandbox(t, underlying, "replaceable").Spec.WakeOnSend {
-		t.Fatalf("conflict retry patch count=%d stored=%#v", conflicts.patches, readSandbox(t, underlying, "replaceable").Spec)
+	if stored := rows.read(t, "replaceable"); writes != 2 || !stored.Spec.WakeOnSend {
+		t.Fatalf("conflict retry writes=%d stored=%#v", writes, stored.Spec)
 	}
 
-	underlying = clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource.DeepCopy()).Build()
-	replacing := &replaceBeforeRetryClient{Client: underlying}
-	access, err = New(namespace, replacing, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := access.SetWakeOnSend(context.Background(), "replaceable", "old-uid", true); !isNotFound(err) {
+	rows = newSandboxRows(t, resource)
+	replaced := false
+	access = accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(context.Context, *sandboxapi.Sandbox) error {
+		if !replaced { // The Sandbox is replaced under the same name after Access read it.
+			replaced = true
+			rows.replace(t, "replaceable")
+		}
+		return nil
+	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	if err := access.SetWakeOnSend(context.Background(), "replaceable", sandboxUID, true); !isNotFound(err) {
 		t.Fatalf("mutation crossed a same-name UID replacement: %v", err)
 	}
-	if got := readSandbox(t, underlying, "replaceable"); string(got.UID) != "new-uid" || got.Spec.WakeOnSend {
+	if got := rows.read(t, "replaceable"); string(got.UID) != replacementUID || got.Spec.WakeOnSend {
 		t.Fatalf("replacement changed: uid=%s spec=%#v", got.UID, got.Spec)
 	}
 }
 
-func TestIdentityPatchRetriesWithCurrentResourceVersion(t *testing.T) {
-	resource := testSandbox("rebind", "sandbox-uid", sandboxapi.OperatingModeSuspended)
+func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
+	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
 	resource.Status.StopStage = sandboxapi.StopStageStopped
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource).Build()
-	policy := policyservicetesting.New(t, base, namespace, peertls.SandboxControllerURI)
+	rows := newSandboxRows(t, resource)
+	policy := policyservicetesting.New(t, rows.objects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	objects := &concurrentPolicyClient{Client: base}
-	access, err := New(namespace, objects, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	writes := 0
+	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+		writes++
+		if writes == 1 { // A concurrent wake policy update lands after Access read the Sandbox.
+			current := rows.read(t, sandbox.Name)
+			current.Spec.WakeOnSend = true
+			return rows.store.WriteSpec(ctx, current)
+		}
+		return nil
+	}}
+	access, err := New(namespace, records, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: identity.Name, Uid: identity.UID}); err != nil {
 		t.Fatal(err)
 	}
-	stored := readSandbox(t, base, resource.Name)
-	if objects.patches != 2 || stored.Spec.Identity == nil || stored.Spec.Identity.Name != identity.Name || !stored.Spec.WakeOnSend {
-		t.Fatalf("concurrent policy update: patches=%d spec=%+v", objects.patches, stored.Spec)
+	stored := rows.read(t, resource.Name)
+	if writes != 2 || stored.Spec.Identity == nil || stored.Spec.Identity.Name != identity.Name || !stored.Spec.WakeOnSend {
+		t.Fatalf("concurrent policy update: writes=%d spec=%+v", writes, stored.Spec)
 	}
-}
-
-type concurrentPolicyClient struct {
-	client.Client
-	patches int
-}
-
-func (c *concurrentPolicyClient) Patch(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-	c.patches++
-	if c.patches == 1 {
-		current := &sandboxapi.Sandbox{}
-		if err := c.Client.Get(ctx, client.ObjectKeyFromObject(object), current); err != nil {
-			return err
-		}
-		current.Spec.WakeOnSend = true
-		if err := c.Client.Update(ctx, current); err != nil {
-			return err
-		}
-	}
-	return c.Client.Patch(ctx, object, patch, options...)
-}
-
-type conflictOnceClient struct {
-	client.Client
-	patches int
-}
-
-func (c *conflictOnceClient) Patch(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-	c.patches++
-	if c.patches == 1 {
-		return apierrors.NewConflict(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), object.GetName(), errors.New("test conflict"))
-	}
-	return c.Client.Patch(ctx, object, patch, options...)
-}
-
-type replaceBeforeRetryClient struct {
-	client.Client
-	replaced bool
-}
-
-func (c *replaceBeforeRetryClient) Patch(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-	if !c.replaced {
-		c.replaced = true
-		current := &sandboxapi.Sandbox{}
-		key := client.ObjectKeyFromObject(object)
-		if err := c.Client.Get(ctx, key, current); err != nil {
-			return err
-		}
-		current.UID = "new-uid"
-		if err := c.Client.Update(ctx, current); err != nil {
-			return err
-		}
-		return apierrors.NewConflict(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), object.GetName(), errors.New("replacement race"))
-	}
-	return c.Client.Patch(ctx, object, patch, options...)
-}
-
-func readSandbox(t *testing.T, objects client.Client, name string) *sandboxapi.Sandbox {
-	t.Helper()
-	resource := &sandboxapi.Sandbox{}
-	if err := objects.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: name}, resource); err != nil {
-		t.Fatal(err)
-	}
-	return resource
 }
 
 func isNotFound(err error) bool {
@@ -369,12 +395,7 @@ func isInvalid(err error) bool {
 }
 
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	objects := &assigningClient{Client: base}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "unicode-sandbox", Template: "pod", Identity: "agent", Bootstrap: "echo '<b>&amp;</b> snowman ☃ 😀'",
 	}
@@ -387,7 +408,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	}
 
 	// The receipt is compared by meaning: a reformatted one that says the same still matches.
-	stored := readSandbox(t, objects, request.Name)
+	stored := rows.read(t, request.Name)
 	var intent map[string]any
 	if err := json.Unmarshal([]byte(stored.Annotations[sandboxapi.CreateIntentAnnotation]), &intent); err != nil {
 		t.Fatal(err)
@@ -397,9 +418,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored.Annotations[sandboxapi.CreateIntentAnnotation] = string(reformatted)
-	if err := objects.Update(context.Background(), stored); err != nil {
-		t.Fatal(err)
-	}
+	rows.record(t, stored)
 	if retry, err := access.Create(context.Background(), request); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("retry against reformatted receipt = %#v, %v", retry, err)
 	}
@@ -410,11 +429,9 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("different request adopted name: %v", err)
 	}
 
-	stored = readSandbox(t, objects, request.Name)
+	stored = rows.read(t, request.Name)
 	stored.Annotations[sandboxapi.CreateIntentAnnotation] = "not a receipt"
-	if err := objects.Update(context.Background(), stored); err != nil {
-		t.Fatal(err)
-	}
+	rows.record(t, stored)
 	if _, err := access.Create(context.Background(), request); !isConflict(err) {
 		t.Fatalf("undecodable receipt adopted: %v", err)
 	}
@@ -422,55 +439,16 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 
 // A create whose outcome the client never saw still lands; the caller's retry of it adopts that Sandbox.
 func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	objects := &lostCreateClient{assigningClient: assigningClient{Client: base}}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := newSandboxRows(t)
+	// The create lands but reports a name conflict, as a retried request whose first attempt succeeded does.
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
+		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
+	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{Name: "uncertain", Template: "pod", Identity: "agent"}
 	created, err := access.Create(context.Background(), request)
-	if err != nil || created.GetUid() != "created-1" {
+	if err != nil || created.GetUid() != string(rows.read(t, request.Name).UID) {
 		t.Fatalf("Create after a lost response = %#v, %v", created, err)
 	}
-}
-
-// lostCreateClient makes the create land but reports it as a name conflict, as a retried request whose first
-// attempt succeeded does.
-type lostCreateClient struct {
-	assigningClient
-}
-
-func (c *lostCreateClient) Create(ctx context.Context, object client.Object, options ...client.CreateOption) error {
-	if err := c.assigningClient.Create(ctx, object, options...); err != nil {
-		return err
-	}
-	return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), object.GetName())
-}
-
-func TestListTemplates(t *testing.T) {
-	access, _ := newAccess(t,
-		&sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "z-template", Namespace: namespace}},
-		&sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "a-template", Namespace: namespace}})
-	names, err := access.ListTemplates(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(names) != "[a-template z-template]" {
-		t.Fatalf("templates = %v", names)
-	}
-}
-
-type createOutcomeClient struct {
-	client.Client
-	outcome func(context.Context, client.Object) error
-}
-
-func (c *createOutcomeClient) Create(ctx context.Context, object client.Object, options ...client.CreateOption) error {
-	if err := c.Client.Create(ctx, object, options...); err != nil {
-		return err
-	}
-	return c.outcome(ctx, object)
 }
 
 func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *testing.T) {
@@ -485,31 +463,18 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 		{name: "same-name replacement after uncertain write", uncertain: true, replace: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-			assigning := &assigningClient{Client: underlying}
-			objects := &createOutcomeClient{Client: assigning}
-			objects.outcome = func(ctx context.Context, object client.Object) error {
+			rows := newSandboxRows(t)
+			created := ""
+			access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
+				created = string(sandbox.UID)
 				if test.replace {
-					if err := underlying.Delete(ctx, object); err != nil {
-						return err
-					}
-					replacement := object.DeepCopyObject().(*sandboxapi.Sandbox)
-					replacement.ResourceVersion = ""
-					replacement.UID = "replacement-uid"
-					replacement.Annotations = nil
-					if err := underlying.Create(ctx, replacement); err != nil {
-						return err
-					}
+					rows.replace(t, sandbox.Name)
 				}
 				if test.uncertain {
 					return context.DeadlineExceeded
 				}
 				return nil
-			}
-			access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 			target, err := access.Create(t.Context(), &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod", Identity: "agent"})
 			if test.uncertain && test.replace {
 				if target != nil || !isConflict(err) {
@@ -517,35 +482,22 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				}
 				return
 			}
-			if err != nil || target.GetUid() != "created-1" || target.GetNamespace() != namespace || target.GetName() != "created" {
-				t.Fatalf("created target = %v, %v", target, err)
+			if err != nil || target.GetUid() != created || target.GetNamespace() != namespace || target.GetName() != "created" {
+				t.Fatalf("created target = %v, %v; want UID %s", target, err, created)
 			}
-			if test.replace {
-				stored := &sandboxapi.Sandbox{}
-				if err := underlying.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: "created"}, stored); err != nil {
-					t.Fatal(err)
-				}
-				if string(stored.UID) == target.GetUid() {
-					t.Fatal("same-name replacement was returned as the created target")
-				}
+			if test.replace && string(rows.read(t, "created").UID) == target.GetUid() {
+				t.Fatal("same-name replacement was returned as the created target")
 			}
 		})
 	}
 }
 
 func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
-	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	objects := &createOutcomeClient{Client: &assigningClient{Client: underlying}}
-	objects.outcome = func(ctx context.Context, object client.Object) error {
-		if err := underlying.Delete(ctx, object); err != nil {
-			return err
-		}
+	rows := newSandboxRows(t)
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
+		recordstoretesting.Forget(t, rows.db, client.ObjectKeyFromObject(sandbox))
 		return context.DeadlineExceeded
-	}
-	access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	target, err := access.Create(t.Context(), &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod", Identity: "agent"})
 	if target != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unreconciled uncertain write = %v, %v", target, err)
@@ -560,4 +512,6 @@ func agentView(t *testing.T, objects client.WithWatch) *identitycache.Cache {
 	return policy.View()
 }
 
-func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+func TestMain(m *testing.M) {
+	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
+}

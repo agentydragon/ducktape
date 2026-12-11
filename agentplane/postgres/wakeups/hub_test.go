@@ -3,7 +3,10 @@ package wakeups
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -132,7 +135,7 @@ func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stopKey()
-	stopPayloads, err := hub.SubscribePayload("updates", func(key string) {
+	gap, stopPayloads, err := hub.SubscribePayload("updates", func(key string) {
 		t.Errorf("disconnect delivered payload %q", key)
 	})
 	if err != nil {
@@ -143,6 +146,7 @@ func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
 	hub.observeConnectionEvent(pq.ListenerEventDisconnected)
 	awaitWakeup(t, onUpdates)
 	awaitWakeup(t, onKey)
+	awaitWakeup(t, gap)
 	if hub.Connected() {
 		t.Fatal("disconnect wakeup must expose the disconnected state")
 	}
@@ -152,20 +156,56 @@ func TestEverySubscriberWakesAfterTheConnectionIsLostAndListeningContinues(t *te
 	db, hub := openDB(t), listen(t, "test-wakeups-reconnect", "test_wakeups_a", "test_wakeups_b")
 	onA, _ := subscribe(t, hub, "test_wakeups_a")
 	onB, _ := subscribe(t, hub, "test_wakeups_b")
+	gap, stop, err := hub.SubscribePayload("test_wakeups_a", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
 	if _, err := db.ExecContext(t.Context(),
 		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'test-wakeups-reconnect'"); err != nil {
 		t.Fatal(err)
 	}
 	awaitWakeup(t, onA)
 	awaitWakeup(t, onB)
+	awaitWakeup(t, gap)
 	// Signals coalesce: the subscriber can resume after reconnection has already completed.
 	for !hub.Connected() {
 		awaitWakeup(t, onA)
 		awaitWakeup(t, onB)
+		awaitWakeup(t, gap)
 	}
 	// The listener registered its channels again on the new connection.
 	notify(t, db, "test_wakeups_a")
 	awaitWakeup(t, onA)
+}
+
+func TestCloseAfterReconnectClosesTheReconnectedSocket(t *testing.T) {
+	const applicationName = "test-wakeups-close-reconnected"
+	db, hub := openDB(t), listen(t, applicationName, "test_wakeups_close_reconnected")
+	initialGeneration := hub.Generation()
+	if _, err := db.ExecContext(t.Context(),
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", applicationName); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(awaitBound)
+	for !hub.Connected() || hub.Generation() < initialGeneration+2 {
+		if time.Now().After(deadline) {
+			t.Fatal("listener did not reconnect")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := hub.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if hub.Ping() == nil {
+		t.Fatal("closed listener answered a ping")
+	}
+	hub.listenerDialer.mu.Lock()
+	connections := len(hub.listenerDialer.connections)
+	hub.listenerDialer.mu.Unlock()
+	if connections != 0 {
+		t.Fatalf("listener close left %d tracked sockets open", connections)
+	}
 }
 
 func TestPingSucceedsOnALiveConnectionAndFailsOnceTheHubIsClosed(t *testing.T) {
@@ -235,7 +275,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string]bool{}
 	done := make(chan struct{})
-	stop, err := hub.SubscribePayload("test_payloads", func(key string) {
+	gap, stop, err := hub.SubscribePayload("test_payloads", func(key string) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen[key] = true
@@ -264,6 +304,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 	}
 	select {
 	case <-done:
+		assertQuiet(t, gap)
 	case <-time.After(awaitBound):
 		t.Fatal("payloads did not arrive")
 	}
@@ -273,5 +314,51 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 		if !seen[fmt.Sprint(i)] {
 			t.Fatalf("lost key %d", i)
 		}
+	}
+}
+
+func TestListenStartupCanBeCanceledDuringHandshake(t *testing.T) {
+	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blackhole.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		connection, err := blackhole.Accept()
+		if err == nil {
+			accepted <- connection
+		}
+	}()
+
+	databaseURL, err := url.Parse("postgres://listener-test@" + blackhole.Addr().String() + "/unavailable?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		hub, err := Listen(ctx, databaseURL.String(), "blocked_handshake")
+		if hub != nil {
+			_ = hub.Close()
+		}
+		result <- err
+	}()
+	select {
+	case connection := <-accepted:
+		defer connection.Close()
+	case err := <-result:
+		t.Fatalf("listener startup returned before connecting to the unavailable database: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener did not attempt a database connection")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("startup error = %v, want context deadline exceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener startup did not stop after its context expired")
 	}
 }

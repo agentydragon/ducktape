@@ -26,38 +26,66 @@ from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
+from agentplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.grpc.calls import dial
-from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.testing.go_service import go_history_service, migrate_history_database
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
+from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, Message, response_stream
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, MTLS, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import (
+    APP_URI,
+    CENTRAL_SAMPLER_URI,
+    HISTORY_SERVICE_URI,
+    MTLS,
+    SANDBOX_CONTROLLER_URI,
+)
+from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.proto import event_pb2, session_pb2
-from agentplane.sampler.api import sampler_admin_pb2
-from agentplane.sampler.testing import Endpoint, create_request, go_sampler, settings, turn_completed
+from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
+from agentplane.sampler.testing import Endpoint, create_request, go_sampler, settings, turn_completed, wait_for_command
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
-from agentplane.session_dispatcher.testing.gateway_process import run_gateway
+from agentplane.session_dispatcher.client import SandboxControlClient
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.settings import CentralSamplerTarget
+from agentplane.session_dispatcher.testing.dispatcher_process import run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.postgres import create_temporary_database
+from testing.postgres import DatabaseNames, create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
-# gazelle:include_dep //agentplane/policy_controller/testing:fixtures
+# gazelle:include_dep //agentplane/history_service/testing:fixtures
 # gazelle:include_dep //agentplane/testing:codex_fixtures
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
 # gazelle:include_dep //testing:postgres_fixtures
 pytest_plugins = (
     "agentplane.env.runtime.execution.testing.executor_companion",
-    "agentplane.policy_controller.testing.fixtures",
+    "agentplane.history_service.testing.fixtures",
     "agentplane.testing.codex_fixtures",
     "agentplane.testing.kubernetes_apiserver_fixtures",
     "testing.postgres_fixtures",
 )
 logger = logging.getLogger(__name__)
+
+
+@pytest.fixture
+async def policy_controllers(
+    api_server: KubernetesApiServer,
+    tmp_path: Path,
+    postgres_admin_url: str,
+    database_names: DatabaseNames,
+    history_certificate_crd: None,
+) -> AsyncIterator[PolicyControllers]:
+    """The Gateway and History share a test PolicyService with the production History reader scope."""
+    async with run_policy_controllers(
+        api_server, tmp_path, postgres_admin_url, database_names, workload_readers=frozenset({HISTORY_SERVICE_URI})
+    ) as controllers:
+        yield controllers
 
 
 @asynccontextmanager
@@ -95,6 +123,20 @@ async def sandbox(
         yield sandbox
 
 
+async def assert_history_ready(history: GoHistoryService, session_id: str, through: int) -> None:
+    summary = await history.folded(UUID(session_id), through)
+    assert summary.committed_cursor >= through, summary
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+    entities = await history.reader.read_thread_entities(
+        history_service_pb2.ReadThreadEntitiesRequest(
+            session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
+        )
+    )
+    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
+    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    assert not view.controls.HasField("active_turn_id"), view
+
+
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
     sandbox: SandboxCluster,
     database_url: str,
@@ -117,20 +159,21 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             postgres_async_engine(database_url) as engine,
             Endpoint() as endpoint,
             serve_gateway(sandbox, tmp_path) as runner_gateway,
-            run_gateway(
+            run_environment_service(
                 api_server.kubeconfig,
-                database_url=gateway_database,
-                policy_controller=policy_controller,
+                policy_controller,
+                caller_uri=APP_URI,
                 runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
-            ) as gateway,
+            ) as environments,
             go_history_service(
                 history_database,
                 api=api_server,
                 policy_controller=policy_controller,
+                policy_controllers=policy_controllers,
                 directory=tmp_path,
                 writer_namespaces=[sampler.namespace, sandbox.namespace],
                 sampler_service_actor=CENTRAL_SAMPLER_URI,
-                svid_ca=gateway.environment_service.ca,
+                svid_ca=environments.ca,
             ) as history,
         ):
             store = Store(engine)
@@ -148,7 +191,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             control = configuration.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
                 security=MTLS(
-                    tls=gateway.environment_service.issue_workload_tls(
+                    tls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
                     )
                 ),
@@ -162,13 +205,16 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                     ingress_endpoint=ingress,
                     control_endpoint=control,
                     observe_control=False,
-                    controller_credentials=gateway.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI),
+                    controller_credentials=environments.channel_credentials(SANDBOX_CONTROLLER_URI),
                     incarnation_uid=sandbox.pod_uid,
                 ) as running_runner,
             ):
-                await gateway.environment_service.wait_for_runner(
-                    gateway.environment_runtime_client(), sandbox.destination
+                remote = SandboxControlClient(
+                    control_target=environments.target,
+                    request_timeout_s=10,
+                    channel_credentials=environments.channel_credentials(APP_URI),
                 )
+                await environments.wait_for_runner(remote, sandbox.destination)
                 sampler_settings = settings(
                     database_url,
                     endpoint.origin,
@@ -176,16 +222,14 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                     "/opt/codex/bin/codex",
                     code_mode_host,
                     undeclared_outputs_dir(),
-                    gateway_target=gateway.environment_service.target,
-                    gateway_tls=gateway.environment_service.tls_for(CENTRAL_SAMPLER_URI),
+                    gateway_target=environments.target,
+                    gateway_tls=environments.tls_for(CENTRAL_SAMPLER_URI),
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,
                 )
                 request = create_request(tmp_path / "workspace")
-                request.execution_identity.name = sandbox.execution_identity_name
-                request.execution_identity.uid = sandbox.execution_identity_uid
-                request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.destination.target.name
-                request.spec.placement.central_sampler_v1.executor_environment.uid = sandbox.destination.target.uid
+                request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
+                request.spec.placement.central_sampler_v1.executor_environment.uid = sandbox.uid
                 sampler_settings.environment_namespace = sandbox.destination.target.namespace
                 sampler_settings.event_block_v2_writes = True
                 request.setup_script = (
@@ -197,6 +241,17 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                 async with (
                     go_sampler(sampler_settings, undeclared_outputs_dir()) as stub,
                     capture_sampler_failure(store, session_id),
+                    run_dispatcher(
+                        environments,
+                        policy_controller,
+                        database_url=gateway_database,
+                        central_sampler=CentralSamplerTarget(target=stub.target, tls=stub.client_tls),
+                    ) as dispatcher_service,
+                    SessionDispatcherClient.connect(
+                        dispatcher_service.target,
+                        request_timeout_s=10,
+                        channel_credentials=dispatcher_service.service_credentials(APP_URI),
+                    ) as dispatcher,
                 ):
                     with pytest.raises(grpc.aio.AioRpcError) as bearer_rejected:
                         await stub.admin.GetSession(
@@ -211,13 +266,20 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                             sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10
                         )
                     assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
-                    await stub.CreateSession(request, timeout=10)
-                    await stub.SubmitInput(
-                        harness_host_pb2.SubmitInputRequest(
-                            session_id=session_id, command_id="shell-and-patch", text="Write, patch and read the file."
+                    await dispatcher.unary(
+                        dispatcher.stub.CreateSession,
+                        session_dispatcher_pb2.CreateSessionRequest(
+                            session_id=session_id,
+                            spec=request.spec,
+                            identity=sandbox.execution_identity,
+                            setup_script=request.setup_script,
                         ),
-                        timeout=10,
                     )
+                    await accepted_session(dispatcher, UUID(session_id))
+                    shell = await dispatcher.submit_input(
+                        session_id, "shell-and-patch", sandbox.name, sandbox.uid, "Write, patch and read the file."
+                    )
+                    await admitted(dispatcher, shell)
                     code = (
                         "text(await tools.apply_patch("
                         + json.dumps(
@@ -240,7 +302,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                         await exchange.send(
                             *response_stream([CustomToolCall("shell-patch", "exec", code)], model="test-model").events
                         )
-                    async with await endpoint.next() as exchange:
+                    async with await endpoint.next_after_cold_tool() as exchange:
                         outputs = [
                             item for item in exchange.request.body["input"] if item["type"] == "custom_tool_call_output"
                         ]
@@ -257,8 +319,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                         await turn_completed(stub, session_id, "shell-and-patch", timeout_s=20)
                     ).status == event_pb2.TURN_STATUS_COMPLETED
                     async with dial(
-                        gateway.environment_service.target,
-                        channel_credentials=gateway.environment_service.channel_credentials(CENTRAL_SAMPLER_URI),
+                        environments.target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)
                     ) as gateway_channel:
                         stale_stream = executor_pb2_grpc.ExecutorStub(gateway_channel).OpenSession(
                             executor_pb2.OpenSessionRequest(
@@ -274,72 +335,76 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                             await stale_stream.read()
                         assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
 
-                    sampler_prefix_snapshot = await store.get_session(session_id)
-                    await history.folded(UUID(session_id), sampler_prefix_snapshot.cursor)
-                    sampler_prefix = await store.events(session_id, 0, limit=1000)
-                    prefix_page = await history.reader.read_session_events(session_id, limit=1000)
-                    prefix = list(prefix_page.entries)
-                    assert prefix == sampler_prefix
-                    assert prefix
-
                     outage_command_id = str(uuid4())
-                    await stub.SubmitInput(
-                        harness_host_pb2.SubmitInputRequest(
-                            session_id=session_id,
-                            command_id=outage_command_id,
-                            text="Complete this input while History is unavailable.",
-                        ),
-                        timeout=10,
+                    outage_prompt = "Complete this input while History is unavailable."
+                    dispatch = await dispatcher.submit_input(
+                        session_id, outage_command_id, sandbox.name, sandbox.uid, outage_prompt
                     )
+                    assert dispatch.command_id == outage_command_id
+                    assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
                     outage_request = await endpoint.next()
+                    parsed = ResponsesRequest.model_validate(outage_request.request.body)
+                    assert parsed.client_metadata.session_id == session_id
+                    assert any(isinstance(item, InputMessage) and item.text == outage_prompt for item in parsed.input)
+                    active = await stub.admin.GetSession(
+                        sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10
+                    )
+                    assert active.attached.active_turn_id == outage_command_id
+                    before = await history.folded(UUID(session_id), active.attached.last_cursor)
+                    assert before.attached.active_turn_id == outage_command_id
+                    prefix = list(
+                        (await history.reader.read_session_events(session_id, limit=before.committed_cursor)).entries
+                    )
+                    assert prefix[-1].cursor == before.committed_cursor
 
-                    outage_reader = history.reader.new_client()
-                    outage_reader.request_timeout_s = 0.5
-                    async with outage_reader:
-                        with history.process.paused():
+                    async def finish_with_history_stopped() -> None:
+                        assert history.process.process.returncode == 0
+                        async with history.reader.new_client() as outage_reader:
+                            outage_reader.request_timeout_s = 0.5
                             with pytest.raises(TimeoutError):
-                                await outage_reader.read_session_events(session_id)
-                            async with outage_request as exchange:
-                                await exchange.send(
-                                    *response_stream(
-                                        [Message("This turn completed while History was unavailable.")],
-                                        model="test-model",
-                                    ).events
-                                )
-                            assert (
-                                await turn_completed(stub, session_id, outage_command_id, timeout_s=20)
-                            ).status == event_pb2.TURN_STATUS_COMPLETED
-                            outage_snapshot = await store.get_session(session_id)
-                            outage_suffix = await store.events(session_id, prefix[-1].cursor, limit=1000)
-                            assert outage_suffix
-                            outage_cursor = outage_suffix[-1].cursor
-                            assert outage_snapshot.cursor == outage_cursor
-                            assert any(
-                                entry.event.HasField("turn_completed")
-                                and entry.event.turn_completed.turn_id == outage_command_id
-                                for entry in outage_suffix
+                                await outage_reader.get_session_summary(session_id)
+                        await remote.list_sessions(sandbox.destination)
+                        async with outage_request as exchange:
+                            await exchange.send(
+                                *response_stream(
+                                    [Message("This turn completed while History was unavailable.")], model="test-model"
+                                ).events
                             )
-                            assert [entry.cursor for entry in [*prefix, *outage_suffix]] == list(
-                                range(prefix[0].cursor, prefix[0].cursor + len(prefix) + len(outage_suffix))
-                            )
+                        assert (
+                            await turn_completed(stub, session_id, outage_command_id, timeout_s=20)
+                        ).status == event_pb2.TURN_STATUS_COMPLETED
 
+                        outage_suffix.extend(await store.events(session_id, before.committed_cursor, limit=1000))
+                        assert outage_suffix[-1].cursor == (await store.get_session(session_id)).cursor
+
+                    outage_suffix: list[event_log_pb2.EventEntry] = []
+                    await history.restart(while_stopped=finish_with_history_stopped)
                     await history.reader.redial()
-                    await history.folded(UUID(session_id), outage_cursor)
-                    recovered_page = await history.reader.read_session_events(session_id, limit=1000)
-                    recovered = list(recovered_page.entries)
-                    assert recovered == [*prefix, *outage_suffix]
+                    (terminal,) = [
+                        entry
+                        for entry in outage_suffix
+                        if entry.event.HasField("turn_completed")
+                        and entry.event.turn_completed.turn_id == outage_command_id
+                    ]
+                    assert terminal.cursor > before.committed_cursor
+                    outage_cursor = outage_suffix[-1].cursor
+                    await assert_history_ready(history, session_id, outage_cursor)
+                    backfilled = await history.reader.read_session_events(
+                        session_id, after_cursor=before.committed_cursor, limit=len(outage_suffix)
+                    )
+                    assert list(backfilled.entries) == outage_suffix
 
                     next_command_id = str(uuid4())
-                    await stub.SubmitInput(
-                        harness_host_pb2.SubmitInputRequest(
-                            session_id=session_id,
-                            command_id=next_command_id,
-                            text="Complete a fresh input after History recovery.",
-                        ),
-                        timeout=10,
+                    next_prompt = "Complete a fresh input after History recovery."
+                    dispatch = await dispatcher.submit_input(
+                        session_id, next_command_id, sandbox.name, sandbox.uid, next_prompt
                     )
-                    next_request = await endpoint.next()
-                    async with next_request as exchange:
+                    assert dispatch.command_id == next_command_id
+                    assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+                    async with await endpoint.next() as exchange:
+                        parsed = ResponsesRequest.model_validate(exchange.request.body)
+                        assert parsed.client_metadata.session_id == session_id
+                        assert any(isinstance(item, InputMessage) and item.text == next_prompt for item in parsed.input)
                         await exchange.send(
                             *response_stream(
                                 [Message("The fresh input completed after History recovery.")], model="test-model"
@@ -348,15 +413,30 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                     assert (
                         await turn_completed(stub, session_id, next_command_id, timeout_s=20)
                     ).status == event_pb2.TURN_STATUS_COMPLETED
+                    for command_id in (outage_command_id, next_command_id):
+                        await wait_for_command(stub, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
                     recovered_snapshot = await store.get_session(session_id)
-                    await history.folded(UUID(session_id), recovered_snapshot.cursor)
+                    await assert_history_ready(history, session_id, recovered_snapshot.cursor)
                     final_page = await history.reader.read_session_events(session_id, limit=1000)
                     final_history = list(final_page.entries)
-                    final_sampler = await store.events(session_id, 0, limit=1000)
-                    assert final_history == final_sampler
-                    assert final_history[: len(prefix)] == prefix
+                    assert final_history == await store.events(session_id, 0, limit=1000)
+                    assert final_history[: len(prefix) + len(outage_suffix)] == [*prefix, *outage_suffix]
                     assert [entry.cursor for entry in final_history] == list(
                         range(final_history[0].cursor, final_history[0].cursor + len(final_history))
+                    )
+                    command_ids = {outage_command_id, next_command_id}
+                    settled = [
+                        command_id
+                        for entry in final_history
+                        if entry.event.HasField("harness_user_message_confirmed")
+                        for command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+                        if command_id in command_ids
+                    ]
+                    assert settled == [outage_command_id, next_command_id]
+                    assert not any(
+                        entry.event.command_failed.command_id in command_ids
+                        or entry.event.command_noop.command_id in command_ids
+                        for entry in final_history
                     )
                     shutdown = asyncio.create_task(running_runner.stop())
                     try:

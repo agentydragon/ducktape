@@ -1,0 +1,110 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+rust_library(
+    name = "source_identity",
+    srcs = ["source_identity.rs"],
+    crate_root = "source_identity.rs",
+    edition = "2024",
+    deps = ["@crates//:serde"],
+)
+
+rust_library(
+    name = "source_line_index",
+    srcs = ["source_line_index.rs"],
+    edition = "2024",
+    deps = ["@crates//:swc_common"],
+)
+
+rust_library(
+    name = "js_ast",
+    srcs = ["js_ast.rs"],
+    crate_root = "js_ast.rs",
+    edition = "2024",
+    deps = [
+        ":binding_targets",
+        ":source_identity",
+        ":source_line_index",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:strum",
+        "@crates//:swc_atoms",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_codegen",
+        "@crates//:swc_ecma_parser",
+        "@crates//:swc_ecma_transforms_base",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_test(
+    name = "js_ast_test",
+    crate = ":js_ast",
+    edition = "2024",
+)
+
+rust_library(
+    name = "binding_targets",
+    srcs = ["binding_targets.rs"],
+    crate_root = "binding_targets.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:swc_atoms",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_utils",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_library(
+    name = "graph_provenance",
+    srcs = ["graph_provenance.rs"],
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:report_io",
+        "@crates//:anyhow",
+        "@crates//:ring",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:shlex",
+        "@rules_rust//tools/runfiles",
+    ],
+)
+
+rust_test(
+    name = "graph_provenance_test",
+    crate = ":graph_provenance",
+    edition = "2024",
+    deps = ["@crates//:tempfile"],
+)
+
+# Lazy versus eager syntactic positions; shared by the analysis collectors and
+# the selector resolver's source-unit census.
+rust_library(
+    name = "lazy_boundary",
+    srcs = ["lazy_boundary.rs"],
+    crate_root = "lazy_boundary.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
+rust_library(
+    name = "parse_chunks",
+    srcs = ["parse_chunks.rs"],
+    crate_root = "parse_chunks.rs",
+    edition = "2024",
+    deps = [
+        ":js_ast",
+        ":source_identity",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+    ],
+)

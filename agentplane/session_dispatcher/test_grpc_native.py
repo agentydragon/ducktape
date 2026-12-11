@@ -1,7 +1,6 @@
 """The generated Runner client against the Go runner and both native harnesses."""
 
 import asyncio
-import os
 import shlex
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
@@ -10,21 +9,18 @@ from uuid import UUID, uuid4
 
 import grpc
 import pytest
-import pytest_asyncio
 import pytest_bazel
-import yaml
 from more_itertools import one
-from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
-from agentplane.grpc.calls import ServiceError
+from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
-from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI
+from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
@@ -33,23 +29,14 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_api
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
-
-
-@pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def certificate_crd(kubeconfig: Path) -> None:
-    # PolicyService's native workload settings start its issuer. The fixture provides the CRD
-    # and a pre-seeded WorkloadCredential, and issues the listener's test SVID from its own CA.
-    path = Runfiles.CreateOrRaise().Rlocation(os.environ["CERT_MANAGER_CERTIFICATE_CRD"])
-    assert path is not None
-    definition = yaml.safe_load(await asyncio.to_thread(Path(path).read_text))
-    async with kubernetes_api(kubeconfig) as api:
-        await api.install_crds(definition)
+# gazelle:include_dep //agentplane/session_dispatcher:runner_client_fixtures
+pytest_plugins = ("agentplane.session_dispatcher.runner_client_fixtures",)
 
 
 @pytest.fixture
@@ -58,10 +45,14 @@ async def policy_controllers(
     tmp_path: Path,
     postgres_admin_url: str,
     database_names: DatabaseNames,
-    certificate_crd: None,
+    history_certificate_crd: None,
 ) -> AsyncIterator[PolicyControllers]:
     async with run_policy_controllers(
-        api_server, tmp_path, postgres_admin_url, database_names, workload_readers=frozenset({GATEWAY_SESSIONS_URI})
+        api_server,
+        tmp_path,
+        postgres_admin_url,
+        database_names,
+        workload_readers=frozenset({GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI}),
     ) as controllers:
         yield controllers
 
@@ -91,8 +82,22 @@ async def history_snapshot(runner: RunningRunner, session_id: str) -> session_pb
     return await runner.history_snapshot(session_id)
 
 
+async def test_dispatcher_get_session_requires_workload_certificate(gateway_service: DispatcherProcess) -> None:
+    request = session_dispatcher_pb2.GetSessionRequest(session_id=str(uuid4()))
+    async with (
+        dial(gateway_service.target, channel_credentials=gateway_service.service_credentials(APP_URI)) as app,
+        dial(gateway_service.target, channel_credentials=gateway_service.channel_credentials()) as anonymous,
+    ):
+        with pytest.raises(grpc.aio.AioRpcError) as absent_session:
+            await session_dispatcher_pb2_grpc.SessionDispatcherStub(app).GetSession(request, timeout=10)
+        assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
+        with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
+            await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous).GetSession(request, timeout=10)
+        assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+
 async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
+    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
 ) -> None:
     bearer = (await asyncio.to_thread(app_token_file.read_text)).strip()
     root_certificates = gateway_service.environment_service.ca_file.read_bytes()
@@ -127,7 +132,7 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
 
 
 async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_receiver(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     sandbox: SandboxCluster,
     runner: RunningRunner,
@@ -306,7 +311,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     remote: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     workspace: Path,

@@ -1,0 +1,40 @@
+# Upstream owner: packages/excalidraw/components/Stats/MultiDimension.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        getResizedUpdates = (anchorX, anchorY, scale, origElement) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: multiDimensionSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        getResizedUpdates = (anchorX, anchorY, scale, origElement) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getResizedUpdates
+        name: getResizedUpdates
+
+  - match: |
+      var resizeElementInGroup = (anchorX, anchorY, property, scale, latestElement, origElement, elementsMap, originalElementsMap) => { let updates=getResizedUpdates(anchorX,anchorY,scale,origElement); STMT_LIST; };
+    bindings:
+      - local: resizeElementInGroup
+        name: resizeElementInGroup
+
+  - match: |
+      var resizeGroup = (nextWidth, nextHeight, initialHeight, aspectRatio, anchor, property, latestElements, originalElements, elementsMap, originalElementsMap) => { STMT_LIST; };
+    bindings:
+      - local: resizeGroup
+        name: resizeGroup
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handleDimensionChange = AST_CONTAINS_STRING("width"),
+        MultiDimension = AST_CONTAINS_STRING("Mixed"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleDimensionChange
+        name: multiDimensionHandleDimensionChange

@@ -63,7 +63,7 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	set.Spec.Rules = []policyapi.Rule{exactActions(testGroup, "test-other-action")}
 	namespace.identities.UpdateDatabasePolicySet(t, set)
 	until("updated PolicySet", func(policy *action_servicepb.CallerActionPolicy) bool {
-		actions := policy.GetAutoApprovable()
+		actions := policy.GetAutoApprovalCandidates()
 		return len(actions) == 1 && actions[0].GetName() == "test-other-action"
 	})
 	namespace.identities.DeleteDatabasePolicyBinding(t, binding.Name)
@@ -317,7 +317,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 				Actions: []*action_servicepb.GroupActions{{Group: testGroup, Names: []string{testAction}}},
 			}}},
 		}},
-		AutoApprovable: []*action_servicepb.ActionIdentity{{Group: testGroup, Name: testAction}},
+		AutoApprovalCandidates: []*action_servicepb.AutoApprovalCandidate{{Group: testGroup, Name: testAction}},
 	}
 	operatorView := proto.Clone(workloadView).(*action_servicepb.CallerActionPolicy)
 	operatorView.Bindings[0] = &action_servicepb.CallerBinding{
@@ -390,9 +390,10 @@ func TestAPolicyIndexWhoseWatchFailsShowsNothingAutoDecided(t *testing.T) {
 	}
 
 	index.Health.RecordFailure(reader.PolicyBindings, errors.New("test: the watch failed"))
-	// The binding and its set remain, but the workload fails closed and the operator sees unsynced policy.
+	// The binding and its set remain, but the workload is refused until the index recovers, as Unavailable so that it
+	// retries, and the operator sees unsynced policy.
 	_, err := s.readPolicy(t, callerCertificate, nil)
-	wantCode(t, "unavailable Identity binding index", err, codes.Unauthenticated)
+	wantCode(t, "unavailable Identity binding index", err, codes.Unavailable)
 	unsynced := &action_servicepb.CallerActionPolicy{Subject: accountView(callerAccount)}
 	for name, tc := range map[string]struct {
 		token   string

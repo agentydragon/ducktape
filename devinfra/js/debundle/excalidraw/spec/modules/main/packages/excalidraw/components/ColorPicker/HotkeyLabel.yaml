@@ -1,8 +1,17 @@
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING,
-        HotkeyLabel = ({ color: ANYTHING, keyLabel: ANYTHING, isCustomColor: ANYTHING, isShade: ANYTHING }) =>
-          ANYTHING("div", { className: "color-picker__button__hotkey-label", ANYTHING }),
-        ANYTHING = ANYTHING;
+      var shadeListReact = toESM(requireReact()), hotkeyLabelJsx = toESM(requireJsx()), shadeListJsx = toESM(requireJsx());
+      var pickerColorListReact = toESM(requireReact()), pickerColorListJsx = toESM(requireJsx());
+    bindings: [hotkeyLabelJsx]
+
+  - match: |
+      var JU = ({color:e,keyLabel:t,isCustomColor:a=!1,isShade:n=!1}) => EXPR;
     bindings:
-      - HotkeyLabel
+      - local: JU
+        name: HotkeyLabel
+
+  - match: |
+      var Gx = AST_CONTAINS_BINDING(HotkeyLabel);
+    bindings:
+      - local: Gx
+        name: HotkeyLabel_default

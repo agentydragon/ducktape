@@ -1,4 +1,4 @@
-"""Action Service constants and validation for `action_auto_approve` PolicySet rules.
+"""Action Service constants and validation for auto-approval PolicySet rules.
 
 `parse_action_rule` validates one rule during cdk8s synthesis. The Go runtime reads the PolicySets and
 derives missing, refused and resolved-set diagnostics from the same index used for admission.

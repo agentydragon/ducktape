@@ -8,7 +8,6 @@ from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
-    ApiResource,
     ContainerResources,
     Cpu,
     CpuResources,
@@ -23,7 +22,6 @@ from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from constructs import Construct
 
 from agentplane.app.settings import SamplerStatsPeer, Settings
-from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, MCP_EDGE_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -40,7 +38,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import as_api_resource, custom_resource
+from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
@@ -138,16 +136,13 @@ class App(Construct):
             self,
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
+            # The App reads Sandboxes and templates through EnvironmentService. Its only Kubernetes call is the
+            # operator's console stream, which attaches to the Sandbox VM's serial console.
             rules=[
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-                # The app lists names to present in the operator's create form.
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["list"]),
-                RolePolicyRule(resources=[as_api_resource(ApiResource.PODS)], verbs=["get", "list", "watch"]),
-                # The operator's console stream attaches to the Sandbox VM's serial console.
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
-                ),
+                )
             ],
         )
         RoleBinding(

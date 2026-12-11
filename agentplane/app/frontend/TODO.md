@@ -2,6 +2,36 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Which operator owns a pending browser command?
+
+[LocalCommands](sessions/local_commands.ts) keys unsent commands, retained input echoes and watch
+recovery state by Session. Two tabs for one operator can recover the same submission after a lost
+reply. The stored records do not identify that operator. In contrast, [history](sessions/thread_cache.ts)
+requires a verified account scope, and [drafts](sessions/composer_drafts.ts) keep unverified edits
+in the originating tab. Explicit logout clears the history storage bucket, not the outbox.
+
+Proposal: key new outbox records and their storage-event subscriptions by verified account and
+Session. Preserve the command ID across reload and retry. Before the account is known, do not show
+or replay persisted commands. A Session ID identifies the destination; it does not identify who
+made a local submission.
+
+Decide what to do with existing records before changing the key format. Automatically assigning
+them to the next signed-in account cannot establish ownership; silently deleting them can lose
+unsent input. One option is to leave legacy records untouched and offer an explicit recovery
+decision. Confirm the intended retention at logout as part of that choice. Verify same-account
+cross-tab recovery, an account switch with the same Session, and a lost reply during a transition.
+
+## Identity grants in the Sandbox launch form
+
+Today the form can grant selected policy sets to a newly created Identity. Selecting an existing
+Identity uses its current grants. After launch the Sandbox Policies tab can show, grant and revoke
+bindings. A change to a shared Identity affects every Sandbox that uses it.
+
+- Should the launch form list an existing Identity's bindings read-only and keep preset suggestions
+  confined to new Identities, or offer an explicit way to add grants to an existing Identity?
+- Should the same grant control appear for new and existing Identities? Place it below the Identity
+  picker and distinguish existing bindings from proposed additions.
+
 ## Thread tool schemas generated from their implementations
 
 `sessions/shell_calls.ts` mirrors Claude Code's

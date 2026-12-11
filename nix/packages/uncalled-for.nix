@@ -17,6 +17,7 @@ python314Packages.buildPythonPackage {
     hash = "sha256-QZZ8m1HWf1DpgzH+E3/k19YUNJjA2mZsS3bh8akP3NQ=";
   };
 
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "uncalled_for" ];

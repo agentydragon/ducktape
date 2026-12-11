@@ -2,12 +2,10 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -94,26 +92,6 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 	}
 }
 
-func TestServiceCallerListsKeepAuthenticationAndWakeSeparate(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+`dispatcher_service_callers: [spiffe://agentplane/app, spiffe://agentplane/notifications]
-wake_service_callers: [spiffe://agentplane/notifications]
-dispatcher_service_delegation:
-  actors: [{spiffe_id: spiffe://agentplane/actions}]
-  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
-`)
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(c.DispatcherServiceCallers, []string{peertls.AppURI, peertls.NotificationsURI}) ||
-		!slices.Equal(c.WakeServiceCallers, []string{peertls.NotificationsURI}) ||
-		c.DispatcherServiceDelegation == nil ||
-		!slices.Equal(c.DispatcherServiceDelegation.Actors, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}) ||
-		!slices.Equal(c.DispatcherServiceDelegation.Methods, []string{"/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"}) {
-		t.Fatalf("policy boundaries were merged: %+v", c)
-	}
-}
-
 func TestSharedListenerRequiresSVIDTLS(t *testing.T) {
 	for name, contents := range map[string]string{
 		"SVID without TLS":    strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
@@ -159,92 +137,27 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 }
 
-func TestDispatcherOwnIdentityMayWakeWithoutCallingItself(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+`dispatcher_service_callers: [spiffe://agentplane/app]
-wake_service_callers: [spiffe://agentplane/sessions]
-`)
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil {
-		t.Fatalf("own identity as wake caller: %v", err)
-	}
-	if !slices.Equal(c.WakeServiceCallers, []string{peertls.SessionsURI}) || slices.Contains(c.DispatcherServiceCallers, peertls.SessionsURI) {
-		t.Fatalf("callers loaded as wake %v, dispatcher %v", c.WakeServiceCallers, c.DispatcherServiceCallers)
-	}
-}
-
-func TestEmptyWakeCallerListIsAccepted(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+"wake_service_callers: []\n")
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil {
-		t.Fatalf("empty wake caller list: %v", err)
-	}
-	if len(c.WakeServiceCallers) != 0 {
-		t.Fatalf("empty wake caller list loaded as %v", c.WakeServiceCallers)
-	}
-}
-
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
 	settings = strings.Replace(settings, "runner_control_target_template: 'environments.{namespace}.svc:8082'",
-		"runner_control_target_template: 127.0.0.1:41001", 1) + `
-kubeconfig: /tmp/fake-kubeconfig
-`
+		"runner_control_target_template: 127.0.0.1:41001", 1)
 	path := configtest.WriteSettings(t, settings)
 	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestKubernetesClientQPSFlowsFromSettingsToRESTConfig(t *testing.T) {
-	kubeconfig := configtest.WriteSettings(t, `apiVersion: v1
-kind: Config
-clusters:
-- name: test
-  cluster: {server: "https://127.0.0.1:6443", insecure-skip-tls-verify: true}
-contexts:
-- name: test
-  context: {cluster: test, user: test}
-current-context: test
-users:
-- name: test
-  user: {}
-`)
-	for _, test := range []struct {
-		name, setting string
-		want          float32
-	}{
-		{name: "client-go default", want: 0},
-		{name: "limiter disabled", setting: "-1", want: -1},
-		{name: "positive limit", setting: "25.5", want: 25.5},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			settings := requiredFile + "kubeconfig: " + kubeconfig + "\n"
-			if test.setting != "" {
-				settings += "kubernetes_client_qps: " + test.setting + "\n"
-			}
-			path := configtest.WriteSettings(t, settings)
-			c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			restConfig, err := kubernetesConfig(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if restConfig.QPS != test.want {
-				t.Fatalf("REST QPS = %v, want %v", restConfig.QPS, test.want)
-			}
-		})
-	}
+func TestEnvironmentServiceTargetDefaultsToTheEnvironmentsServiceInTheSandboxNamespace(t *testing.T) {
 	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []float32{-2, -0.5, float32(math.NaN()), float32(math.Inf(1))} {
-		c.KubernetesClientQPS = invalid
-		if err := c.validate(); err == nil {
-			t.Fatalf("invalid QPS %v accepted", invalid)
-		}
+	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
+		t.Fatalf("default EnvironmentService target = %q", got)
+	}
+	path := configtest.WriteSettings(t, requiredFile+"environment_service_target: '{sandbox}.test.invalid:8082'\n")
+	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
+		t.Fatal("accepted a per-Sandbox EnvironmentService target")
 	}
 }
 
@@ -273,7 +186,6 @@ func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
 		requiredFile + "mailbox_notice_quiet_seconds: -1\n",
 		requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
 		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
-		requiredFile + "unknown_setting: 1\n",
 		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
 		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
 		"dispatcher_callers: [not-an-account]\ngateway_callers: [agentplane/a]\n",
@@ -460,5 +372,12 @@ func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *t
 				t.Fatal("loadConfig accepted a missing or incomplete policy_service")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+"future_setting: {mode: future}\n")
+	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
+		t.Fatal(err)
 	}
 }

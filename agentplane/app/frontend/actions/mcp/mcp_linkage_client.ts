@@ -1,4 +1,4 @@
-import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { fetchText, fetchWithLogin, type Fetcher } from "../../transport/client";
 import { required } from "../../transport/response_fields";
 import type { StreamConnection } from "../../transport/stream_reader";
@@ -27,7 +27,7 @@ export async function startMcpLinkage(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(StartMcpServerLinkageRequestSchema, request)),
+        body: toJsonString(StartMcpServerLinkageRequestSchema, request),
       },
       fetcher
     )
@@ -54,7 +54,7 @@ export async function disconnectMcpLinkage(
 
 export function followMcpLinkages(handlers: {
   onOpen: () => void;
-  onFrame: (frame: WatchMcpServersResponse) => void;
+  onFrame: (frame: WatchMcpServersResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   return followWatch(`${ACTION_FACADE}/v1/operator/mcp-servers:watch`, {
@@ -63,7 +63,7 @@ export function followMcpLinkages(handlers: {
       const response = fromJson(WatchMcpServersResponseSchema, result);
       if (response.frame.case === undefined)
         throw new Error("The Action Service returned an empty MCP linkage watch frame.");
-      handlers.onFrame(response);
+      handlers.onFrame(response.frame);
     },
   });
 }

@@ -33,7 +33,8 @@ import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./command_deliv
 import { ThreadConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./thread_commands";
 import { useThreadDelivery } from "./thread_delivery";
-import { DEFAULT_COMPOSER_PLACEHOLDER } from "./composer";
+import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "./composer";
+import { useComposerDrafts } from "./composer_drafts";
 import "./page.css";
 import "./conversation.css";
 
@@ -53,8 +54,8 @@ function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, 
 function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
   if (sandbox === undefined) {
     return inventoryFresh
-      ? "Sandbox no longer exists. Showing archived Thread history; controls are disabled."
-      : "Sandbox absent from last inventory snapshot. Current availability unknown; controls are disabled.";
+      ? "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable."
+      : "Sandbox absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
   }
   if (sandboxReady(sandbox)) return null;
   if (sandboxSuspended(sandbox) && inventoryFresh) return null;
@@ -62,7 +63,7 @@ function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFres
   if (inventoryFresh && sandboxStarting(sandbox)) {
     return "Sandbox is starting. Submitted commands will queue until it is ready.";
   }
-  return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Thread history; controls are disabled.`;
+  return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Thread history; sending and runtime controls are unavailable.`;
 }
 
 export interface ThreadPageProps {
@@ -76,6 +77,7 @@ export function ThreadPage(props: ThreadPageProps): JSX.Element {
 
 function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
   const sync = useThreadSync();
+  const drafts = useComposerDrafts(threadId);
   const [historySession, setHistorySession] = useState<string | null>(null);
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
@@ -121,7 +123,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         environment.snapshot &&
         (target?.uid
           ? sandboxNotice(sandbox, inventoryFresh)
-          : "Sandbox identity unavailable. Current availability unknown; controls are disabled.");
+          : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
   const suspended = sandboxSuspended(sandbox);
   const composerPlaceholder = !commandsRequireReadySandbox
     ? DEFAULT_COMPOSER_PLACEHOLDER
@@ -219,7 +221,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         )}
         {thread?.metadata.archived && (
           <Text role="status" c="dimmed">
-            Thread archived. Showing retained thread history; controls are disabled.
+            Thread archived. Showing retained thread history; sending and runtime controls are unavailable.
           </Text>
         )}
         {notice && (
@@ -227,10 +229,12 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {notice}
           </Text>
         )}
+        {(!thread || !showConversation) && <DraftOnlyComposer drafts={drafts} />}
         {thread && showConversation && (
           <sync.Thread key={threadId} threadId={threadId}>
             <ThreadConversation
               threadId={threadId}
+              drafts={drafts}
               thread={thread}
               available={
                 !materializationUnconfirmed &&

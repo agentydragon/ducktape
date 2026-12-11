@@ -1,0 +1,7 @@
+source_matches:
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        useEmitter = (appState,t)=>{let[direction,n]=(0,useState.useState)(t);return(0,useState.useEffect)(()=>{let choice=appState.on(item=>{n(item)});return()=>{choice()}},[appState]),direction},
+        DECLARATORS_AFTER = null;
+    bindings: [useEmitter]

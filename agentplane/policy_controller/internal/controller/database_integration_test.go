@@ -1,6 +1,7 @@
 package policycontroller
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,10 +9,15 @@ import (
 	"testing"
 	"time"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -21,6 +27,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -122,6 +129,51 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	}
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(priorNative), &native); !policyNotFound(err) {
 		t.Fatalf("expired native grant survived: %v", err)
+	}
+}
+
+// testEnvironments answers GetEnvironment with the error stored for the Sandbox UID, or a descriptor without one.
+type testEnvironments map[types.UID]error
+
+func (e testEnvironments) GetEnvironment(
+	_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption,
+) (*environmentpb.EnvironmentDescriptor, error) {
+	if err := e[types.UID(request.GetTarget().GetUid())]; err != nil {
+		return nil, err
+	}
+	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget()}, nil
+}
+
+func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {
+	store := openControllerStore(t)
+	const namespace = "policy-test"
+	owned := func(name string, sandbox types.UID) *policyapi.PolicyBinding {
+		binding := &policyapi.PolicyBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: "test-sandbox-" + name, UID: sandbox,
+			}}},
+			Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}},
+		}
+		insertPolicy(t, store, binding)
+		return binding
+	}
+	live, gone, unanswered := types.UID(uuid.NewString()), types.UID(uuid.NewString()), types.UID(uuid.NewString())
+	owned("test-live", live)
+	owned("test-gone", gone)
+	owned("test-unanswered", unanswered)
+	r := &Reconciler{PolicyNamespace: namespace, Policies: store, Environments: testEnvironments{
+		gone:       status.Error(codes.NotFound, "environment not found"),
+		unanswered: status.Error(codes.Unavailable, "Environments is restarting"),
+	}}
+	queue := databasePolicyQueue{reconciler: r, events: make(chan event.GenericEvent, 8)}
+	if _, err := queue.refresh(t.Context(), nil); err == nil {
+		t.Fatal("a Sandbox owner EnvironmentService did not answer for went unreported")
+	}
+	for name, kept := range map[string]bool{"test-live": true, "test-gone": false, "test-unanswered": true} {
+		_, err := store.Policy(t.Context(), identitystore.Binding, name)
+		if errors.Is(err, identitystore.ErrPolicyNotFound) == kept {
+			t.Errorf("binding %s: read %v, want it kept: %v", name, err, kept)
+		}
 	}
 }
 

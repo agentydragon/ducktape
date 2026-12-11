@@ -1,7 +1,6 @@
 package fanout
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"reflect"
@@ -58,22 +57,6 @@ func fixtureForDatabase(t *testing.T, db *sql.DB, databaseURL string, quotas sub
 		identity:  model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()},
 		sessionID: uuid.NewString(),
 	}
-}
-
-func (f fixture) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := f.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	return postgres.Count(t, f.db, query, args...)
-}
-
-func (f fixture) transaction(ctx context.Context, run func(transaction.Tx) error) error {
-	return f.runner.Run(ctx, run)
 }
 
 func (f fixture) incarnation() subscriptionstore.Owner {

@@ -11,6 +11,7 @@ import pytest_bazel
 from pydantic import SecretStr
 from sqlalchemy import text
 
+from agentplane.harness_host import harness_host_pb2
 from agentplane.native.testing.model_endpoint import SseEvent
 from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
@@ -106,7 +107,7 @@ async def provider_attempts(engine: Any, command_id: str) -> list[dict[str, Any]
                     text(
                         "SELECT id::text AS id, provider_step_id::text AS step_id, provider_attempt_no AS number, "
                         "provider_attempt_budget AS budget, previous_provider_intent_id::text AS previous_id, "
-                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result::text AS result "
+                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result_json::text AS result "
                         "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
                     ),
                     {"command_id": command_id},
@@ -143,6 +144,63 @@ async def assert_reconstructed_request(stub: Any, request_id: str, expected: dic
             )
         ]
     assert denied.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+
+@pytest.mark.parametrize("compact", [False, True])
+async def test_anthropic_group_switch_replays_signed_window(
+    endpoint: Endpoint, config: Settings, tmp_path: Path, compact: bool
+) -> None:
+    native_config(config)
+    config.models["replacement"] = config.models[ROUTE].model_copy(update={"provider_model": "claude-next"})
+    config.context_compatibility_groups = {"fixture": [ROUTE, "replacement"]}
+    thinking = {"type": "thinking", "thinking": "Fixture reasoning", "signature": "signed-thinking"}
+    text_block = {"type": "text", "text": "Saved."}
+    expected = [thinking, text_block]
+
+    async with service(config) as stub:
+        request = create_request(tmp_path)
+        request.session_id = SESSION_ID
+        request.spec.model = ROUTE
+        request.spec.reasoning_effort = "low"
+        await stub.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="seed", text="Remember violet.", timeout_s=10)
+        async with await endpoint.next() as exchange:
+            seed = exchange.request.body
+            await exchange.send(
+                message_start("msg_seed"),
+                anthropic_event("content_block_start", index=0, content_block=thinking),
+                anthropic_event("content_block_stop", index=0),
+                anthropic_event("content_block_start", index=1, content_block=text_block),
+                anthropic_event("content_block_stop", index=1),
+                anthropic_event("message_delta", delta={"stop_reason": "end_turn"}, usage={"output_tokens": 3}),
+                anthropic_event("message_stop"),
+            )
+        await wait_for_command(stub, SESSION_ID, "seed", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+        if compact:
+            summary = {"type": "compaction", "content": "Remember violet.", "signature": "signed-compaction"}
+            await stub.admin.Compact(sampler_admin_pb2.CompactRequest(session_id=SESSION_ID, command_id="compact"))
+            async with await endpoint.next() as exchange:
+                await exchange.send(
+                    message_start("msg_compact"),
+                    anthropic_event("content_block_start", index=0, content_block=summary),
+                    anthropic_event("content_block_stop", index=0),
+                    anthropic_event("message_delta", delta={"stop_reason": "compaction"}, usage={"output_tokens": 3}),
+                    anthropic_event("message_stop"),
+                )
+            await wait_for_command(stub, SESSION_ID, "compact", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+            expected = [summary]
+        await stub.ChangeModel(
+            harness_host_pb2.ChangeModelRequest(session_id=SESSION_ID, command_id="switch", model="replacement")
+        )
+        await submit_input(stub, session_id=SESSION_ID, command_id="recall", text="Which color?", timeout_s=10)
+        async with await endpoint.next() as exchange:
+            body = exchange.request.body
+            assert body["model"] == "claude-next"
+            assert body["system"] == seed["system"]
+            assert body["tools"] == seed["tools"]
+            assert [m["content"] for m in body["messages"] if m["role"] == "assistant"] == [expected]
+            await exchange.send(*end_turn_events("msg_recalled"))
+        await wait_for_command(stub, SESSION_ID, "recall", sampler_pb2.COMMAND_OUTCOME_APPLIED)
 
 
 @pytest.mark.parametrize("operation", ["partial_exec", "failed_compaction"])

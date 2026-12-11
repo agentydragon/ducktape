@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.TerminalFootprints
+module
+
+import CoreJSResearch.TerminalFootprints
+
+public section
 
 open CoreJS
 
@@ -36,3 +40,5 @@ def main : IO Unit := do
   let missingRow : EsmSplit.LocalExportUnit := ⟨2, [("exposed", "absent")]⟩
   if decide (MetadataCells.RowLocalsDefined statements bundle missingRow) then
     throw (IO.userError "export without an executable declaration accepted")
+
+end

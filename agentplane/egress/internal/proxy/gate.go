@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -23,7 +24,7 @@ import (
 const proxyAuthorization = "Proxy-Authorization"
 
 // deniedHeader carries the machine-readable reason of a refusal.
-const deniedHeader = "x-agentplane-egress"
+const deniedHeader = diagnostics.Header
 
 // authenticated is the SVID a connection proved.
 type authenticated struct {
@@ -91,6 +92,9 @@ func (p *Proxy) decide(
 	if !ok {
 		return outcome{decision: first, caller: who}
 	}
+	if admitted.ProtocolRule != nil && !p.options.FeatureGates.admits(admitted.ProtocolRule, p.options.GitHubAuthorTimeout) {
+		return refused(decision.ProtocolRuleForbidden)
+	}
 	pin, err := p.options.Upstream.Pin(ctx, host, port, admitted.ClusterInternal)
 	switch {
 	case errors.Is(err, upstream.ErrAddressForbidden):
@@ -113,7 +117,9 @@ func (p *Proxy) decide(
 			verdict = p.options.Policy.Evaluate(caller, request)
 		}
 		next, ok := verdict.(policy.Allowed)
-		return ok && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+		return ok && admitted.Credential == next.Credential && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+			reflect.DeepEqual(admitted.ProtocolRule, next.ProtocolRule) &&
+			reflect.DeepEqual(admitted.GitHubGraphQL, next.GitHubGraphQL) &&
 			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
 			reflect.DeepEqual(admitted.BodyRewrite, next.BodyRewrite) &&
 			reflect.DeepEqual(admitted.Impersonated, next.Impersonated)
@@ -241,10 +247,15 @@ func truncate(s string, limit int) string {
 // deny refuses with the reason in a header. A request that could not be decided, or whose host did
 // not resolve, is the proxy's failure to reach a verdict rather than the client's to be refused.
 func deny(w http.ResponseWriter, reason decision.Reason) {
-	w.Header().Set(deniedHeader, "denied; reason="+string(reason))
+	denyWithDetail(w, reason, diagnostics.Refusal{})
+}
+
+func denyWithDetail(w http.ResponseWriter, reason decision.Reason, detail diagnostics.Refusal) {
+	detail.Source = diagnostics.Egress
+	detail.Reason = string(reason)
 	status := http.StatusForbidden
 	if reason == decision.Unavailable || reason == decision.HostUnresolved {
 		status = http.StatusBadGateway
 	}
-	w.WriteHeader(status)
+	diagnostics.WriteRefusal(w, status, detail)
 }

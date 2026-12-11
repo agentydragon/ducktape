@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedConstructorCells
+module
+
+public import EsmSplit.CoreJS.IndexedConstructorCells
+
+@[expose] public section
 
 /-! Allocation facts for indexed source scopes. `FramesOf` alone records names;
 these results use the actual successful `declareTops` allocation. -/
@@ -6,11 +10,6 @@ these results use the actual successful `declareTops` allocation. -/
 namespace CoreJS.IndexedAllocatedCells
 
 variable {W : World}
-
-/-- A completed allocation sequence retains every cell it returned. -/
-theorem newCells_present (bs : List (Name × Binding)) {s s' : State W} {frame : List (Name × Addr)}
-    (h : newCells bs s = .ok frame s') : ∀ p ∈ frame, ∃ b, s'.cellAt p.2 = some b :=
-  (newCells_allocation bs h).2.2.present
 
 /-- Allocating top-level frames preserves cells that existed before allocation. -/
 theorem declareTops_preserves_cells :
@@ -172,3 +171,5 @@ theorem row_allocated_cells {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S
   exact ⟨a, b, original, generated, present⟩
 
 end CoreJS.IndexedAllocatedCells
+
+end

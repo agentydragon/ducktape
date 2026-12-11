@@ -1,0 +1,18 @@
+# Upstream: roughjs@4.6.4/bin/rough.js (the default factory API).
+source_matches:
+  - match: |
+      var roughjs_default = {
+        canvas(canvas, config) {
+          return new RoughCanvas(canvas, config);
+        },
+        svg(svg, config) {
+          return new RoughSVG(svg, config);
+        },
+        generator(config) {
+          return new RoughGenerator(config);
+        },
+        newSeed() {
+          return RoughGenerator.newSeed();
+        },
+      };
+    bindings: [roughjs_default]

@@ -129,7 +129,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				Error:  &statuspb.Status{Code: int32(codes.Unavailable), Message: "patch result unknown"},
 			},
 			wantExit:    invocation.ExitExecutionUnknown,
-			wantMessage: []string{"outcome is unknown"},
+			wantMessage: []string{"private backend detail"},
 			wantWake:    []string{`"state":"WAKE_STATE_OUTCOME_UNKNOWN"`, `"reason":"WAKE_REASON_OUTCOME_UNKNOWN"`, `"message":"patch result unknown"`},
 		},
 		{
@@ -139,7 +139,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				ObservedAt: &timestamppb.Timestamp{Seconds: 253402300800},
 			},
 			wantExit:    invocation.ExitExecutionUnknown,
-			wantMessage: []string{"outcome is unknown", "encode wake assessment"},
+			wantMessage: []string{"patch result unknown", "encode wake assessment"},
 		},
 		{
 			name: "an eligibility denial keeps its reason", code: codes.PermissionDenied, message: "resume denied",

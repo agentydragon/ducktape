@@ -1,0 +1,259 @@
+module
+
+public import Std
+public import Selector.Source
+
+@[expose] public section
+
+/-!
+# Selector candidate decisions
+
+The shape matcher supplies candidate rows, one row per complete template match.
+Rows carry all the places of a grouped selector and the bindings of its free
+names. References narrow rows to a fixed point; claims never eliminate each
+other's candidates. See `docs/selector_resolution.md`.
+-/
+
+namespace Selector.Resolution
+
+structure Place where
+  unit : Selector.Source.SourceUnitOrdinal
+  binding : Option String := none
+  deriving Repr, BEq, Hashable, Inhabited
+
+structure Row where
+  places : Array Place
+  free : List (String × String) := []
+  deriving Repr, BEq, Inhabited
+
+/-- A referenced name can constrain a row to a fixed name or another projected
+entity's exported binding. Unprojected targets intentionally do not constrain
+referencing rows. -/
+inductive Referent where
+  | fixed (binding : String)
+  | projected (entity : Nat) (position : Nat)
+  | unprojected
+  deriving Repr, BEq, Inhabited
+
+structure Reference where
+  name : String
+  referent : Referent
+  deriving Repr, BEq, Inhabited
+
+structure Entity where
+  /-- Exported names in the same order as each row's places. -/
+  exports : Array String
+  rows : Array Row
+  references : Array Reference := #[]
+  /-- Globals must retain their literal spelling. -/
+  globals : Array String := #[]
+  /-- Name pins may share units with other claims. -/
+  distinct : Bool := true
+  deriving Repr, BEq, Inhabited
+
+inductive Rejection where
+  | noMatch
+  | tooBroad (count : Nat)
+  | conflict (names : Array String)
+  | invalid (reason : String)
+  deriving Repr, BEq, Inhabited
+
+structure Narrowed where
+  rows : Array Row
+  /-- Distinct places after global filtering, before reference filtering. -/
+  unreferencedRows : Nat
+  deriving Repr, BEq, Inhabited
+
+abbrev Result := Except Rejection Narrowed
+
+def unique [BEq α] [Hashable α] (items : Array α) : Array α := Id.run do
+  let mut seen : Std.HashSet α := {}
+  let mut result := #[]
+  for item in items do
+    if !seen.contains item then
+      seen := seen.insert item
+      result := result.push item
+  return result
+
+def freeBinding (row : Row) (name : String) : Option String :=
+  row.free.lookup name
+
+def initialAgrees (row : Row) (reference : Reference) : Bool :=
+  match reference.referent with
+  | .fixed binding => freeBinding row reference.name == some binding
+  | .projected .. => (freeBinding row reference.name).isSome
+  | .unprojected => true
+
+structure Export where
+  name : String
+  module : String
+  referent : Referent
+  deriving Repr, BEq, Inhabited
+
+/-- Name index used when classifying many references against one export set. -/
+structure ExportIndex where
+  byName : Std.HashMap String (Array Export) := {}
+  deriving Inhabited
+
+def ExportIndex.of (exports : Array Export) : ExportIndex := Id.run do
+  let mut byName : Std.HashMap String (Array Export) := {}
+  for entry in exports do
+    byName := byName.insert entry.name ((byName.getD entry.name #[]).push entry)
+  return { byName }
+
+inductive Meaning where
+  | reference (entry : Export)
+  | ambiguous (modules : Array String)
+  | global
+  | wildcard
+  deriving Repr, BEq, Inhabited
+
+/-- An export in the current module takes precedence; otherwise an export
+must be unique across modules. A shadowed global becomes a wildcard. -/
+def classify (name module : String) (exports : Array Export)
+    (globals shadowed : Array String) : Meaning := Id.run do
+  let named := exports.filter (fun entry => entry.name == name)
+  if let some localExport := named.find? (fun entry => entry.module == module) then
+    return .reference localExport
+  match named.toList with
+  | [entry] => return .reference entry
+  | [] => return if globals.contains name && !shadowed.contains name then .global else .wildcard
+  | _ => return .ambiguous (named.map (·.module))
+
+/-- Indexed counterpart to `classify`. The supplied arrays preserve Rust's
+export order within each name; global and shadowed names use set membership. -/
+def classifyIndexed (name module : String) (exports : ExportIndex)
+    (globals shadowed : Std.HashSet String) : Meaning := Id.run do
+  let named := exports.byName.getD name #[]
+  if let some localExport := named.find? (fun entry => entry.module == module) then
+    return .reference localExport
+  match named.toList with
+  | [entry] => return .reference entry
+  | [] => return if globals.contains name && !shadowed.contains name then .global else .wildcard
+  | _ => return .ambiguous (named.map (·.module))
+
+/-- The caller has already classified references (including local-export
+preference and global shadowing) and projected every matcher result to places. -/
+def narrow (entity : Entity) : Result := do
+  if entity.rows.isEmpty then throw .noMatch
+  if entity.rows.any (fun row => row.places.size != entity.exports.size) then
+    throw (.invalid "candidate row and export counts differ")
+  let candidates := entity.rows.filter fun row =>
+    entity.globals.all fun name => freeBinding row name == some name
+  let before := (unique (candidates.map (·.places))).size
+  let rows := candidates.filter fun row => entity.references.all (initialAgrees row)
+  if rows.isEmpty then
+    let conflicts := entity.references.filterMap fun reference =>
+      match reference.referent with
+      | .fixed _ => if candidates.all (fun row => !initialAgrees row reference) then some reference.name else none
+      | _ => none
+    if !conflicts.isEmpty then throw (.conflict conflicts)
+    throw .noMatch
+  let count := (unique (rows.map (·.places))).size
+  if count > 100 then throw (.tooBroad count)
+  return { rows, unreferencedRows := before }
+
+/-- An export is settled when every remaining row gives it the same binding. -/
+def settled (results : Array Result) (entity position : Nat) : Option String := do
+  let .ok result ← results[entity]? | none
+  let first ← result.rows[0]?
+  let binding ← (← first.places[position]?).binding
+  if result.rows.all (fun row => (row.places[position]?.bind (·.binding)) == some binding) then
+    some binding
+  else none
+
+def agrees (stable : Array (Array (Option String))) (row : Row) (reference : Reference) : Bool :=
+  match reference.referent with
+  | .projected entity position =>
+    match stable[entity]?.bind (fun entries => (entries[position]?).bind id) with
+    | some binding => freeBinding row reference.name == some binding
+    | none => true
+  | _ => true
+
+/-- One simultaneous round. Reading the previous round ensures entity order
+cannot affect the outcome. Each changing round removes at least one row. -/
+def round (entities : Array Entity) (results : Array Result) : Array Result :=
+  let stable := entities.mapIdx fun index entity =>
+    entity.exports.mapIdx fun position _ => settled results index position
+  results.mapIdx fun index result => do
+    let narrowed ← result
+    let some entity := entities[index]? | throw (.invalid "missing entity")
+    let rows := narrowed.rows.filter fun row => entity.references.all (agrees stable row)
+    if rows.isEmpty && !narrowed.rows.isEmpty then
+      let conflicts := entity.references.filterMap fun reference =>
+        if narrowed.rows.all (fun row => !agrees stable row reference) then some reference.name else none
+      if conflicts.isEmpty then throw .noMatch else throw (.conflict conflicts)
+    return { narrowed with rows }
+
+def sameResult (a b : Result) : Bool :=
+  match a, b with
+  | .ok x, .ok y => x == y
+  | .error x, .error y => x == y
+  | _, _ => false
+
+/-- Reference narrowing terminates because each changing round drops a row.
+The finite fuel is a defensive bound even for malformed inputs. -/
+def settle (entities : Array Entity) : Array Result := Id.run do
+  let mut results := entities.map fun entity =>
+    if entity.references.any (fun reference =>
+      match reference.referent with
+      | .projected index position =>
+        match entities[index]? with
+        | none => true
+        | some target => position >= target.exports.size
+      | _ => false) then
+      .error (.invalid "reference points outside the projected targets")
+    else narrow entity
+  let fuel := 1 + entities.foldl (fun count entity => count + entity.rows.size) 0
+  for _ in [0:fuel] do
+    let next := round entities results
+    if next.size == results.size && (next.toList.zip results.toList).all (fun (a, b) => sameResult a b) then
+      return results
+    results := next
+  return results
+
+inductive Decision where
+  | resolved (place : Place) (byReferences : Bool)
+  | ambiguous (places : Array Place)
+  | rejected (reason : Rejection)
+  deriving Repr, BEq, Inhabited
+
+/-- Each member in a grouped template is decided from its own distinct places. -/
+def decisions (entity : Entity) (result : Result) : Array Decision :=
+  match result with
+  | .error reason => entity.exports.map (fun _ => .rejected reason)
+  | .ok narrowed =>
+    let places := entity.exports.mapIdx fun position _ =>
+      unique (narrowed.rows.filterMap fun row => row.places[position]?)
+    let byReferences := narrowed.unreferencedRows > 1 && !entity.references.isEmpty &&
+      places.all (fun candidates => candidates.size == 1)
+    places.map fun candidates =>
+      match candidates.toList with
+      | [place] => .resolved place byReferences
+      | _ => .ambiguous candidates
+
+def firstResolved (outcomes : Array (Array Decision)) (index : Nat) : Option Place := do
+  let group ← outcomes[index]?
+  match (group[0]? : Option Decision) with
+  | some (Decision.resolved place _) => some place
+  | _ => none
+
+/-- Collisions only use the first target of each distinct group, as that group
+claims its unit once. Name pins never participate. Return all involved entity
+indices; a collision blocks every member of each group. -/
+def collisions (entities : Array Entity) (outcomes : Array (Array Decision)) : Array Nat := Id.run do
+  let mut found : Array Nat := #[]
+  for i in [0:entities.size] do
+    if entities[i]!.distinct then
+      if let some place := firstResolved outcomes i then
+        for j in [i+1:entities.size] do
+          if entities[j]!.distinct then
+            if let some other := firstResolved outcomes j then
+              if place.unit == other.unit then
+                if !found.contains i then found := found.push i
+                if !found.contains j then found := found.push j
+  return found
+
+end Selector.Resolution
+
+end

@@ -12,18 +12,24 @@ from dataclasses import dataclass
 from functools import partial
 from uuid import uuid4
 
+from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
-from agentplane.crd_group import GROUP, VERSION
+from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
+from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
-from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
+from agentplane.system_tests.driver.native_platform import (
+    NativePlatformClients,
+    native_platform_clients,
+    template_writer_client,
+)
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
-from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -31,6 +37,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 # gazelle:include_dep @pypi//protobuf
 
 BOUND_SECONDS = 300
+DELETE_SECONDS = 120
 RECORD = "agentplane.allegedly.works/workspace-record"
 
 
@@ -44,12 +51,6 @@ def _stage(label: str, *, case: str, name: str) -> AbstractContextManager[Span]:
     return tracer.start_as_current_span(
         f"system_test.storage.{label}", attributes={"storage.case": case, "sandbox.name": name}
     )
-
-
-async def _object(cluster: Cluster, kind: str, name: str) -> dict:
-    decoded = json.loads(await cluster.kubectl("get", kind, name, "-o", "json"))
-    assert isinstance(decoded, dict)
-    return decoded
 
 
 async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
@@ -80,7 +81,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
         # even on success; these artifacts stay private, like other fixture logs.
         try:
             async with asyncio.timeout(15):
-                deployment = await _object(cluster, "deployment", "environments")
+                deployment = await cluster.get_object("deployment", "environments")
                 evidence.setdefault("deployment", deployment)
                 selector = ",".join(
                     f"{key}={value}" for key, value in deployment["spec"]["selector"]["matchLabels"].items()
@@ -112,19 +113,37 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
         )
 
 
-async def _condition(cluster: Cluster, name: str, condition: str, *, check_boot: Callable[[], None] | None) -> None:
-    await cluster.kubectl(
-        "wait",
-        f"sandboxes.{GROUP}/{name}",
-        f'--for=jsonpath={{.status.conditions[?(@.type=="{condition}")].status}}=True',
-        f"--timeout={BOUND_SECONDS}s",
-        check_failure=check_boot if condition == "Ready" else None,
-    )
+async def _condition(
+    environment: EnvironmentServiceClient,
+    target: identity_pb2.EnvironmentTarget,
+    condition: str,
+    *,
+    check_boot: Callable[[], None] | None,
+) -> None:
+    def holds(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
+        return any(
+            entry["type"] == condition and entry["status"] == "True"
+            for entry in sandbox_status(view).get("conditions", [])
+        )
+
+    async with asyncio.TaskGroup() as tasks:
+        waiting = tasks.create_task(environment.wait_for_environment(target, holds, timeout_s=BOUND_SECONDS))
+        if check_boot is not None and condition == "Ready":
+            while not waiting.done():
+                check_boot()
+                await asyncio.wait([waiting], timeout=0.25)
+
+
+async def _incarnation(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> dict:
+    incarnation = sandbox_status(await environment.get_environment(target))["incarnation"]
+    assert isinstance(incarnation, dict)
+    return incarnation
 
 
 async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     """Capture the bounded Sandbox/VM readiness state before fixture cleanup removes it."""
-    sandbox = await _object(cluster, f"sandboxes.{GROUP}", name)
+    sandbox = await sandbox_record(cluster, name)
+    assert sandbox is not None, f"{name} has no record"
     snapshot: dict = {
         "sandbox": {
             "uid": sandbox["metadata"]["uid"],
@@ -134,7 +153,7 @@ async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     }
     for kind in ("virtualmachine", "virtualmachineinstance"):
         try:
-            obj = await _object(cluster, kind, name)
+            obj = await cluster.get_object(kind, name)
         except Exception as error:
             snapshot[kind] = {"read_error": str(error)}
         else:
@@ -194,20 +213,7 @@ async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     return snapshot
 
 
-async def _running(cluster: Cluster, name: str, uid: str, value: bool) -> None:
-    await cluster.kubectl(
-        "patch",
-        f"sandboxes.{GROUP}",
-        name,
-        "--type=merge",
-        "-p",
-        json.dumps({"metadata": {"uid": uid}, "spec": {"running": value}}),
-    )
-
-
-async def _delete(
-    cluster: Cluster, plural: str, name: str, uid: str, *, group: str = GROUP, version: str = VERSION
-) -> None:
+async def _delete(cluster: Cluster, plural: str, name: str, uid: str, *, group: str, version: str) -> None:
     async with cluster.api_client() as api:
         await k8s.CustomObjectsApi(api).delete_namespaced_custom_object(
             group,
@@ -220,26 +226,32 @@ async def _delete(
     await cluster.kubectl("wait", f"{plural}.{group}/{name}", "--for=delete", "--timeout=120s")
 
 
-async def _suspend(cluster: Cluster, name: str, uid: str) -> None:
-    await _running(cluster, name, uid, False)
-    await cluster.kubectl(
-        "wait", f"sandboxes.{GROUP}/{name}", "--for=jsonpath={.status.stopStage}=Stopped", f"--timeout={BOUND_SECONDS}s"
-    )
+async def _suspend(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> None:
+    await environment.suspend_environment(target)
+    await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
 
 
-async def _cleanup(cluster: Cluster, name: str, uid: str, claims: list[str], *, case: str) -> None:
-    stage = partial(_stage, case=case, name=name)
+async def _cleanup(
+    cluster: Cluster,
+    environment: EnvironmentServiceClient,
+    target: identity_pb2.EnvironmentTarget,
+    claims: list[str],
+    *,
+    case: str,
+) -> None:
+    stage = partial(_stage, case=case, name=target.name)
     errors: list[Exception] = []
     try:
         with stage("cleanup_suspend"):
-            await _suspend(cluster, name, uid)
+            await _suspend(environment, target)
     except Exception as error:
         errors.append(error)
-    # Delete remains allowed when bootstrap/startup cannot suspend. It follows the controller's
-    # ordinary seal policy; the fixture never removes a finalizer or forces shared state.
+    # Delete is still attempted when suspension failed. It follows the controller's ordinary
+    # seal policy; the fixture never removes a finalizer or forces shared state.
     try:
         with stage("cleanup_delete_sandbox"):
-            await _delete(cluster, "sandboxes", name, uid)
+            await environment.delete_environment(target)
+            await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
         with stage("cleanup_delete_claims"):
             for claim in claims:
                 await cluster.kubectl("wait", f"pvc/{claim}", "--for=delete", "--timeout=120s")
@@ -249,15 +261,18 @@ async def _cleanup(cluster: Cluster, name: str, uid: str, claims: list[str], *, 
         raise ExceptionGroup("storage fixture cleanup failed", errors)
 
 
-async def _volumes(cluster: Cluster, name: str, uid: str) -> dict:
-    state = await _object(cluster, "pvc", f"{name}-state")
-    workspace = await _object(cluster, "pvc", f"{name}-workspace")
+async def _volumes(
+    cluster: Cluster, environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget
+) -> dict:
+    name, uid = target.name, target.uid
+    state = await cluster.get_object("pvc", f"{name}-state")
+    workspace = await cluster.get_object("pvc", f"{name}-workspace")
     assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert any(owner["uid"] == uid and owner.get("controller") for owner in state["metadata"]["ownerReferences"])
+    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
-    assert any(owner["uid"] == uid and owner.get("controller") for owner in workspace["metadata"]["ownerReferences"])
+    assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
-    binding = (await _object(cluster, f"sandboxes.{GROUP}", name))["status"]["volumes"]["workspace"]
+    binding = sandbox_status(await environment.get_environment(target))["volumes"]["workspace"]
     assert binding["name"] == workspace["metadata"]["name"]
     assert binding["uid"] == workspace["metadata"]["uid"]
     assert binding["layout"] == json.loads(record)["layout"]
@@ -328,9 +343,10 @@ async def fresh_workspace_storage_survives_replacement(
     case = "vm-raw" if vm else "pod-directory"
     controller = await _ready_controller(cluster, case=case)
     controller_image = controller["spec"]["template"]["spec"]["containers"][0]["image"]
-    existing = json.loads(await cluster.kubectl("get", f"sandboxes.{GROUP}", "-o", "json"))["items"]
+    existing = await sandbox_records(cluster)
     assert not existing, "serialize this scenario with the deployment's other Sandbox users"
-    base = await _object(cluster, f"sandboxtemplates.{GROUP}", executor.template)
+    async with template_writer_client(cluster) as templates:
+        base = MessageToDict(await templates.get_template(executor.template))
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"
     stage = partial(_stage, case=case, name=name)
     template = name
@@ -366,47 +382,40 @@ async def fresh_workspace_storage_survives_replacement(
         path.write_text(json.dumps(evidence, indent=2) + "\n")
 
     save()
-    async with native_platform_clients(cluster) as platform, AsyncExitStack() as stack:
+    async with (
+        native_platform_clients(cluster) as platform,
+        template_writer_client(cluster) as templates,
+        AsyncExitStack() as stack,
+    ):
         with stage("create_template"):
-            created_template = json.loads(
-                await cluster.kubectl(
-                    "create",
-                    "-f",
-                    "-",
-                    "-o",
-                    "json",
-                    body={
-                        "apiVersion": SANDBOX_API_VERSION,
-                        "kind": "SandboxTemplate",
-                        "metadata": {"name": template, "namespace": cluster.namespace},
-                        "spec": spec,
-                    },
-                )
-            )
+            created_template = await templates.create_template(template, spec)
 
         async def delete_template() -> None:
             with stage("delete_template"):
-                await _delete(cluster, "sandboxtemplates", template, created_template["metadata"]["uid"])
+                await templates.delete_template(created_template)
 
         stack.push_async_callback(delete_template)
         identity = await stack.enter_async_context(scenario_identity(cluster, name, policies))
+        environment = platform.environment
         with stage("create_sandbox"):
-            created = await create_sandbox_object(
-                cluster, name, template=template, identity=identity["name"], running=True, bootstrap=bootstrap
+            target = await environment.create_environment(
+                environment_service_pb2.CreateEnvironmentRequest(
+                    name=name, template=template, identity=identity["name"], bootstrap=bootstrap
+                )
             )
-        uid = created["metadata"]["uid"]
+        uid = target.uid
         sandbox_uid = uid
         evidence["sandbox_uid"] = uid
 
         async def cleanup_sandbox() -> None:
             with stage("cleanup_sandbox"):
-                await _cleanup(cluster, name, uid, [f"{name}-state", f"{name}-workspace"], case=case)
+                await _cleanup(cluster, environment, target, [f"{name}-state", f"{name}-workspace"], case=case)
 
         stack.push_async_callback(cleanup_sandbox)
         save()
         try:
             with stage("ready"):
-                await _condition(cluster, name, "Ready", check_boot=check_boot)
+                await _condition(environment, target, "Ready", check_boot=check_boot)
         except Exception as error:
             evidence["readiness_error"] = str(error)
             try:
@@ -427,11 +436,11 @@ async def fresh_workspace_storage_survives_replacement(
             save()
             raise
         with stage("bootstrapped"):
-            await _condition(cluster, name, "Bootstrapped", check_boot=check_boot)
-        old_incarnation = (await _object(cluster, f"sandboxes.{GROUP}", name))["status"]["incarnation"]
-        before = await _volumes(cluster, name, uid)
+            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
+        old_incarnation = await _incarnation(environment, target)
+        before = await _volumes(cluster, environment, target)
         if vm:
-            workspace_pv = await _object(cluster, "pv", before["workspace"]["pv"])
+            workspace_pv = await cluster.get_object("pv", before["workspace"]["pv"])
             assert before["state"]["storage_class"] == "local-path"
             assert before["state"]["volume_mode"] == "Filesystem"
             assert vm_storage is not None
@@ -448,7 +457,7 @@ async def fresh_workspace_storage_survives_replacement(
                 "capacity": workspace_pv["spec"]["capacity"]["storage"],
                 "volume_mode": workspace_pv["spec"]["volumeMode"],
             }
-        workload = await _object(cluster, "virtualmachine" if vm else "pod", name)
+        workload = await cluster.get_object("virtualmachine" if vm else "pod", name)
         workload_uid = workload["metadata"]["uid"]
         workload_spec = workload["spec"]["template"]["spec"] if vm else workload["spec"]
         attachment = next(volume for volume in workload_spec["volumes"] if volume["name"] == "workspace")
@@ -467,7 +476,7 @@ async def fresh_workspace_storage_survives_replacement(
             assert "\next4 " in evidence["first_probe"]["stdout"]
         save()
         with stage("first_suspend"):
-            await _suspend(cluster, name, uid)
+            await _suspend(environment, target)
         with stage("first_workload_delete"):
             await cluster.kubectl("wait", f"pod/{old_incarnation['name']}", "--for=delete", "--timeout=120s")
         # Ordinary VM suspension halts the VM and removes its VMI/launcher, retaining the VM and
@@ -475,44 +484,21 @@ async def fresh_workspace_storage_survives_replacement(
         if vm:
             await cluster.kubectl("wait", f"virtualmachineinstance/{name}", "--for=delete", "--timeout=120s")
         with stage("retained_volumes_after_suspend"):
-            assert await _volumes(cluster, name, uid) == before
-        # Exercise the durable record at the actual resume boundary: an incompatible claim
-        # edit must refuse before starting any replacement or changing retained contents.
-        with stage("incompatible_claim_refusal"):
-            changed = await _object(cluster, f"sandboxtemplates.{GROUP}", template)
-            changed["spec"]["workspaceVolume"]["claim"]["resources"]["requests"]["storage"] = "11Gi"
-            await cluster.kubectl("replace", "-f", "-", body=changed)
-            await _running(cluster, name, uid, True)
-            await cluster.kubectl(
-                "wait",
-                f"sandboxes.{GROUP}/{name}",
-                '--for=jsonpath={.status.conditions[?(@.type=="Ready")].reason}=VolumeLayoutMismatch',
-                f"--timeout={BOUND_SECONDS}s",
-            )
-        refused = await _object(cluster, f"sandboxes.{GROUP}", name)
-        assert not refused["status"].get("incarnation")
-        assert await _volumes(cluster, name, uid) == before
-        evidence["incompatible_claim_refused"] = True
-        save()
-        with stage("suspend_after_refusal"):
-            await _suspend(cluster, name, uid)
+            assert await _volumes(cluster, environment, target) == before
         with stage("resume_request"):
-            changed = await _object(cluster, f"sandboxtemplates.{GROUP}", template)
-            changed["spec"] = spec
-            await cluster.kubectl("replace", "-f", "-", body=changed)
-            await _running(cluster, name, uid, True)
+            await environment.resume_environment(target)
         with stage("resumed_ready"):
-            await _condition(cluster, name, "Ready", check_boot=check_boot)
+            await _condition(environment, target, "Ready", check_boot=check_boot)
         with stage("resumed_bootstrapped"):
-            await _condition(cluster, name, "Bootstrapped", check_boot=check_boot)
-        new_incarnation = (await _object(cluster, f"sandboxes.{GROUP}", name))["status"]["incarnation"]
+            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
+        new_incarnation = await _incarnation(environment, target)
         assert new_incarnation["uid"] != old_incarnation["uid"]
         with stage("retained_volumes_after_resume"):
-            after = await _volumes(cluster, name, uid)
+            after = await _volumes(cluster, environment, target)
             assert after["state"] == before["state"]
             assert after == before
         if vm:
-            assert (await _object(cluster, "virtualmachine", name))["metadata"]["uid"] == workload_uid
+            assert (await cluster.get_object("virtualmachine", name))["metadata"]["uid"] == workload_uid
         evidence.update(after=after, new_incarnation=new_incarnation)
         with stage("resumed_probe"):
             evidence["resumed_probe"] = await _probe(
@@ -520,27 +506,25 @@ async def fresh_workspace_storage_survives_replacement(
             )
         save()
         if vm:
-            await _suspend(cluster, name, uid)
+            await _suspend(environment, target)
             await cluster.kubectl("wait", f"pod/{new_incarnation['name']}", "--for=delete", "--timeout=120s")
             await cluster.kubectl("wait", f"virtualmachineinstance/{name}", "--for=delete", "--timeout=120s")
-            halted = await _object(cluster, "virtualmachine", name)
+            halted = await cluster.get_object("virtualmachine", name)
             assert halted["metadata"]["uid"] == workload_uid
             assert halted["spec"]["runStrategy"] == "Halted"
-            assert any(
-                owner["uid"] == uid and owner.get("controller") for owner in halted["metadata"]["ownerReferences"]
-            )
+            assert halted["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
             # Delete only this recorded, fully stopped fixture VM. The Sandbox-owned workspace
             # claim survives replacement of its VM.
             await _delete(cluster, "virtualmachines", name, workload_uid, group="kubevirt.io", version="v1")
-            assert await _volumes(cluster, name, uid) == before
-            await _running(cluster, name, uid, True)
-            await _condition(cluster, name, "Ready", check_boot=check_boot)
-            await _condition(cluster, name, "Bootstrapped", check_boot=check_boot)
-            replacement = await _object(cluster, "virtualmachine", name)
+            assert await _volumes(cluster, environment, target) == before
+            await environment.resume_environment(target)
+            await _condition(environment, target, "Ready", check_boot=check_boot)
+            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
+            replacement = await cluster.get_object("virtualmachine", name)
             assert replacement["metadata"]["uid"] != workload_uid
-            replacement_incarnation = (await _object(cluster, f"sandboxes.{GROUP}", name))["status"]["incarnation"]
+            replacement_incarnation = await _incarnation(environment, target)
             assert replacement_incarnation["uid"] != new_incarnation["uid"]
-            replacement_volumes = await _volumes(cluster, name, uid)
+            replacement_volumes = await _volumes(cluster, environment, target)
             assert replacement_volumes["state"] == before["state"]
             assert replacement_volumes == before
             evidence["replacement"] = {

@@ -276,7 +276,6 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
     settings = config_map_yaml(staging_manifests, "app-config", "config.yaml")
     for name, server_uri in (
         ("egress_admin", EGRESS_PROXY_URI),
-        ("runner_gateway", SANDBOX_CONTROLLER_URI),
         ("session_dispatcher", SESSION_DISPATCHER_URI),
         ("history_service", HISTORY_SERVICE_URI),
         ("notifications", NOTIFICATIONS_URI),
@@ -289,6 +288,12 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
         assert tls["client_uri"] == APP_URI
         assert f"{name}_token_file" not in settings
         _assert_mounted_tls(staging_manifests, mounts, tls, APP_URI)
+
+    peer = settings["environment_service"]
+    assert "token_file" not in peer
+    assert peer["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert peer["tls"]["client_uri"] == APP_URI
+    _assert_mounted_tls(staging_manifests, mounts, peer["tls"], APP_URI)
 
     port = int(settings["connection_service_url"].rstrip("/").rsplit(":", 1)[1])
     edge_service = find_resource(staging_manifests, "Service", "mcp-edge")
@@ -303,10 +308,10 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
 
 
 def _template_pods(documents: list[Body]) -> Iterator[tuple[str, Body]]:
-    """Every Sandbox Pod shape: Pod and Firecracker SandboxTemplates, and the command boxes' PodTemplates."""
+    """Every Sandbox Pod shape: Pod and Firecracker Environments templates, and the command boxes' PodTemplates."""
     for doc in documents:
-        if doc["kind"] == "SandboxTemplate":
-            spec = doc["spec"]
+        if doc["kind"] == "EnvironmentTemplate":
+            spec = doc["spec"]["forProvider"]
             pod = spec.get("pod") or spec.get("firecracker", {}).get("pod")
             if pod is not None:
                 yield doc["metadata"]["name"], pod["spec"]

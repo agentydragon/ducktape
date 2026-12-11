@@ -8,8 +8,11 @@ PolicyService Identity view has completed its first snapshot, so a caller authen
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
 The listener verifies workload certificates locally and resolves registrations through PolicyService
-using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses its Kubernetes
-client for Sandbox inventory, wake and execution-account checks.
+using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
+through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
+uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
+cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor. It has no
+Kubernetes client, API token, RBAC or kube-apiserver egress.
 
 To roll back across the workload reader migration, first deploy the preceding PolicyService-only
 image with the current settings. After it is serving, restore
@@ -22,21 +25,19 @@ Controller SVID. Central delivery calls the sampler. Both paths use the same Har
 for creation and commands, selecting the destination and routing metadata. The client uses the
 original command ID and its own credentials. Environments owns the Runtime connections and watches.
 
-Dispatcher automatic wake retains each row's attribution and applies `wakeOnSend`, caller policy or
-configured service-broker grants, and the shared budget. Action-attributed rows use the Actions
-service's Dispatcher broker grant while keeping the effective Identity in attribution. Its
-Kubernetes Role reads workload and policy state and patches existing Sandboxes for automatic wake.
-Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
+Dispatcher automatic wake retains each row's attribution, reserves that requester's shared budget,
+and asks `WakeEnvironment` to wake the Sandbox at the generation it observed. Environments applies
+`wakeOnSend`, the requester's policy or its own service-broker grants (`wake_service_callers`).
+Action-attributed rows request as the Actions service while keeping the effective Identity in
+attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
 read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
-Delivery uses per-Session PostgreSQL leases. The Role cannot create or delete Sandboxes or read
-SandboxTemplates. The Controller owns `Sandbox.status`; its leader election and Runtime observation
+Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; its leader election and Runtime observation
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
 The required `rpc` block configures TLS and SPIFFE trust. `gateway_tls` and
 `runner_control_target_template` configure the Sessions client's Environments connection; their
-historical setting names remain. The Sessions Role covers Dispatcher inventory, admission and
-automatic wake. Sessions calls Runtime through the Environments proxy over its dedicated network
+historical setting names remain. Sessions calls Runtime through the Environments proxy over its dedicated network
 path and exact method grant.
 
 ## Replica ownership decision
@@ -53,7 +54,7 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
 `internal/app/` owns deployment settings, startup, migrations and server composition,
 `dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
-`internal/sandboxinventory/` owns its live Sandbox catalog. CI publishes the image as
+`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
 - `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
@@ -62,12 +63,14 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
-- `internal/sandboxinventory/`: informer-backed Sandbox reads, with Identity lookups through the PolicyService view, that supply the Dispatcher contract.
+- `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
+  Identity lookups through the PolicyService view, that supply the Dispatcher contract. It dials
+  `environment_service_target` (default: the Environments Service in the Sandbox namespace) with `gateway_tls`.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
 - `migrations/`: Goose migrations for the Dispatcher database.
 - `client.py`: the Python Environments Runtime proxy client; `testing/` provides narrow consumer peers and
-  `gateway_process.py` runs the real binary for cross-language acceptance.
+  `dispatcher_process.py` runs the real binary for cross-language acceptance.
 
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../net/listener/README.md).
@@ -79,7 +82,7 @@ The same binary embeds Goose migrations and applies them before request handling
 startup attempts. Integration tests exercise real PostgreSQL and queue-to-Runner delivery over
 the separate Environments mTLS receiver on RBE.
 The cross-language Notification acceptance runs a real Kubernetes API server and etcd through
-`envtest`, installs the Agentplane CRDs and issues Pod-bound ServiceAccount tokens. Narrow
+`envtest` and issues Pod-bound ServiceAccount tokens. Narrow
 consumer tests continue using lightweight gRPC peers.
 
 ## Deployment

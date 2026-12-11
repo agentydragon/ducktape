@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.OpaqueContext
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.Lower
 
@@ -49,7 +50,7 @@ def unit (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List Name) := n
   if let some why := Lower.outsideModel (.statement s) then
     throw why
   if
-      FromESTree.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
+      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
         loaderNames.isSome) then
     throw "opaque unit requires source-module or method context"
   let kind := (ESTree.Node.stmt s).type
@@ -92,7 +93,7 @@ def unitStructural (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List 
   if let some why := Lower.outsideModel (.statement s) then
     throw (.unclassified why)
   if
-      FromESTree.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
+      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
         loaderNames.isSome) then
     throw (.coded .opaqueUnitContext "opaque unit requires source-module or method context")
   (unit origin s loaderNames).mapError StructuralRefusal.unclassified

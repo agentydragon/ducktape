@@ -117,7 +117,7 @@ py_wheel(
     distribution = "workspace_gc",
     entry_points = {"console_scripts": ["workspace-gc = devinfra.gc.workspace_gc:main"]},
     python_requires = ">=3.14",
-    # SYNC: propagatedBuildInputs in nix/packages/default.nix (workspace-gc).
+    # SYNC: propagatedBuildInputs in nix/packages/default.nix (workspace-gc-python).
     requires = [
         "httpx",
         "humanize>=4.0.0",
@@ -322,6 +322,7 @@ py_test(
     deps = [
         ":conftest",
         ":github_prs",
+        ":pull_request",
         "//:conftest",
         "@pypi//httpx",
         "@pypi//pytest",
@@ -352,7 +353,6 @@ py_library(
         ":verdict",
         ":workspace_scan",
         ":worktree_gc",
-        "@pypi//humanize",
     ],
 )
 

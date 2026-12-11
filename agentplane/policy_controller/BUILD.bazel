@@ -1,5 +1,4 @@
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -28,38 +27,13 @@ oci_load(
     repo_tags = ["agentplane-policy-controller:latest"],
 )
 
-pkg_files(
-    name = "workload_handoff_fixture_file",
-    testonly = True,
-    srcs = ["//agentplane/policy_controller/cmd:workload_handoff_fixture"],
-    attributes = pkg_attributes(mode = "0755"),
-    prefix = "/usr/local/bin",
-    renames = {"//agentplane/policy_controller/cmd:workload_handoff_fixture": "policy-controller"},
-    strip_prefix = strip_prefix.files_only(),
-)
-
-pkg_tar(
-    name = "workload_handoff_fixture_layer",
-    testonly = True,
-    srcs = [":workload_handoff_fixture_file"],
-)
-
-oci_image(
-    name = "workload_handoff_fixture_image",
-    testonly = True,
-    base = "@distroless_static_debian13_linux_amd64",
-    entrypoint = ["/usr/local/bin/policy-controller"],
-    tars = [":workload_handoff_fixture_layer"],
-    user = "1000:1000",
-    visibility = ["//agentplane/system_tests/suites:__pkg__"],
-    workdir = "/",
-)
-
 py_library(
     name = "settings",
     srcs = ["settings.py"],
     visibility = [
+        "//agentplane/app:__pkg__",
         "//agentplane/egress/testing:__pkg__",
+        "//agentplane/environments/testing:__pkg__",
         "//agentplane/policy_controller/testing:__pkg__",
         "//agentplane/system_tests/deployment:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",

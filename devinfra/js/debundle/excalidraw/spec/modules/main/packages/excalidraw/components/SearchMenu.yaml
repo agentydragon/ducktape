@@ -1,19 +1,6 @@
 # Original home: packages/excalidraw/components/SearchMenu.tsx
 source_matches:
   - match: |
-      var selected = () => {
-        let app = EXPR, setAppState = EXPR, searchInputRef = EXPR,
-          [inputValue, setInputValue] = EXPR, searchQuery = inputValue.trim(),
-          [isSearching, setIsSearching] = EXPR,
-          [searchMatches, setSearchMatches] = EXPR({ nonce: null, items: [] }),
-          ANYTHING = ANYTHING;
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: SearchMenu
-
-  - match: |
       var selected = (text, index, searchQuery) => {
         let substrBeforeQuery = text.slice(0, index),
           wordsBeforeQuery = substrBeforeQuery.split(/\s+/),
@@ -48,3 +35,27 @@ source_matches:
     bindings:
       - local: selected
         name: getMatchedLines
+  - match: |
+      var SEARCH_DEBOUNCE = 350;
+    bindings:
+      - local: SEARCH_DEBOUNCE
+        name: SEARCH_DEBOUNCE
+
+  - match: |
+      var areEqual = (prevProps,nextProps)=>prevProps.matches.nonce===nextProps.matches.nonce&&prevProps.focusIndex===nextProps.focusIndex;
+    bindings:
+      - local: areEqual
+        name: searchMenuAreEqual
+
+  - match: |
+      var escapeSpecialCharacters = AST_CONTAINS_STRING("\\$&");
+    bindings:
+      - local: escapeSpecialCharacters
+        name: escapeSpecialCharacters
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ListItem = AST_CONTAINS_STRING("layer-ui__result-item"),
+        MatchListBase = AST_CONTAINS_STRING("layer-ui__search-result-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [ListItem, MatchListBase]

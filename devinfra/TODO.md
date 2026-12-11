@@ -1,5 +1,12 @@
 # TODO
 
+## Ducktape clone configuration implementation
+
+- [ ] Revisit whether `devinfra/git/clone_config.sh` should be implemented in
+      Python or another language as its configuration and diagnostics grow.
+      Preserve the shared Nix-owned policy, activation, worktree behavior, and
+      behavioral tests if changing the implementation.
+
 ## `@pytest.mark.asyncio` ban
 
 - [ ] Consider enforcing the existing `@pytest.mark.asyncio` ban (pytest-asyncio auto mode is on

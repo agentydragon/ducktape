@@ -1,0 +1,121 @@
+// Lazy import cycles between moved modules, ordered by declared import lists
+// (README § Import order). The linked schedule check decides every layout.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const fixtures = path.join(import.meta.dirname, "fixtures", "lazy_cycles");
+const tmp = process.env.TEST_TMPDIR;
+
+/** Run `operations` on fixture `name`'s entry; `operations` defaults to its `operations.json`. */
+function split(name, run, operations, flags = []) {
+  const entry = path.join(fixtures, name, "entry.mjs");
+  const file = path.join(tmp, `${run}.json`);
+  writeFileSync(
+    file,
+    JSON.stringify(operations ?? JSON.parse(readFileSync(path.join(fixtures, name, "operations.json"), "utf8")))
+  );
+  const out = path.join(tmp, run);
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, file, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+// Prints the log and the exports in a fresh process.
+const observe = (file) =>
+  execFileSync(
+    process.execPath,
+    ["--input-type=module", "-e", `const m = await import(${JSON.stringify(file)}); console.log(JSON.stringify(m));`],
+    { encoding: "utf8" }
+  );
+
+function accepted(name, run, operations) {
+  const { entry, out, status, verdict } = split(name, run, operations);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(observe(path.join(out, "entry.mjs")), observe(entry));
+  return out;
+}
+
+function refused(name, run, operations, reason) {
+  const { out, status, verdict } = split(name, run, operations);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, reason);
+  assert.equal(existsSync(out), false);
+}
+
+const batch = (imports, moves) => [{ op: "batch", imports, moves }];
+const move = (target, units, importOrder) => ({ source: "entry.mjs", target, units, importOrder });
+
+// `a.mjs` and `b.mjs` read each other only inside arrows. The entry enters the
+// cycle at `b.mjs`, whose first import is `a.mjs`, so `a.mjs` runs first.
+const twoModule = (entry, a = ["b.mjs"]) =>
+  batch({ "entry.mjs": entry }, [move("a.mjs", [0, 1], a), move("b.mjs", [2, 3], ["a.mjs"])]);
+
+test("a lazy two-module cycle runs in source order", () => {
+  const out = accepted("two_module", "two-module");
+  assert.match(
+    readFileSync(path.join(out, "entry.mjs"), "utf8"),
+    /import "\.\/b\.mjs";\s*import \{[^}]*\} from "\.\/a\.mjs"/
+  );
+  assert.match(readFileSync(path.join(out, "a.mjs"), "utf8"), /from "\.\/b\.mjs"/);
+});
+
+test("entering the cycle at a.mjs runs b.mjs first, which the schedule check refuses", () => {
+  refused("two_module", "two-module-entered-early", twoModule(["a.mjs"]), /source order|cannot exchange/);
+});
+
+test("a declared list that omits a dependency is refused, never extended", () => {
+  refused(
+    "two_module",
+    "two-module-missing",
+    twoModule(["b.mjs", "a.mjs"], []),
+    /a\.mjs: imports: missing b\.mjs \(read by units \[0\]\)/
+  );
+});
+
+test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
+  const [{ moves }] = twoModule(["b.mjs", "a.mjs"]);
+  refused("two_module", "two-module-sequential", moves, /^operation 1: /);
+});
+
+// Each owner reads the other while it initializes, so either order reads a binding in its TDZ.
+for (const [run, entry, a, b] of [
+  ["eager-a-first", ["b.mjs", "a.mjs"], ["b.mjs"], ["a.mjs"]],
+  ["eager-b-first", ["a.mjs", "b.mjs"], ["b.mjs"], ["a.mjs"]],
+]) {
+  test(`an eager cycle is refused (${run})`, () => {
+    refused(
+      "eager",
+      run,
+      batch({ "entry.mjs": entry }, [move("a.mjs", [0, 2], a), move("b.mjs", [1], b)]),
+      /throw|source order|cannot exchange/
+    );
+  });
+}
+
+test("a top-level call into the cycle is accepted where its source order is kept", () => {
+  accepted("init_call", "init-call");
+});
+
+// `a.mjs` first: `seen` calls `isA`, which calls `isB` before its declaration runs.
+const initReversed = () =>
+  batch({ "entry.mjs": ["b.mjs", "a.mjs"] }, [move("b.mjs", [0], ["a.mjs"]), move("a.mjs", [1, 2], ["b.mjs"])]);
+
+test("a top-level call into the cycle ahead of its callee's declaration is refused", () => {
+  refused("init_call", "init-call-reversed", initReversed(), /throw|source order|cannot exchange/);
+});
+
+test("--max-import-depth refuses an output whose import chain is deeper, before publishing", () => {
+  // The linker's stack holds entry.mjs, b.mjs and a.mjs at once.
+  const deep = split("two_module", "depth-2", undefined, ["--max-import-depth", "2"]);
+  assert.equal(deep.status, 1, JSON.stringify(deep.verdict));
+  assert.match(deep.verdict.reason, /output import depth 3 exceeds --max-import-depth 2: entry\.mjs → b\.mjs → a\.mjs/);
+  assert.equal(existsSync(deep.out), false);
+  const enough = split("two_module", "depth-3", undefined, ["--max-import-depth", "3"]);
+  assert.equal(enough.status, 0, JSON.stringify(enough.verdict));
+});

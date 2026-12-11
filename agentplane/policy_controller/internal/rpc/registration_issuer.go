@@ -38,22 +38,15 @@ func (p postgresIssuerRecords) WithAuthority(ctx context.Context, operation func
 	return p.store.WithPostgresWorkloadAuthority(ctx, p.epoch, operation)
 }
 
-// issuerRecords returns a reconcile-scoped adapter for tests of the PostgreSQL provisioning path.
-// Production still uses the native controller.
+// issuerRecords returns a reconcile-scoped issuer adapter for tests of the provisioning path.
 func (s *Service) issuerRecords(ctx context.Context) (postgresIssuerRecords, error) {
 	return OpenPostgresIssuerRecords(ctx, s.policies)
 }
 
 // OpenPostgresIssuerRecords pins a local provisioner to the active PostgreSQL epoch.
 func OpenPostgresIssuerRecords(ctx context.Context, store *identitystore.Store) (postgresIssuerRecords, error) {
-	authority, err := store.RegistrationAuthority(ctx)
-	if err != nil {
-		return postgresIssuerRecords{}, err
-	}
-	if authority.Phase != "postgres" {
-		return postgresIssuerRecords{}, identitystore.ErrRegistrationFenced
-	}
-	return postgresIssuerRecords{postgresRegistrations{store, authority.Epoch}}, nil
+	records, err := openPostgresRegistrations(ctx, store)
+	return postgresIssuerRecords{records}, err
 }
 
 var _ interface {

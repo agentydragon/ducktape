@@ -1,0 +1,13 @@
+source_matches:
+  - match: |
+      var Root = RovingFocusGroup,
+        Item = RovingFocusGroupItem;
+      var tabsPresenceReact = toESM(requireReact()),
+        presenceReactDom = toESM(requireReactDom());
+      function useStateMachine(initialState, machine) {
+        return (0, tabsPresenceReact.useReducer)((state, event) => {
+          let nextState = machine[state][event];
+          return nextState ?? state;
+        }, initialState);
+      }
+    bindings: [tabsPresenceReact, presenceReactDom]

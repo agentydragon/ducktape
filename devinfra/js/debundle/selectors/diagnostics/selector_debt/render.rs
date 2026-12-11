@@ -4,9 +4,10 @@ use super::*;
 pub fn render_selector_debt_text(report: &SelectorDebtReport, out: &mut String) {
     let s = &report.summary;
     out.push_str(&format!(
-        "name-only selectors: {} ({} fragile)  source_match: {} ({} repeated group(s))  source-aware near-ambiguous: {}/{} unique checked  source-aware repeated exact: {}  source-aware source_matches suggestions: {} selector(s) in {} group(s)\n",
+        "name-only selectors: {} ({} fragile)  exact statements: {}  source_match: {} ({} repeated group(s))  source-aware near-ambiguous: {}/{} unique checked  source-aware repeated exact: {}  source-aware source_matches suggestions: {} selector(s) in {} group(s)\n",
         s.name_only_total,
         s.name_only_fragile,
+        s.exact_statement_total,
         s.source_match_total,
         s.repeated_source_match_groups,
         s.source_aware_near_ambiguous,
@@ -38,6 +39,16 @@ pub fn render_selector_debt_text(report: &SelectorDebtReport, out: &mut String) 
             out.push_str(&format!(
                 "  {:>3}  {}  {}  [{}]\n",
                 entry.minified_score, entry.binding_name, entry.module, readable,
+            ));
+        }
+    }
+
+    if !report.exact_statements.is_empty() {
+        out.push_str("exact statements (minified-name pins):\n");
+        for statement in &report.exact_statements {
+            out.push_str(&format!(
+                "  {}#{}  {}\n",
+                statement.module, statement.index, statement.match_source,
             ));
         }
     }

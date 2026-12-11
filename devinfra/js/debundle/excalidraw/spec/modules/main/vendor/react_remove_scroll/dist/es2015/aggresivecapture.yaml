@@ -1,0 +1,37 @@
+# Published module: react-remove-scroll/dist/es2015/aggresiveCapture.js.
+source_matches:
+  - match: |
+      var passiveSupported = !1;
+      if (typeof window < "u")
+        try {
+          ((options = Object.defineProperty({}, "passive", {
+            get: function () {
+              return ((passiveSupported = !0), !0);
+            },
+          })),
+            window.addEventListener("test", options, options),
+            window.removeEventListener("test", options, options));
+        } catch {
+          passiveSupported = !1;
+        }
+    bindings: [passiveSupported]
+
+  - match: |
+      if (typeof window < "u")
+        try {
+          ((options = Object.defineProperty({}, "passive", {
+            get: function () {
+              return ((passiveSupported = !0), !0);
+            },
+          })),
+            window.addEventListener("test", options, options),
+            window.removeEventListener("test", options, options));
+        } catch {
+          passiveSupported = !1;
+        }
+    claim_statement: true
+
+  - match: |
+      var options,
+        nonPassive = passiveSupported ? { passive: !1 } : !1;
+    bindings: [options, nonPassive]

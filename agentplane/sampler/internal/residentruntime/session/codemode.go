@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/promptimage"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -26,10 +25,10 @@ const defaultCodeModeMaxOutputTokens = 10_000
 
 type CodeMode struct {
 	*codemode.Session
-	store    *sessionstore.Store
-	owner    sessionstore.Owner
-	executor *executor.Executor
-	actions  *actions.Session
+	store      *sessionstore.Store
+	owner      sessionstore.Owner
+	invokeTool func(context.Context, string, json.RawMessage) (any, error)
+	actions    *actions.Session
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {
@@ -181,7 +180,7 @@ func (r *CodeMode) observe(ctx context.Context, observation tooloutput.Observati
 	return r.store.CellResult(ctx, r.owner, r.CellHandle(observation.Cell.CellID), status)
 }
 
-func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
+func (r *CodeMode) Interrupt(ctx context.Context, timeout time.Duration) (map[string]any, error) {
 	state, err := r.store.ExecutionState(ctx, r.owner)
 	if err != nil {
 		return nil, err
@@ -196,7 +195,7 @@ func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
 			outcomes[cell.ID] = map[string]any{"error": err.Error()}
 			continue
 		}
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		requestCtx, cancel := context.WithTimeout(ctx, timeout)
 		value, requestErr := r.Request(requestCtx, codemode.TerminateOperation{SessionOperation: codemode.SessionOperation{Method: "session/terminate", SessionID: r.ID()}, CellID: nativeID}, false)
 		cancel()
 		if requestErr != nil {

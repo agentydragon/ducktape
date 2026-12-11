@@ -2,18 +2,6 @@
 source_matches:
   - match: |
       var ANYTHING = ANYTHING,
-        LayerUI = ({ actionManager, appState, files, setAppState, elements, canvas,
-          onLockToggle, onHandToolToggle, onPenModeToggle, showExitZenModeBtn,
-          renderTopRightUI, renderCustomStats, UIOptions, onExportImage,
-          renderWelcomeScreen, children, app, isCollaborating, generateLinkForSelection }) => {
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - LayerUI
-
-  - match: |
-      var ANYTHING = ANYTHING,
         stripIrrelevantAppStateProps = (appState) => {
           let { suggestedBindings, startBoundElement, cursorButton, scrollX, scrollY, ...rest } = appState;
           return rest;
@@ -35,3 +23,8 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - areEqual
+
+# LayerUI imports LoadingMessage upstream. Enter through that request before initializing the shared React namespaces.
+imports:
+  - module: packages/excalidraw/components/loadingmessage
+  - chunk: editor

@@ -1,0 +1,376 @@
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+
+import { fetchJson } from "../transport/client";
+import { Listeners } from "../transport/listeners";
+
+interface Draft {
+  revisionId: string;
+  text: string;
+  updatedAt: number;
+}
+
+interface Edit extends Draft {
+  baseRevisionId: string;
+}
+
+interface Snapshot {
+  drafts: Draft[];
+  editor: Draft | null;
+  notice: string | null;
+  problem: string | null;
+  pendingSync: "local" | "unconfirmed-local" | null;
+}
+
+const EMPTY: Snapshot = { drafts: [], editor: null, notice: null, problem: null, pendingSync: null };
+const SYNC_DELAY = 450;
+const ACCOUNT_HINT = "agentplane:drafts:last-verified-account";
+const OFFLINE_SELECTION = "agentplane:drafts:unverified:";
+const OFFLINE_EDITS = "agentplane:drafts:unverified-edits:";
+
+class ComposerDrafts extends Listeners {
+  private account = "";
+  private shared: Draft[] = [];
+  private pending = new Map<string, Edit>();
+  private snapshot = EMPTY;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private syncing = false;
+  private again = false;
+  private selectionChanged = false;
+  private storageFailed = false;
+
+  constructor(private readonly threadId: string) {
+    super();
+  }
+
+  restoreOffline = (): void => {
+    if (this.account || this.selectionChanged) return;
+    try {
+      const account = sessionStorage.getItem(ACCOUNT_HINT);
+      if (account && !navigator.onLine) {
+        // The same tab last verified this partition. Do not write to the server until a new
+        // authenticated listing succeeds. A different account invalidates the restored view.
+        this.account = account;
+        this.restoreEditor();
+        this.restoreCachedList();
+        this.readPending();
+      } else {
+        const raw = sessionStorage.getItem(OFFLINE_SELECTION + this.threadId);
+        if (raw) this.snapshot = { ...this.snapshot, editor: JSON.parse(raw) as Draft };
+        const edits = sessionStorage.getItem(OFFLINE_EDITS + this.threadId);
+        if (edits) for (const edit of JSON.parse(edits) as Edit[]) this.pending.set(edit.revisionId, edit);
+      }
+      this.publish();
+    } catch {
+      this.storageFailed = true;
+    }
+  };
+
+  private restoreEditor(): void {
+    const raw = sessionStorage.getItem(this.prefix + "selection");
+    if (raw) this.snapshot = { ...this.snapshot, editor: JSON.parse(raw) as Draft };
+  }
+
+  private restoreCachedList(): void {
+    const raw = localStorage.getItem(this.prefix + "cache");
+    if (raw) this.shared = JSON.parse(raw) as Draft[];
+  }
+
+  private cacheList(): void {
+    try {
+      const key = this.prefix + "cache";
+      const data = JSON.stringify(this.shared);
+      if (localStorage.getItem(key) !== data) localStorage.setItem(key, data);
+    } catch {
+      // The list is a disposable cache. Pending edits are persisted separately.
+    }
+  }
+
+  externalUpdate = (event: StorageEvent): void => {
+    if (!this.account || event.storageArea !== localStorage || !event.key?.startsWith(this.prefix)) return;
+    // Draining removes acknowledged edits before the refreshed server list is cached.
+    if (event.newValue === null) return;
+    try {
+      this.restoreCachedList();
+      this.readPending();
+      this.publish();
+    } catch {
+      // The next listing repairs the cache.
+    }
+  };
+
+  private get path(): string {
+    return `/upstream/app/v1/threads/${encodeURIComponent(this.threadId)}/drafts`;
+  }
+
+  private get prefix(): string {
+    return `agentplane:drafts:${this.account}:${this.threadId}:`;
+  }
+
+  getSnapshot = (): Snapshot => this.snapshot;
+
+  private publish(patch: Partial<Snapshot> = {}): void {
+    const drafts = new Map(this.shared.map((draft) => [draft.revisionId, draft]));
+    for (const edit of this.ordered()) {
+      drafts.delete(edit.baseRevisionId);
+      if (edit.text) drafts.set(edit.revisionId, edit);
+    }
+    this.snapshot = {
+      ...this.snapshot,
+      ...patch,
+      drafts: [...drafts.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+      pendingSync: this.pending.size === 0 ? null : this.storageFailed ? "unconfirmed-local" : "local",
+    };
+    this.notify();
+  }
+
+  private setEditor(editor: Draft | null, patch: Partial<Snapshot> = {}): void {
+    this.selectionChanged = true;
+    this.publish({ ...patch, editor });
+    this.rememberEditor();
+  }
+
+  private rememberEditor(): void {
+    try {
+      const key = this.account ? this.prefix + "selection" : OFFLINE_SELECTION + this.threadId;
+      const editor = this.snapshot.editor;
+      if (editor) {
+        // Retain the pinned snapshot: an open tab can hold a retired revision.
+        sessionStorage.setItem(key, JSON.stringify(editor));
+      } else sessionStorage.removeItem(key);
+    } catch {
+      this.storageFailed = true;
+      this.publish({ problem: "Couldn’t save the draft on this device." });
+    }
+  }
+
+  open = (draft: Draft | null): void => {
+    this.setEditor(draft, { notice: null });
+  };
+
+  change = (text: string): void => {
+    const previous = this.snapshot.editor;
+    if (text === (previous?.text ?? "")) return;
+    const edit = this.record(previous?.revisionId ?? "", text);
+    this.setEditor(text ? edit : null, { notice: null });
+  };
+
+  sent = (): void => {
+    const editor = this.snapshot.editor;
+    if (!editor) return;
+    this.record(editor.revisionId, "");
+    this.setEditor(null, { notice: null });
+  };
+
+  private record(baseRevisionId: string, text: string): Edit {
+    const edit = { baseRevisionId, revisionId: crypto.randomUUID(), text, updatedAt: Date.now() };
+    this.pending.set(edit.revisionId, edit);
+    this.persist(edit);
+    this.schedule();
+    return edit;
+  }
+
+  private persist(edit: Edit): void {
+    try {
+      if (this.account) localStorage.setItem(this.prefix + edit.revisionId, JSON.stringify(edit));
+      else sessionStorage.setItem(OFFLINE_EDITS + this.threadId, JSON.stringify([...this.pending.values()]));
+    } catch {
+      this.storageFailed = true;
+      this.publish({ problem: "Couldn’t save the draft on this device." });
+    }
+  }
+
+  private forget(id: string): void {
+    this.pending.delete(id);
+    try {
+      localStorage.removeItem(this.prefix + id);
+    } catch {
+      this.storageFailed = true;
+    }
+  }
+
+  private ordered(): Edit[] {
+    const edits = this.pending;
+    const ordered: Edit[] = [];
+    const seen = new Set<string>();
+    function visit(edit: Edit): void {
+      if (seen.has(edit.revisionId)) return;
+      seen.add(edit.revisionId);
+      const parent = edits.get(edit.baseRevisionId);
+      if (parent) visit(parent);
+      ordered.push(edit);
+    }
+    edits.forEach(visit);
+    return ordered;
+  }
+
+  private readPending(): void {
+    try {
+      const found = new Set<string>();
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (!key?.startsWith(this.prefix) || key === this.prefix + "cache") continue;
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const edit = JSON.parse(raw) as Edit;
+        found.add(edit.revisionId);
+        this.pending.set(edit.revisionId, edit);
+      }
+      if (!this.storageFailed) {
+        for (const id of this.pending.keys()) {
+          if (!found.has(id)) {
+            this.pending.delete(id);
+          }
+        }
+      }
+    } catch {
+      this.storageFailed = true;
+    }
+  }
+
+  private async list(): Promise<void> {
+    const payload = fromJson(ThreadDraftsSchema, await fetchJson(this.path));
+    if (!payload.accountKey) throw new Error("Draft account unavailable");
+    if (this.account && this.account !== payload.accountKey) {
+      this.pending.clear();
+      this.snapshot = EMPTY;
+      this.selectionChanged = false;
+    }
+    const starting = !this.account || this.account !== payload.accountKey;
+    const unverified = !this.account ? this.snapshot.editor : null;
+    this.account = payload.accountKey;
+    try {
+      sessionStorage.setItem(ACCOUNT_HINT, this.account);
+    } catch {
+      this.storageFailed = true;
+    }
+    this.shared = payload.drafts.map((draft) => ({
+      revisionId: draft.revisionId,
+      text: draft.text,
+      updatedAt: draft.updatedAt ? timestampDate(draft.updatedAt).getTime() : 0,
+    }));
+    if (starting) {
+      for (const edit of this.pending.values()) this.persist(edit);
+      try {
+        if (unverified || this.selectionChanged) this.rememberEditor();
+        else this.restoreEditor();
+        sessionStorage.removeItem(OFFLINE_SELECTION + this.threadId);
+        sessionStorage.removeItem(OFFLINE_EDITS + this.threadId);
+      } catch {
+        this.storageFailed = true;
+      }
+    }
+    this.cacheList();
+  }
+
+  schedule = (): void => {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.sync(), SYNC_DELAY);
+  };
+
+  refresh = (): void => {
+    void this.sync();
+  };
+
+  private async drain(): Promise<void> {
+    // Refresh inside the lock: a sibling may have retired and removed pending operations.
+    this.readPending();
+    this.publish();
+    let wrote = false;
+    for (const edit of this.ordered()) {
+      const { revisionId, baseRevisionId, text } = edit;
+      const body: JsonValue = { revisionId, baseRevisionId, text, accountKey: this.account };
+      const result = fromJson(
+        WriteThreadDraftResponseSchema,
+        await fetchJson(this.path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+      // Keep the picker current even if the next request fails.
+      this.shared = this.shared.filter((draft) => draft.revisionId !== baseRevisionId);
+      if (text) this.shared = [edit, ...this.shared.filter((draft) => draft.revisionId !== revisionId)];
+      this.forget(revisionId);
+      wrote = true;
+      if (result.separated && this.ownsEditorDescendant(revisionId)) {
+        this.publish({ notice: "Saved as a separate draft" });
+      }
+    }
+    if (wrote) {
+      // Acknowledged changes no longer need an indicator even while the list refreshes.
+      this.publish();
+      await this.list();
+    }
+  }
+
+  private ownsEditorDescendant(id: string): boolean {
+    let candidate = this.snapshot.editor?.revisionId;
+    while (candidate) {
+      if (candidate === id) return true;
+      candidate = this.pending.get(candidate)?.baseRevisionId;
+    }
+    return false;
+  }
+
+  private async sync(): Promise<void> {
+    if (this.syncing) {
+      this.again = true;
+      return;
+    }
+    this.syncing = true;
+    try {
+      await this.list();
+      if (navigator.locks) await navigator.locks.request(this.prefix, () => this.drain());
+      else await this.drain();
+      this.publish({ problem: this.storageFailed ? "Couldn’t save the draft on this device." : null });
+    } catch {
+      this.publish({
+        problem: this.storageFailed
+          ? "Couldn’t save the draft."
+          : this.account
+            ? "Draft sync unavailable"
+            : "Draft sync unavailable · kept in this tab",
+      });
+    } finally {
+      this.syncing = false;
+      if (this.again) {
+        this.again = false;
+        this.schedule();
+      }
+    }
+  }
+}
+
+export interface ComposerDraftState extends Snapshot {
+  open: (draft: Draft | null) => void;
+  change: (text: string) => void;
+  sent: () => void;
+}
+
+export function useComposerDrafts(threadId: string): ComposerDraftState {
+  const store = useMemo(() => new ComposerDrafts(threadId), [threadId]);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  useEffect(() => {
+    store.restoreOffline();
+    store.refresh();
+    window.addEventListener("storage", store.externalUpdate);
+    window.addEventListener("focus", store.refresh);
+    window.addEventListener("online", store.refresh);
+    const timer = window.setInterval(store.refresh, 15_000);
+    return () => {
+      window.removeEventListener("storage", store.externalUpdate);
+      window.removeEventListener("focus", store.refresh);
+      window.removeEventListener("online", store.refresh);
+      window.clearInterval(timer);
+    };
+  }, [store]);
+  return {
+    ...snapshot,
+    open: store.open,
+    change: store.change,
+    sent: store.sent,
+  };
+}

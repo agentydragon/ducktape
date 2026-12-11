@@ -11,8 +11,9 @@ use spec::vendor_marks::{
 };
 use spec::{
     ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
-    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModulePath, PlacementSpec,
-    SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape, WriteJsTreeConfig,
+    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport, ModulePath,
+    PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
+    WriteJsTreeConfig,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
 
@@ -59,7 +60,7 @@ struct AuthoringConfig {
     /// the policy next to the modules tree it governs.
     unassigned_mode: BTreeMap<String, UnassignedMode>,
     /// Per-chunk opt-ins for conditionally-correct analyses (see
-    /// <docs/design.md> → "Conditionally-correct
+    /// <rust_pipeline/docs/design.md> → "Conditionally-correct
     /// optimizations"). Default empty — each chunk uses the
     /// strictly-conservative analysis path unless it opts in here.
     #[serde(default)]
@@ -75,6 +76,8 @@ struct AuthoringConfig {
     /// Explicit per-chunk priority over emitted non-entry owners.
     #[serde(default)]
     import_order: BTreeMap<String, Vec<ModulePath>>,
+    #[serde(default, deserialize_with = "spec::deserialize_chunk_imports")]
+    chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
 }
 
 /// Update one chunk's priority while retaining every other YAML claim and
@@ -297,6 +300,7 @@ pub fn compile_spec_tree_with_roots(
         logical_modules,
         chunk_renames: config.chunk_renames,
         import_order: config.import_order,
+        chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
         chunk_analysis_options: config.chunk_analysis_options,
         chunk_export_purity: config.chunk_export_purity,
@@ -346,6 +350,7 @@ pub fn compile_placement_tree(
         inputs: resolve_inputs(config.inputs, source_root),
         logical_modules,
         import_order: config.import_order,
+        chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
         chunks,
         file: None,
@@ -378,6 +383,7 @@ fn load_tree(
     let config: AuthoringConfig = read_yaml(config_path)?;
     let roots = module_roots_from_config(&config)?;
     let logical_modules = load_logical_modules(modules_root, &roots)?;
+    spec::validate_module_imports(&logical_modules).map_err(anyhow::Error::msg)?;
     let vendor = vendor_map(
         read_yaml::<VendorMarksFile>(vendor_marks_path)?.vendor_marks,
         source_root,

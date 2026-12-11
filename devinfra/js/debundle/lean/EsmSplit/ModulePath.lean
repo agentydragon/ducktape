@@ -1,4 +1,8 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 namespace EsmSplit
 
@@ -25,7 +29,8 @@ def validateModulePaths (paths : List String) : Except String Unit := do
       throw
           s!"unsafe output module path `{path}` (expected slash-separated URL-safe relative path segments)"
 
-private def normalizePathFrom (path spec : String) : String :=
+/-- Resolve `spec` from the module at `path`, relative to the same root. `..` may leave the root. -/
+def normalizePathFrom (path spec : String) : String :=
   let segments := (path.splitOn "/").dropLast ++ spec.splitOn "/"
   let stack :=
     segments.foldl
@@ -41,7 +46,7 @@ private def normalizePathFrom (path spec : String) : String :=
       []
   "/".intercalate stack.reverse
 
-private def commonPrefixLength (left right : List String) : Nat :=
+def commonPrefixLength (left right : List String) : Nat :=
   Id.run do
     let mut n := 0
     for (a, b) in left.zip right do
@@ -51,7 +56,7 @@ private def commonPrefixLength (left right : List String) : Nat :=
     return n
 
 /-- Split the validated URL path using lists so concrete renderings reduce in the kernel. -/
-private def pathSegments (path : String) : List String :=
+def pathSegments (path : String) : List String :=
   let parts :=
     path.toList.foldr
       (fun c (acc : List (List Char)) =>
@@ -74,7 +79,7 @@ def relativeUrlSpecifier (fromFile targetFile : String) : String :=
     let relative := "/".intercalate parts
     return if parts.head? == some ".." then relative else "./" ++ relative
 
-private def safeRelativeRequest (source : String) : Bool :=
+def safeRelativeRequest (source : String) : Bool :=
   Id.run do
     if !(source.startsWith "./" || source.startsWith "../") then
       return false
@@ -109,3 +114,5 @@ def rebaseRelativeRequest (fromFile modulePath source : String) : Except String 
   return relativeUrlSpecifier modulePath target
 
 end EsmSplit
+
+end

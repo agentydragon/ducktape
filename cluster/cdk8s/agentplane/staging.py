@@ -24,12 +24,13 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
-from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
+from agentplane.egress.settings import FeatureGates
+from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
 from agentplane.net.peertls.config import (
@@ -87,7 +88,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runner_gateway_workload,
-    sandbox_controller,
     staging_config,
     workload_certificate_admission,
     workload_tls,
@@ -103,7 +103,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
+from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_STORE,
@@ -132,7 +132,12 @@ from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id, model_configs
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+    model_configs,
+)
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
@@ -153,16 +158,70 @@ from cluster.cdk8s.haku_ci import egress_gateway, runner
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import (
+    ANTHROPIC_API_ROUTES,
+    ANTIGRAVITY_GEMINI_FLASH,
+    ANTIGRAVITY_GEMINI_FLASH_LITE,
+    GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    Provider,
+    Route,
+    TokenLimits,
+)
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
+_CALLER_IDENTITY_PROFILE = "caller_identity"
+_ACTION_SERVICE_PROFILE = "action_service"
+# Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
+_CALLER_ACTIONS = {
+    "environments": ["get", "list", "resume"],
+    "sessions": [
+        "cancel_input",
+        "change_model",
+        "change_reasoning_effort",
+        "create",
+        "get_dispatch",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
+        "submit_input",
+    ],
+    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+    "orchestration_v1": [
+        "create_session",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
+        "read_turns",
+        "submit_input",
+        "wait_for_turn",
+    ],
+}
+_SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+
+_ACTION_EXECUTION_PROFILES = {
+    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+        mode="caller_identity",
+        description=(
+            "Delegate the Identity that submitted this Action. "
+            "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
+        ),
+    ),
+    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+        mode="action_service",
+        description=(
+            "Use the Agentplane Action Service workload SVID. "
+            "Results are limited to the service's grants and the requested scope."
+        ),
+    ),
+}
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
@@ -177,16 +236,12 @@ _KUBERNETES_MCP_SERVICE_URL = f"{kubectl_passthrough_mcp.SERVICE.url}/mcp"
 _GROCY_SF_MCP_URL = "https://grocy-mcp-sf.allegedly.works/mcp"
 _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
-# Action-attributed Dispatcher sends use the Actions service's independent broker grant. The
-# Environments service keeps its own wake allowlist from sandbox_controller.WAKE_SERVICE_CALLERS. The
-# Dispatcher's own SVID attributes its mailbox notices.
-DISPATCHER_WAKE_SERVICE_CALLERS = sandbox_controller.WAKE_SERVICE_CALLERS | frozenset(
-    {ACTIONS_URI, GATEWAY_SESSIONS_URI}
-)
 
 
-# Official OpenAI routes use Responses Lite and freeform Code mode.
-# New third-party coding routes use standard Responses with JSON exec.
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
+# Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
+# the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
+# use standard Responses with JSON exec.
 _LITE_RESPONSES = ResponsesConfig(dialect="lite")
 _STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
 _ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
@@ -480,8 +535,10 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
 
 def environment(*, identity_catalog: bool) -> Environment:
     """Build staging with the selected policy catalog for both app and orchestration presets."""
-    openai_compaction_tokens = codex_auto_compact_tokens(
-        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.CHATGPT]
+    # Subscription routes follow Codex's pinned route metadata. Direct API routes
+    # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
+    subscription_compaction_tokens = codex_auto_compact_tokens(
+        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT]
     )
     app_origin = f"https://{_HOSTNAME}"
     oidc_issuer = f"{_AUTHENTIK}/application/o/agentplane-staging/"
@@ -530,6 +587,12 @@ def environment(*, identity_catalog: bool) -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            provider_response_header_timeout_seconds=120,
+            provider_idle_timeout_seconds=600,
+            provider_retry_initial_backoff_seconds=1,
+            provider_retry_max_backoff_seconds=30,
+            provider_capacity_retry_window_seconds=600,
+            provider_attempt_budget=10,
             history_export_page_entries=64,
             history_export_pages_per_turn=4,
             actions=ActionsConfig(
@@ -557,11 +620,18 @@ def environment(*, identity_catalog: bool) -> Environment:
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
                         api="responses",
-                        auto_compact_tokens=openai_compaction_tokens.get(route),
+                        auto_compact_tokens=(
+                            OPENAI_API_AUTO_COMPACT_TOKENS
+                            if route.upstream.provider == Provider.OPENAI
+                            else subscription_compaction_tokens.get(route)
+                        ),
                         responses=(
-                            _LITE_RESPONSES if route.upstream.provider == Provider.CHATGPT else _STANDARD_RESPONSES
+                            _LITE_RESPONSES
+                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            else _STANDARD_RESPONSES
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
+                        # Keep direct API `none` only where route metadata declares it; empty means no effort.
                         reasoning_efforts={"", *route.reasoning_efforts},
                     )
                 )
@@ -598,6 +668,22 @@ def environment(*, identity_catalog: bool) -> Environment:
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
+            context_compatibility_groups={
+                # Anthropic documents cross-model replay of signed thinking and compaction blocks.
+                # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
+                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
+                # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
+                "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Direct OpenAI routes were individually probed across Lite compaction, but not
+                # against each other. Keep their account-backed histories out of this subscription group.
+                # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
+                # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
+                "tabby-qwen3.8-flash-next": [
+                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                ],
+            },
             connections={
                 "llm-ingress": ConnectionConfig(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
@@ -619,12 +705,11 @@ def environment(*, identity_catalog: bool) -> Environment:
             },
             max_live_sessions=32,
             rpc_timeout_seconds=30,
+            effect_journal_timeout_seconds=30,
             lease_seconds=60,
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        history_resolve_workloads_via_policy_service=True,
-        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
@@ -645,6 +730,11 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
         ),
         egress=EgressProps(
+            basic_action_rules=(
+                AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
+            ),
+            feature_gates=FeatureGates(git_smart_http=True, github_api=True),
+            github_author_timeout_seconds=5,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(
@@ -674,6 +764,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
+            execution_profiles=_ACTION_EXECUTION_PROFILES,
             mcp_client_metadata=McpClientMetadataSettings(
                 url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
             ),
@@ -714,6 +805,12 @@ def environment(*, identity_catalog: bool) -> Environment:
             # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
             # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
             orchestration_v1=OrchestrationProps(
+                action_profiles={
+                    **dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _SESSION_PROFILE_IDS),
+                    "launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE}),
+                },
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _CALLER_IDENTITY_PROFILE),
+                hidden_actions=frozenset({"change_model", "change_reasoning_effort"}),
                 presets=app_settings.orchestration_presets(
                     sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
                 ),
@@ -723,8 +820,6 @@ def environment(*, identity_catalog: bool) -> Environment:
                         "create_session",
                         "submit_input",
                         "interrupt_turn",
-                        "change_model",
-                        "change_reasoning_effort",
                         "get_session",
                         "list_sessions",
                         "read_turns",
@@ -734,19 +829,16 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             session_delegation=SessionDelegationProps(
                 direct_tools_by_group={
-                    "environments": frozenset({"list", "get", "resume"}),
-                    "sessions": frozenset(
-                        {
-                            "create",
-                            "submit_input",
-                            "observe_input",
-                            "get",
-                            "read_turns",
-                            "cancel_input",
-                            "interrupt_turn",
-                        }
-                    ),
-                }
+                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions", "history")
+                },
+                action_profiles_by_group={
+                    group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
+                    for group in ("environments", "sessions", "history")
+                },
+                direct_tool_profiles_by_group={
+                    group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
+                    for group in ("environments", "sessions", "history")
+                },
             ),
         ),
         mcp_edge=McpEdgeProps(
@@ -763,7 +855,12 @@ def environment(*, identity_catalog: bool) -> Environment:
         # holds their disk instead of following it elsewhere.
         vm_storage_class=piraeus_storage.SSD_LOCAL,
         vm_resources=STAGING_VM_RESOURCES,
-        vm_executor=Executor(url="ws://127.0.0.1:4501", owner=SystemdExecutorOwner(), placement="systemd"),
+        vm_executor=Executor(
+            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+            url="ws://127.0.0.1:4501",
+            owner=SystemdExecutorOwner(),
+            placement="systemd",
+        ),
     )
 
 
@@ -790,7 +887,12 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         app,
         env,
         db=DbProps(
-            instances=2, wal_archive=True, profile=cluster.OVH_PIRAEUS_SSD, size="96Gi", resize_in_use_volumes=True
+            instances=2,
+            wal_archive=True,
+            profile=cluster.OVH_PIRAEUS_SSD,
+            size="96Gi",
+            resize_in_use_volumes=True,
+            log_min_duration_statement="1s",
         ),
         environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
@@ -821,7 +923,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress=[_CONNECTION_SERVICE.egress()],
     )
     haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
-    haku_ui = haku_ui_egress.add_workload_credentials(chart, policy_namespace=env.namespace)
+    haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
     haku_ci = egress_gateway.add_gateway(chart, env, clients=runner.RUNNER_PODS)
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
     # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
@@ -912,9 +1014,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
         )
-    # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
+    # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
-    workload_writers = WorkloadWriterNamespaces(sandbox_controller={env.namespace}, actions={env.namespace})
+    workload_writers = WorkloadWriterNamespaces(
+        sandbox_controller={env.namespace},
+        actions={env.namespace},
+        standing=set(env.egress.standing_workload_namespaces),
+    )
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -925,7 +1031,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         workload_writer_namespaces=workload_writers,
-        # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
             EGRESS_PROXY_URI: workload_namespaces,
@@ -947,7 +1052,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
-        sandbox_workload_writer=env.namespace in workload_writers.sandbox_controller,
     )
     reader = ServiceAccount(
         chart,
@@ -1132,7 +1236,7 @@ def _add_standing_identity_access(
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return runner_gateway_workload.serving_chart(app, env=env, wake_service_callers=DISPATCHER_WAKE_SERVICE_CALLERS)
+    return runner_gateway_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:
@@ -1158,7 +1262,6 @@ def agentplane_staging(
     flux_chart: Chart,
     artifact: ArtifactGeneratorSpecArtifacts,
     health_checks: list[KustomizationSpecHealthChecks],
-    agentplane_crds: Kustomization,
     cert_manager_trust: Kustomization,
     cert_manager_environment: Kustomization,
     cnpg: Kustomization,
@@ -1198,7 +1301,6 @@ def agentplane_staging(
         health_check_exprs=[database_health()],
         decryption=sops_decryption(LAYOUT.extra_resources),
         depends_on=flux_kustomization_depends_on_many(
-            agentplane_crds,
             cert_manager_trust,
             cert_manager_environment,
             cnpg,

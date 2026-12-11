@@ -1,0 +1,32 @@
+load(":corpus.bzl", "corpus_files")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+# Data-driven debundle cases: bundle, spec and expected verdict per directory.
+# The Rust pipeline's `e2e:corpus_test` reads this corpus.
+corpus_files(
+    name = "corpus_files",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "corpus.bzl",
+        ],
+    ),
+)
+
+exports_files(
+    [
+        "emission/return_object_provider_import/main.js",
+        "emission/return_object_provider_import/provider_module.js",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/debundle_cases:__pkg__"],
+)
+
+exports_files(
+    [
+        "emission/syntactic_holes/memoized_sequence_tail/static/app.js",
+        "realizability/await_in_instance_class_field_is_allowed/static/app.js",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+)

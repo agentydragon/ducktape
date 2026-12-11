@@ -1,0 +1,263 @@
+# Upstream: roughjs@4.6.4/bin/renderer.js.
+source_matches:
+  - match: |
+      var helper = {
+        randOffset: randOffset,
+        randOffsetWithRange: randOffsetWithRange,
+        ellipse: ellipse,
+        doubleLineOps: doubleLineFillOps,
+      };
+    bindings: [helper]
+
+  - match: |
+      function line(x1, y1, x2, y2, o) {
+        return { type: "path", ops: _doubleLine(x1, y1, x2, y2, o) };
+      }
+    bindings: [line]
+
+  - match: |
+      function linearPath(points, close, o) {
+        let len = (points || []).length;
+        if (len > 2) {
+          let ops = [];
+          for (let i = 0; i < len - 1; i++)
+            ops.push(..._doubleLine(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], o));
+          return (close && ops.push(..._doubleLine(points[len - 1][0], points[len - 1][1], points[0][0], points[0][1], o)), { type: "path", ops });
+        }
+        else if (len === 2) return line(points[0][0], points[0][1], points[1][0], points[1][1], o);
+        return { type: "path", ops: [] };
+      }
+    bindings: [linearPath]
+
+  - match: |
+      function polygon(points, o) {
+        return linearPath(points, !0, o);
+      }
+    bindings: [polygon]
+
+  - match: |
+      function rectangle(x, y, width, height, o) {
+        let points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+        return polygon(points, o);
+      }
+    bindings: [rectangle]
+
+  - match: |
+      function curve(points, o) {
+        let ops = EXPR;
+        STMT_LIST;
+        return { type: "path", ops };
+      }
+    bindings: [curve]
+
+  - match: |
+      function ellipse(x, y, width, height, o) {
+        let params = generateEllipseParams(width, height, o);
+        return ellipseWithParams(x, y, o, params).opset;
+      }
+    bindings: [ellipse]
+
+  - match: |
+      function generateEllipseParams(width, height, o) {
+        let psq = Math.sqrt(Math.PI * 2 * Math.sqrt((Math.pow(width / 2, 2) + Math.pow(height / 2, 2)) / 2)),
+          stepCount = Math.ceil(Math.max(o.curveStepCount, (o.curveStepCount / Math.sqrt(200)) * psq)),
+          increment = (Math.PI * 2) / stepCount,
+          rx = Math.abs(width / 2),
+          ry = Math.abs(height / 2),
+          curveFitRandomness = 1 - o.curveFitting;
+        return ((rx += _offsetOpt(rx * curveFitRandomness, o)), (ry += _offsetOpt(ry * curveFitRandomness, o)), { increment, rx, ry });
+      }
+    bindings: [generateEllipseParams]
+
+  - match: |
+      function ellipseWithParams(x, y, o, ellipseParams) {
+        let [allPoints, estimatedPoints] = _computeEllipsePoints(ellipseParams.increment, x, y, ellipseParams.rx, ellipseParams.ry, 1, EXPR, o),
+          ops = _curve(allPoints, null, o);
+        STMT_LIST;
+        return { estimatedPoints, opset: { type: "path", ops } };
+      }
+    bindings: [ellipseWithParams]
+
+  - match: |
+      function arc(x, y, width, height, start, stop, closed, roughClosure, o) {
+        let cx = x,
+          cy = y,
+          rx = Math.abs(width / 2),
+          ry = Math.abs(height / 2);
+        STMT_LIST;
+        return (SEQ_EXPRS, { type: "path", ops });
+      }
+    bindings: [arc]
+
+  - match: |
+      function svgPath(path, o) {
+        let segments = normalize(absolutize(parsePath(path))),
+          ops = [],
+          first = [0, 0],
+          current = [0, 0];
+        for (let { key, data } of segments)
+          switch (key) {
+            case "M": {
+              STMT_LIST;
+              break;
+            }
+            case CASE_REST:
+          }
+        return { type: "path", ops };
+      }
+    bindings: [svgPath]
+
+  - match: |
+      function solidFillPolygon(polygonList, o) {
+        let ops = [];
+        for (let points of polygonList)
+          if (points.length) {
+            let offset = o.maxRandomnessOffset || 0,
+              len = points.length;
+            if (len > 2) {
+              STMT_LIST;
+            }
+          }
+        return { type: "fillPath", ops };
+      }
+    bindings: [solidFillPolygon]
+
+  - match: |
+      function patternFillPolygons(polygonList, o) {
+        return getFiller(o, helper).fillPolygons(polygonList, o);
+      }
+    bindings: [patternFillPolygons]
+
+  - match: |
+      function patternFillArc(x, y, width, height, start, stop, o) {
+        let cx = x,
+          cy = y,
+          rx = Math.abs(width / 2),
+          ry = Math.abs(height / 2);
+        STMT_LIST;
+        let increment = (stopAngle - startAngle) / o.curveStepCount,
+          points = [];
+        for (let angle = startAngle; angle <= stopAngle; angle = angle + increment)
+          points.push([cx + rx * Math.cos(angle), cy + ry * Math.sin(angle)]);
+        return (points.push([cx + rx * Math.cos(stopAngle), cy + ry * Math.sin(stopAngle)]), points.push([cx, cy]), patternFillPolygons([points], o));
+      }
+    bindings: [patternFillArc]
+
+  - match: |
+      function randOffset(x, o) {
+        return _offsetOpt(x, o);
+      }
+    bindings: [randOffset]
+
+  - match: |
+      function randOffsetWithRange(min, max, o) {
+        return _offset(min, max, o);
+      }
+    bindings: [randOffsetWithRange]
+
+  - match: |
+      function doubleLineFillOps(x1, y1, x2, y2, o) {
+        return _doubleLine(x1, y1, x2, y2, o, !0);
+      }
+    bindings: [doubleLineFillOps]
+
+  - match: |
+      function cloneOptionsAlterSeed(ops) {
+        let result = Object.assign({}, ops);
+        return ((result.randomizer = void 0), ops.seed && (result.seed = ops.seed + 1), result);
+      }
+    bindings: [cloneOptionsAlterSeed]
+
+  - match: |
+      function random(ops) {
+        return (ops.randomizer || (ops.randomizer = new Random(ops.seed || 0)), ops.randomizer.next());
+      }
+    bindings: [random]
+
+  - match: |
+      function _offset(min, max, ops, roughnessGain = 1) {
+        return ops.roughness * roughnessGain * (random(ops) * (max - min) + min);
+      }
+    bindings: [_offset]
+
+  - match: |
+      function _offsetOpt(x, ops, roughnessGain = 1) {
+        return _offset(-x, x, ops, roughnessGain);
+      }
+    bindings: [_offsetOpt]
+
+  - match: |
+      function _doubleLine(x1, y1, x2, y2, o, filling = !1) {
+        let singleStroke = filling ? o.disableMultiStrokeFill : o.disableMultiStroke,
+          first = _line(x1, y1, x2, y2, o, !0, !1);
+        if (singleStroke) return first;
+        let second = _line(x1, y1, x2, y2, o, !0, !0);
+        return first.concat(second);
+      }
+    bindings: [_doubleLine]
+
+  - match: |
+      function _line(x1, y1, x2, y2, o, move, overlay) {
+        let lengthSq = EXPR,
+          length = Math.sqrt(lengthSq),
+          roughnessGain = 1;
+        STMT_LIST;
+        let offset = o.maxRandomnessOffset || 0;
+        STMT_LIST;
+      }
+    bindings: [_line]
+
+  - match: |
+      function _curveWithOffset(points, offset, o) {
+        let ps = [];
+        (ps.push(EXPR), ps.push(EXPR));
+        STMT_LIST;
+        return EXPR;
+      }
+    bindings: [_curveWithOffset]
+
+  - match: |
+      function _curve(points, closePoint, o) {
+        let len = points.length,
+          ops = [];
+        STMT_LIST;
+        return ops;
+      }
+    bindings: [_curve]
+
+  - match: |
+      function _computeEllipsePoints(increment, cx, cy, rx, ry, offset, overlap, o) {
+        let coreOnly = o.roughness === 0,
+          corePoints = [],
+          allPoints = [];
+        if (coreOnly) {
+          STMT_LIST;
+        }
+        else {
+          STMT_LIST;
+        }
+        return [allPoints, corePoints];
+      }
+    bindings: [_computeEllipsePoints]
+
+  - match: |
+      function _arc(increment, cx, cy, rx, ry, start, stop, offset, o) {
+        let radOffset = EXPR,
+          points = [];
+        points.push(EXPR);
+        for (let angle = radOffset; angle <= stop; angle = angle + increment) STMT;
+        return (SEQ_EXPRS, EXPR);
+      }
+    bindings: [_arc]
+
+  - match: |
+      function _bezierTo(x1, y1, x2, y2, x, y, current, o) {
+        let ops = [],
+          offsets = EXPR,
+          endPoint = EXPR,
+          iterations = EXPR,
+          preserveVertices = EXPR;
+        for (let i = 0; i < iterations; i++) STMT;
+        return ops;
+      }
+    bindings: [_bezierTo]

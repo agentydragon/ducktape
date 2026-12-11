@@ -154,18 +154,55 @@ read_header_timeout_seconds: 30
 idle_timeout_seconds: 120
 `
 
+func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
+	content := `
+future_listener: {address: 127.0.0.1:15432}
+proxy:
+  address: p.example:8888
+  connect_handshake_timeout_seconds: 10
+  max_connect_refusal_body_bytes: 65536
+  future_proxy: true
+  transport:
+    mode: tls
+    ca_file: /ca
+    future_transport: true
+    auth: {mode: spiffe, cert_file: /cert, key_file: /key, future_auth: true}
+read_header_timeout_seconds: 30
+idle_timeout_seconds: 120
+platform_routes:
+  listen_address: 127.0.0.1:3130
+  future_routes_setting: true
+  routes:
+    rules:
+      service_prefixes: [/rules.Service/]
+      upstream: rules.test:8081
+      future_route: true
+      transport: {mode: plaintext, future_transport: true}
+workload_routes:
+  'rules.test:443': {upstream: 'rules.test:8443', server_uri: 'spiffe://agentplane/egress-proxy', future_workload: true}
+`
+	config, err := loadConfig(configtest.WriteSettings(t, content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if config.Proxy.Address != "p.example:8888" || config.Proxy.SVID.CertFile != "/cert" ||
+		config.PlatformRoutes.Routes["rules"].Upstream != "rules.test:8081" ||
+		config.WorkloadRoutes["rules.test:443"].Upstream != "rules.test:8443" {
+		t.Fatalf("known settings changed while ignoring unknown keys: %+v", config)
+	}
+}
+
 func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 	required := requiredSidecarSettings
 	validRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: plaintext}}}}\n"
 	tlsRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: tls_connect, server_uri: " + peertls.EgressProxyURI + "}}}}\n"
 	for name, content := range map[string]string{
-		"unknown key":                              required + "proxy_hots: typo\n",
 		"extra YAML document":                      required + "---\n{}\n",
 		"malformed trailing YAML":                  required + "---\n[\n",
 		"legacy proxy field":                       "proxy_host: p.example\ntoken_file: /token\n",
-		"proxy unknown key":                        strings.Replace(required, "transport:", "extra: true, transport:", 1),
-		"transport unknown key":                    strings.Replace(required, "auth:", "extra: true, auth:", 1),
-		"auth unknown key":                         strings.Replace(required, "key_file: /key", "key_file: /key, extra: true", 1),
 		"unknown transport mode":                   strings.Replace(required, "mode: tls", "mode: http", 1),
 		"unknown auth mode":                        strings.Replace(required, "mode: spiffe", "mode: token", 1),
 		"missing transport mode":                   strings.Replace(required, "mode: tls, ", "", 1),
@@ -184,17 +221,12 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		"TLS CA relative":                          strings.Replace(required, "/ca", "ca", 1),
 		"SPIFFE missing key":                       strings.Replace(required, ", key_file: /key", "", 1),
 		"SPIFFE cert relative":                     strings.Replace(required, "/cert", "cert", 1),
-		"top-level auth is unknown":                required + "auth: {mode: spiffe}\n",
 		"not an object":                            "- proxy\n",
 		"empty":                                    "",
 		"null platform routes":                     required + "platform_routes: null\n",
 		"routes not an object":                     required + "platform_routes: {routes: [rules]}\n",
-		"removed Rules HTTP setting":               required + "rules_api: rules.test:80\n",
-		"legacy per-route listener":                required + "platform_routes: {rules: {listen_address: 127.0.0.1:3130}}\n",
-		"route unknown field":                      required + strings.Replace(validRoute, "upstream: 'rules.test:8081'", "upstream: 'rules.test:8081', extra: true", 1),
 		"route missing transport":                  required + strings.Replace(validRoute, ", transport: {mode: plaintext}", "", 1),
 		"unknown route mode":                       required + strings.Replace(validRoute, "mode: plaintext", "mode: http", 1),
-		"unknown route transport key":              required + strings.Replace(validRoute, "mode: plaintext", "mode: plaintext, extra: true", 1),
 		"plaintext route token relative":           required + strings.Replace(validRoute, "mode: plaintext", "mode: plaintext, token_file: token", 1),
 		"plaintext route rejects server URI":       required + strings.Replace(validRoute, "mode: plaintext", "mode: plaintext, server_uri: spiffe://agentplane/egress-proxy", 1),
 		"TLS route rejects token":                  required + strings.Replace(tlsRoute, "server_uri: spiffe://agentplane/egress-proxy", "server_uri: spiffe://agentplane/egress-proxy, token_file: /token", 1),

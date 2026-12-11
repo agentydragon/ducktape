@@ -8,7 +8,7 @@ import os
 import signal
 import subprocess
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -17,12 +17,9 @@ import grpc
 from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import NOTIFICATIONS_URI
-from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, workload_uri
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.db_url import render_postgresql_url
-
-# gazelle:include_dep @pypi//protobuf
 
 _SERVICE_BINARY = "ducktape/agentplane/notification_service/cmd/notification-service_/notification-service"
 _DRIVER_BINARY = "ducktape/agentplane/notification_service/testing/process_contract_test_/process_contract_test"
@@ -148,7 +145,7 @@ async def notification_process(
             subscription_id = UUID(seeded["id"])
             idempotency_key = str(seeded["idempotency_key"])
             request_id = UUID(seeded["request_id"])
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+        except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError(
                 f"Notification process returned invalid readiness metadata; stderr artifact: {stderr_path}"
             ) from error
@@ -165,7 +162,6 @@ async def notification_process(
             ),
             stderr_path=stderr_path,
         )
-        await _wait_until_seed_is_readable(service, ca, client_cert, client_key)
         yield service
     except BaseException as error:
         primary_error = error
@@ -205,93 +201,24 @@ def _localhost_address(address: str) -> str:
     return f"localhost:{port}"
 
 
-async def _wait_until_seed_is_readable(
-    process: NotificationProcess, ca: CertificateAuthority, client_cert: Path, client_key: Path
-) -> None:
-    private_key, certificate_chain = await asyncio.gather(
-        asyncio.to_thread(client_key.read_bytes), asyncio.to_thread(client_cert.read_bytes)
-    )
-    credentials = grpc.ssl_channel_credentials(
-        root_certificates=ca.cert_pem, private_key=private_key, certificate_chain=certificate_chain
-    )
-    channel = grpc.aio.secure_channel(process.address, credentials)
-    try:
-        stub = notifications_pb2_grpc.NotificationsStub(channel)
-        deadline = asyncio.get_running_loop().time() + _STARTUP_SECONDS
-        last_error: BaseException | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            if process.process.returncode is not None:
-                raise RuntimeError(
-                    f"Notification process exited before its seeded row was readable "
-                    f"({process.process.returncode}); stderr artifact: {process.stderr_path}"
-                )
-            try:
-                response = await stub.ListSubscriptions(notifications_pb2.ListSubscriptionsRequest(), timeout=1)
-                matches = [item for item in response.subscriptions if item.id == str(process.subscription_id)]
-                if len(matches) == 1:
-                    row = matches[0]
-                    if row.idempotency_key != process.idempotency_key or row.source.actions.request_id != str(
-                        process.request_id
-                    ):
-                        raise RuntimeError(
-                            "Notification process returned a seeded row with different owner data; "
-                            f"stderr artifact: {process.stderr_path}"
-                        )
-                    return
-                last_error = RuntimeError(
-                    f"ListSubscriptions returned {len(response.subscriptions)} rows and no seeded row"
-                )
-            except grpc.aio.AioRpcError as error:
-                last_error = error
-            await asyncio.sleep(0.05)
-        raise RuntimeError(
-            f"Notification process did not return its seeded row before the startup deadline "
-            f"({last_error}); stderr artifact: {process.stderr_path}"
-        )
-    finally:
-        await channel.close()
-
-
 async def _stop(process: asyncio.subprocess.Process, stderr_path: Path) -> None:
-    signal_error: OSError | None = None
     if process.returncode is None:
+        with suppress(ProcessLookupError):
+            process.terminate()
         try:
-            process.send_signal(signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        except OSError as error:
-            signal_error = error
-        try:
-            # The test driver can still write its final result after readiness.
-            # Drain its pipe while waiting rather than leave a full pipe holding
-            # the child or asyncio's transport teardown open.
+            # Drain the driver's final stdout as it exits.
             await asyncio.wait_for(process.communicate(), timeout=_STOP_GRACE_SECONDS)
-        except TimeoutError:
-            kill_error: OSError | None = None
-            try:
-                # Go's standard QUIT handler records the blocked goroutines in
-                # the existing stderr artifact before it exits.
-                process.send_signal(signal.SIGQUIT)
-            except ProcessLookupError:
-                pass
-            except OSError as error:
-                kill_error = error
+        except TimeoutError as error:
+            with suppress(ProcessLookupError):
+                process.send_signal(signal.SIGQUIT)  # Record goroutines in the stderr artifact.
             try:
                 await asyncio.wait_for(process.communicate(), timeout=_DUMP_SECONDS)
             except TimeoutError:
-                try:
+                with suppress(ProcessLookupError):
                     process.kill()
-                except ProcessLookupError:
-                    pass
-                except OSError as error:
-                    kill_error = error
                 await process.communicate()
             raise RuntimeError(
                 f"Notification process did not stop after SIGTERM; stderr artifact: {stderr_path}"
-            ) from kill_error
-    if signal_error is not None:
-        raise RuntimeError(
-            f"could not signal Notification process to stop; stderr artifact: {stderr_path}"
-        ) from signal_error
+            ) from error
     if process.returncode != 0:
         raise RuntimeError(f"Notification process exited with {process.returncode}; stderr artifact: {stderr_path}")

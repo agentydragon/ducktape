@@ -1,0 +1,13 @@
+# Upstream owner: packages/excalidraw/renderer/renderNewElementScene.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var _renderNewElementScene = ({ canvas: canvas, rc: rc, newElement: newElement,
+          elementsMap: elementsMap, allElementsMap: allElementsMap, scale: scale,
+          appState: appState, renderConfig: renderConfig }) => {
+        if (canvas) {
+          STMT_LIST;
+          SEQ_EXPRS, newElement && newElement.type !== "selection" ? EXPR : EXPR.clearRect(ARGS);
+        }
+      };
+    bindings:
+      - _renderNewElementScene

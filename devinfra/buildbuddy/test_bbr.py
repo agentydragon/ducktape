@@ -135,6 +135,12 @@ class TestBuildCommand:
         _, second = build_command(["test", "//foo"])
         assert first != second
 
+    def test_mod_graph_gets_invocation_id(self) -> None:
+        cmd, inv_id = build_command(["mod", "graph"])
+        assert inv_id is not None
+        uuid.UUID(inv_id)
+        assert cmd == [BB, "remote", "--disable_retry=true", "mod", f"--invocation_id={inv_id}", "graph"]
+
     @pytest.mark.parametrize(
         "flag",
         [
@@ -142,9 +148,10 @@ class TestBuildCommand:
             pytest.param(["--invocation_id", USER_INVOCATION_ID], id="space-form"),
         ],
     )
-    def test_user_supplied_invocation_id_adopted(self, flag: list[str]) -> None:
+    @pytest.mark.parametrize(("verb", "args"), [("test", ["//foo"]), ("mod", ["graph"])])
+    def test_user_supplied_invocation_id_adopted(self, flag: list[str], verb: str, args: list[str]) -> None:
         """An explicit --invocation_id is reported as-is, not overridden by a minted one."""
-        cmd, inv_id = build_command(["test", *flag, "//foo"])
+        cmd, inv_id = build_command([verb, *flag, *args])
         assert inv_id == USER_INVOCATION_ID
         assert [arg for arg in cmd if "--invocation_id" in arg] == [flag[0]]
 

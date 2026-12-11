@@ -135,7 +135,7 @@ func TestRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 			upstream := plainUpstream(t, func(http.ResponseWriter, *http.Request) { t.Error("refusal reached upstream") })
 			response := l.send(t, "GET", portOf(upstream), c.path, c.header, nil)
 			refusal := l.records.all()[0]
-			if response.StatusCode != c.status || response.Header.Get("x-agentplane-egress") != "denied; reason="+string(c.reason) {
+			if response.StatusCode != c.status || response.Header.Get("x-agentplane-egress") != egressRefusal(string(c.reason)) {
 				t.Errorf("response %d %q, want %d for %s", response.StatusCode, response.Header.Get("x-agentplane-egress"), c.status, c.reason)
 			}
 			if refusal.Outcome != decision.Deny || *refusal.Reason != c.reason || refusal.Phase != decision.HTTPRequest ||
@@ -277,7 +277,7 @@ func TestDrainWaitsForRequestsInFlightButNotForIdleTunnels(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused.Body.Close()
-	if refused.StatusCode != http.StatusBadGateway || refused.Header.Get("x-agentplane-egress") != "denied; reason=unavailable" {
+	if refused.StatusCode != http.StatusBadGateway || refused.Header.Get("x-agentplane-egress") != egressRefusal("unavailable") {
 		t.Errorf("request during drain: %d %q", refused.StatusCode, refused.Header.Get("x-agentplane-egress"))
 	}
 	select {
@@ -385,7 +385,7 @@ func TestConnectRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 				t.Fatalf("%d decisions, want 1", len(records))
 			}
 			refusal := records[0]
-			if response.StatusCode != c.status || response.Header.Get("x-agentplane-egress") != "denied; reason="+string(c.reason) {
+			if response.StatusCode != c.status || response.Header.Get("x-agentplane-egress") != egressRefusal(string(c.reason)) {
 				t.Errorf("response %d %q, want %d for %s", response.StatusCode, response.Header.Get("x-agentplane-egress"), c.status, c.reason)
 			}
 			if refusal.Outcome != decision.Deny || valueOf(refusal.Reason) != c.reason || refusal.Phase != decision.Connect ||
@@ -742,7 +742,7 @@ func TestATunnelToTheAPIServerActsAsTheAccountUntilTheRuleGoes(t *testing.T) {
 
 	// A caller asking for more on the proxy's rights is refused before anything is dialed.
 	response := send("Impersonate-Group", "system:masters")
-	if response.StatusCode != 403 || response.Header.Get("x-agentplane-egress") != "denied; reason=impersonation-forbidden" ||
+	if response.StatusCode != 403 || response.Header.Get("x-agentplane-egress") != egressRefusal("impersonation-forbidden") ||
 		authorization.take() != "" {
 		t.Errorf("caller-supplied Impersonate-Group: status %d, %q", response.StatusCode, response.Header.Get("x-agentplane-egress"))
 	}
@@ -791,7 +791,7 @@ func TestTheAccountsBearerIsNotSentInPlaintext(t *testing.T) {
 	port, _ := strconv.Atoi(portOf(upstream))
 	account := actAsAccount(t, l, port)
 	response := l.send(t, "GET", portOf(upstream), "/api/v1/namespaces", header("Authorization", "Bearer "+account.Placeholder()), nil)
-	if response.StatusCode != 403 || response.Header.Get("x-agentplane-egress") != "denied; reason=credential-unavailable" {
+	if response.StatusCode != 403 || response.Header.Get("x-agentplane-egress") != egressRefusal("credential-unavailable") {
 		t.Errorf("status %d, %q", response.StatusCode, response.Header.Get("x-agentplane-egress"))
 	}
 }
@@ -807,7 +807,7 @@ func (l *lab) identityCaller(t *testing.T) identityCaller {
 	t.Helper()
 	name := "agent-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	identity := l.policy.CreateIdentityAndWait(t, name)
-	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, runner.Namespace, name, identity)
+	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, l.policy, runner.Namespace, name, identity)
 	l.index.Rules.PutIdentity(workload.Identity)
 	proxyTLS, err := l.proxyCA.Issue(t, workload.URI).ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {
@@ -854,7 +854,7 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 		},
 	})
 	if response := send("/allowed", presenting); response.StatusCode != 403 ||
-		response.Header.Get("x-agentplane-egress") != "denied; reason=no-binding" || key.take() != "" {
+		response.Header.Get("x-agentplane-egress") != egressRefusal("no-binding") || key.take() != "" {
 		t.Fatalf("unbound Identity: status %d, %q", response.StatusCode, response.Header.Get("x-agentplane-egress"))
 	}
 

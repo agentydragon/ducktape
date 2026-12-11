@@ -1,0 +1,119 @@
+# Upstream: packages/excalidraw/colors.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var ELEMENTS_PALETTE_SHADE_INDEXES = [0, 2, 4, 6, 8];
+    bindings: [ELEMENTS_PALETTE_SHADE_INDEXES]
+  - match: |
+      var rgbToHex = (r, g, b) => `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+    bindings: [rgbToHex]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ELEMENTS_PALETTE_SHADE_INDEXES = [0, 2, 4, 6, 8],
+        getSpecificColorShades = (color, indices) => indices.map(index => oc[color][index]),
+        COLOR_PALETTE = AST_CONTAINS_STRING("#1e1e1e"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - getSpecificColorShades
+  - match: |
+      var pick = (source,keys)=>keys.reduce((acc,key)=>(key in source&&(acc[key]=source[key]),acc),{});
+    bindings: [pick]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MAX_CUSTOM_COLORS_USED_IN_CANVAS = 5,
+        COLORS_PER_ROW = 5,
+        DECLARATORS_AFTER = null;
+    bindings: [MAX_CUSTOM_COLORS_USED_IN_CANVAS]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MAX_CUSTOM_COLORS_USED_IN_CANVAS = 5,
+        COLORS_PER_ROW = 5,
+        DECLARATORS_AFTER = null;
+    bindings: [COLORS_PER_ROW]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COLORS_PER_ROW = 5,
+        DEFAULT_CHART_COLOR_INDEX = 4,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_CHART_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_CHART_COLOR_INDEX = 4,
+        DEFAULT_ELEMENT_STROKE_COLOR_INDEX = 4,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_STROKE_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_ELEMENT_STROKE_COLOR_INDEX = 4,
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX = 1,
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getAllColorsSpecificShade = EXPR,
+        rgbToHex = (r,g,b)=>`#${((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}`,
+        DECLARATORS_AFTER = null;
+    bindings: [getAllColorsSpecificShade]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COLOR_PALETTE = AST_CONTAINS_STRING("transparent"),
+        COMMON_ELEMENT_SHADES = pick(COLOR_PALETTE, [
+          "cyan",
+          "blue",
+          "violet",
+          "grape",
+          "pink",
+          "green",
+          "teal",
+          "yellow",
+          "orange",
+          "red",
+        ]),
+        DEFAULT_ELEMENT_STROKE_PICKS = [
+          COLOR_PALETTE.black,
+          COLOR_PALETTE.red[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.green[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.blue[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+          COLOR_PALETTE.yellow[DEFAULT_ELEMENT_STROKE_COLOR_INDEX],
+        ],
+        DEFAULT_ELEMENT_BACKGROUND_PICKS = [
+          COLOR_PALETTE.transparent,
+          COLOR_PALETTE.red[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.green[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.blue[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+          COLOR_PALETTE.yellow[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX],
+        ],
+        DEFAULT_CANVAS_BACKGROUND_PICKS = [COLOR_PALETTE.white, "#f8f9fa", "#f5faff", "#fffce8", "#fdf8f6"],
+        DEFAULT_ELEMENT_STROKE_COLOR_PALETTE = {
+          transparent: COLOR_PALETTE.transparent,
+          white: COLOR_PALETTE.white,
+          gray: COLOR_PALETTE.gray,
+          black: COLOR_PALETTE.black,
+          bronze: COLOR_PALETTE.bronze,
+          ...COMMON_ELEMENT_SHADES,
+        },
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE = {
+          transparent: COLOR_PALETTE.transparent,
+          white: COLOR_PALETTE.white,
+          gray: COLOR_PALETTE.gray,
+          black: COLOR_PALETTE.black,
+          bronze: COLOR_PALETTE.bronze,
+          ...COMMON_ELEMENT_SHADES,
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      [
+        COLOR_PALETTE,
+        COMMON_ELEMENT_SHADES,
+        DEFAULT_ELEMENT_STROKE_PICKS,
+        DEFAULT_ELEMENT_BACKGROUND_PICKS,
+        DEFAULT_CANVAS_BACKGROUND_PICKS,
+        DEFAULT_ELEMENT_STROKE_COLOR_PALETTE,
+        DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE,
+      ]

@@ -339,7 +339,7 @@ func (e *Transport) ReadBudget(normal time.Duration) time.Duration {
 	}
 	// Leave room for the original read, a retained-session reconnect, and
 	// either a retried read or a fresh open after definitive native loss.
-	return addTimeout(addTimeout(max(normal, e.rpcTimeout), e.reconnectTimeout), addTimeout(max(e.rpcTimeout, e.initializeTimeout), 5*time.Second))
+	return addTimeout(addTimeout(max(normal, e.rpcTimeout), e.reconnectTimeout), addTimeout(max(e.rpcTimeout, e.initializeTimeout), e.effectJournalTimeout))
 }
 
 func (e *Transport) newEnvironmentFailure(method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, cause error) *Failure {
@@ -407,7 +407,7 @@ func executorProcessID(params any) string {
 func (e *Transport) finishNested(ctx context.Context, intent string, evidence any) error {
 	// Once an outcome is known, give its journal write a bounded window independent
 	// of the RPC deadline. FinishNested still verifies the Session lease.
-	journalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	journalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.effectJournalTimeout)
 	defer cancel()
 	return e.journal.FinishExecutorIntent(journalCtx, intent, evidence)
 }

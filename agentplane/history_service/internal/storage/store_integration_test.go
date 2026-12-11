@@ -840,12 +840,8 @@ func TestAnIdentityBoundRowRefusesAnOlderReplicasServiceAccountBind(t *testing.T
 	if _, err := NewStore(db, Options{}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentitySandbox, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := db.ExecContext(t.Context(), `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4
+	postgres.RejectWrite(t, db, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4
 		WHERE id = $1`, sessionID, testWriter.Namespace, testWriter.Name, testWriter.UID)
-	var pqErr *pq.Error
-	if !errors.As(err, &pqErr) || pqErr.Constraint != "history_writer_one_kind" {
-		t.Fatalf("older replica's bind over an Identity writer: %v", err)
-	}
 }
 
 func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T) {

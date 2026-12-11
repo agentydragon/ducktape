@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -351,5 +352,20 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 	after, err := client.Inspect(ctx, &controlpb.InspectRequest{})
 	if err != nil || after.GetListenUrl() != before.GetListenUrl() {
 		t.Fatalf("executor URL after the claim = %q (%v), want %q", after.GetListenUrl(), err, before.GetListenUrl())
+	}
+}
+
+func TestCommandPassesClaimedShell(t *testing.T) {
+	c := &companionControl{config: Config{Binary: "/bin/executor"}, executor: executorEndpoint{url: "ws://127.0.0.1:4501"}}
+	command, files, err := c.command(&controlpb.ClaimRequest{Implementation: "native", ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		defer f.Close()
+	}
+	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
+	if !slices.Equal(command, want) {
+		t.Fatalf("command = %q, want %q", command, want)
 	}
 }

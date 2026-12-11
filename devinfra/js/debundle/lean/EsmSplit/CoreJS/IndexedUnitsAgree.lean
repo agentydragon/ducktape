@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedEntryLink
+module
+
+public import EsmSplit.CoreJS.IndexedEntryLink
+
+@[expose] public section
 
 /-! Original-ID statement scope agreement for the actual indexed constructor.
 The source-side free-name footprint is stated over CoreJS ASTs. -/
@@ -229,8 +233,8 @@ theorem indexed_run_same {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S : 
     (rows : (splitProgramIndexed body B P).loaded.flatMap (·.body) = body)
     (candidateTops : (splitProgramIndexed body B P).tops = body)
     (candidateRegions : (splitProgramIndexed body B P).regions = sourceProgram.regions) :
-    ∀ (w : World) (fuel : Nat),
-      runProgram w fuel sourceProgram = runProgram w fuel (splitProgramIndexed body B P) := by
+    ∀ (w : World) (display : Display) (fuel : Nat),
+      runProgram w display fuel sourceProgram = runProgram w display fuel (splitProgramIndexed body B P) := by
   have sourceOrdered : source.body.Pairwise (fun a b => a.1 ≤ b.1) := by
     rw [sourceBody]; exact ordered
   have sourceTops : sourceProgram.tops = body :=
@@ -239,7 +243,7 @@ theorem indexed_run_same {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S : 
   have scopes :=
     indexed_scopes_agree valid footprints freeFootprints complete sourceBody sourceImports
       sourceFind ordered rows
-  intro w fuel
+  intro w display fuel
   exact run_same (W := w) candidateRegions.symm (sourceTops.trans candidateTops.symm) scopes fuel
 
 /-- The sparse schedule and singleton source determine the constructor's
@@ -252,8 +256,8 @@ theorem indexed_run_same_of_order_kept {body : List (Nat × Stmt)} {B : EsmSplit
     (sourceFind : sourceProgram.find sourceProgram.entry = some source)
     (singleton : sourceProgram.modules = [source]) (ordered : body.Pairwise (fun a b => a.1 ≤ b.1))
     (kept : SparseProjectedOrder.OrderKept body P) :
-    ∀ (w : World) (fuel : Nat),
-      runProgram w fuel sourceProgram = runProgram w fuel (splitProgramIndexed body B P) := by
+    ∀ (w : World) (display : Display) (fuel : Nat),
+      runProgram w display fuel sourceProgram = runProgram w display fuel (splitProgramIndexed body B P) := by
   apply
     indexed_run_same valid footprints freeFootprints complete sourceBody sourceImports sourceFind
       ordered (SparseProjectedOrder.split_indexed_loaded_eq_source kept)
@@ -279,8 +283,8 @@ theorem row_link_outcomes_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     (unitsUnique : owner.stmts.Nodup) (glue : owner.exports = [])
     (onlyRow : ∀ id ∈ owner.stmts, id ≠ row.ordinal → (B.stmt id).exports = [])
     (sourceDefs : ∀ pair ∈ row.names, ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
-    ∀ w : World,
-      IndexedEntryLink.EntryLinkOutcomesAgree sourceProgram (splitProgramIndexed body B P) w := by
+    ∀ (w : World) (display : Display),
+      IndexedEntryLink.EntryLinkOutcomesAgree sourceProgram (splitProgramIndexed body B P) w display := by
   have decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init := by
     intro p member
     obtain ⟨name, init, shape⟩ := sourceConsts p member
@@ -294,3 +298,5 @@ theorem row_link_outcomes_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     IndexedEntryLink.singleton_source_regions singleton, sourceBody]
 
 end CoreJS.IndexedUnitsAgree
+
+end

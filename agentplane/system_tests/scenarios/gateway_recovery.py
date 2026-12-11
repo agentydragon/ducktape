@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 from uuid import uuid4
 
 import grpc
@@ -690,6 +691,100 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         )
 
 
+async def _service_endpoint_addresses(
+    cluster: Cluster, service: str, *, condition: Literal["ready", "serving"]
+) -> set[str]:
+    slices = json.loads(
+        await cluster.kubectl("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
+    )["items"]
+    return {
+        address
+        for item in slices
+        for endpoint in item.get("endpoints") or []
+        if (endpoint.get("conditions") or {}).get(condition) is True
+        for address in endpoint.get("addresses") or []
+    }
+
+
+async def _wait_for_service_ready_endpoints(cluster: Cluster, service: str, *, available: bool) -> set[str]:
+    # With no ready endpoint, kube-proxy still routes to terminating ones that serve, so a Service is
+    # down only once none serves.
+    async with asyncio.timeout(120):
+        while True:
+            addresses = await _service_endpoint_addresses(
+                cluster, service, condition="ready" if available else "serving"
+            )
+            if bool(addresses) == available:
+                return addresses
+            await asyncio.sleep(0.2)
+
+
+async def _ready_pod_uids(cluster: Cluster, component: str) -> set[str]:
+    pods = json.loads(await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={component}", "-o", "json"))[
+        "items"
+    ]
+    ready = [
+        pod
+        for pod in pods
+        if not pod["metadata"].get("deletionTimestamp")
+        and any(
+            condition.get("type") == "Ready" and condition.get("status") == "True"
+            for condition in pod.get("status", {}).get("conditions", [])
+        )
+    ]
+    assert ready, f"no ready Pods for {component}"
+    return {pod["metadata"]["uid"] for pod in ready}
+
+
+async def _assert_central_components_unchanged(
+    cluster: Cluster, deployed: CentralStack, pod_uids: dict[str, set[str]]
+) -> None:
+    for component, expected in pod_uids.items():
+        assert await _ready_pod_uids(cluster, component) == expected, f"{component} changed during History outage"
+    ready = await _service_endpoint_addresses(cluster, "sessions", condition="ready")
+    assert ready, "Sessions Service lost all ready endpoints during the History outage"
+    await deployed.runner.list_sessions(expected_incarnation_uid=deployed.incarnation_uid)
+
+
+async def _check_deployed_history_endpoint_recovery(cluster: Cluster, deployed: CentralStack, session_id: str) -> None:
+    """Scale only History down and check Kubernetes routes the authenticated reader to its replacement."""
+    before = await deployed.history.get_session_summary(session_id)
+    await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
+    component_pods = {
+        component: await _ready_pod_uids(cluster, component) for component in ("app", "central-sampler", "sessions")
+    }
+    history_deployment = json.loads(await cluster.kubectl("get", "deployment", "history-service", "-o", "json"))
+    history_replicas = int(history_deployment["spec"].get("replicas", 1))
+    assert history_replicas > 0, history_deployment
+    try:
+        await cluster.kubectl("scale", "deployment/history-service", "--replicas=0")
+        await _wait_for_service_ready_endpoints(cluster, "history-service", available=False)
+        async with deployed.history.new_client() as history_probe:
+            history_probe.request_timeout_s = 2
+            with pytest.raises((ServiceError, TimeoutError)) as unavailable:
+                await history_probe.get_session_summary(session_id)
+            if isinstance(unavailable.value, ServiceError):
+                assert unavailable.value.code == grpc.StatusCode.UNAVAILABLE, unavailable.value
+        await _assert_central_components_unchanged(cluster, deployed, component_pods)
+    finally:
+        await cluster.kubectl("scale", "deployment/history-service", f"--replicas={history_replicas}")
+        await cluster.kubectl("rollout", "status", "deployment/history-service", "--timeout=120s")
+
+    await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
+    async with asyncio.timeout(15):
+        while True:
+            try:
+                recovered = await deployed.history.get_session_summary(session_id)
+                break
+            except ServiceError as error:
+                if error.code != grpc.StatusCode.UNAVAILABLE:
+                    raise
+                await asyncio.sleep(0.1)
+    assert recovered.committed_cursor >= before.committed_cursor, recovered
+    assert recovered.folded_through >= before.folded_through, recovered
+    await _assert_central_components_unchanged(cluster, deployed, component_pods)
+
+
 async def _pending_action_by_message(operator_bff: httpx.AsyncClient, message: str) -> action_service_pb2.ActionRequest:
     async with asyncio.timeout(15):
         while True:
@@ -794,6 +889,7 @@ async def delegated_action_wait_keeps_code_mode_live(
         assert_attribution(terminal)
         assert terminal.arguments.fields["message"].string_value == message
         assert_echoed_result(terminal.execution.result, message)
+        await _check_deployed_history_endpoint_recovery(cluster, deployed, session_id)
 
 
 async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:

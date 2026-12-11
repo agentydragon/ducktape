@@ -1,0 +1,84 @@
+# Upstream: perfect-freehand@1.2.0 dist/esm/index.js, built from
+# packages/perfect-freehand/src/{getStrokeRadius,vec,getStrokePoints}.ts.
+# Bind the compact published helper names to their source declarations.
+source_matches:
+  - match: |
+      function $(e, t, u, x = h => h) { STMT_LIST; }
+    bindings:
+      - local: $
+        name: getStrokeRadius
+
+  - match: |
+      function se(e) { STMT_LIST; }
+      function l(e, t) { STMT_LIST; }
+      function a(e, t) { STMT_LIST; }
+      function b(e, t) { STMT_LIST; }
+      function he(e, t) { STMT_LIST; }
+      function R(e) { STMT_LIST; }
+      function B(e, t) { STMT_LIST; }
+      function ue(e, t) { STMT_LIST; }
+      function ge(e) { STMT_LIST; }
+      function de(e) { STMT_LIST; }
+      function A(e, t) { STMT_LIST; }
+      function G(e) { STMT_LIST; }
+      function ie(e, t) { STMT_LIST; }
+      function L(e, t, u) { STMT_LIST; }
+      function K(e, t, u) { STMT_LIST; }
+      function ee(e, t, u) { STMT_LIST; }
+    bindings:
+      - local: se
+        name: neg
+      - local: l
+        name: add
+      - local: a
+        name: sub
+      - local: b
+        name: mul
+      - local: he
+        name: div
+      - local: R
+        name: per
+      - local: B
+        name: dpr
+      - local: ue
+        name: isEqual
+      - local: ge
+        name: len
+      - local: de
+        name: len2
+      - local: A
+        name: dist2
+      - local: G
+        name: uni
+      - local: ie
+        name: dist
+      - local: L
+        name: rotAround
+      - local: K
+        name: lrp
+      - local: ee
+        name: prj
+
+  - match: |
+      var pe = .275;
+    bindings:
+      - local: pe
+        name: RATE_OF_PRESSURE_CHANGE
+
+  - match: |
+      var { min: strokeMin, PI: strokePi } = Math,
+        pressureRate = .275,
+        fixedPi = strokePi + 1e-4;
+    bindings: [strokeMin, fixedPi]
+
+  - match: |
+      function getStrokeOutlinePoints(points, options = {}) {
+        STMT_LIST;
+      }
+      function getStrokePoints(rawPoints, options = {}) {
+        STMT_LIST;
+      }
+      function getStroke(points, options = {}) {
+        return getStrokeOutlinePoints(getStrokePoints(points, options), options);
+      }
+    bindings: [getStrokeOutlinePoints, getStrokePoints, getStroke]

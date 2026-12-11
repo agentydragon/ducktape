@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Value
+public import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
 
@@ -47,6 +47,7 @@ def finish (promise : Addr) : Res W Val → Res W Val
   | .throw reason s => complete promise (.error reason) s
   | .unknown why s => .unknown why s
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- Start the synchronous part of an async invocation. `body` is passed at the
 caller's smaller fuel, just as it is for a synchronous function call. -/
@@ -72,7 +73,8 @@ private theorem bindResult {α β : Type} (m : M W α) (next : α → M W β) (s
       | .ok value t => next value t
       | .throw e t => .throw e t
       | .unknown why t => .unknown why t
-      | .fuel => .fuel :=
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
   rfl
 
 theorem invoke_after_allocate {prototype promise : Addr} {body : Nat → M W Val} {n : Nat}

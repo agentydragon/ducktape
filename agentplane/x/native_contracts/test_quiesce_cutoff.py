@@ -14,7 +14,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import Endpoint, EnvironmentRuntimeControl
+from agentplane.env.config import Endpoint
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import bind_incarnation
@@ -29,7 +29,8 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.testing.native_gateway_fixtures import runtime_control
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -56,23 +57,18 @@ def runtime_binary() -> Path:
 @pytest.fixture
 async def start_runtime(
     config: RunnerTestConfig,
-    control: EnvironmentRuntimeControl,
     ingress: Endpoint,
-    gateway_service: GatewayProcess,
-    sandbox: SandboxCluster,
+    gateway_service: DispatcherProcess,
     runtime_binary: Path,
     tmp_path: Path,
-) -> AsyncIterator[Callable[[str], Awaitable[tuple[RunnerProcess, str]]]]:
-    """Start the same real Runtime binary on a caller-supplied Pod incarnation UID."""
+) -> AsyncIterator[Callable[[SandboxCluster], Awaitable[tuple[RunnerProcess, str]]]]:
+    """Start the real Runtime binary with the supplied Pod incarnation's credential."""
     environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
     controller_credentials = gateway_service.environment_service.channel_credentials(
         "spiffe://agentplane/sandbox-controller"
     )
     async with model_config() as model_endpoint, AsyncExitStack() as processes:
-        command = launches.command(
-            config, control=control, ingress=ingress, model_config_target=model_endpoint, runner_binary=runtime_binary
-        )
 
         async def stop(process: RunnerProcess) -> None:
             try:
@@ -80,7 +76,16 @@ async def start_runtime(
             finally:
                 await process.close()
 
-        async def start(incarnation_uid: str) -> tuple[RunnerProcess, str]:
+        async def start(sandbox: SandboxCluster) -> tuple[RunnerProcess, str]:
+            incarnation_uid = sandbox.pod_uid
+            control = runtime_control(gateway_service, sandbox, tmp_path)
+            command = launches.command(
+                config,
+                control=control,
+                ingress=ingress,
+                model_config_target=model_endpoint,
+                runner_binary=runtime_binary,
+            )
             container = await asyncio.to_thread(pid1_container, command, tmp_path, environment)
             await asyncio.to_thread(container.__enter__)
             process = RunnerProcess(container)
@@ -210,17 +215,17 @@ async def _wait_for_session_status(
 
 
 async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     runtime_client: SandboxControlClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
-    start_runtime: Callable[[str], Awaitable[tuple[RunnerProcess, str]]],
+    start_runtime: Callable[[SandboxCluster], Awaitable[tuple[RunnerProcess, str]]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    process, original_boot_id = await start_runtime(sandbox.pod_uid)
+    process, original_boot_id = await start_runtime(sandbox)
     session_id = str(uuid4())
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
@@ -344,9 +349,10 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         # adopt that seal; the same Session journal then accepts fresh Dispatcher input.
         await process.stop()
         await process.close()
-        successor_uid = await sandbox.replace_runner_pod()
+        successor_sandbox = await sandbox.replace_runner_pod()
+        successor_uid = successor_sandbox.pod_uid
         assert successor_uid != sandbox.pod_uid
-        _, successor_boot_id = await start_runtime(successor_uid)
+        _, successor_boot_id = await start_runtime(successor_sandbox)
         assert successor_boot_id != original_boot_id
         await _wait_for_session_status(
             runtime_client,
@@ -365,7 +371,8 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         successor_request = await model.request()
         assert successor_request.user_texts[-1] == "Reply after successor adoption"
         await model.reply(successor_request, Text("SUCCESSOR COMPLETE"))
-        await _recorded_turn(history_service, session_id, successor_admission.cursor - 1)
+        # The successor's local admission can precede its export. History has already committed the seal.
+        await _recorded_turn(history_service, session_id, sealed_cursor)
 
         resumed_page = await _history_page(history_service, session_id)
         resumed_entries = list(resumed_page.entries)

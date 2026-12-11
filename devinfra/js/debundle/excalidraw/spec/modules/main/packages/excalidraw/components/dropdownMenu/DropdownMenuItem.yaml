@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DropDownMenuItemBadgeType = AST_CONTAINS_STRING("blue");
+    bindings:
+      - local: DropDownMenuItemBadgeType
+        name: DropDownMenuItemBadgeType

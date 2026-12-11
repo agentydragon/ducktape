@@ -38,7 +38,7 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 	appCertificate := ca.Issue(t, peertls.AppURI)
 	config := settings.Config{
 		SystemStatusTimeoutSeconds: 5,
-		RunnerGatewayTarget:        plainTarget,
+		EnvironmentService:         &settings.EnvironmentServicePeer{Target: plainTarget},
 		HistoryServiceTarget:       plainTarget,
 		ActionFederation: settings.ActionFederationConfig{
 			ServiceURL: "http://" + plainTarget,
@@ -57,15 +57,19 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 	}
 	t.Cleanup(func() { closeConnections(connections) })
 
+	want := map[string]bool{"Connection Service": true, "Environments": true}
 	for _, result := range checker.CheckAll(t.Context()) {
-		if result.Name == "Connection Service" && result.State == "ok" {
-			return
+		if !want[result.Name] {
+			continue
 		}
-		if result.Name == "Connection Service" {
-			t.Fatalf("Connection Service health over App SVID = %+v", result)
+		if result.State != "ok" {
+			t.Errorf("%s health = %+v", result.Name, result)
 		}
+		delete(want, result.Name)
 	}
-	t.Fatal("system status did not include the Connection Service probe")
+	if len(want) != 0 {
+		t.Fatalf("missing health probes: %v", want)
+	}
 }
 
 func TestHTTPServerHealthAndReadiness(t *testing.T) {

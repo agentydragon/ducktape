@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -236,7 +239,7 @@ func testSet(name string, rules int) *policyapi.PolicySet {
 	return set
 }
 
-func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testing.T) {
+func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
 	original := Identity{Name: "test-agent", UID: "first-identity"}
@@ -251,18 +254,13 @@ func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testin
 		},
 	}
 	index.PutBinding(binding)
-	if len(index.Grants(original)) != 1 {
-		t.Fatal("original Identity did not receive its grant")
+	if len(index.Grants(original)) != 0 {
+		t.Fatal("a retired Identity owner reference granted access")
 	}
 	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
 	index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
-	if len(index.Grants(original)) != 0 || len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
-		t.Fatal("a retained binding granted after its owning Identity was replaced")
-	}
-	binding.OwnerReferences[1].UID = replacement.UID
-	index.PutBinding(binding)
-	if len(index.Grants(replacement)) != 1 {
-		t.Fatal("an explicit grant to the replacement was not applied")
+	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
+		t.Fatal("a same-named successor inherited a grant through a retired Identity owner reference")
 	}
 }
 
@@ -284,5 +282,57 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
 	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
 		t.Fatal("a retained binding granted after its owning Identity was replaced")
+	}
+}
+
+func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) {
+	original := Identity{Name: "test-agent", UID: "identity-uid"}
+	for _, test := range []struct {
+		name       string
+		ownerName  string
+		ownerUID   string
+		apiVersion string
+		wantGrant  bool
+	}{
+		{name: "matching synthetic reference", ownerName: original.Name, ownerUID: string(original.UID), apiVersion: policyapi.SchemeGroupVersion.String(), wantGrant: true},
+		{name: "conflicting Identity UID", ownerName: original.Name, ownerUID: "previous-identity-uid", apiVersion: policyapi.SchemeGroupVersion.String()},
+		{name: "missing Identity UID", ownerName: original.Name, apiVersion: policyapi.SchemeGroupVersion.String()},
+		{name: "wrong Identity name", ownerName: "other-agent", ownerUID: string(original.UID), apiVersion: policyapi.SchemeGroupVersion.String()},
+		{name: "malformed Identity API version", ownerName: original.Name, ownerUID: string(original.UID), apiVersion: "v1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			watchBinding := &policypb.PolicyBinding{
+				Identity: &policypb.PolicyResourceIdentity{Namespace: "policies", Name: "test-launcher", Uid: "binding-uid"},
+				Labels:   map[string]string{policyapi.IdentityUIDLabel: string(original.UID)},
+				OwnerReferences: []*kubernetespb.OwnerReference{{
+					ApiVersion: test.apiVersion, Kind: "Identity", Name: test.ownerName, Uid: test.ownerUID,
+				}},
+				Spec: &resourcepb.PolicyBindingSpec{
+					Subject:    &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: original.Name}},
+					PolicySets: []string{"test-own"},
+				},
+			}
+			// This is the PolicyBinding wire shape emitted by the PolicyService watch. Feed it through
+			// the same conversion the live reader uses before asking the index for authorization.
+			fed, err := policyBinding(watchBinding)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			index := NewIndex(testRuleType, parseHosts)
+			index.PutPolicySet(testSet("test-own", 1))
+			index.PutIdentity(auth.Identity{Name: original.Name, UID: string(original.UID)})
+			index.PutBinding(fed.value)
+			if got := len(index.Grants(original)) == 1; got != test.wantGrant {
+				t.Fatalf("grant from watch binding = %v, want %v", got, test.wantGrant)
+			}
+			if test.wantGrant {
+				replacement := Identity{Name: original.Name, UID: "replacement-identity-uid"}
+				index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
+				if len(index.Grants(replacement)) != 0 {
+					t.Fatal("same-named successor inherited the watch binding")
+				}
+			}
+		})
 	}
 }

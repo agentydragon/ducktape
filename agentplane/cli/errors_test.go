@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	rpcCode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -49,8 +50,11 @@ func TestGRPCFailuresMapToExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, calls %+v; want exit %d after one RPC", code, stdout, fake.callLog(), tc.wantExit)
 			}
 			got := errorOf(t, stderr)
-			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "service" || got.HTTPStatus != nil || got.Message != "test service refusal" {
-				t.Errorf("envelope %+v; want %s from service without an HTTP status", got, tc.code)
+			if got.Code != rpcCode.Code_name[int32(tc.code)] || got.Source != "grpc" || !strings.Contains(got.Message, "test service refusal") {
+				t.Errorf("envelope %+v; want %s from service with its gRPC status", got, tc.code)
+			}
+			if tc.code == codes.DeadlineExceeded && !strings.Contains(got.Message, "/agentplane.action_service.ActionService/GetActionRequest") {
+				t.Errorf("deadline error does not name the RPC: %q", got.Message)
 			}
 		})
 	}
@@ -81,8 +85,8 @@ func TestUnreachableServiceExitsTransient(t *testing.T) {
 	_ = listener.Close()
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
 	got := errorOf(t, stderr)
-	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "client" || got.HTTPStatus != nil {
-		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from the client", code, stdout, got)
+	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "grpc" {
+		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from gRPC", code, stdout, got)
 	}
 }
 
@@ -214,7 +218,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
 		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
 		got := errorOf(t, stderr)
-		if code != invocation.ExitTransient || stdout != "" || got.Source != "egress" || got.Reason == nil || *got.Reason != "no-rule" {
+		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
 		}
 		return
@@ -226,7 +230,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 			t.Errorf("proxy method %s, want CONNECT", r.Method)
 		}
 		connected <- struct{}{}
-		w.Header().Set("x-agentplane-egress", "denied; reason=no-rule")
+		w.Header().Set(diagnostics.Header, diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: "no-rule"}))
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer proxy.Close()
@@ -237,6 +241,23 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	default:
 		t.Fatal("grpc-go did not send CONNECT through the configured proxy")
 	}
+}
+
+func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
+	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		got := errorOf(t, stderr)
+		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
+			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
+		}
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(diagnostics.Header, diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: diagnostics.Unavailable, Stage: diagnostics.DestinationConnect, Cause: diagnostics.ConnectionRefused}))
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	runProxyChild(t, "TestGRPCConnectRefusalShowsEgressDetailInTransportMessage", "http://actions.test.invalid:8080", proxy.URL)
 }
 
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {

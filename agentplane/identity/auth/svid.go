@@ -14,8 +14,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // SVIDResolver resolves an already verified workload leaf to the subject its live
@@ -30,23 +28,6 @@ func NewSVIDResolverWithRecords(records resolver.PeerResolver) (*SVIDResolver, e
 		return nil, errors.New("a live WorkloadCredential resolver is required")
 	}
 	return &SVIDResolver{records: records}, nil
-}
-
-func NewSVIDResolver(objects client.Reader, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
-	records, err := resolver.New(objects, namespaces, identities)
-	if err != nil {
-		return nil, err
-	}
-	return NewSVIDResolverWithRecords(records)
-}
-
-// NewKubernetesSVIDResolver creates an uncached reader for a service's SVID boundary.
-func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
-	records, err := resolver.NewKubernetes(config, namespaces, identities)
-	if err != nil {
-		return nil, err
-	}
-	return NewSVIDResolverWithRecords(records)
 }
 
 // ResolveSubject authenticates a gRPC TLS peer. The listener must use the transport

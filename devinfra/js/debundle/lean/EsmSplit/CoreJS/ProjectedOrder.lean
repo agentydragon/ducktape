@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! A plan can retain terminal non-executable source units while the actual
 CoreJS construction omits them from module bodies. The projection here keeps
@@ -130,11 +134,11 @@ theorem scopes_modules (program : Program) (frames : List (Nat × List (Name × 
 projection of the full plan order. This conditional fact does not assume
 link success for certification or assert anything about link failures. -/
 theorem linked_ids (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) {w : World}
-    (before : CheckedLink (splitProgram ss B P) w) :
+    (before : CheckedLink (splitProgram ss B P) w display) :
     (unitsOf before.linked).map Prod.fst = executable ss P := by
   let program := splitProgram ss B P
   have linked := before.equation
-  change link program (initialState w program.regions) = .ok before.linked before.ready at linked
+  change link program (initialState w program.regions display) = .ok before.linked before.ready at linked
   unfold link linkUsingScopes at linked
   obtain ⟨_, afterCheck, _, linked⟩ := bind_ok linked
   obtain ⟨frames, afterDeclare, _, linked⟩ := bind_ok linked
@@ -184,7 +188,7 @@ the same original IDs. No success premise is introduced into certification. -/
 theorem terminal_linked_ids (source : Module) (metadataOrdinal : Nat) (B : EsmSplit.Bundle)
     (P : EsmSplit.Plan) (shape : TerminalOnly source metadataOrdinal)
     (kept : Kept (source.body.map Prod.snd) P) {w : World}
-    (before : CheckedLink (splitProgram (source.body.map Prod.snd) B P) w) :
+    (before : CheckedLink (splitProgram (source.body.map Prod.snd) B P) w display) :
     (unitsOf before.linked).map Prod.fst = source.body.map Prod.fst := by
   rw [linked_ids, kept]
   simpa only [List.length_map] using shape.1.symm
@@ -255,8 +259,10 @@ projected order composes with the existing all-world execution theorem. This
 statement does not itself establish that scope agreement. -/
 theorem run_same {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
     (coverage : (executable ss P).Perm (List.range ss.length))
-    (scopes : ScopesAgree (Program.single ss) (splitProgram ss B P)) (w : World) (fuel : Nat) :
-    runProgram w fuel (Program.single ss) = runProgram w fuel (splitProgram ss B P) :=
+    (scopes : ScopesAgree (Program.single ss) (splitProgram ss B P)) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel (Program.single ss) = runProgram w display fuel (splitProgram ss B P) :=
   CoreJS.run_same (holds_statements coverage).1 (holds_statements coverage).2 scopes fuel
 
 end CoreJS.ProjectedOrder
+
+end

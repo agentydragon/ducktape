@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -20,7 +19,7 @@ func (r *Driver) applyInterrupt(ctx context.Context, owner sessionstore.Owner, l
 		}
 		currentPending = conversation.Pending
 	}
-	cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), r.settings.InterruptCleanupTimeout())
 	defer cancel()
 	cells, processes := map[string]any{}, map[string]any{}
 	var cleanupErr error
@@ -30,10 +29,10 @@ func (r *Driver) applyInterrupt(ctx context.Context, owner sessionstore.Owner, l
 		if live.executor != nil {
 			live.executor.StopDispatch()
 		}
-		cells, cleanupErr = live.code.Interrupt(cleanupCtx)
+		cells, cleanupErr = live.code.Interrupt(cleanupCtx, r.settings.ExecutorCleanupTimeout())
 		if live.executor != nil {
 			var processErr error
-			processes, processErr = live.executor.InterruptAll(cleanupCtx)
+			processes, processErr = live.executor.InterruptAll(cleanupCtx, r.settings.ExecutorCleanupTimeout())
 			cleanupErr = errors.Join(cleanupErr, processErr)
 		}
 		if detachErr := live.code.Detach(cleanupCtx); detachErr != nil {

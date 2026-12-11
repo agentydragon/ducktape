@@ -3,13 +3,15 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
-def test_runner(name, src, deps, visibility = None):
+def test_runner(name, src, deps, visibility = None, module_system = False, meta_deps = []):
     """Build a standalone Lean test executable for a test's runfiles."""
     modules = name + "_modules"
     lean_library(
         name = modules,
         testonly = True,
         srcs = [src],
+        meta_deps = meta_deps,
+        module_system = module_system,
         visibility = ["//visibility:private"],
         deps = deps,
     )
@@ -20,13 +22,13 @@ def test_runner(name, src, deps, visibility = None):
         deps = [":" + modules],
     )
 
-def executable_test(name, src, deps):
+def executable_test(name, src, deps, module_system = False, meta_deps = []):
     """Run a Lean test executable that needs no arguments or extra runfiles."""
     runner = name + "_runner"
-    test_runner(name = runner, src = src, deps = deps)
+    test_runner(name = runner, src = src, deps = deps, module_system = module_system, meta_deps = meta_deps)
     sh_test(
         name = name,
-        srcs = ["checked_split_test.sh"],
+        srcs = [Label("//devinfra/js/debundle/lean:checked_split_test.sh")],
         args = ["$(rlocationpath :%s)" % runner],
         data = [":" + runner],
         use_bash_launcher = True,

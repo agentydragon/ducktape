@@ -114,6 +114,8 @@ npm_link_package(
 exports_files([
     ".github/workflows/cancel-obsolete-pr-ci.yml",
     ".github/workflows/nix-images.yml",
+    ".github/actions/commit-and-push-as-app/action.yml",
+    ".github/workflows/sync-pins.yml",
     "MODULE.bazel",
     "mypy.ini",
     "nebula-mesh.json",
@@ -122,6 +124,11 @@ exports_files([
     "requirements_bazel.txt",
     "ruff.toml",
 ])
+
+exports_files(
+    ["nix/artifact-pins.json"],
+    visibility = ["//devinfra/ci:__pkg__"],
+)
 
 # The SOPS creation_rules, pinned by //cluster/validation:test_rotations_config:
 # a rotation whose state file matches no rule cannot be encrypted at all.

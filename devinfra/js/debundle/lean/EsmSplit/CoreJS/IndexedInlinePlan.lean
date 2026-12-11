@@ -126,9 +126,9 @@ private theorem orderedPlan {decoded B S candidate} (checked : Checked decoded B
 /-- For every modeled world and fuel, order-kept indexed construction has the
 same outcomes, including throws, unknown results and fuel exhaustion. -/
 theorem allOutcomes {decoded B S candidate} (checked : Checked decoded B S candidate) :
-    ∀ w fuel,
-      runProgram w fuel decoded.program =
-        runProgram w fuel (splitProgramIndexed decoded.source.body B checked.schedule.plan) := by
+    ∀ w display fuel,
+      runProgram w display fuel decoded.program =
+        runProgram w display fuel (splitProgramIndexed decoded.source.body B checked.schedule.plan) := by
   have footprints := IndexedInputChecks.checked_footprints checked.footprints
   have complete := IndexedInputChecks.checked_definitions checked.definitions
   exact

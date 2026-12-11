@@ -1,0 +1,9 @@
+# Upstream: png-chunk-text@1.0.0 decode.js.
+source_matches:
+  - match: |
+      var require_decode = AST_CONTAINS_STRING(
+        "Invalid NULL character found. 0x00 character is not permitted in tEXt content",
+      );
+    bindings:
+      - local: require_decode
+        name: requirePngTextDecode

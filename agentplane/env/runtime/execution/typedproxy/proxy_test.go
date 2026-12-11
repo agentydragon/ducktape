@@ -27,6 +27,25 @@ func connect(t *testing.T, s pb.ExecutorServer) pb.ExecutorClient {
 	return pb.NewExecutorClient(grpcserver.ConnectInMemory(t, server))
 }
 
+func nativeBackend(t *testing.T) *native.Server {
+	t.Helper()
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	return core
+}
+
+func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
+	t.Helper()
+	p, err := New(t.Context(), connect(t, backend), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
+		return fn(ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	return p
+}
+
 // active reports whether an execution session is open or opening.
 func active(p *Proxy) bool {
 	p.mu.Lock()
@@ -35,9 +54,8 @@ func active(p *Proxy) bool {
 }
 
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	backend := connect(t, typedbackend.New(core))
+	core := nativeBackend(t)
+	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
 	p, err := New(context.Background(), backend, func(ctx context.Context, scope *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
@@ -60,6 +78,9 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	if err != nil || first.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("open = %v, %v", first, err)
 	}
+	if first.GetShell().GetName() != "sh" || first.GetShell().GetPath() != "/bin/sh" {
+		t.Fatalf("unexpected shell: %v", first.GetShell())
+	}
 	id := first.GetExecutionSessionId()
 	if !active(p) {
 		t.Fatal("open session not active")
@@ -68,7 +89,7 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("wrong scope: %v", err)
 	}
-	started, err := client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: id, ProcessId: "p", Argv: []string{"/bin/echo", "hello"}, Cwd: "file:///tmp"})
+	started, err := client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: id, ProcessId: "p", Argv: []string{first.GetShell().GetPath(), "-c", "printf hello"}, Cwd: "file:///tmp"})
 	if err != nil || started.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("start = %v, %v", started, err)
 	}
@@ -113,14 +134,7 @@ func (b *delayedBackend) StartProcess(ctx context.Context, _ *pb.StartProcessReq
 
 func TestCanceledCallerDoesNotCancelAdmittedMutation(t *testing.T) {
 	b := &delayedBackend{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan error, 1)}
-	backend := connect(t, b)
-	p, err := New(context.Background(), backend, func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, b)
 	client := connect(t, p)
 	streamCtx, stopStream := context.WithCancel(context.Background())
 	defer stopStream()
@@ -167,13 +181,7 @@ func (b *blockedOpenBackend) OpenSession(_ *pb.OpenSessionRequest, stream pb.Exe
 
 func TestCloseCancelsOpeningSession(t *testing.T) {
 	b := &blockedOpenBackend{entered: make(chan struct{})}
-	p, err := New(context.Background(), connect(t, b), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, b)
 	c := connect(t, p)
 	stream, err := c.OpenSession(context.Background(), &pb.OpenSessionRequest{Scope: &pb.ExecutionScope{SessionId: "one"}, RequestId: "open"})
 	if err != nil {
@@ -192,15 +200,7 @@ func TestCloseCancelsOpeningSession(t *testing.T) {
 }
 
 func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	client := connect(t, p)
 	scope := &pb.ExecutionScope{SessionId: "one"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -237,15 +237,8 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 
 // A handle the backend already released is closed, not a cleanup failure: resume still succeeds.
 func TestResumeAfterBackendReleasedHandle(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	core := nativeBackend(t)
+	p := testProxy(t, typedbackend.New(core, &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	client := connect(t, p)
 	scope := &pb.ExecutionScope{SessionId: "one"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -313,13 +306,7 @@ func (b *delayedCloseBackend) CloseFile(ctx context.Context, _ *pb.CloseFileRequ
 
 func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 	b := &delayedCloseBackend{entered: make(chan struct{}), release: make(chan struct{})}
-	p, err := New(context.Background(), connect(t, b), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, b)
 	c := connect(t, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -360,15 +347,7 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 }
 
 func TestProcessChangeForwardedOnHeldSession(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -409,15 +388,7 @@ func (s *blockingStream) Context() context.Context     { return s.ctx }
 func (s *blockingStream) SendMsg(any) error            { return nil }
 func (s *blockingStream) RecvMsg(any) error            { return nil }
 func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	stream := &blockingStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -432,7 +403,7 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- p.Close() }()
 	select {
-	case err = <-closed:
+	case err := <-closed:
 		close(stream.release)
 		if err != nil {
 			t.Fatalf("close: %v", err)
@@ -449,15 +420,7 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 }
 
 func TestClosedHandlesDoNotAccumulate(t *testing.T) {
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Close() })
+	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

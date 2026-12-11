@@ -11,13 +11,13 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/service/management",
     deps = [
         "//agentplane/environments/internal/sandboxclaims",
+        "//agentplane/environments/internal/sandboxreader",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/policy/identityclaims",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
-        "//agentplane/sandboxes/sandboxreader",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_client_go//util/retry",
@@ -40,6 +40,8 @@ go_test(
     embed = [":management"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/v1:environment_service_go_proto",

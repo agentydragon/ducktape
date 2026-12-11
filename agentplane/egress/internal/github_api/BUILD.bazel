@@ -1,0 +1,26 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "github_api",
+    srcs = [
+        "graphql.go",
+        "pull_requests.go",
+        "stacks.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/github_api",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/gitref",
+        "//agentplane/egress/internal/httpsendpoint",
+        "@com_github_go_json_experiment_json//jsontext",
+    ],
+)
+
+go_test(
+    name = "github_api_test",
+    srcs = [
+        "pull_requests_test.go",
+        "stacks_test.go",
+    ],
+    embed = [":github_api"],
+)

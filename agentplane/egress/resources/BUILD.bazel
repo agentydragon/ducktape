@@ -12,6 +12,8 @@ go_library(
     ],
     deps = [
         "//agentplane/egress/api/v1alpha1",
+        "//agentplane/egress/internal/git_smart_http",
+        "//agentplane/egress/internal/github_api",
         "//agentplane/policy/api/v1alpha1",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/util/validation",

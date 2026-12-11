@@ -1,40 +1,41 @@
-# Original home: packages/excalidraw/change.ts
+# Original home: packages/excalidraw/change.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
-      var deltaImplementation = class deltaClass {
-        ANYTHING;
-        static create(ANYTHING, ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-        static calculate(ANYTHING, ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-        static empty() { STMT_LIST; }
-        static isEmpty(ANYTHING) { STMT_LIST; }
-        ANYTHING;
-        static *distinctKeysIterator(ANYTHING, ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-      };
-    bindings:
-      - local: deltaImplementation
-        name: Delta
+      var Delta = AST_CONTAINS_STRING("full");
+    bindings: [Delta]
+
   - match: |
-      var appStateChangeImplementation = class appStateChangeClass {
-        ANYTHING;
-        static calculate(ANYTHING, ANYTHING) { STMT_LIST; }
-        static empty() { STMT_LIST; }
-        ANYTHING;
-        static convertToAppStateKey(ANYTHING) { STMT_LIST; }
-        ANYTHING;
-      };
-    bindings:
-      - local: appStateChangeImplementation
-        name: AppStateChange
+      var AppStateChange = AST_CONTAINS_STRING("Couldn't postprocess appstate change deltas.");
+    bindings: [AppStateChange]
+
   - match: |
-      var elementsChangeImplementation = class elementsChangeClass {
-        ANYTHING;
-        static create(ANYTHING, ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-        ANYTHING;
-        static calculate(ANYTHING, ANYTHING) { STMT_LIST; }
-        static empty() { STMT_LIST; }
-        ANYTHING;
-        static stripIrrelevantProps(ANYTHING) { STMT_LIST; }
-      };
-    bindings:
-      - local: elementsChangeImplementation
-        name: ElementsChange
+      var DECLARATORS_BEFORE, AppStateChange = AST_CONTAINS_STRING("Couldn't postprocess appstate change deltas."), _ElementsChange = EXPR;
+    bindings: [_ElementsChange]
+
+  - match: |
+      var ElementsChange = _ElementsChange, Emitter = AST_CONTAINS_STRING("subscribers"), DECLARATORS_AFTER;
+    bindings: [ElementsChange]
+
+  - match: |
+      publicField(_ElementsChange, "satisfiesAddition", EXPR),
+      publicField(_ElementsChange, "satisfiesRemoval", EXPR),
+      publicField(_ElementsChange, "satisfiesUpdate", EXPR),
+      publicField(_ElementsChange, "createApplier", EXPR),
+      publicField(_ElementsChange, "createGetter", EXPR);
+    claim_statement: true
+
+imports:
+  - module: packages/excalidraw/fractionalindex
+  - module: packages/excalidraw/random
+  - chunk: build_environment
+  - chunk: package_runtime
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/store
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

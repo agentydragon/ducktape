@@ -50,6 +50,36 @@ func TestAnAllowedRequestRunsOnceAndItsOutcomeIsRecorded(t *testing.T) {
 	}
 }
 
+func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *testing.T) {
+	f := newFixture(t)
+	known := f.allowed(t, "known-profile-mode")
+	future := f.allowed(t, "future-profile-mode")
+	for id, mode := range map[uuid.UUID]string{known: "caller_identity", future: "future_mode"} {
+		if _, err := f.db.ExecContext(t.Context(), `UPDATE action_request SET execution_profile = jsonb_build_object(
+			'id', 'stored-profile', 'mode', $2::text, 'description', 'Reviewed authority',
+			'future_field', 'from a newer release') WHERE id = $1`, id, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	e := &executor{step: succeed}
+	run(t, f.store, e, testTiming(), f.dispatches(t))
+	accepted := f.await(t, known, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	if got := accepted.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+		t.Fatalf("known mode with additive field = %v", got)
+	}
+	refused := f.await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" {
+		t.Fatalf("future profile receipt = %v", got)
+	}
+	if got := errorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
+		t.Fatalf("future profile error = %s", got)
+	}
+	if ran := e.ran(); !slices.Equal(ran, []uuid.UUID{known}) {
+		t.Fatalf("ran %v, want only %s", ran, known)
+	}
+}
+
 func eventStates(events []store.Event) []action_servicepb.ActionState {
 	states := make([]action_servicepb.ActionState, len(events))
 	for i, event := range events {

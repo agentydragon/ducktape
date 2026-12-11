@@ -114,7 +114,7 @@ struct ShapeNode {
 /// to the same id. Deterministic and O(1) amortized per node, so building the
 /// whole DAG is O(N) in chunk size.
 #[derive(Debug, Default)]
-pub struct ShapeInterner {
+struct ShapeInterner {
     by_node: FxHashMap<ShapeNode, ShapeId>,
     /// Per-shape multiplicity across everything interned so far. The collision
     /// count is exactly the per-shape selectivity signal (free byproduct).

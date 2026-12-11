@@ -1,0 +1,49 @@
+import EsmSplit.CoreJS.InitializerChain
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.StateMatch
+
+open CoreJS CoreJS.InitializerCallBody CoreJS.LinkedBehavior
+
+private def effect (message : JSString) (value : Float) : Expr :=
+  .seq (.prim .log [.str message]) (.num value)
+
+private def provider (id : Nat) (name helper : String) (body : Expr) : Module :=
+  ⟨name, [], [(id, .decl .const helper (.func (.mk (.fixed helper) .arrow false [] [.ret body])))],
+    [(helper, helper)]⟩
+
+private def entry (first second : Expr) (imports : List Import) : Module :=
+  ⟨"entry.mjs", imports,
+    [(1, .decl .const "first" first), (5, .decl .const "second" second),
+      (9, .expr (.prim .log [.str "after"]))],
+    [("first", "first"), ("second", "second")]⟩
+
+def main : IO Unit := do
+  let first := effect "first" 1
+  let second := effect "second" 2
+  let firstModule := provider 3 "first.mjs" "initFirst" first
+  let secondModule := provider 4 "second.mjs" "initSecond" second
+  let firstImport : Import := ⟨firstModule.name, [("initFirst", "initFirst")]⟩
+  let secondImport : Import := ⟨secondModule.name, [("initSecond", "initSecond")]⟩
+  let runFirst := Expr.call (.var "initFirst") []
+  let runSecond := Expr.call (.var "initSecond") []
+  let original : Program := ⟨"entry.mjs", [entry first second []]⟩
+  let middle : Program := ⟨"entry.mjs", [entry runFirst second [firstImport], firstModule]⟩
+  let final : Program :=
+    ⟨"entry.mjs", [entry runFirst runSecond [firstImport, secondImport], firstModule, secondModule]⟩
+  let firstPair ← IO.ofExcept (checkProbePair original middle)
+  let secondPair ← IO.ofExcept (checkProbePair middle final)
+  let some ⟨firstChecked⟩ := checkLinkedInitializer? firstPair ["entry.mjs"] 3 1 |
+    throw (IO.userError "could not check the first extraction")
+  let some ⟨secondChecked⟩ := checkLinkedInitializer? secondPair ["entry.mjs"] 4 5 |
+    throw (IO.userError "could not check the second extraction against the first")
+  let _chain :=
+    ((InitializerChain.ofLayout (Strength.Holds.refl .runs (fun _ => True) original)).add firstChecked).add
+      secondChecked
+  let _exports : PreservesOriginalExports original final ["entry.mjs"] :=
+    PreservesOriginalExports.trans firstChecked.originalExports secondChecked.originalExports firstPair.after
+  let before := runProgram World.probe [] 64 original
+  let after := runProgram World.probe [] 64 final
+  let .ok () s := before | throw (IO.userError "source did not complete")
+  let .ok () t := after.eraseRows [5, 4] | throw (IO.userError "candidate did not complete")
+  unless t.out == #["first", "second", "after"] && (StateMatch.probe s t).isSome do
+    throw (IO.userError "clearing both helper rows failed to recover the complete source state")

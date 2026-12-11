@@ -9,6 +9,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials",
     visibility = ["//agentplane/environments/internal/controller:__pkg__"],
     deps = [
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/identity/credentials/requester",
         "//agentplane/sandboxes/api",
         "@io_k8s_api//core/v1:core",
@@ -26,5 +27,6 @@ go_test(
         "//agentplane/sandboxes/api",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_kubevirt_api//core/v1:core",
     ],
 )

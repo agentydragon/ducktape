@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -13,6 +14,8 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -39,24 +42,18 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 	if pod.Spec.ServiceAccountName != "default" {
 		t.Errorf("the box runs as %q, want the default ServiceAccount", pod.Spec.ServiceAccountName)
 	}
-	if owner := metav1.GetControllerOf(pod); owner == nil || owner.Kind != workloadapi.Kind || owner.UID != record.UID || len(pod.OwnerReferences) != 1 {
-		t.Errorf("the box is owned by %v, want its WorkloadCredential %s", pod.OwnerReferences, record.UID)
+	if len(pod.OwnerReferences) != 0 || pod.Annotations[registrationUIDAnnotation] != string(record.UID) {
+		t.Errorf("the box is owned by %v and pins %q, want no owner and its registration %s",
+			pod.OwnerReferences, pod.Annotations[registrationUIDAnnotation], record.UID)
 	}
 	if pod.Labels["app.kubernetes.io/name"] != "test-box" {
 		t.Errorf("the box's labels %v dropped the template's", pod.Labels)
-	}
-	// What the garbage collector, which this test API server does not run, would collect the record by.
-	if len(record.OwnerReferences) != 0 {
-		t.Errorf("the box's record is owned by %+v, want no owner", record.OwnerReferences)
 	}
 	if subject := record.Spec.Subject; subject.Identity == nil ||
 		*subject.Identity != (workloadapi.IdentitySubject{Name: agent.Name, UID: types.UID(agent.UID)}) {
 		t.Errorf("the box's record names %+v, want the Identity", subject)
 	}
-	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, f.identities.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolves := f.resolver(t)
 	leaf := f.leaf(t, record)
 	peer, err := resolves.Resolve(ctx, leaf)
 	if err != nil || peer.Subject != (resolver.Identity{Name: agent.Name, UID: types.UID(agent.UID)}) || peer.Pod == nil || peer.Pod.UID != pod.UID {
@@ -95,9 +92,7 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 	if existed, err := inventory.Dispose(ctx, agent, "box"); err != nil || !existed {
 		t.Fatalf("Dispose() = %t, %v", existed, err)
 	}
-	if err := objects.Get(ctx, types.NamespacedName{Namespace: f.binding.Namespace, Name: record.Name}, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
-		t.Errorf("the disposed box's record survived: %v", err)
-	}
+	f.revoked(t, record.Name)
 }
 
 // The box's record names its caller and binds its Pod, whose sidecar alone mounts the credential issued for it.
@@ -131,7 +126,7 @@ func TestABoxPresentsACredentialOfItsOwnFromItsSidecarAlone(t *testing.T) {
 	}
 }
 
-func TestPolicyServiceBoxPinsItsRegistrationWithoutAnOwnerReference(t *testing.T) {
+func TestABoxPinsOnlyAValidRegistrationUID(t *testing.T) {
 	const registrationUID = "5407a509-c30d-41de-ae5c-92e20ee34253"
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name: "test-box",
@@ -139,17 +134,13 @@ func TestPolicyServiceBoxPinsItsRegistrationWithoutAnOwnerReference(t *testing.T
 			registrationUIDAnnotation: registrationUID,
 		},
 	}}
-
 	if got := (&Inventory{}).boxRecordUID(pod); got != types.UID(registrationUID) {
-		t.Errorf("PolicyService box registration UID = %q, want %q", got, registrationUID)
-	}
-	if got := (&Inventory{records: objects}).boxRecordUID(pod); got != "" {
-		t.Errorf("native box trusted the PolicyService UID annotation %q", got)
+		t.Errorf("box registration UID = %q, want %q", got, registrationUID)
 	}
 	for _, invalid := range []string{"", "not-a-uuid", "00000000-0000-0000-0000-000000000000"} {
 		pod.Annotations[registrationUIDAnnotation] = invalid
 		if got := (&Inventory{}).boxRecordUID(pod); got != "" {
-			t.Errorf("PolicyService box trusted invalid registration UID %q", got)
+			t.Errorf("trusted invalid registration UID %q", got)
 		}
 	}
 }
@@ -169,10 +160,7 @@ func TestAnOfflineBoxMountsNoCredential(t *testing.T) {
 // box's SVID and refuses the earlier box's.
 func TestARecreatedBoxsCredentialReplacesTheDisposedOnes(t *testing.T) {
 	f := newFixture(t, nil)
-	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, f.identities.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolves := f.resolver(t)
 	inventory := f.inventory()
 	if _, err := f.create(t, inventory, f.caller, "box", testTemplate); err != nil {
 		t.Fatal(err)
@@ -191,9 +179,7 @@ func TestARecreatedBoxsCredentialReplacesTheDisposedOnes(t *testing.T) {
 	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || !existed {
 		t.Fatalf("Dispose() = %t, %v", existed, err)
 	}
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: first.Name}, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
-		t.Errorf("the disposed box's record survived: %v", err)
-	}
+	f.revoked(t, first.Name)
 	if _, err := resolves.Resolve(t.Context(), firstLeaf); !errors.Is(err, resolver.ErrRefused) {
 		t.Errorf("the disposed box's SVID resolves: %v", err)
 	}
@@ -216,6 +202,136 @@ func TestARecreatedBoxsCredentialReplacesTheDisposedOnes(t *testing.T) {
 	}
 }
 
+func TestDisposeBeforeFirstBindRevokesTheIssuedCredentialAndRetriesIdempotently(t *testing.T) {
+	f := newFixture(t, nil)
+	inventory := f.inventory()
+	template, err := inventory.Template(t.Context(), testTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := workloadidentitytesting.While(t, f.issuance, func() error {
+		return inventory.stamp(t.Context(), f.caller, "box", testTemplate, template)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pod := f.pod(t, f.caller, "box")
+	record := f.record(t, f.caller, "box")
+	if record.Spec.Binding != nil || record.Status.CredentialID != pod.Labels[credentialLabel] {
+		t.Fatalf("pre-bind record is %+v for Pod %s with credential %s", record.Spec, pod.UID, pod.Labels[credentialLabel])
+	}
+
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || !existed {
+		t.Fatalf("Dispose before first bind = %t, %v", existed, err)
+	}
+	f.revoked(t, record.Name)
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || existed {
+		t.Fatalf("idempotent Dispose retry = %t, %v", existed, err)
+	}
+}
+
+func TestDisposeDoesNotDeleteABoxWhoseRegistrationHasChanged(t *testing.T) {
+	f := newFixture(t, nil)
+	inventory := f.inventory()
+	if _, err := f.create(t, inventory, f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	f.issuance.Settle(t)
+	pod := f.pod(t, f.caller, "box")
+	record := f.record(t, f.caller, "box")
+	rotated := workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: strings.Repeat("a", 32)}
+	uri, err := rotated.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := record.Status
+	status.CredentialID, status.URI = rotated.CredentialID, uri
+	f.identities.ReportWorkload(t, record.Namespace, record.Name, status)
+	rotatedCredential := rotated.CredentialID
+
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); existed || !errors.Is(err, requester.ErrRecordChanged) {
+		t.Fatalf("Dispose after registration rotation = %t, %v; want a retryable change error", existed, err)
+	}
+	if kept := f.pod(t, f.caller, "box"); kept.UID != pod.UID {
+		t.Fatalf("Dispose deleted the box with changed registration: Pod UID %s, want %s", kept.UID, pod.UID)
+	}
+	if kept := f.record(t, f.caller, "box"); kept.UID != record.UID || kept.Status.CredentialID != rotatedCredential {
+		t.Fatalf("Dispose changed the rotated registration: %+v", kept)
+	}
+}
+
+// interposedRevoke runs before once, just before the first Revoke.
+type interposedRevoke struct {
+	requester.Lifecycle
+	before func()
+}
+
+func (r *interposedRevoke) Revoke(ctx context.Context, owner requester.Owner) error {
+	if r.before != nil {
+		before := r.before
+		r.before = nil
+		before()
+	}
+	return r.Lifecycle.Revoke(ctx, owner)
+}
+
+func TestLateDisposeAfterPodGoneStillRevokesItsPinnedRegistration(t *testing.T) {
+	f := newFixture(t, nil)
+	if _, err := f.create(t, f.inventory(), f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	f.issuance.Settle(t)
+	oldPod := f.pod(t, f.caller, "box")
+	oldRecord := f.record(t, f.caller, "box")
+
+	late := &interposedRevoke{Lifecycle: f.registrations()}
+	late.before = func() {
+		uid := oldPod.UID
+		if err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Delete(t.Context(), oldPod.Name,
+			metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inventory := f.inventoryWith(late)
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || existed {
+		t.Fatalf("late Dispose after Pod deletion = %t, %v; want already gone", existed, err)
+	}
+	f.revoked(t, oldRecord.Name)
+}
+
+func TestLateDisposeAfterReplacementKeepsTheSuccessorBox(t *testing.T) {
+	f := newFixture(t, nil)
+	if _, err := f.create(t, f.inventory(), f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	f.issuance.Settle(t)
+	oldPod := f.pod(t, f.caller, "box")
+	oldCredential := oldPod.Labels[credentialLabel]
+
+	late := &interposedRevoke{Lifecycle: f.registrations()}
+	late.before = func() {
+		uid := oldPod.UID
+		if err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Delete(t.Context(), oldPod.Name,
+			metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.create(t, f.inventory(), f.caller, "box", testTemplate); err != nil {
+			t.Fatal(err)
+		}
+		f.issuance.Settle(t)
+	}
+	inventory := f.inventoryWith(late)
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || existed {
+		t.Fatalf("late Dispose = %t, %v; the replaced Pod must count as already gone", existed, err)
+	}
+	keptPod := f.pod(t, f.caller, "box")
+	keptRecord := f.record(t, f.caller, "box")
+	if keptPod.UID == oldPod.UID || keptPod.Labels[credentialLabel] == oldCredential ||
+		keptRecord.Spec.Binding == nil || keptRecord.Spec.Binding.PodUID != keptPod.UID ||
+		keptRecord.Status.CredentialID != keptPod.Labels[credentialLabel] {
+		t.Fatalf("late Dispose changed successor Pod %s / record %+v", keptPod.UID, keptRecord)
+	}
+}
+
 // A record that has moved to a credential the box does not hold is left unbound, rather than accepting for the box an
 // ID it never had.
 func TestABoxIsNotBoundToACredentialItWasNotStartedWith(t *testing.T) {
@@ -225,10 +341,7 @@ func TestABoxIsNotBoundToACredentialItWasNotStartedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.issuance.Settle(t)
-	credentials, err := requester.New(objects, objects)
-	if err != nil {
-		t.Fatal(err)
-	}
+	credentials := f.registrations()
 	// Unbinding the record, as a create of the name that found no box would, rotates its credential.
 	if _, err := credentials.Ensure(t.Context(), credentialOwner(f.binding.Namespace, f.caller, "box")); err != nil {
 		t.Fatal(err)

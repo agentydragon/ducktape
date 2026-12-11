@@ -211,9 +211,7 @@ class ModelConfig(BaseModel):
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
 
-    @field_serializer("reasoning_efforts")
-    def serialize_reasoning_efforts(self, value: set[str]) -> list[str]:
-        return sorted(value)
+    _serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
 
     @model_validator(mode="after")
     def check_api_settings(self) -> Self:
@@ -273,7 +271,9 @@ class Settings(BaseModel):
         description="The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs."
     )
     connections: dict[str, ConnectionConfig] = Field(min_length=1)
+    # TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
     models: dict[str, ModelConfig] = Field(min_length=1)
+    context_compatibility_groups: dict[str, list[str]] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
     platform_instructions: str | None = Field(default=None, min_length=1)
     service_callers: list[ServiceSPIFFEID] = Field(
@@ -365,6 +365,41 @@ class Settings(BaseModel):
         description="Maximum setup script duration; the service uses 3600 seconds when omitted.",
     )
     rpc_timeout_seconds: int = Field(gt=0)
+    effect_journal_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda value: value is None,
+        description="Time allowed to record executor outcomes and native evidence; defaults to five seconds.",
+    )
+    database_operation_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Database operation deadline; defaults to rpc_timeout_seconds.",
+    )
+    executor_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Per-operation process and cell termination and close deadline; defaults to 5 seconds.",
+    )
+    interrupt_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Overall interrupt cleanup deadline; defaults to 15 seconds.",
+    )
+    history_export_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Deadline for a History export push, including connection establishment; defaults to 30 seconds.",
+    )
     code_mode_observation_timeout_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -413,7 +448,9 @@ class Settings(BaseModel):
     def provider_attempt_budgets_fit(self) -> Self:
         if (self.provider_retry_initial_backoff_seconds or 1) > (self.provider_retry_max_backoff_seconds or 30):
             raise ValueError("provider retry initial backoff must fit within maximum backoff")
-        progress = (self.provider_idle_timeout_seconds or 600) + 2 * self.rpc_timeout_seconds
+        progress = (self.provider_idle_timeout_seconds or 600) + 2 * max(
+            self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0
+        )
         if progress + (self.provider_progress_lease_coalescing_seconds or 30) > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS:
             raise ValueError("rounded provider progress lease must fit in time.Duration")
         return self
@@ -428,6 +465,26 @@ class Settings(BaseModel):
         return value.strip()
 
     @model_validator(mode="after")
+    def validate_context_compatibility_groups(self) -> Self:
+        membership: dict[str, str] = {}
+        for group, routes in self.context_compatibility_groups.items():
+            if not group or group.strip() != group:
+                raise ValueError("context compatibility group requires a nonblank, trimmed name")
+            shape = None
+            for route in routes:
+                if route not in self.models:
+                    raise ValueError(f"group {group!r} references unknown route {route!r}")
+                if route in membership:
+                    raise ValueError(f"route {route!r} listed twice across groups {membership[route]!r} and {group!r}")
+                membership[route] = group
+                model = self.models[route]
+                api = f"{model.api}/{model.responses.dialect}" if model.responses else model.api
+                if shape is not None and api != shape:
+                    raise ValueError(f"group {group!r} mixes API shapes {shape} and {api}")
+                shape = api
+        return self
+
+    @model_validator(mode="after")
     def validate_model_connections(self) -> Self:
         if self.shutdown_budget_seconds - self.shutdown_drain_seconds < 15:
             raise ValueError("shutdown budget must leave at least 15 seconds after the drain deadline")
@@ -437,7 +494,9 @@ class Settings(BaseModel):
             header = config.response_header_timeout_seconds
             if (
                 header is not None
-                and header + (self.provider_idle_timeout_seconds or 600) + 3 * self.rpc_timeout_seconds
+                and header
+                + (self.provider_idle_timeout_seconds or 600)
+                + 3 * max(self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0)
                 > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
             ):
                 raise ValueError("model response-header, idle, and RPC budgets must fit together in time.Duration")

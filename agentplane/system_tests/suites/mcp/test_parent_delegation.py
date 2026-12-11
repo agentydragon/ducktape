@@ -17,9 +17,10 @@ from more_itertools import one
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.app.testing.client import Client
+from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import get_identity
@@ -33,11 +34,19 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Shell
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
-_SESSION_ACTIONS = {"create", "submit_input", "observe_input", "get", "read_turns", "cancel_input", "interrupt_turn"}
-
-
-def _command(*args: str) -> str:
-    return shlex.join([CLI, "--json", *args])
+_SESSION_ACTIONS = {
+    "create",
+    "submit_input",
+    "cancel_input",
+    "get_session",
+    "list_sessions",
+    "get_dispatch",
+    "interrupt_turn",
+    "change_model",
+    "change_reasoning_effort",
+}
+# Retained turns and completion waits answer from the History Service, so they are their own group.
+_HISTORY_ACTIONS = {"get_session_summary", "read_session_events", "read_turns", "wait_for_turn"}
 
 
 def _text_command(*args: str) -> str:
@@ -114,7 +123,7 @@ class ParentCli:
         self, group: str, action: str, arguments: dict[str, Any]
     ) -> action_service_pb2.ActionRequest:
         title = f"Parent delegation acceptance: {group}/{action}"
-        output = await self.run(_command(*submission(group, action, arguments, title=title, wait=True)))
+        output = await self.run(json_command(*submission(group, action, arguments, title=title, wait=True)))
         receipt = _receipt(output)
         assert receipt.action.group == group
         assert receipt.action.name == action
@@ -126,7 +135,7 @@ class ParentCli:
         return receipt
 
     async def read_action_policy(self) -> action_service_pb2.CallerActionPolicy:
-        output = await self.run(_command("actions", "policy"))
+        output = await self.run(json_command("actions", "policy"))
         policy = action_service_pb2.CallerActionPolicy()
         json_format.Parse(one(line for line in output.splitlines() if line.startswith("{")), policy)
         return policy
@@ -184,7 +193,7 @@ async def test_parent_session_delegates_through_the_action_cli(
 
     groups_output = await cli.run(_text_command("actions", "groups"))
     group_keys = {line.split(maxsplit=1)[0] for line in groups_output.splitlines() if line.strip()}
-    assert {"environments", "sessions"} <= group_keys
+    assert {"environments", "sessions", "history"} <= group_keys
 
     sessions_output = await cli.run(_text_command("actions", "list", "sessions"))
     session_actions = {
@@ -194,7 +203,15 @@ async def test_parent_session_delegates_through_the_action_cli(
     }
     assert session_actions == _SESSION_ACTIONS
 
-    show_output = await cli.run(_command("actions", "show", "environments/list"))
+    history_output = await cli.run(_text_command("actions", "list", "history"))
+    history_actions = {
+        line.split(maxsplit=1)[0].partition("/")[2]
+        for line in history_output.splitlines()
+        if line.startswith("history/")
+    }
+    assert history_actions == _HISTORY_ACTIONS
+
+    show_output = await cli.run(json_command("actions", "show", "environments/list"))
     listed_action = one(_json_lines(show_output))
     assert listed_action["name"] == "list"
     assert "limit" in listed_action["inputSchema"]["properties"]
@@ -237,9 +254,17 @@ async def test_parent_session_delegates_through_the_action_cli(
     assert denied.HasField("execution")
     assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
 
-    absent = await cli.submit("sessions", "get", {"session_id": denied_session_id})
-    assert absent["session"]["kind"] == "not_observed"
-    assert absent["history"]["kind"] == "not_observed"
+    # Each read is answered by the service that owns the fact, so an unknown Session is refused twice.
+    absent_session = await cli.submit_receipt("sessions", "get_session", {"session_id": denied_session_id})
+    assert absent_session.state == action_service_pb2.ACTION_STATE_FAILED, absent_session
+    assert absent_session.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, (
+        absent_session
+    )
+    absent_history = await cli.submit_receipt("history", "get_session_summary", {"session_id": denied_session_id})
+    assert absent_history.state == action_service_pb2.ACTION_STATE_FAILED, absent_history
+    assert absent_history.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, (
+        absent_history
+    )
 
     child = await Agent.create(
         client,
@@ -254,16 +279,17 @@ async def test_parent_session_delegates_through_the_action_cli(
     )
     session_id = str(child.thread_id)
 
-    existing = await cli.submit("sessions", "get", {"session_id": session_id})
-    assert existing["session_id"] == session_id
-    assert existing["session"]["kind"] == "observed"
-    assert existing["session"]["value"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
+    existing = await cli.submit("sessions", "get_session", {"session_id": session_id})
+    assert existing["session"]["session_id"] == session_id
+    assert existing["session"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
 
-    before_input = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
+    before_input = await cli.submit("history", "read_turns", {"session_id": session_id, "count": 10})
     assert before_input["session_id"] == session_id
     assert before_input["source"] == "history"
     assert not before_input.get("error")
     assert before_input["turns"] == []
+    # A wait starts after the cursor already read, so an earlier completed turn cannot answer it.
+    read_cursor = before_input["through_cursor"]
 
     expected_answers: list[str] = []
     expected_inputs: list[str] = []
@@ -280,21 +306,23 @@ async def test_parent_session_delegates_through_the_action_cli(
         )
         assert submitted["dispatch"]["session_id"] == session_id
 
-        observation = await cli.submit(
-            "sessions",
-            "observe_input",
-            {"session_id": session_id, "command_id": _last_command_id(submitted), "wait_seconds": 30},
+        waited = await cli.submit(
+            "history", "wait_for_turn", {"session_id": session_id, "after_cursor": read_cursor, "wait_seconds": 30}
         )
-        assert observation["observation"]["kind"] == "turn_completed", observation["observation"]
-        assert observation["observation"]["turn"]["final_assistant_message"] == answer
+        assert waited["completed"] is True, waited
+        assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED", waited
+        read_cursor = waited["resume_after_cursor"]
+        # The Dispatcher receipt explains this command's delivery; History holds the answer.
+        dispatch = await cli.submit("sessions", "get_dispatch", {"command_id": _last_command_id(submitted)})
+        assert dispatch["dispatch"]["session_id"] == session_id
         expected_answers.append(answer)
 
-        snapshot = await cli.submit("sessions", "get", {"session_id": session_id})
-        assert snapshot["session_id"] == session_id
-        assert snapshot["session"]["kind"] == "observed"
-        assert snapshot["history"]["kind"] == "observed"
+        snapshot = await cli.submit("sessions", "get_session", {"session_id": session_id})
+        assert snapshot["session"]["session_id"] == session_id
+        summary = await cli.submit("history", "get_session_summary", {"session_id": session_id})
+        assert summary["session_id"] == session_id
 
-        page = await cli.submit("sessions", "read_turns", {"session_id": session_id, "count": 10})
+        page = await cli.submit("history", "read_turns", {"session_id": session_id, "count": 10})
         assert page["session_id"] == session_id
         assert page["source"] == "history"
         assert not page.get("error")
@@ -302,8 +330,87 @@ async def test_parent_session_delegates_through_the_action_cli(
         assert [turn["status"] for turn in turns] == ["TURN_STATUS_COMPLETED"] * turn_number
         assert [turn["final_assistant_message"] for turn in turns] == expected_answers
         assert [entry["text"] for turn in turns for entry in turn["input"]] == expected_inputs
+        read_cursor = page["through_cursor"]
 
     assert not child_answers
+
+    # The same Identity may create a central child only after it receives bind_session.
+    central_model = (await models_offered_for(client, [session_pb2.HARNESS_CENTRAL_SAMPLER]))[
+        session_pb2.HARNESS_CENTRAL_SAMPLER
+    ]
+    central_id = str(uuid4())
+    central_args = {
+        "target": target,
+        "session_id": central_id,
+        "spec": {
+            "harness": "HARNESS_CENTRAL_SAMPLER",
+            "model": central_model,
+            "cwd": f"{workspace['root'].rstrip('/')}/central-child-{uuid4()}",
+        },
+    }
+    denied = await cli.submit_receipt("sessions", "create", central_args)
+    assert denied.state == action_service_pb2.ACTION_STATE_FAILED, denied
+    assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
+
+    grant_name = f"{parent_view.target.name}-central-bind"
+    await policy_objects.create_set(
+        grant_name,
+        [
+            {
+                "type": "environment",
+                "operations": ["bind_session"],
+                "environments": [
+                    {"sandbox": {"name": target["name"], "uid": target["uid"]}, "boundIdentity": {"self": True}}
+                ],
+            }
+        ],
+    )
+    binding = await policy_objects.create_identity_binding(
+        grant_name, identity_name=caller_identity_name, policy_sets=[grant_name]
+    )
+    await policy_objects.wait_ready(binding, "EnvironmentReady")
+    created = await cli.submit("sessions", "create", central_args)
+    assert created["session"]["identity"] == {"name": caller_identity_name, "uid": caller_identity_uid}
+    retained = await dispatcher.get_session(central_id)
+    assert retained.placement.central_sampler_v1.executor_environment.uid == target["uid"]
+
+    command_id = str(uuid4())
+    prompt = f"CENTRAL-CHILD-{uuid4()}: run a command and report its result."
+    submitted = await cli.submit(
+        "sessions",
+        "submit_input",
+        {"target": target, "session_id": central_id, "command_id": command_id, "text": prompt},
+    )
+    assert submitted["dispatch"]["session_id"] == central_id
+    central = scripted.session_model(central_id, session_pb2.HARNESS_CODEX)
+    request = await asyncio.wait_for(central.request(), timeout=60)
+    assert prompt in "\n".join(request.user_texts)
+    async with request._exchange as exchange:
+        await exchange.send(
+            *responses_sse.response_stream(
+                [
+                    responses_sse.CustomToolCall(
+                        "central-child-exec",
+                        "exec",
+                        'const r = await tools.exec_command({cmd: "printf CENTRAL_CHILD_EXEC_OK", yield_time_ms: 10000}); text(JSON.stringify(r));',
+                    )
+                ],
+                model=central_model,
+            ).events
+        )
+    request = await asyncio.wait_for(central.request(), timeout=60)
+    assert "CENTRAL_CHILD_EXEC_OK" in _output(request, "central-child-exec")
+    answer = f"Central child completed: {uuid4()}"
+    await central.reply(request, Text(answer))
+    # This Session has one turn, so a wait from the start of retained History can answer for it.
+    waited = await cli.submit("history", "wait_for_turn", {"session_id": central_id, "wait_seconds": 30})
+    assert waited["completed"] is True, waited
+    assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED", waited
+    dispatch = await cli.submit("sessions", "get_dispatch", {"command_id": command_id})
+    assert dispatch["dispatch"]["session_id"] == central_id
+    page = await cli.submit("history", "read_turns", {"session_id": central_id, "count": 10})
+    assert page["source"] == "history"
+    assert [turn["final_assistant_message"] for turn in page["turns"]] == [answer]
 
 
 def _last_command_id(submitted: dict[str, Any]) -> str:

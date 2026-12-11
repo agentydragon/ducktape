@@ -172,7 +172,7 @@ func (s *Store) MarkRunning(ctx context.Context, id uuid.UUID) (ExecutionRequest
 		}
 		payload = ExecutionRequest{
 			RequestID: row.ID, ExecutionID: execution.ID, Action: row.Action, Arguments: row.Arguments,
-			Caller: row.Caller,
+			Caller: row.Caller, ExecutionProfile: row.ExecutionProfile,
 		}
 		return nil
 	})
@@ -219,7 +219,7 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE action_execution
-			SET state = $2, result = $3::jsonb, error = $4::jsonb, completed_at = COALESCE($5, completed_at),
+			SET state = $2, result = $3::json, error = $4::json, completed_at = COALESCE($5, completed_at),
 				reconciled_at = COALESCE($6, reconciled_at)
 			WHERE request_id = $1`,
 			id, outcome.State, jsonParam(jsonValue(outcome.Result)), jsonParam(failure), completedAt,
@@ -276,7 +276,7 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 				reason = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTOR_LOST
 			}
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE action_execution SET state = $2, error = $3::jsonb, completed_at = $4 WHERE request_id = $1`,
+				`UPDATE action_execution SET state = $2, error = $3::json, completed_at = $4 WHERE request_id = $1`,
 				id, ExecutionUnknown, unknownOutcomeError(reason), at); err != nil {
 				return err
 			}

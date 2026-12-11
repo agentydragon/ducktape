@@ -23,3 +23,7 @@ source_matches:
     bindings:
       - local: selectedEmitter
         name: Emitter
+
+imports:
+  - module: packages/excalidraw/change
+  - chunk: package_runtime

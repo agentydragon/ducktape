@@ -1,0 +1,13 @@
+logical_modules:
+  static/app:
+    impl_module:
+      members:
+        - { name: impl, selector: { binding: { name: impl } } }
+      source_matches:
+        - match: try { var impl = "primary"; } catch (e) { var impl = "fallback"; }
+          claim_statement: true
+          exact: true
+import_order:
+  static/app: [impl_module]
+unassigned_mode:
+  static/app: { kind: catchall_file }

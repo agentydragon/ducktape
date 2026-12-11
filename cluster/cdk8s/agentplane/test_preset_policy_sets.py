@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from cluster.cdk8s.agentplane import kubernetes_account_ref, staging
+from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, staging
 from cluster.cdk8s.agentplane.actions_staging_policies import (
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
@@ -36,6 +36,16 @@ def test_financial_api_grants_are_limited_to_finance_and_haku(identity_catalog: 
     for policy in ("aiquota-read", f"coinbase{suffix}", f"ovh-billing{suffix}", f"plaid-diagnostics{suffix}"):
         holders = {name for name, preset in env.app.config.sandbox_presets.items() if policy in preset.policy_sets}
         assert holders == {"finance-agent", "haku"}, policy
+
+
+@pytest.mark.parametrize("identity_catalog", [False, True])
+def test_public_coder_presets_can_read_gaffer_archives(identity_catalog: bool) -> None:
+    env = staging.environment(identity_catalog=identity_catalog)
+    assert env.app is not None
+    holders = {
+        name for name, preset in env.app.config.sandbox_presets.items() if gaffer_archive.NAME in preset.policy_sets
+    }
+    assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"}
 
 
 def test_gaffer_write_policies_are_finance_agent_only() -> None:

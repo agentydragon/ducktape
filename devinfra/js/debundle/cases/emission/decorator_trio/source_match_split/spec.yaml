@@ -1,0 +1,24 @@
+logical_modules:
+  static/app:
+    decorate_runtime:
+      source_matches:
+        # The decorator-helper trio is one comma-list `var`: claim all three.
+        - match: |-
+            var definePropertyAlias = Object.defineProperty,
+              descriptorAlias = Object.getOwnPropertyDescriptor,
+              applyDecorators = EXPR;
+          bindings: [definePropertyAlias, descriptorAlias, applyDecorators]
+    model:
+      source_matches:
+        - match: |-
+            const DECLARATORS_BEFORE = null,
+              DecoratedClass = class ReadableWidget {
+                greet() {
+                  STMT_LIST;
+                }
+              };
+          bindings: [DecoratedClass]
+import_order:
+  static/app: [model, decorate_runtime, residual]
+unassigned_mode:
+  static/app: { kind: catchall_file }

@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
-    sandbox,
     sandbox_control,
     session_dispatcher,
 )
@@ -19,21 +18,24 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.history_service.testing.fixtures import (
+    history_certificate_crd,
     history_on,
+    history_policy_controllers as policy_controllers,
     history_service,
     service_database_template,
     service_history_db_url,
 )
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.policy_controller.testing.fixtures import policy_controllers
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
+from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
@@ -53,6 +55,7 @@ __all__ = [
     "database_names",
     "dispatcher_database_url",
     "gateway_service",
+    "history_certificate_crd",
     "history_on",
     "history_service",
     "kubeconfig",
@@ -128,8 +131,11 @@ def content(history: History) -> SessionHistory:
 
 
 @pytest.fixture
-async def namespace(api_server: KubernetesApiServer) -> SandboxNamespace:
-    return await SandboxNamespace.new(api_server)
+async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> SandboxNamespace:
+    created = await SandboxNamespace.new(api_server, policy_controllers.sandbox_records)
+    # History registers the namespace's runners through the controller whose EnvironmentService serves their rows.
+    await policy_controllers.serving(created.name, workload_registrations=True)
+    return created
 
 
 AUDIENCE = "agentplane-test"
@@ -157,7 +163,7 @@ def app_config() -> dict[str, object]:
 
 
 @pytest.fixture
-def gateway_access(gateway_service: GatewayProcess) -> GatewayAccess:
+def gateway_access(gateway_service: DispatcherProcess) -> GatewayAccess:
     return GatewayAccess(
         gateway_service.target,
         policy_controller=gateway_service.policy_controller,

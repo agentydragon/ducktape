@@ -55,8 +55,7 @@ still required; network access does not grant Kubernetes permissions.
 ## Inner infrastructure bootstrap
 
 The node image packages the same pinned KubeVirt, Kyverno admission controller,
-cert-manager and trust-manager releases used by the disposable K3s tests, plus the
-Agentplane CRDs. It additionally enables Kyverno's cleanup controller for namespace TTLs.
+cert-manager and trust-manager releases used by the disposable K3s tests. It additionally enables Kyverno's cleanup controller for namespace TTLs.
 The persistent KubeVirt configuration disables emulation: missing KVM
 must fail rather than silently select software emulation. Operator manifests are image
 files, outside the persistent data directory, so upgrades use the new image's bundle

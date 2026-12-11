@@ -2,14 +2,6 @@ load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 copy_to_directory(
-    name = "crds_tree",
-    testonly = True,
-    srcs = ["//agentplane/crds"],
-    out = "crds_tree",
-    root_paths = ["agentplane/crds/manifests"],
-)
-
-copy_to_directory(
     name = "envtest_assets_tree",
     srcs = ["@envtest_kubernetes_linux_amd64//:assets"],
     out = "envtest_assets_tree",
@@ -26,14 +18,10 @@ go_library(
         "fixture.go",
         "kubeapiserver.go",
     ],
-    data = [
-        ":crds_tree",
-        ":envtest_assets_tree",
-    ],
+    data = [":envtest_assets_tree"],
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver",
     visibility = ["//agentplane:__subpackages__"],
     x_defs = {
-        "github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver.crdsRlocation": "$(rlocationpath :crds_tree)",
         "github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver.envtestRlocation": "$(rlocationpath :envtest_assets_tree)",
     },
     deps = [

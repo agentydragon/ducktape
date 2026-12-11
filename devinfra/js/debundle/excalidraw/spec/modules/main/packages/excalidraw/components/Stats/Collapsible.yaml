@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Collapsible = AST_CONTAINS_STRING("space-between"),
+        Collapsible_default = Collapsible,
+        DECLARATORS_AFTER = null;
+    bindings: [Collapsible, Collapsible_default]

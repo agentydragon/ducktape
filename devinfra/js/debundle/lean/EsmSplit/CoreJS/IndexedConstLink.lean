@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ExportRowsLink
-import EsmSplit.CoreJS.IndexedUnitsAgree
-import EsmSplit.CoreJS.SingleModule
+module
+
+public import EsmSplit.CoreJS.ExportRowsLink
+public import EsmSplit.CoreJS.IndexedUnitsAgree
+public import EsmSplit.CoreJS.SingleModule
+
+@[expose] public section
 
 /-! Successful source allocation and live exports for sparse original IDs. -/
 
@@ -28,49 +32,49 @@ private theorem mem_le_max_fold (values : List Nat) (start value : Nat) (member 
 /-- Declaration allocation succeeds in every world even when original IDs have gaps. -/
 theorem source_tops_allocation {body : List (Nat × Stmt)} {sourceProgram : Program}
     {source : Module} (sourceBody : source.body = body)
-    (singleton : sourceProgram.modules = [source]) (w : World) :
-    ∃ frames ready, declareTops body (initialState w sourceProgram.regions) = .ok frames ready := by
+    (singleton : sourceProgram.modules = [source]) (w : World) (display : Display) :
+    ∃ frames ready, declareTops body (initialState w sourceProgram.regions display) = .ok frames ready := by
   have extent : sourceProgram.regions = (body.map fun row => row.1 + 1).foldl max 0 := by
     rw [IndexedEntryLink.singleton_source_regions singleton, sourceBody]
-  have bound : ∀ p ∈ body, p.1 + 1 < (initialState w sourceProgram.regions).cells.size := by
+  have bound : ∀ p ∈ body, p.1 + 1 < (initialState w sourceProgram.regions display).cells.size := by
     intro p hp
     have inExtent : p.1 + 1 ∈ body.map (fun row => row.1 + 1) := List.mem_map.2 ⟨p, hp, rfl⟩
     have le := mem_le_max_fold _ 0 _ inExtent
     simp only [initialState, Array.size_replicate, extent]
     exact Nat.lt_succ_of_le le
   obtain ⟨frames, ready, allocation, _⟩ :=
-    declareTops_ok body (initialState w sourceProgram.regions) bound
+    declareTops_ok body (initialState w sourceProgram.regions display) bound
   exact ⟨frames, ready, allocation⟩
 
 /-- The declaration-only case uses the same allocation as any source body. -/
 theorem source_decl_allocation {body : List (Nat × Stmt)} {sourceProgram : Program}
     {source : Module} (sourceBody : source.body = body)
     (singleton : sourceProgram.modules = [source])
-    (_decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) :
-    ∃ frames ready, declareTops body (initialState w sourceProgram.regions) = .ok frames ready :=
-  source_tops_allocation sourceBody singleton w
+    (_decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) (display : Display) :
+    ∃ frames ready, declareTops body (initialState w sourceProgram.regions display) = .ok frames ready :=
+  source_tops_allocation sourceBody singleton w display
 
 /-- The original declaration pass succeeds in every world and returns the
 per-row binding facts for the actual sparse identities. -/
 theorem source_decl_bindings {body : List (Nat × Stmt)} {sourceProgram : Program} {source : Module}
     (sourceBody : source.body = body) (singleton : sourceProgram.modules = [source])
-    (decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) :
+    (decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) (display : Display) :
     ∃ frames ready,
-      declareTops body (initialState w sourceProgram.regions) = .ok frames ready ∧
+      declareTops body (initialState w sourceProgram.regions display) = .ok frames ready ∧
         IndexedAllocatedCells.TopBindingAllocation ready body frames := by
-  obtain ⟨frames, ready, allocated⟩ := source_decl_allocation sourceBody singleton decls w
+  obtain ⟨frames, ready, allocated⟩ := source_decl_allocation sourceBody singleton decls w display
   exact ⟨frames, ready, allocated, IndexedAllocatedCells.declareTops_bindings body allocated⟩
 
 /-- Const allocation is a specialization of declaration allocation. -/
 theorem source_allocation {body : List (Nat × Stmt)} {sourceProgram : Program} {source : Module}
     (sourceBody : source.body = body) (singleton : sourceProgram.modules = [source])
-    (consts : ∀ p ∈ body, ∃ name init, p.2 = .decl .const name init) (w : World) :
-    ∃ frames ready, declareTops body (initialState w sourceProgram.regions) = .ok frames ready := by
+    (consts : ∀ p ∈ body, ∃ name init, p.2 = .decl .const name init) (w : World) (display : Display) :
+    ∃ frames ready, declareTops body (initialState w sourceProgram.regions display) = .ok frames ready := by
   have decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init := by
     intro p member
     obtain ⟨name, value, shape⟩ := consts p member
     exact ⟨.const, name, value, shape⟩
-  obtain ⟨frames, ready, allocated, _⟩ := source_decl_bindings sourceBody singleton decls w
+  obtain ⟨frames, ready, allocated, _⟩ := source_decl_bindings sourceBody singleton decls w display
   exact ⟨frames, ready, allocated⟩
 
 /-- Declaration-only programs link in every world to the same public cell table. -/
@@ -92,7 +96,7 @@ theorem declarations_same_exports_of_order_kept {body : List (Nat × Stmt)} {B :
     (sourceDefs : ∀ pair ∈ row.names, ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
     LinkedBehavior.SameExports sourceProgram (splitProgramIndexed body B P) := by
   intro w
-  obtain ⟨frames, ready, allocated⟩ := source_decl_allocation sourceBody singleton sourceDecls w
+  obtain ⟨frames, ready, allocated⟩ := source_decl_allocation sourceBody singleton sourceDecls w []
   have regions : (splitProgramIndexed body B P).regions = sourceProgram.regions := by
     rw [SparseProjectedOrder.split_indexed_regions_eq_source kept,
       IndexedEntryLink.singleton_source_regions singleton, sourceBody]
@@ -158,7 +162,7 @@ theorem rows_same_exports_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
       ∀ pair ∈ rows.flatMap (·.names), ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
     LinkedBehavior.SameExports sourceProgram (splitProgramIndexed body B P) := by
   intro w
-  obtain ⟨frames, ready, allocated⟩ := source_allocation sourceBody singleton sourceConsts w
+  obtain ⟨frames, ready, allocated⟩ := source_allocation sourceBody singleton sourceConsts w []
   have regions : (splitProgramIndexed body B P).regions = sourceProgram.regions := by
     rw [SparseProjectedOrder.split_indexed_regions_eq_source kept,
       IndexedEntryLink.singleton_source_regions singleton, sourceBody]
@@ -178,7 +182,7 @@ theorem rows_same_exports_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     ExportRows.rows_resolved_from_plan valid footprints complete allocated sourceBody sourceImports
       sourceFind sourceRows planEntry unitMatches orderedRows glue sourceDefs
   have targetAllocation :
-    declareTops body (initialState w (splitProgramIndexed body B P).regions) =
+    declareTops body (initialState w (splitProgramIndexed body B P).regions []) =
       .ok frames ready := by
     rw [regions]
     exact allocated
@@ -200,3 +204,5 @@ theorem rows_same_exports_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     rfl
 
 end CoreJS.IndexedConstLink
+
+end

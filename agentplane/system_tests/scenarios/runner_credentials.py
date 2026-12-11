@@ -18,6 +18,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.driver.workload_registrations import live_registration
 
 _RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
 # agentplane/identity/credentials/issuer: the labels it stamps on a record's Certificate and Secret.
@@ -33,9 +34,9 @@ async def _identity(cluster: Cluster, pod_name: str) -> tuple[str, str]:
 
 
 async def _ready_certificate(cluster: Cluster, sandbox_name: str, credential_id: str, namespace: str) -> None:
-    """The Sandbox's WorkloadCredential issued `credential_id`, and cert-manager signed exactly its URI."""
+    """The Sandbox's registration issued `credential_id`, and cert-manager signed exactly its URI."""
     with tracer.start_as_current_span("system_test.pki.runner_certificate"):
-        record = json.loads(await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "json"))
+        record = await live_registration(cluster, sandbox_name)
         status = record["status"]
         assert status["credentialID"] == credential_id, status
         assert status["uri"] == f"spiffe://agentplane/{namespace}/{sandbox_name}/{credential_id}", status

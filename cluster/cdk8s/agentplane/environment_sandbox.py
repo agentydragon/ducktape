@@ -1,7 +1,7 @@
 """The runner's boxes, behind the egress path every agentplane box shares (sandbox_pod.py): the
-runner SandboxTemplate (agentplane/environments), which adds the harness runner and a state
+runner template (agentplane/environments), which adds the harness runner and a state
 volume, and the fence its Pods share. Each deployment names and images its own Pod execution
-environments: a `EnvironmentSandboxTemplate` takes the SandboxTemplate name it offers and the image it runs, and
+environments: a `EnvironmentSandboxTemplate` takes the template name it offers and the image it runs, and
 a deployment adds as many as it offers (staging one, on the ducktape tools image; the k3s fixture one,
 on an image of its own). Every one of them shares this module's fence, which selects Pods by label.
 
@@ -21,10 +21,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import (
-    SandboxTemplate,
-    SandboxTemplateSpec,
-    SandboxTemplateSpecWorkspaceVolumeLayoutType,
+from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
+    EnvironmentTemplate,
+    EnvironmentTemplateSpec,
+    EnvironmentTemplateSpecForProvider,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
@@ -43,6 +44,7 @@ from agentplane.env.config import (
     Endpoint,
     EnvironmentRuntimeControl,
     Executor,
+    ExecutorShell,
     Harness,
     PID1Environment,
     SVIDEndpoint,
@@ -80,7 +82,7 @@ ENVIRONMENT_RUNTIME_LABELS = {**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME
 ENVIRONMENT_RUNTIME_SERVICE_PORT = 9090
 _ENVIRONMENT_RUNTIME_TLS_PATH = "/run/agentplane/environment-runtime-tls"
 # Shared by the Runner configuration, its container volumeMount, and the
-# SandboxTemplate's state volume -- all three must name the same volume.
+# template's state volume -- all three must name the same volume.
 # The environment disk image's `bin/` (//agentplane/env/images:disk_image): Environment Runtime,
 # Runtime, Execution Service and `agentplane`, mounted read-only the way the VM guest mounts its
 # erofs. Runtime is Pod PID 1; the Execution Service companion gets a separate PID namespace.
@@ -143,7 +145,7 @@ def pods(namespace: str) -> Pods:
 
 
 class EnvironmentSandboxTemplate(Construct):
-    """One Pod execution environment: the runner Pod and storage wiring, as SandboxTemplate `name`, on
+    """One Pod execution environment: the runner Pod and storage wiring, as template `name`, on
     image `image`. `key_files` are the caller's Secrets to project into its workload containers; the
     egress sidecar holds a Session's bearers and gets none of them. Isolated Codex execution adds a
     companion container with its own PID namespace. A deployment adds one of these per execution
@@ -186,7 +188,8 @@ class EnvironmentSandboxTemplate(Construct):
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
-        self.spec = self._add_sandbox_template()
+        self.sidecar_settings = self._add_sidecar_settings(name=f"{name}-egress-sidecar")
+        self.spec = self._add_environment_template()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
         return [
@@ -293,6 +296,7 @@ class EnvironmentSandboxTemplate(Construct):
             environment=PID1Environment(
                 supervision="pid1",
                 executor=Executor(
+                    shell=ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
                     owner=CompanionExecutorOwner(socket=_EXECUTOR_SOCKET),
                     implementation="native",
@@ -351,6 +355,25 @@ class EnvironmentSandboxTemplate(Construct):
             ],
         )
 
+    def add_launcher_relay_template(self, *, name: str) -> str:
+        """This template's egress sidecar and pull secret as core PodTemplate `name`, which a VM launcher's
+        relay copies at admission (launcher_relay.py)."""
+        return k8s.KubePodTemplate(
+            self,
+            "launcher-relay-template",
+            metadata=k8s.ObjectMeta(name=name, namespace=self.env.namespace),
+            template=k8s.PodTemplateSpec(
+                spec=sandbox_pod.relay_pod_spec(
+                    self.env,
+                    sidecar_settings=self.sidecar_settings,
+                    sidecar_resources=self.sidecar_resources,
+                    image_pull_secret_name=self.image_pull_secret_name,
+                    # As the runner's own sidecar (_add_environment_template).
+                    enable_telemetry=True,
+                )
+            ),
+        ).name
+
     def add_launcher_relay_settings(self, *, name: str) -> str:
         """The sidecar settings of a VM launcher's relay, as ConfigMap `name`: this template's own, but
         listening on every interface, because the guest is outside the Pod's loopback."""
@@ -376,14 +399,13 @@ class EnvironmentSandboxTemplate(Construct):
             ),
         )
 
-    def _add_sandbox_template(self) -> SandboxTemplateSpec:
-        sidecar_settings = self._add_sidecar_settings(name=f"{self.name}-egress-sidecar")
+    def _add_environment_template(self) -> EnvironmentTemplateSpecForProvider:
         pod = sandbox_pod.render_pod_template(
             ENVIRONMENT_RUNTIME_LABELS,
             sandbox_pod.pod_spec(
                 self.env,
                 workload=self._environment_runtime_container(),
-                sidecar_settings=sidecar_settings,
+                sidecar_settings=self.sidecar_settings,
                 additional_workloads=([self._executor_container()] if self.env.isolated_codex_executor else []),
                 # Let LINSTOR's storage-pool topology place the strict-local HDD claims.
                 workload_volumes=[
@@ -412,15 +434,18 @@ class EnvironmentSandboxTemplate(Construct):
                 fs_group_change_policy="OnRootMismatch",
             ),
         )
-        spec = SandboxTemplateSpec(
+        spec = EnvironmentTemplateSpecForProvider(
             pod=pod,
             state_volume=template_storage.state_volume(self.storage_class),
             workspace_volume=template_storage.workspace_volume(
-                self.storage_class, SandboxTemplateSpecWorkspaceVolumeLayoutType.DIRECTORY_TREE
+                self.storage_class, EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE
             ),
         )
-        SandboxTemplate(
-            self, "sandboxtemplate", metadata=ApiObjectMetadata(name=self.name, namespace=self.env.namespace), spec=spec
+        EnvironmentTemplate(
+            self,
+            "environmenttemplate",
+            metadata=ApiObjectMetadata(name=self.name, namespace=self.env.namespace),
+            spec=EnvironmentTemplateSpec(for_provider=spec),
         )
         return spec
 

@@ -149,26 +149,37 @@ def test_cronjob_image_requires_credentials_in_its_namespace() -> None:
 
 
 @pytest.mark.parametrize(
-    ("api_version", "spec", "image_names"),
+    ("api_version", "kind", "spec", "image_names"),
     [
         pytest.param(
             "extensions.agents.x-k8s.io/v1beta1",
+            "SandboxTemplate",
             {"podTemplate": {"spec": {"containers": [{"image": "git.allegedly.works/ducktape-ci/upstream:tag"}]}}},
             ["upstream"],
             id="upstream-pod",
         ),
         pytest.param(
-            "agentplane.allegedly.works/v1alpha1",
-            {"pod": {"spec": {"initContainers": [{"image": "git.allegedly.works/ducktape-ci/init:tag"}]}}},
+            "agentplane.m.allegedly.works/v1alpha1",
+            "EnvironmentTemplate",
+            {
+                "forProvider": {
+                    "pod": {"spec": {"initContainers": [{"image": "git.allegedly.works/ducktape-ci/init:tag"}]}}
+                }
+            },
             ["init"],
             id="agentplane-pod",
         ),
         pytest.param(
-            "agentplane.allegedly.works/v1alpha1",
+            "agentplane.m.allegedly.works/v1alpha1",
+            "EnvironmentTemplate",
             {
-                "vm": {
-                    "template": {
-                        "spec": {"volumes": [{"containerDisk": {"image": "git.allegedly.works/ducktape-ci/disk:tag"}}]}
+                "forProvider": {
+                    "vm": {
+                        "template": {
+                            "spec": {
+                                "volumes": [{"containerDisk": {"image": "git.allegedly.works/ducktape-ci/disk:tag"}}]
+                            }
+                        }
                     }
                 }
             },
@@ -176,14 +187,17 @@ def test_cronjob_image_requires_credentials_in_its_namespace() -> None:
             id="agentplane-vm",
         ),
         pytest.param(
-            "agentplane.allegedly.works/v1alpha1",
+            "agentplane.m.allegedly.works/v1alpha1",
+            "EnvironmentTemplate",
             {
-                "firecracker": {
-                    "pod": {"spec": {"containers": [{"image": "git.allegedly.works/ducktape-ci/launcher:tag"}]}},
-                    "bootImage": "git.allegedly.works/ducktape-ci/boot:tag",
-                    "runnerImage": "git.allegedly.works/ducktape-ci/runner:tag",
-                    "memoryMiB": 256,
-                    "vcpuCount": 1,
+                "forProvider": {
+                    "firecracker": {
+                        "pod": {"spec": {"containers": [{"image": "git.allegedly.works/ducktape-ci/launcher:tag"}]}},
+                        "bootImage": "git.allegedly.works/ducktape-ci/boot:tag",
+                        "runnerImage": "git.allegedly.works/ducktape-ci/runner:tag",
+                        "memoryMiB": 256,
+                        "vcpuCount": 1,
+                    }
                 }
             },
             ["launcher", "boot", "runner"],
@@ -192,16 +206,16 @@ def test_cronjob_image_requires_credentials_in_its_namespace() -> None:
     ],
 )
 def test_sandbox_template_images_require_namespace_credentials(
-    api_version: str, spec: dict, image_names: list[str]
+    api_version: str, kind: str, spec: dict, image_names: list[str]
 ) -> None:
     template = {
         "apiVersion": api_version,
-        "kind": "SandboxTemplate",
+        "kind": kind,
         "metadata": {"namespace": "worker", "name": "sandbox"},
         "spec": spec,
     }
     [error] = check_forgejo_image_namespace_reflection(_cluster_with(template, _forgejo_creds_eso("other")))
-    assert "SandboxTemplate 'worker/sandbox'" in error
+    assert f"{kind} 'worker/sandbox'" in error
     for name in image_names:
         assert f"git.allegedly.works/ducktape-ci/{name}:tag" in error
 

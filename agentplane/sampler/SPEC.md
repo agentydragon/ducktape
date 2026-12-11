@@ -156,7 +156,7 @@ transport and TLS behavior. The semantic-idle budget bounds provider silence: ti
 waits on the stream for the next semantic event. It starts after the response head is durably
 recorded and stops while any provider evidence is being written, so a slow store never counts as a
 silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
-store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+store's operation timeout (`database_operation_timeout_seconds`, falling back to `rpc_timeout_seconds`) instead. Recording a validated semantic event
 starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
@@ -222,20 +222,38 @@ through the bounded attempt chain described below.
 ### Action tools
 
 When `actions` is configured, the sampler exposes Action catalog entries as namespaced code-mode
-`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. The Go delegate
-handler submits each invocation under the exact Identity retained with its logical Session. Neither
-JavaScript nor Action arguments supply that effective caller. The sampler authenticates with its
-own service SVID and sends the shared typed Session delegation envelope; this path needs no Sandbox,
-executor destination or environment lookup. Executor tools keep their existing Gateway path and are
-only offered when an executor is bound.
+`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
+Action, the sampler reads the current execution-profile catalog and offers only profile IDs in that
+Action's live `allowed_profile_ids`. The nested tool takes `{arguments, execution_profile_id}`; the
+Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
+submission metadata. A sole allowed profile may be omitted by the model, but the sampler still
+submits its explicit ID. Unprofiled Actions keep their original raw input shape. Catalogs from the
+older pinned Action Service leave profile fields unspecified and have no profile-list RPC; the
+sampler treats an Action with no advertised profile IDs as unprofiled and does not call that RPC.
 
-A nested intent is committed before submission and supplies the Action idempotency key. A lost
-response is recovered by that key, never by resubmitting. Accepted receipt IDs and keys remain in
-protocol evidence before waiting. The delegate awaits a terminal receipt asynchronously, without an
-overall approval deadline, so other cells and tools continue while the operator decides. Watches
-reconnect with the same receipt ID and reauthorize. Cancellation does not cancel the Action or settle
-an unknown effect as completed. Terminal results use the same MCP `CallToolResult` and typed
-`ExecutionError` ProtoJSON conversion as the MCP edge, including denied and unknown outcomes.
+Profile descriptions give the model the profile's ID, mode, and server-provided description. A
+`caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
+an `action_service` profile uses the Action Service's own service identity. Profile mode does not
+determine the approval result: policy evaluation may include an exact `execution_profile_id`, and a
+policy without that selector matches only unprofiled submissions. If no policy approves a request,
+it waits for an operator decision.
+
+The Go delegate handler submits each invocation under the exact Identity retained with its logical
+Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
+authenticates with its own service SVID and sends the shared typed Session delegation envelope;
+this path needs no Sandbox, executor destination or environment lookup. Executor tools keep their
+existing Gateway path and are only offered when an executor is bound.
+
+A nested intent is committed before submission and supplies the Action idempotency key. For profiled
+Actions, that intent retains the original typed wrapper and profile choice. A lost response is
+recovered by the same key, never by resubmitting; the Action Service's receipt carries the effective
+profile snapshot, including its implicit choice for a sole allowed profile. Accepted receipt IDs and
+keys remain in protocol evidence before waiting. The delegate awaits a terminal receipt
+asynchronously, without an overall approval deadline, so other cells and tools continue while the
+operator decides. Watches reconnect with the same receipt ID and reauthorize. Cancellation does not
+cancel the Action or settle an unknown effect as completed. Terminal results use the same MCP
+`CallToolResult` and typed `ExecutionError` ProtoJSON conversion as the MCP edge, including denied
+and unknown outcomes.
 
 ### Session residency and work wakeups
 
@@ -384,11 +402,24 @@ unchanged, including any opaque compaction, and preserves the full transcript. T
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
+The top-level `context_compatibility_groups` map names lists of route IDs from `models`.
+Each route can appear at most once across the lists. Membership declares that each
+model can consume the context windows produced by every other member, including retained
+reasoning, tool calls and results, and compaction. All members must use one API shape.
+Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
+
+Chat Completions, Responses and Anthropic Messages support switching between group members in a settled Session.
+Both routes must share their connection, exec encoding and dialect or chat compaction settings.
+For Responses and Anthropic Messages, each recorded sampling and compaction request must also match the endpoint and
+history projection and come from a compatible provider model. The ChatGPT subscription policy
+above also recognizes historical subscription models. The switch requires no active or queued work.
+A subsequent input uses the replacement model and the existing conversation window.
+
 A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,
 settled Session. The sampler replays the retained messages and tool calls. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
 `FAILED_PRECONDITION`.
-Anthropic also requires the same request options to preserve signed continuation. Route contracts must remain fixed
+Anthropic requires matching Messages options and replays signed thinking and compaction blocks with the original system prompt and tools. The provider can omit unreadable thinking for the current turn. See [preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking). Route contracts must remain fixed
 for retained Sessions; changing a contract requires a new route ID. Model changes require the
 target to allow the current effort; effort changes must be allowed by the current model.
 Admission validates the projected model and effort after earlier queued commands under the
@@ -753,8 +784,8 @@ before another attempt starts. A temporary Gateway outage therefore leaves the n
 process handles and read cursor intact while reconnection is in progress, including during idle
 process reconciliation. Once the retry budget expires, the failed read is settled as unknown and its
 handle is abandoned with the last observed output. A read can occupy its driver for the initial RPC,
-the reconnect window, and a final read or fresh-session handshake, plus five seconds for
-outcome journaling (up to 185 seconds with the default 30-second RPC and initialization limits);
+the reconnect window, and a final read or fresh-session handshake, plus the configured effect
+journal timeout (up to 185 seconds with the default 30-second RPC and initialization limits);
 caller cancellation and shutdown drain stop the wait. Other
 typed operations keep their ordinary RPC deadline and are never replayed.
 The original and retried read RPCs keep their prior per-page deadline (the requested wait plus
@@ -872,10 +903,16 @@ Transport
 bytes, HTTP status/request ID, ordered native events, partial streams, errors, final content and
 usage are retained; credentials and authentication headers are excluded. Parsing buffers are capped
 at 64 MiB per response; received bytes are recorded before parsing, including incomplete SSE tails.
-Database operations are bounded by `rpc_timeout_seconds` and the caller's earlier cancellation or
+Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
+`executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
+and transport close waits (default 5 seconds); `interrupt_cleanup_timeout_seconds` bounds the
+interrupt cleanup context (default 15 seconds). Termination requests honor the interrupt deadline;
+transport close uses its own timeout and its in-process mutex is not deadline-aware.
+`history_export_timeout_seconds` bounds History connection and push attempts (default 30 seconds).
 A received executor response gets a bounded evidence and outcome journal window independent of the
-RPC deadline; each write still checks the owner lease. A DB write failure prevents further effect
+RPC deadline, configured by `effect_journal_timeout_seconds` (default 5 seconds). Each write is also
+bounded by the store's database operation timeout and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.

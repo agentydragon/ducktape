@@ -2,7 +2,6 @@ package sandboxcontroller
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -38,8 +38,6 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 func withCertificateCRD(t *testing.T) kubeapiserver.Option {
@@ -136,7 +134,9 @@ func runFakeCertificateSigner(ctx context.Context, objects client.Client, namesp
 	}
 }
 
-func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+func TestMain(m *testing.M) {
+	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
+}
 
 func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	const ns = "sandbox-controller-watch-contract"
@@ -145,13 +145,12 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if _, err := kube.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// The serving controller acts through WorkloadCredentials and has no use for either resource.
+	// The serving controller watches only Sandboxes' labelled children and Pod Events: it keeps Sandboxes in rows and
+	// registers their workloads through PolicyService.
 	if _, err := kube.Clientset.RbacV1().Roles(ns).Create(ctx, &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "sandbox-controller"},
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{""}, Resources: []string{"pods", "persistentvolumeclaims", "configmaps", "events"}, Verbs: []string{"get", "list", "watch"}},
-			{APIGroups: []string{sandboxapi.GroupVersion.Group}, Resources: []string{"sandboxes", "sandboxtemplates"}, Verbs: []string{"get", "list", "watch"}},
-			{APIGroups: []string{policyapi.SchemeGroupVersion.Group}, Resources: []string{"workloadcredentials"}, Verbs: []string{"get", "list", "watch"}},
 		},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -187,10 +186,11 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rows, _ := recordstoretesting.Listening(t)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI).View(),
-		States: NewRuntimeStates(nil, time.Now), Now: time.Now,
+		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
@@ -212,8 +212,23 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	}
 }
 
-// Exercise a real API server without KubeVirt and real SSA field ownership and manager watches.
-func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
+// controllerFixture is a running Sandbox Controller on a real API server without KubeVirt, with an Identity view, a
+// credential issuer, a certificate signer and one Pod template in its namespace.
+type controllerFixture struct {
+	ctx        context.Context
+	mgr        ctrl.Manager
+	reconciler *Reconciler
+	// objects reaches the API server.
+	objects client.Client
+	policy  *policyservicetesting.Fixture
+	// rows holds the Sandbox records and template, the one the tests' Sandboxes start from.
+	rows     *recordstore.Store
+	template recordstore.Template
+}
+
+// startController runs the controller on ns.
+func startController(t *testing.T, ns string) controllerFixture {
+	t.Helper()
 	ctrl.SetLogger(logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	kube := kubeapiserver.StartForTest(t, withCertificateCRD(t))
 	config := kube.Config
@@ -225,7 +240,6 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatalf("envtest unexpectedly serves KubeVirt: %v", err)
 	}
 	scheme := testscheme.New(t)
-	const ns = "child-ssa"
 	byObject, err := CacheByObject(false)
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +247,8 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"},
 		Cache: cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}}, ByObject: byObject},
+		// Each test in this binary starts a controller of the same name.
+		Controller: ctrlconfig.Controller{SkipNameValidation: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -247,34 +263,34 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI)
-	r := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
-		Identities: policy.View(),
-		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
-	}
-	r.Credentials, err = requester.New(mgr.GetAPIReader(), mgr.GetClient())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.SetupWithManager(mgr); err != nil {
-		t.Fatal(err)
-	}
-	// The Policy Controller's issuer, which the Sandbox Controller requests its credentials from.
-	if err := (&issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: "test-runner-issuer"}).SetupWithManager(mgr); err != nil {
-		t.Fatal(err)
-	}
-	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
-		t.Fatal(err)
-	}
-	template := &sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "environment-runtime", Namespace: ns}, Spec: sandboxapi.SandboxTemplateSpec{
+	rows, _ := recordstoretesting.Listening(t)
+	template, err := rows.CreateTemplate(ctx, "environment-runtime", &sandboxapi.SandboxTemplateSpec{
 		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},
 		StateVolume: sandboxapi.StateVolume{Name: "state", Layout: sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}, Claim: corev1.PersistentVolumeClaimSpec{
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
 		}},
-	}}
-	if err := objects.Create(ctx, template); err != nil {
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
+		Quiescer:   noSessions{},
+		Identities: policy.View(),
+		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
+		Rows: rows, Namespace: ns, Templates: rows,
+	}
+	r.Credentials = policy.WorkloadLifecycle(t)
+	if err := r.SetupWithManager(mgr); err != nil {
+		t.Fatal(err)
+	}
+	// The Policy Controller's provisioner, which issues the credentials the Sandbox Controller registers.
+	if err := mgr.Add(policy.WorkloadProvisioner(t, mgr.GetClient(), mgr.GetAPIReader(), ns)); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -293,6 +309,14 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return controllerFixture{ctx: ctx, mgr: mgr, reconciler: r, objects: objects, policy: policy, rows: rows, template: template}
+}
+
+// Exercise a real API server without KubeVirt and real SSA field ownership and manager watches.
+func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
+	const ns = "child-ssa"
+	f := startController(t, ns)
+	ctx, mgr, r, objects, policy, rows, template := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.rows, f.template
 	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
@@ -300,21 +324,17 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
 		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",
 	}}
-	if err := objects.Create(ctx, sandbox); err != nil {
+	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	eventually.Eventually(t, "the Sandbox's Pod", func() bool { return objects.Get(ctx, key, &corev1.Pod{}) == nil })
-	// The app and Runner Gateway hold patch on Sandboxes but not sandboxes/status: neither the main
-	// resource's status nor credential annotations on the Sandbox can rebind the Environment Runtime credential.
 	var pod corev1.Pod
-	var bound sandboxapi.RunnerCredential
 	eventually.Eventually(t, "the Sandbox to bind its Pod's credential", func() bool {
-		var current sandboxapi.Sandbox
-		if objects.Get(ctx, key, &pod) != nil || objects.Get(ctx, key, &current) != nil || current.Status.RunnerCredential == nil {
+		current, err := rows.Get(ctx, key)
+		if err != nil || objects.Get(ctx, key, &pod) != nil || current.Status.RunnerCredential == nil {
 			return false
 		}
-		bound = *current.Status.RunnerCredential
-		return bound.PodUID == string(pod.UID)
+		sandbox = current
+		return current.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
 	// The apiserver keeps both trust sources: the cluster bundle and the workload CA alone.
 	tlsVolume := slices.IndexFunc(pod.Spec.Volumes, func(volume corev1.Volume) bool { return volume.Name == EnvironmentRuntimeTLSVolumeName })
@@ -322,31 +342,6 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		return source.ConfigMap != nil && source.ConfigMap.Name == EnvironmentRuntimeWorkloadTrustBundleName && slices.Equal(source.ConfigMap.Items, []corev1.KeyToPath{{Key: EnvironmentRuntimeTrustBundleKey, Path: EnvironmentRuntimeWorkloadTrustFile}})
 	}) {
 		t.Fatalf("Environment Runtime Pod volumes = %#v, want the workload CA projected as %s", pod.Spec.Volumes, EnvironmentRuntimeWorkloadTrustFile)
-	}
-	const otherID = "fedcba9876543210fedcba9876543210"
-	if err := objects.Patch(ctx, sandbox, client.RawPatch(types.MergePatchType, fmt.Appendf(nil, `{
-		"metadata": {"annotations": {%q: %q}},
-		"status": {"runnerCredential": {"kind": "VM", "podUid": %q}}
-	}`, sandboxapi.EnvironmentRuntimeCredentialMetadataKey, otherID, otherID))); err != nil {
-		t.Fatal(err)
-	}
-	// A reconcile that read the patched Sandbox, by the next spec write.
-	if err := objects.Get(ctx, key, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	sandbox.Annotations = map[string]string{"retry": "after-status-patch"}
-	if err := objects.Update(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	var unchanged corev1.Pod
-	if err := objects.Get(ctx, key, &unchanged); err != nil || unchanged.UID != pod.UID {
-		t.Fatalf("spec writer's patch replaced the bound Pod: %v", err)
-	}
-	if err := objects.Get(ctx, key, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if sandbox.Status.RunnerCredential == nil || *sandbox.Status.RunnerCredential != bound {
-		t.Fatalf("spec writer's patch changed the binding to %#v, want %#v", sandbox.Status.RunnerCredential, bound)
 	}
 	var launch corev1.ConfigMap
 	launchKey := types.NamespacedName{Namespace: ns, Name: LaunchConfigMapName(key.Name)}
@@ -386,43 +381,31 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{Template: template.Name, Running: true, Identity: acting}}
-			if err := objects.Create(ctx, other); err != nil {
+			if err := rows.Create(ctx, other); err != nil {
 				t.Fatal(err)
 			}
 			otherKey := client.ObjectKeyFromObject(other)
-			eventually.Eventually(t, "the Running reason "+test.reason, func() bool {
-				if objects.Get(ctx, otherKey, other) != nil {
-					return false
-				}
-				condition := meta.FindStatusCondition(other.Status.Conditions, sandboxapi.ConditionRunning)
-				return condition != nil && condition.Reason == test.reason
-			})
+			eventually.Eventually(t, "the Running reason "+test.reason, func() bool { return runningReasonIs(ctx, rows, otherKey, test.reason) })
 			if err := objects.Get(ctx, otherKey, &corev1.Pod{}); !apierrors.IsNotFound(err) {
 				t.Fatalf("foreign child allowed a Pod: %v", err)
 			}
 		})
 	}
 	t.Run("template-change-enqueues-sandbox", func(t *testing.T) {
-		changed := template.DeepCopy()
-		changed.ObjectMeta = metav1.ObjectMeta{Name: "repaired-template", Namespace: ns}
-		changed.Spec.Pod.Spec.Containers[0].Name = "missing-runner"
-		if err := objects.Create(ctx, changed); err != nil {
+		spec := template.Spec.DeepCopy()
+		spec.Pod.Spec.Containers[0].Name = "missing-runner"
+		changed, err := rows.CreateTemplate(ctx, "repaired-template", spec, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
 		other := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "template-watch", Namespace: ns}, Spec: sandboxapi.SandboxSpec{Template: changed.Name, Running: true, Identity: acting}}
-		if err := objects.Create(ctx, other); err != nil {
+		if err := rows.Create(ctx, other); err != nil {
 			t.Fatal(err)
 		}
 		otherKey := client.ObjectKeyFromObject(other)
-		eventually.Eventually(t, "the Running reason TemplateInvalid", func() bool {
-			if objects.Get(ctx, otherKey, other) != nil {
-				return false
-			}
-			condition := meta.FindStatusCondition(other.Status.Conditions, sandboxapi.ConditionRunning)
-			return condition != nil && condition.Reason == "TemplateInvalid"
-		})
-		changed.Spec.Pod.Spec.Containers[0].Name = EnvironmentRuntimeContainer
-		if err := objects.Update(ctx, changed); err != nil {
+		eventually.Eventually(t, "the Running reason TemplateInvalid", func() bool { return runningReasonIs(ctx, rows, otherKey, "TemplateInvalid") })
+		spec.Pod.Spec.Containers[0].Name = EnvironmentRuntimeContainer
+		if _, err := rows.UpdateTemplate(ctx, changed.Name, changed.UID, spec); err != nil {
 			t.Fatal(err)
 		}
 		eventually.Eventually(t, "the Pod of the repaired template", func() bool { return objects.Get(ctx, otherKey, &corev1.Pod{}) == nil })
@@ -457,26 +440,38 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			})
 		}
 	})
-	vmTemplate := template.DeepCopy()
-	vmTemplate.ObjectMeta = metav1.ObjectMeta{Namespace: ns, Name: "vm-runner"}
-	vmTemplate.Spec.Pod = nil
-	vmTemplate.Spec.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
-	if err := objects.Create(ctx, vmTemplate); err != nil {
+	vmSpec := template.Spec.DeepCopy()
+	vmSpec.Pod = nil
+	vmSpec.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
+	vmTemplate, err := rows.CreateTemplate(ctx, "vm-runner", vmSpec, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	vmSandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-without-api", Namespace: ns},
 		Spec:       sandboxapi.SandboxSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
 	}
-	if err := objects.Create(ctx, vmSandbox); err != nil {
+	if err := rows.Create(ctx, vmSandbox); err != nil {
 		t.Fatal(err)
 	}
 	vmKey := client.ObjectKeyFromObject(vmSandbox)
-	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool {
-		if objects.Get(ctx, vmKey, vmSandbox) != nil {
-			return false
-		}
-		condition := meta.FindStatusCondition(vmSandbox.Status.Conditions, sandboxapi.ConditionRunning)
-		return condition != nil && condition.Reason == "KubeVirtMissing"
-	})
+	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool { return runningReasonIs(ctx, rows, vmKey, "KubeVirtMissing") })
+}
+
+// runningReasonIs reports whether the named Sandbox's row has a Running condition with reason.
+func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.ObjectKey, reason string) bool {
+	sandbox, err := rows.Get(ctx, key)
+	if err != nil {
+		return false
+	}
+	condition := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionRunning)
+	return condition != nil && condition.Reason == reason
+}
+
+// noSessions stands in for the Environment Runtime, which does not run here: with no Sessions to seal, every quiesce
+// is final at once.
+type noSessions struct{}
+
+func (noSessions) Quiesce(context.Context, *sandboxapi.Sandbox, *time.Time) (QuiesceResult, error) {
+	return QuiesceResult{}, nil
 }

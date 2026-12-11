@@ -46,8 +46,7 @@ pub(crate) fn match_single_member_selector(
 
 /// The proof gate: `match_source`, claiming every target by its export name,
 /// resolves each target on its own selector to its intended runtime binding,
-/// the first of them at `decl`. A selector unique only by elimination does not
-/// prove: it would move when the claimer is edited.
+/// the first of them at `decl`.
 pub(crate) fn prove_synthesized_selector(
     index: &ChunkSelectorIndex<'_>,
     decl: &IndexedDeclaration,

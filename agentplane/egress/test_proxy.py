@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import http.client
+import io
+import json
 import ssl
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from ipaddress import ip_network
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import aiohttp
 import grpc
@@ -32,7 +35,6 @@ from more_itertools import one
 from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt, stop_after_delay, wait_fixed
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.platform_routes import (
     PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -48,9 +50,16 @@ from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
+from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
+from agentplane.policy_controller.testing.workload_registrations import (
+    Registration,
+    request_registration,
+    request_standing_registration,
+    revoke_registration,
+)
+from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 from agentplane.testing.tls import (
     CertificateAuthority,
@@ -59,7 +68,6 @@ from agentplane.testing.tls import (
     issue_workload_leaf,
     make_ca,
     server_tls_context,
-    workload_uri,
     write_ca,
 )
 from testing.postgres import DatabaseNames
@@ -72,9 +80,6 @@ CREDENTIALS_NAMESPACE = "agentplane-egress-test-credentials"
 UPSTREAM_HOST = "localhost"
 SANDBOX_A = "sb-a"
 SANDBOX_B = "sb-b"
-RUNNER_CREDENTIAL_ID = "a" * 32
-WORKLOAD_CREDENTIALS_PLURAL = "workloadcredentials"
-ROTATED_RUNNER_CREDENTIAL_ID = "b" * 32
 BINDING_B = f"{SANDBOX_B}-private-policy"
 # Workload Identities have distinct names from the Pod ServiceAccounts they run beside.
 SUBJECT_A = f"{SANDBOX_A}-identity"
@@ -185,6 +190,8 @@ class SeededSandbox:
     sandbox_uid: str
     pod_uid: str
     identity_uid: str
+    # The runner's registration, accepted for its Pod.
+    runner: Registration
 
 
 def replica_settings(
@@ -221,7 +228,6 @@ def replica_settings(
 _CONTRACT_CREDENTIAL = "transport-contract"
 _CONTRACT_PATH = "/google.devtools.build.v1.PublishBuildEvent/PublishBuildToolEventStream"
 BINDING = f"{SANDBOX_A}-{_CONTRACT_CREDENTIAL}"
-_API_VERSION = f"{GROUP}/{VERSION}"
 
 
 async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededSandbox:
@@ -253,7 +259,6 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             metadata=k8s_client.V1ObjectMeta(name=_CONTRACT_CREDENTIAL), string_data={"key": "contract-secret"}
         ),
     )
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
     identities = {
         name: await policy.create_identity(name=name, description=f"Sandbox {name} test Identity")
         for name in (SUBJECT_A, SUBJECT_B)
@@ -291,114 +296,48 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
         await manager.create_policy_binding(
             BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
         )
-    await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "Sandbox",
-            "metadata": {"name": SANDBOX_A, "finalizers": ["agentplane-egress-test/hold"]},
-            "spec": {"template": "test", "running": True},
-        },
+    assert policy.sandbox_records is not None
+    sandbox = await policy.sandbox_records.create(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
     )
-    sandbox = await custom.get_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A)
-    await core.patch_namespaced_service_account(
-        SANDBOX_A,
-        SANDBOX_NAMESPACE,
-        k8s_client.V1ServiceAccount(
-            metadata=k8s_client.V1ObjectMeta(
-                owner_references=[
-                    k8s_client.V1OwnerReference(
-                        api_version=_API_VERSION,
-                        kind="Sandbox",
-                        name=SANDBOX_A,
-                        uid=sandbox["metadata"]["uid"],
-                        controller=True,
-                    )
-                ]
-            )
-        ),
-    )
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        SANDBOX_A,
-        {"status": {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}},
-        _content_type="application/merge-patch+json",
+    await policy.sandbox_records.patch_status(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}
     )
     identity_uid = identities[SUBJECT_A].identity.uid
-    await issue_record(
-        custom, sandbox["metadata"]["uid"], pod.metadata.name, pod.metadata.uid, identity_uid, RUNNER_CREDENTIAL_ID
+    runner = await register_runner(
+        server, policy, sandbox_a_owner(sandbox["metadata"]["uid"], identity_uid), pod.metadata.uid
     )
-    return SeededSandbox(sandbox_uid=sandbox["metadata"]["uid"], pod_uid=pod.metadata.uid, identity_uid=identity_uid)
-
-
-def _record_status(credential_id: str, pod_uid: str) -> dict[str, Any]:
-    return {
-        "observedGeneration": 1,
-        "credentialID": credential_id,
-        "uri": workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, credential_id),
-        "secretName": f"svid-{SANDBOX_A}-{credential_id}",
-        "acceptedBinding": {"podUID": pod_uid},
-    }
-
-
-async def issue_record(
-    custom: CustomObjectsClient, sandbox_uid: str, pod_name: str, pod_uid: str, identity_uid: str, credential_id: str
-) -> None:
-    """Write sandbox A's WorkloadCredential as the Sandbox Controller requests it and the issuer accepts it."""
-    await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        WORKLOAD_CREDENTIALS_PLURAL,
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "WorkloadCredential",
-            "metadata": {
-                "name": SANDBOX_A,
-                "ownerReferences": [
-                    {
-                        "apiVersion": _API_VERSION,
-                        "kind": "Sandbox",
-                        "name": SANDBOX_A,
-                        "uid": sandbox_uid,
-                        "controller": True,
-                    }
-                ],
-            },
-            "spec": {
-                "subject": {"identity": {"name": SUBJECT_A, "uid": identity_uid}},
-                "binding": {"podUID": pod_uid},
-                "pod": {"name": pod_name, "uid": pod_uid},
-            },
-        },
-    )
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        WORKLOAD_CREDENTIALS_PLURAL,
-        SANDBOX_A,
-        {"status": _record_status(credential_id, pod_uid)},
-        _content_type="application/merge-patch+json",
+    return SeededSandbox(
+        sandbox_uid=sandbox["metadata"]["uid"], pod_uid=pod.metadata.uid, identity_uid=identity_uid, runner=runner
     )
 
 
-async def rotate_record(custom: CustomObjectsClient, pod_uid: str) -> None:
-    """Issue sandbox A's record a fresh credential ID, as the issuer does when the binding moves."""
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        WORKLOAD_CREDENTIALS_PLURAL,
-        SANDBOX_A,
-        {"status": _record_status(ROTATED_RUNNER_CREDENTIAL_ID, pod_uid)},
-        _content_type="application/merge-patch+json",
+def sandbox_a_owner(sandbox_uid: str, identity_uid: str) -> policy_service_pb2.WorkloadRegistrationOwner:
+    return policy_service_pb2.WorkloadRegistrationOwner(
+        namespace=SANDBOX_NAMESPACE,
+        name=SANDBOX_A,
+        sandbox_uid=sandbox_uid,
+        subject=Identity(name=SUBJECT_A, uid=identity_uid),
+    )
+
+
+async def register_runner(
+    server: KubernetesApiServer,
+    policy: PolicyController,
+    owner: policy_service_pb2.WorkloadRegistrationOwner,
+    pod_uid: str,
+) -> Registration:
+    """Register a fresh credential for `owner`'s runner and bind it to Pod `pod_uid`, as the Sandbox Controller does
+    for each Pod it starts."""
+    unbound = await request_registration(
+        policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
+    )
+    return await request_registration(
+        policy,
+        server,
+        policy_service_pb2.EnsureWorkloadRegistrationRequest(
+            owner=owner, pod_uid=pod_uid, pod_name=owner.name, expected_credential_id=unbound.credential_id
+        ),
     )
 
 
@@ -424,8 +363,13 @@ class Egress:
     sandbox_uid: str
     pod_uid: str
     identity_uid: str
+    runner: Registration
     tmp_path: Path
     database_url: str
+
+    @property
+    def runner_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
+        return sandbox_a_owner(self.sandbox_uid, self.identity_uid)
 
     @property
     def proxy_listener(self) -> Listener:
@@ -465,9 +409,7 @@ async def egress(
         svid_server = issue_workload_leaf(runtime_ca, EGRESS_PROXY_URI, svid_server_directory, dns_name="localhost")
         client_directory = tmp_path / "runner-client"
         client_directory.mkdir()
-        client_certificate = issue_workload_leaf(
-            runtime_ca, workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, RUNNER_CREDENTIAL_ID), client_directory
-        )
+        client_certificate = issue_workload_leaf(runtime_ca, seeded.runner.uri, client_directory)
         client_tls = ssl.create_default_context(cadata=(runtime_ca.cert_pem + interception_ca.cert_pem).decode())
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
         settings = replica_settings(
@@ -494,26 +436,24 @@ async def egress(
                 sandbox_uid=seeded.sandbox_uid,
                 pod_uid=seeded.pod_uid,
                 identity_uid=seeded.identity_uid,
+                runner=seeded.runner,
                 tmp_path=tmp_path,
                 database_url=history_db_url,
             )
 
 
 def issue_runner_svid(
-    egress: Egress,
-    directory: Path,
-    *,
-    credential_id: str = RUNNER_CREDENTIAL_ID,
-    valid_for: datetime.timedelta | None = None,
+    egress: Egress, directory: Path, *, valid_for: datetime.timedelta | None = None
 ) -> tuple[Path, Path]:
     directory.mkdir()
     return issue_workload_leaf(
-        egress.runtime_ca,
-        workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, credential_id),
-        directory,
-        dns_name="localhost",
-        valid_for=valid_for,
+        egress.runtime_ca, egress.runner.uri, directory, dns_name="localhost", valid_for=valid_for
     )
+
+
+async def rotate_runner_credential(egress: Egress) -> None:
+    """Issue the runner a fresh credential ID for the same Pod: its binding is cleared, then bound again."""
+    await register_runner(egress.api, egress.policy, egress.runner_owner, egress.pod_uid)
 
 
 def proxy_svid_client_context(egress: Egress, certificate: tuple[Path, Path]) -> ssl.SSLContext:
@@ -566,7 +506,7 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
         with pytest.raises(grpc.aio.AioRpcError) as failure:
             await client.GetRules(request, metadata=(("authorization", "Bearer forged"),), timeout=5)
         assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
-        await rotate_record(cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api)), egress.pod_uid)
+        await rotate_runner_credential(egress)
         with pytest.raises(grpc.aio.AioRpcError) as failure:
             await client.GetRules(request, timeout=5)
         assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
@@ -614,7 +554,7 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
 
 
 async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> None:
-    uri = workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, RUNNER_CREDENTIAL_ID)
+    uri = egress.runner.uri
     forged_directory = egress.tmp_path / "forged-rules-client"
     forged_directory.mkdir()
     forged = issue_workload_leaf(make_ca("untrusted-runner-ca"), uri, forged_directory)
@@ -651,92 +591,59 @@ async def test_svid_listener_maps_live_sandbox_and_ignores_forged_subject_header
             headers={"X-Agentplane-Subject": f"{SANDBOX_NAMESPACE}/{SANDBOX_B}"},
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=no-rule"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "no-rule"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/svid"]
 
 
 @pytest.mark.parametrize("revocation", ["cleared", "rotated"])
 async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress, revocation: str) -> None:
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api))
     if revocation == "rotated":
-        await rotate_record(custom, egress.pod_uid)
+        await rotate_runner_credential(egress)
     else:
-        # The owner clearing its binding revokes before the issuer rotates the ID.
-        await custom.patch_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            SANDBOX_NAMESPACE,
-            WORKLOAD_CREDENTIALS_PLURAL,
-            SANDBOX_A,
-            {"spec": {"binding": None, "pod": None}},
-            _content_type="application/merge-patch+json",
+        # The owner clearing its binding revokes the credential.
+        await request_registration(
+            egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=egress.runner_owner)
         )
     proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "svid-client"))
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/revoked")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
 async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_record_goes(egress: Egress) -> None:
-    """Runtime seals history while its Sandbox finalizes: the record outlives the Sandbox's deletion,
-    and only its removal, by the garbage collector here played by the test, revokes. A Sandbox that
-    reuses the name gets a new record and a fresh credential ID, which the old certificate does not carry."""
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api))
+    """Runtime seals history while its Sandbox finalizes: the registration outlives the Sandbox's deletion,
+    and only its revocation, by the Sandbox Controller here played by the test, revokes. A Sandbox that
+    reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
+    records = egress.policy.sandbox_records
+    assert records is not None
     certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
     proxy_tls = proxy_svid_client_context(egress, certificate)
-    await custom.delete_namespaced_custom_object(
-        GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A, body=k8s_client.V1DeleteOptions()
-    )
-    deleting = await custom.get_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A)
-    assert deleting["metadata"].get("deletionTimestamp")
+    deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
+    assert deleting["metadata"]["deletionTimestamp"]
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/deleting")
     assert status == 200, headers
 
-    await custom.patch_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        SANDBOX_A,
-        {"metadata": {"finalizers": []}},
-        _content_type="application/merge-patch+json",
-    )
-    await custom.delete_namespaced_custom_object(
-        GROUP, VERSION, SANDBOX_NAMESPACE, WORKLOAD_CREDENTIALS_PLURAL, SANDBOX_A, body=k8s_client.V1DeleteOptions()
-    )
+    await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
+    await revoke_registration(egress.policy, egress.runner_owner)
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
-    replacement = await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "Sandbox",
-            "metadata": {"name": SANDBOX_A},
-            "spec": {"template": "test", "running": True},
-        },
+    replacement = await records.create(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
     )
     assert replacement["metadata"]["uid"] != egress.sandbox_uid
-    await issue_record(
-        custom,
-        replacement["metadata"]["uid"],
-        SANDBOX_A,
-        egress.pod_uid,
-        egress.identity_uid,
-        ROTATED_RUNNER_CREDENTIAL_ID,
+    await register_runner(
+        egress.api, egress.policy, sandbox_a_owner(replacement["metadata"]["uid"], egress.identity_uid), egress.pod_uid
     )
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/replaced")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
 
 
@@ -757,56 +664,20 @@ async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) 
     assert "x-agentplane-workload-token" not in forwarded_headers
 
 
-STANDING_RECORD = "standing-a"
-STANDING_CREDENTIAL_ID = "c" * 32
+STANDING_REGISTRATION = "standing-a"
 
 
-async def _write_record(
-    custom: CustomObjectsClient,
-    name: str,
-    spec: dict[str, Any],
-    *,
-    owner_uid: str | None = None,
-    accepted_binding: dict[str, str] | None = None,
-) -> tuple[str, str]:
-    """A record as its requester writes it and the issuer accepts it; returns the URI and credential ID it issues."""
-    metadata: dict[str, Any] = {"name": name}
-    if owner_uid is not None:
-        metadata["ownerReferences"] = [
-            {"apiVersion": _API_VERSION, "kind": "Sandbox", "name": SANDBOX_A, "uid": owner_uid, "controller": True}
-        ]
-    body = {"apiVersion": _API_VERSION, "kind": "WorkloadCredential", "metadata": metadata, "spec": spec}
-    await custom.create_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, WORKLOAD_CREDENTIALS_PLURAL, body)
-    uri = workload_uri(SANDBOX_NAMESPACE, name, STANDING_CREDENTIAL_ID)
-    status: dict[str, Any] = {
-        "observedGeneration": 1,
-        "credentialID": STANDING_CREDENTIAL_ID,
-        "uri": uri,
-        "secretName": f"svid-{name}",
-    }
-    if accepted_binding is not None:
-        status["acceptedBinding"] = accepted_binding
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        WORKLOAD_CREDENTIALS_PLURAL,
-        name,
-        {"status": status},
-        _content_type="application/merge-patch+json",
+async def test_a_standing_registration_authenticates_its_subject_without_a_pod(egress: Egress) -> None:
+    """A registration with no owner and no binding proves its subject alone: it reaches that subject's rules,
+    no forwarded Pod token binds to it, and revoking the registration revokes it."""
+    owner = policy_service_pb2.StandingWorkloadRegistration(
+        namespace=SANDBOX_NAMESPACE, name=STANDING_REGISTRATION, declaration_uid=str(uuid4())
     )
-    return uri, STANDING_CREDENTIAL_ID
-
-
-async def test_a_standing_record_authenticates_its_subject_without_a_pod(egress: Egress) -> None:
-    """A record with no owner and no binding proves its subject alone: it reaches that subject's rules,
-    no forwarded Pod token binds to it, and deleting the record revokes it."""
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api))
-    uri, _ = await _write_record(custom, STANDING_RECORD, {"subject": {"identity": {"name": SUBJECT_A}}})
+    standing = await request_standing_registration(egress.policy, egress.api, owner, identity_name=SUBJECT_A)
     directory = egress.tmp_path / "standing-client"
     directory.mkdir()
     proxy_tls = proxy_svid_client_context(
-        egress, issue_workload_leaf(egress.runtime_ca, uri, directory, dns_name="localhost")
+        egress, issue_workload_leaf(egress.runtime_ca, standing.uri, directory, dns_name="localhost")
     )
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/standing")
@@ -821,17 +692,11 @@ async def test_a_standing_record_authenticates_its_subject_without_a_pod(egress:
         assert status == 200, headers
         assert "x-agentplane-workload-token" not in egress.upstream.requests[-1][2]
 
-        await custom.delete_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            SANDBOX_NAMESPACE,
-            WORKLOAD_CREDENTIALS_PLURAL,
-            STANDING_RECORD,
-            body=k8s_client.V1DeleteOptions(),
-        )
+        async with egress.policy.client(POLICY_MANAGER_URI) as provider:
+            await provider.revoke_standing_registration(owner, record_uid=standing.record_uid)
         status, headers = await svid_request(client, egress, proxy_tls, "/public/pruned")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == [
         "/public/standing",
         "/public/standing-with-untrusted-token",
@@ -842,26 +707,39 @@ async def test_a_standing_record_authenticates_its_subject_without_a_pod(egress:
             assert await asyncio.to_thread(_source_pod_uids, egress.database_url, SUBJECT_A) == [None, None]
 
 
-async def test_a_bound_record_still_needs_its_pod(egress: Egress) -> None:
-    """A bound incarnation authenticates only once its owner has named the Pod it runs in."""
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api))
-    binding = {"podUID": egress.pod_uid}
-    uri, _ = await _write_record(
-        custom,
-        "bound-without-pod",
-        {"subject": {"identity": {"name": SUBJECT_A}}, "binding": binding},
-        owner_uid=egress.sandbox_uid,
-        accepted_binding=binding,
+async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
+    """A bound incarnation authenticates only once its owner has named the Pod it runs in: a VM's registration
+    accepted for its VMI before its launcher Pod is named proves no Pod."""
+    name = "sb-vm"
+    assert egress.policy.sandbox_records is not None
+    sandbox = await egress.policy.sandbox_records.create(
+        SANDBOX_NAMESPACE, name, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+    )
+    owner = policy_service_pb2.WorkloadRegistrationOwner(
+        namespace=SANDBOX_NAMESPACE,
+        name=name,
+        sandbox_uid=sandbox["metadata"]["uid"],
+        subject=Identity(name=SUBJECT_A, uid=egress.identity_uid),
+    )
+    unbound = await request_registration(
+        egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
+    )
+    bound = await request_registration(
+        egress.policy,
+        egress.api,
+        policy_service_pb2.EnsureWorkloadRegistrationRequest(
+            owner=owner, vmi_uid=str(uuid4()), expected_credential_id=unbound.credential_id
+        ),
     )
     directory = egress.tmp_path / "bound-client"
     directory.mkdir()
     proxy_tls = proxy_svid_client_context(
-        egress, issue_workload_leaf(egress.runtime_ca, uri, directory, dns_name="localhost")
+        egress, issue_workload_leaf(egress.runtime_ca, bound.uri, directory, dns_name="localhost")
     )
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/no-pod")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
@@ -881,7 +759,7 @@ async def test_svid_certificate_expiry_denies_requests_inside_an_open_connect_tu
             client, egress, proxy_tls, "/public/after-expiry", target_url=egress.url("/public/after-expiry")
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/before-expiry"]
 
 
@@ -955,7 +833,10 @@ async def send_http(
     async with asyncio.timeout(8):
         writer.write(f"{method} {target} HTTP/1.1\r\nHost: {authority}\r\n\r\n".encode())
         await writer.drain()
-        return await reader.readuntil(b"\r\n\r\n")
+        response = await reader.readuntil(b"\r\n\r\n")
+        headers = http.client.parse_headers(io.BytesIO(response.split(b"\r\n", 1)[1]))
+        length = int(headers.get("Content-Length", "0"))
+        return response + await reader.readexactly(length)
 
 
 async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: Egress) -> None:
@@ -994,7 +875,7 @@ async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: 
                 send_http(inner, "GET", path, authority),
             ):
                 assert response.startswith(b"HTTP/1.1 502 ")
-                assert b"x-agentplane-egress: denied; reason=unavailable" in response.lower()
+                assert b'"reason":"unavailable"' in response.lower()
             await egress.replica.process.health(serving=False)
             assert (http.accepts, opaque.accepts) == (1, 1)
             # A true policy refusal still gets its original status while history is unavailable.
@@ -1141,9 +1022,6 @@ async def revocable_kubeconfig(server: KubernetesApiServer, path: Path, via: Sev
             rules=[
                 k8s_client.V1PolicyRule(api_groups=[""], resources=["secrets"], verbs=["get", "list", "watch"]),
                 k8s_client.V1PolicyRule(api_groups=[""], resources=["serviceaccounts"], verbs=["get"]),
-                k8s_client.V1PolicyRule(
-                    api_groups=[GROUP], resources=[WORKLOAD_CREDENTIALS_PLURAL], verbs=["get", "list", "watch"]
-                ),
             ],
         )
     )
@@ -1198,12 +1076,10 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
         server_directory.mkdir()
         server_certificate = issue_workload_leaf(ca, EGRESS_PROXY_URI, server_directory, dns_name="localhost")
         client_contexts = []
-        for index in range(len(seeded)):
+        for index, sandbox in enumerate(seeded):
             directory = tmp_path / f"replica-client-{index}"
             directory.mkdir()
-            certificate = issue_workload_leaf(
-                ca, workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, RUNNER_CREDENTIAL_ID), directory
-            )
+            certificate = issue_workload_leaf(ca, sandbox.runner.uri, directory)
             context = client_tls_context(ca)
             context.load_cert_chain(*(str(path) for path in certificate))
             client_contexts.append(context)
@@ -1244,7 +1120,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     await response.read()
                     assert response.status == expected, dict(response.headers)
                     if denied_reason is not None:
-                        assert response.headers["x-agentplane-egress"] == f"denied; reason={denied_reason}"
+                        assert json.loads(response.headers["x-agentplane-egress"])["reason"] == denied_reason
 
             await get(first, first_tls, "first", 200)
             await get(second, second_tls, "second", 200)

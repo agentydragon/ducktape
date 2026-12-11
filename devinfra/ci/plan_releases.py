@@ -40,15 +40,13 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from urllib.parse import quote
 
 from devinfra.buildbuddy.ci.bes import Output
 from devinfra.ci import publication_cli
 from devinfra.ci.publication_test_verdicts import TestEvidence, TestGate
 from devinfra.ci.release_assets import Release, load_releases, resolve_asset_output
 from devinfra.ci.release_content_hash import content_tag, release_content_hash_from_digests
-
-REPO = "agentydragon/ducktape"
+from devinfra.ci.release_lookup import ReleaseLookupError, release_exists
 
 
 def content_hash(release: Release, by_label: Mapping[str, list[Output]]) -> str | None:
@@ -87,19 +85,11 @@ def is_published(release: Release, by_label: Mapping[str, list[Output]], tag_exi
         return False
     try:
         return tag_exists(content_tag(release.pkg, digest))
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
+    except (ReleaseLookupError, OSError, ValueError, subprocess.SubprocessError) as e:
         # The tag lookup failed. Keep the row rather than drop a release; its own
         # job runs the same check and fails loudly if something is really wrong.
         print(f"::warning::{release.pkg}: could not check published tags ({e}); releasing it anyway", file=sys.stderr)
         return False
-
-
-def gh_tag_exists(tag: str) -> bool:
-    """Whether a GitHub release exists for `tag`, using REST rather than GraphQL."""
-    result = subprocess.run(
-        ["gh", "api", f"repos/{REPO}/releases/tags/{quote(tag, safe='')}"], check=False, capture_output=True, text=True
-    )
-    return result.returncode == 0
 
 
 def plan(
@@ -151,7 +141,7 @@ def main(argv: list[str] | None = None) -> None:
     evidence = publication_cli.load_evidence(args)
     by_label = evidence.outputs.by_label() if evidence.outputs is not None else {}
 
-    decided = plan(releases, by_label, gh_tag_exists, args.workers)
+    decided = plan(releases, by_label, release_exists, args.workers)
     include = matrix_include(decided, evidence.tests)
     publishing = {row["pkg"] for row in include}
 

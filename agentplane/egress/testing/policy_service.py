@@ -9,16 +9,14 @@ views current.
 
 from __future__ import annotations
 
-import asyncio
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import yaml
-from python.runfiles import Runfiles
-
-from agentplane.net.peertls.config import EGRESS_PROXY_URI
+from agentplane.environments.testing.environment_service_endpoint import environment_service_endpoint
+from agentplane.environments.testing.environment_service_process import run_environment_service
+from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import (
     LAUNCHED_SERVICE_URIS,
     PolicyController,
@@ -39,26 +37,37 @@ async def egress_policy_controller(
     postgres_admin_url: str,
     database_names: DatabaseNames,
 ) -> AsyncIterator[PolicyController]:
-    """A database-mode Policy Controller over `api`'s `namespace`, with its own temporary database.
+    """A Policy Controller over `api`'s `namespace`, with its own temporary database, issuing workload registrations
+    in `workload_namespace`.
 
     It creates `namespace`. `directory` is created here and holds its certificates and config. The egress proxy
-    reads it as `EGRESS_PROXY_URI`.
+    reads it as `EGRESS_PROXY_URI`. Its Sandbox checks read the EnvironmentService of `workload_namespace`, over the
+    rows of its `sandbox_records`.
     """
-    # The Policy Controller watches Certificates in native workload namespaces. Tests supply the
-    # registration state and use their own CA for the presenting workload SVIDs.
-    path = Runfiles.CreateOrRaise().Rlocation(os.environ["CERT_MANAGER_CERTIFICATE_CRD"])
-    assert path is not None
-    definition = yaml.safe_load(await asyncio.to_thread(Path(path).read_text))
-    await api.install_crds(definition)
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
-        async with policy_controller(
-            api.kubeconfig,
-            policy_namespace=namespace,
-            directory=directory / f"policy-controller-{namespace}",
-            client_uris=LAUNCHED_SERVICE_URIS,
-            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            workload_issuer="test-workload-issuer",
-            workload_namespaces={workload_namespace},
-            workload_reader_namespaces={EGRESS_PROXY_URI: {workload_namespace}},
-        ) as service:
+    with (
+        create_temporary_database(postgres_admin_url, database_names()) as url,
+        create_temporary_database(postgres_admin_url, database_names()) as environments_url,
+        environment_service_endpoint() as endpoint,
+    ):
+        async with (
+            policy_controller(
+                api.kubeconfig,
+                policy_namespace=namespace,
+                directory=directory / f"policy-controller-{namespace}",
+                client_uris=LAUNCHED_SERVICE_URIS,
+                database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+                workload_issuer="test-workload-issuer",
+                workload_namespaces={workload_namespace},
+                workload_reader_namespaces={EGRESS_PROXY_URI: {workload_namespace}},
+                environments=(endpoint.policy_controller_peer(), SandboxRecords(environments_url)),
+            ) as service,
+            run_environment_service(
+                api.kubeconfig,
+                service,
+                caller_uri=SANDBOX_CONTROLLER_URI,
+                endpoint=endpoint,
+                runtime_proxy=False,
+                sandbox_namespace=workload_namespace,
+            ),
+        ):
             yield service

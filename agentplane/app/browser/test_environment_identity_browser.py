@@ -1,4 +1,4 @@
-"""Environment identity changes through Chromium, the Gateway and Kubernetes admission."""
+"""Environment identity changes through Chromium, the Gateway and EnvironmentService's stopped-state rule."""
 
 from typing import cast
 
@@ -14,7 +14,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from testing.frontend_visual.capture import VisualPage
 
 
-async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_admission(
+async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_state_rule(
     review_view: VisualPage,
     db_url: str,
     event_logs: SessionHistory,
@@ -44,7 +44,8 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
         await page.goto(f"{ingress.url}/#/sandboxes/{sandbox.name}?tab=status")
         panel = page.get_by_role("region", name="Environment identity")
         initial_identity = f"{sandbox.name}-identity"
-        await expect(panel.get_by_role("link", name=initial_identity)).to_be_visible()
+        # Navigation finishes before the live inventory and exact environment watch populate the panel.
+        await panel.get_by_role("link", name=initial_identity).wait_for(state="visible")
         await expect(panel.get_by_text(f"Credential at last check: {initial_identity}", exact=True)).to_be_visible()
         await expect(panel.get_by_role("button", name="Change identity")).to_have_count(0)
 
@@ -65,10 +66,10 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
 
         refused = await change()
         assert refused["status"] == 400
-        assert "nothing runs" in str(refused["body"])
+        assert cast(dict[str, object], refused["body"])["code"] == 9  # FAILED_PRECONDITION
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": initial_identity}
 
-        await sandbox.patch_sandbox_status({"status": {"stopStage": "Stopped"}})
+        await sandbox.patch_sandbox_status({"stopStage": "Stopped"})
         selector = panel.get_by_role("combobox", name="Identity for next start")
         await expect(selector).to_be_visible()
         await selector.click()

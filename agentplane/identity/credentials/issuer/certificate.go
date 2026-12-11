@@ -4,8 +4,8 @@ import (
 	"time"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"k8s.io/apimachinery/pkg/api/equality"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -14,6 +14,10 @@ const (
 	certificateGroup = "cert-manager.io"
 	// cert-manager writes it on every Secret it issues.
 	certificateNameAnnotation = "cert-manager.io/certificate-name"
+	// RegistrationOwnerAnnotation names the registration UID a Certificate was issued for. A
+	// registration is no Kubernetes object, so no owner reference collects the Certificate:
+	// SweepRevoked does.
+	RegistrationOwnerAnnotation = "agentplane.allegedly.works/registration-owner"
 )
 
 var (
@@ -32,7 +36,6 @@ func NewCertificate() *unstructured.Unstructured {
 // and through secretTemplate its Secret's, carry the record's UID: cert-manager sets no owner on a
 // Secret, so the label is how a superseded generation's Secret is found.
 func certificateObject(record *workloadapi.WorkloadCredential, issuer, name, uri, id string) *unstructured.Unstructured {
-	owner := metav1.NewControllerRef(record, workloadapi.SchemeGroupVersion.WithKind(workloadapi.Kind))
 	labels := func() map[string]interface{} {
 		return map[string]interface{}{RecordUIDLabel: string(record.UID), CredentialIDLabel: id}
 	}
@@ -40,17 +43,10 @@ func certificateObject(record *workloadapi.WorkloadCredential, issuer, name, uri
 		"apiVersion": certificateGVK.GroupVersion().String(),
 		"kind":       certificateGVK.Kind,
 		"metadata": map[string]interface{}{
-			"name":      name,
-			"namespace": record.Namespace,
-			"labels":    labels(),
-			"ownerReferences": []interface{}{map[string]interface{}{
-				"apiVersion":         owner.APIVersion,
-				"kind":               owner.Kind,
-				"name":               owner.Name,
-				"uid":                string(owner.UID),
-				"controller":         true,
-				"blockOwnerDeletion": true,
-			}},
+			"name":        name,
+			"namespace":   record.Namespace,
+			"labels":      labels(),
+			"annotations": map[string]interface{}{RegistrationOwnerAnnotation: string(record.UID)},
 		},
 		"spec": map[string]interface{}{
 			"secretName":     name,
@@ -119,6 +115,29 @@ func certificateSpecMatches(actual, expected map[string]interface{}) bool {
 		return false
 	}
 	return true
+}
+
+// ownsCertificate accepts a Certificate that still describes this registration. The owner mark
+// alone is not enough, even when it has the expected UID.
+func (r *Reconciler) ownsCertificate(certificate *unstructured.Unstructured, record *workloadapi.WorkloadCredential) bool {
+	uid := string(record.UID)
+	if uid == "" || len(certificate.GetOwnerReferences()) != 0 ||
+		certificate.GetNamespace() != record.Namespace || certificate.GetAnnotations()[RegistrationOwnerAnnotation] != uid ||
+		certificate.GetLabels()[RecordUIDLabel] != uid {
+		return false
+	}
+	id := certificate.GetLabels()[CredentialIDLabel]
+	uri, err := (workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: id}).URI()
+	if err != nil || (certificate.GetName() != "svid-"+record.Name && certificate.GetName() != "svid-"+record.Name+"-"+id) {
+		return false
+	}
+	expected := certificateObject(record, r.Issuer, certificate.GetName(), uri, id)
+	actualSpec, _, err := unstructured.NestedMap(certificate.Object, "spec")
+	if err != nil {
+		return false
+	}
+	expectedSpec, _, _ := unstructured.NestedMap(expected.Object, "spec")
+	return certificateSpecMatches(actualSpec, expectedSpec)
 }
 
 func certificateReady(certificate *unstructured.Unstructured) bool {

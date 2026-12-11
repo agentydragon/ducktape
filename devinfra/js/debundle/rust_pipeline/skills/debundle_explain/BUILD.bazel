@@ -1,0 +1,3 @@
+load("//devinfra/js/debundle/rust_pipeline/skills/shared:defs.bzl", "debundle_skill")
+
+debundle_skill(name = "debundle_explain")

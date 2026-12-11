@@ -1,14 +1,18 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -22,16 +26,31 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	_, supplied := request.Header[proxyAuthorization]
 	request.Header.Del(proxyAuthorization)
 	request.Header.Del(identity.UntrustedWorkloadTokenHeader)
+	// Record only routing metadata and transport errors, never request headers or contents.
+	logFailure := func(stage string, caller *authenticated, err error) {
+		attrs := []any{"stage", stage, "host", host, "port", port, "connection_id", client.id}
+		if caller != nil {
+			attrs = append(attrs, "identity", caller.subject.Identity.Name)
+		}
+		if err != nil {
+			attrs = append(attrs, "error", err)
+		}
+		slog.WarnContext(request.Context(), "egress passthrough CONNECT failed", attrs...)
+	}
+	var detail diagnostics.Refusal
 	refuse := func(reason decision.Reason, caller *authenticated) {
 		p.recordDenial(request, client, host, port, reason, caller)
-		deny(w, reason)
+		denyWithDetail(w, reason, detail)
 	}
 	caller, err := p.authenticate(request.Context(), client, supplied)
 	if err != nil {
+		logFailure("authenticate", nil, nil)
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
 	if !p.options.Policy.Health.Available() {
+		logFailure("policy_before_pin", caller, nil)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -41,20 +60,28 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		refuse(decision.AddressForbidden, caller)
 		return
 	case errors.Is(err, upstream.ErrHostUnresolved):
+		logFailure("resolve_destination", caller, err)
+		setConnectDetail(&detail, diagnostics.DestinationResolution, diagnostics.Unavailable)
 		refuse(decision.HostUnresolved, caller)
 		return
 	case err != nil:
+		logFailure("pin_destination", caller, err)
+		setConnectDetail(&detail, diagnostics.DestinationResolution, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if !p.options.Policy.Health.Available() {
+		logFailure("policy_after_pin", caller, nil)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if !p.commitAdmission(request, client, host, port, outcome{
 		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
 	}) {
-		deny(w, decision.Unavailable)
+		logFailure("commit_admission_or_recheck_identity", caller, request.Context().Err())
+		setConnectDetail(&detail, diagnostics.AdmissionOrIdentityCheck, diagnostics.Unavailable)
+		denyWithDetail(w, decision.Unavailable, detail)
 		return
 	}
 	subject := policySubject(caller.subject)
@@ -62,26 +89,36 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return p.options.Policy.Rules.KnowsIdentity(subject)
 	}, client.abort)
 	if !ok {
-		deny(w, decision.Unavailable)
+		logFailure("track_identity", caller, request.Context().Err())
+		setConnectDetail(&detail, diagnostics.IdentityCheck, diagnostics.Unavailable)
+		denyWithDetail(w, decision.Unavailable, detail)
 		return
 	}
 	defer stop()
 	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
 	if err != nil {
+		logFailure("dial_destination", caller, err)
+		setConnectDetail(&detail, diagnostics.DestinationConnect, connectCause(err))
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	defer upstream.Close()
 	if !p.options.Policy.Health.Available() {
+		logFailure("policy_after_dial", caller, nil)
+		setConnectDetail(&detail, diagnostics.PolicyCheck, diagnostics.Unavailable)
 		refuse(decision.Unavailable, caller)
 		return
 	}
 	if _, err := p.authenticate(ctx, client, false); err != nil {
+		logFailure("authenticate_after_dial", caller, nil)
+		setConnectDetail(&detail, diagnostics.IdentityCheck, diagnostics.Failed)
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
 	incoming, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
+		logFailure("hijack_client", caller, err)
+		setConnectDetail(&detail, diagnostics.ClientHandoff, diagnostics.Failed)
 		refuse(decision.Unavailable, caller)
 		return
 	}
@@ -111,4 +148,28 @@ func validatePassthroughTargets(targets []string) error {
 		}
 	}
 	return nil
+}
+
+// Only fixed categories leave the proxy; raw errors can contain internal addresses.
+func setConnectDetail(detail *diagnostics.Refusal, stage, cause string) {
+	detail.Stage, detail.Cause = stage, cause
+}
+
+func connectCause(err error) string {
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return diagnostics.ConnectionRefused
+	case errors.Is(err, context.DeadlineExceeded):
+		return diagnostics.TimedOut
+	case errors.Is(err, context.Canceled):
+		return diagnostics.Canceled
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return diagnostics.NetworkUnreachable
+	default:
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return diagnostics.TimedOut
+		}
+		return diagnostics.Failed
+	}
 }

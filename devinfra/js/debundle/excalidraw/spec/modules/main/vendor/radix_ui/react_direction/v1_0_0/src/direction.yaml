@@ -1,0 +1,12 @@
+source_matches:
+  - match: |
+      var directionReact = toESM(requireReact()),
+        DirectionContext = (0, directionReact.createContext)(void 0);
+    bindings: [DirectionContext]
+
+  - match: |
+      function useDirection(localDir) {
+        let globalDir = (0, directionReact.useContext)(DirectionContext);
+        return localDir || globalDir || "ltr";
+      }
+    bindings: [useDirection]

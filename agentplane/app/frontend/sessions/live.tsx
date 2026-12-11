@@ -14,7 +14,7 @@ import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
 import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
-import { THREAD_SUMMARY_FIELDS, type ThreadSummary } from "./summary_fields";
+import { applySummaryUpdate, THREAD_SUMMARY_FIELDS, type ThreadSummary } from "./summary_fields";
 
 /** The Thread window. Sandboxes come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
 export type ThreadsSnapshot = {
@@ -190,6 +190,7 @@ export function useThreadsLive(listing: ThreadListing | null, openThreadId: stri
           const query = new URLSearchParams();
           group.forEach((id) => query.append("selected.session_ids", id));
           query.set("selected.field_mask", THREAD_SUMMARY_FIELDS.join(","));
+          query.set("selected.field_updates", "true");
           stopSummaries.push(
             followWatch(`/upstream/history/v1/session-summaries:watch?${query}`, {
               onOpen: () => {
@@ -210,6 +211,14 @@ export function useThreadsLive(listing: ThreadListing | null, openThreadId: stri
                   case "summary":
                     staged.set(frame.observation.value.sessionId, frame.observation.value);
                     break;
+                  case "summaryUpdate": {
+                    const update = frame.observation.value;
+                    const id = update.summary?.sessionId;
+                    const previous = id ? staged.get(id) : undefined;
+                    if (!id || !previous) throw new Error("History updated a missing summary.");
+                    staged.set(id, applySummaryUpdate(previous, update));
+                    break;
+                  }
                   case "removedSessionId":
                     staged.delete(frame.observation.value);
                     break;

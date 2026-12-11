@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/google/uuid"
 )
 
@@ -197,10 +198,25 @@ type MatchedRepository struct {
 type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
+	// ExecutionProfile is nil for unprofiled Actions and a non-secret snapshot for profiled Actions.
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
 	Title       string
 	Description *string
+}
+
+func validateExecutionProfile(p executionprofile.Profile, requireKnownMode bool) error {
+	if err := validateKey("execution profile ID", p.ID); err != nil {
+		return err
+	}
+	if p.Mode == "" || requireKnownMode && !p.Mode.Known() {
+		return invalid("unknown execution profile mode %q", p.Mode)
+	}
+	if p.Description == "" {
+		return invalid("profile description is required")
+	}
+	return nil
 }
 
 // ProviderVote is the decisive outcome of admission's policy evaluation.
@@ -258,6 +274,8 @@ type ActionRequest struct {
 	ID             uuid.UUID
 	IdempotencyKey string
 	Action         ActionIdentity
+	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage
 	Title       string
@@ -357,8 +375,9 @@ type ExecutionClaim struct {
 type ExecutionRequest struct {
 	RequestID uuid.UUID
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
-	ExecutionID uuid.UUID
-	Action      ActionIdentity
+	ExecutionID      uuid.UUID
+	Action           ActionIdentity
+	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object.
 	Arguments json.RawMessage
 	Caller    Caller
@@ -475,6 +494,11 @@ func (i ActionRequestInput) Validate() error {
 	}
 	if !isObject(i.Arguments) {
 		return invalid("arguments must be a JSON object")
+	}
+	if i.ExecutionProfile != nil {
+		if err := validateExecutionProfile(*i.ExecutionProfile, true); err != nil {
+			return err
+		}
 	}
 	return i.Action.Validate()
 }

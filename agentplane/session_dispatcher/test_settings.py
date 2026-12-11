@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from agentplane.session_dispatcher.settings import Settings
 
 
-def _settings(*, kubernetes_client_qps: float = 0) -> Settings:
+def _settings() -> Settings:
     return cast(
         Settings,
         Settings.model_validate(
@@ -34,21 +34,9 @@ def _settings(*, kubernetes_client_qps: float = 0) -> Settings:
                     "tls": {"cert_file": "/test/workload-cert", "key_file": "/test/workload-key"},
                     "auth": [{"mode": "spiffe", "ca_file": "/test/workload-ca"}],
                 },
-                "kubernetes_client_qps": kubernetes_client_qps,
             }
         ),
     )
-
-
-@pytest.mark.parametrize("qps", [-1, 0, 25.5])
-def test_gateway_accepts_kubernetes_client_qps_modes(qps: float) -> None:
-    assert _settings(kubernetes_client_qps=qps).kubernetes_client_qps == qps
-
-
-@pytest.mark.parametrize("qps", [-2, -0.5, float("nan"), float("inf")])
-def test_gateway_rejects_invalid_kubernetes_client_qps(qps: float) -> None:
-    with pytest.raises(ValidationError):
-        _settings(kubernetes_client_qps=qps)
 
 
 @pytest.mark.parametrize(
@@ -203,7 +191,7 @@ def test_rpc_auth_requires_a_spiffe_method() -> None:
 
 def test_empty_service_settings_are_omitted_from_deployment_output() -> None:
     source = _settings().model_dump(mode="json")
-    new_optional_fields = {"dispatcher_service_delegation", "dispatcher_service_callers", "wake_service_callers"}
+    new_optional_fields = {"dispatcher_service_delegation", "dispatcher_service_callers"}
     assert new_optional_fields.isdisjoint(source)
 
 

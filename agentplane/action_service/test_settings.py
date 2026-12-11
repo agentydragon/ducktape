@@ -8,9 +8,11 @@ from agentplane.action_service.settings import EnvironmentServicePeer, ServicePe
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
+    HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
 )
 
 
@@ -38,6 +40,43 @@ def _settings_source() -> dict[str, object]:
         "policy_namespace": "test-agentplane",
         "caller_service_account_namespaces": ["test-agentplane"],
     }
+
+
+@pytest.mark.parametrize(
+    ("group", "action", "service_peers"),
+    [
+        ("environments", "list", {"environment_service": SANDBOX_CONTROLLER_URI}),
+        ("sessions", "get_dispatch", {"session_service_dispatcher": SESSION_DISPATCHER_URI}),
+        ("history", "get_session_summary", {"session_service_history": HISTORY_SERVICE_URI}),
+        ("history", "read_turns", {"session_service_history": HISTORY_SERVICE_URI}),
+        ("history", "wait_for_turn", {"session_service_history": HISTORY_SERVICE_URI}),
+    ],
+)
+def test_service_profile_settings_require_the_peers_used_by_the_action(
+    group: str, action: str, service_peers: dict[str, str]
+) -> None:
+    def peer(uri: str) -> dict[str, object]:
+        settings = _policy_service()
+        assert isinstance(settings["tls"], dict)
+        settings["tls"]["server_uri"] = uri
+        return settings | {"request_timeout_s": 10}
+
+    source = _settings_source() | {
+        "session_delegation_dispatcher": peer(SESSION_DISPATCHER_URI),
+        "session_delegation_history": peer(HISTORY_SERVICE_URI),
+        "execution_profiles": {"selected": {"mode": "action_service", "description": "Use service authority."}},
+        "action_groups": {
+            group: {
+                "title": "Existing operations",
+                "description": "Operate on an existing resource.",
+                "executor": {"kind": "session_delegation", "description": "Existing resources"},
+                "actions": {action: {"allowed_profiles": ["selected"]}},
+            }
+        },
+    }
+    with pytest.raises(ValidationError, match=next(iter(service_peers))):
+        Settings.model_validate(source)
+    Settings.model_validate(source | {key: peer(uri) for key, uri in service_peers.items()})
 
 
 def test_session_delegation_service_is_optional_and_only_trusts_the_central_sampler() -> None:

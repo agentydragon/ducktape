@@ -12,7 +12,10 @@
 //! `Bindings` snapshot/restore. The
 //! `STR_LITERAL_MATCHING_RE("re")` predicate matches a string-literal subject
 //! whose value matches `re`. `AST_CONTAINS_STRING("value")` matches an expression
-//! subtree with an exact string-literal descendant. Fail-closed only on what is
+//! subtree with an exact string-literal descendant. `AST_CONTAINS_BINDING(A,
+//! "b")`, the resolver's form of an authored `AST_CONTAINS_BINDING(A)`, matches
+//! a subtree (or, as a statement-list carrier, a list) referencing `b`, and
+//! binds `A` to `b`. Fail-closed only on what is
 //! genuinely unhandled: a
 //! **misplaced** run-hole keyword (one reaching the node matcher rather than
 //! being consumed as a list carrier) or a malformed predicate returns

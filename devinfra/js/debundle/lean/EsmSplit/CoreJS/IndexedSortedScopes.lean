@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.IndexedUnitsAgree
-import EsmSplit.CoreJS.OrderedRegion
+module
+
+public import EsmSplit.CoreJS.IndexedUnitsAgree
+public import EsmSplit.CoreJS.OrderedRegion
+
+@[expose] public section
 
 /-! Source and actual indexed plan scopes agree after sorting original unit
 identities for hoist initialization. This says nothing about eager order. -/
@@ -126,10 +130,10 @@ theorem indexed_hoist_link {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S 
     (singleton : sourceProgram.modules = [source]) (sourceImports : source.imports = [])
     (sourceFind : sourceProgram.find sourceProgram.entry = some source)
     (ordered : body.Pairwise (fun a b => a.1 ≤ b.1)) {w : World}
-    (before : CheckedLink sourceProgram w) :
+    (before : CheckedLink sourceProgram w display) :
     ∃ (start : State w) (frames : List (Nat × List (Name × Addr))) (allocated : State w) (after :
-      CheckedLink (splitProgramIndexed body B P) w),
-      checkIdentities sourceProgram.tops (initialState w sourceProgram.regions) = .ok () start ∧
+      CheckedLink (splitProgramIndexed body B P) w display),
+      checkIdentities sourceProgram.tops (initialState w sourceProgram.regions display) = .ok () start ∧
         declareTops sourceProgram.tops start = .ok frames allocated ∧
         sourceProgram.scopes frames sourceProgram.loaded = .ok before.linked ∧
         (splitProgramIndexed body B P).scopes frames (splitProgramIndexed body B P).loaded =
@@ -143,12 +147,6 @@ theorem indexed_hoist_link {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S 
         ordered)
       before
 
-#print axioms executable_coverage
-
-#print axioms indexed_tops_regions
-
-#print axioms indexed_sorted_scopes
-
-#print axioms indexed_hoist_link
-
 end CoreJS.IndexedSortedScopes
+
+end

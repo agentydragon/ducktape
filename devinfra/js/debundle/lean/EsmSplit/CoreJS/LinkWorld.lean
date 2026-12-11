@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.LinkedBehavior
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+
+@[expose] public section
 
 /-! The linker constructs scopes and allocates hoisted functions. Its result
 can be checked in one concrete world and transported to every initial host
@@ -7,30 +11,35 @@ state. No host step is used during linking. -/
 namespace CoreJS.LinkedBehavior
 
 /-- Instantiating a link snapshot changes its world state to the new world's
-initial state. The handed objects and all ordinary CoreJS fields are retained. -/
-def linkState (w : World) (s : State World.probe) : State w where
+initial state and its presentation to `display`. Linking never reads the
+presentation. The handed objects and all ordinary CoreJS fields are retained. -/
+def linkState (w : World) (display : Display) (s : State World.probe) : State w where
   heap := s.heap
   cells := s.cells
   region := s.region
   out := s.out
   world := { state := w.init, handed := s.world.handed }
+  display
 
-private def transportResult {α : Type} (w : World) : Res World.probe α → Res w α
-  | .ok a s => .ok a (linkState w s)
-  | .throw v s => .throw v (linkState w s)
-  | .unknown why s => .unknown why (linkState w s)
+variable {display : Display}
+
+private def transportResult {α : Type} (w : World) (display : Display) : Res World.probe α → Res w α
+  | .ok a s => .ok a (linkState w display s)
+  | .throw v s => .throw v (linkState w display s)
+  | .unknown why s => .unknown why (linkState w display s)
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
-private def WorldIndependent {α : Type} (w : World) (concrete : M World.probe α) (general : M w α) :
-    Prop :=
-  ∀ s : State World.probe, general (linkState w s) = transportResult w (concrete s)
+private def WorldIndependent {α : Type} (w : World) (display : Display) (concrete : M World.probe α)
+    (general : M w α) : Prop :=
+  ∀ s : State World.probe, general (linkState w display s) = transportResult w display (concrete s)
 
-private theorem wi_pure {α : Type} (w : World) (a : α) : WorldIndependent w (pure a) (pure a) :=
+private theorem wi_pure {α : Type} (w : World) (a : α) : WorldIndependent w display (pure a) (pure a) :=
   fun _ => rfl
 
 private theorem WorldIndependent.bind {w : World} {α β : Type} {m : M World.probe α} {n : M w α}
-    {f : α → M World.probe β} {g : α → M w β} (ha : WorldIndependent w m n)
-    (hf : ∀ a, WorldIndependent w (f a) (g a)) : WorldIndependent w (m >>= f) (n >>= g) := by
+    {f : α → M World.probe β} {g : α → M w β} (ha : WorldIndependent w display m n)
+    (hf : ∀ a, WorldIndependent w display (f a) (g a)) : WorldIndependent w display (m >>= f) (n >>= g) := by
   intro s
   simp only [M.bind_apply, ha s]
   cases m s with
@@ -38,14 +47,14 @@ private theorem WorldIndependent.bind {w : World} {α β : Type} {m : M World.pr
   | _ => rfl
 
 private theorem wi_lift {α : Type} (w : World) (a : Except Abort α) :
-    WorldIndependent w (lift a) (lift a) := by
+    WorldIndependent w display (lift a) (lift a) := by
   intro s
   cases a with
   | ok => rfl
   | error reason => cases reason <;> rfl
 
 private theorem wi_region {w : World} {α : Type} {m : M World.probe α} {n : M w α} (id : Nat)
-    (h : WorldIndependent w m n) : WorldIndependent w (inRegion id m) (inRegion id n) := by
+    (h : WorldIndependent w display m n) : WorldIndependent w display (inRegion id m) (inRegion id n) := by
   unfold inRegion
   apply WorldIndependent.bind (fun _ => rfl)
   intro _
@@ -54,38 +63,44 @@ private theorem wi_region {w : World} {α : Type} {m : M World.probe α} {n : M 
   exact WorldIndependent.bind (fun _ => rfl) fun _ => wi_pure _ a
 
 private theorem wi_newCell (w : World) (b : Binding) :
-    WorldIndependent w (newCell b) (newCell b) := by
+    WorldIndependent w display (newCell b) (newCell b) := by
   intro s
   simp only [newCell, linkState]
   split <;> rfl
 
 private theorem wi_newCells (w : World) (bs : List (Name × Binding)) :
-    WorldIndependent w (newCells bs) (newCells bs) := by
+    WorldIndependent w display (newCells bs) (newCells bs) := by
   induction bs with
   | nil => exact wi_pure _ _
   | cons b bs ih =>
     obtain ⟨name, binding⟩ := b
     exact (wi_newCell w binding).bind fun a => ih.bind fun frame => wi_pure w ((name, a) :: frame)
 
-private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w (alloc o) (alloc o) := by
+private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (alloc o) (alloc o) := by
   intro s
   simp only [alloc, linkState]
   split <;> rfl
 
+private theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
+    WorldIndependent w display (initializeObj a f) (initializeObj a f) := by
+  intro s
+  by_cases same : a.region = s.region <;>
+    simp only [initializeObj, linkState, same, ↓reduceIte, modifyObj, transportResult]
+
 private theorem wi_addPrototype (w : World) (a : Addr) (kind : FuncKind) :
-    WorldIndependent w (addPrototype a kind) (addPrototype a kind) := by
+    WorldIndependent w display (addPrototype a kind) (addPrototype a kind) := by
   unfold addPrototype
-  exact (wi_alloc w _).bind fun _ _ => rfl
+  exact (wi_alloc w _).bind fun _ => wi_initializeObj w _ _
 
 private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
-    WorldIndependent w (initVar env name v) (initVar env name v) := by
+    WorldIndependent w display (initVar env name v) (initVar env name v) := by
   unfold initVar
   split <;> (intro s; rfl)
 
 private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
-    WorldIndependent w (makeFunc env f) (makeFunc env f) := by
+    WorldIndependent w display (makeFunc env f) (makeFunc env f) := by
   unfold makeFunc
-  have scope : WorldIndependent w (selfScope env f.self f.name) (selfScope env f.self f.name) := by
+  have scope : WorldIndependent w display (selfScope env f.self f.name) (selfScope env f.self f.name) := by
     unfold selfScope
     split
     · unfold declare
@@ -96,7 +111,7 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
   apply (wi_alloc w _).bind
   intro a
   have prototype :
-    WorldIndependent w (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
+    WorldIndependent w display (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
       (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ()) := by
     split
     · exact wi_addPrototype _ _ _
@@ -104,7 +119,7 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
   apply prototype.bind
   intro _
   have init :
-    WorldIndependent w (initSelf closed f.self f.name (.obj a))
+    WorldIndependent w display (initSelf closed f.self f.name (.obj a))
       (initSelf closed f.self f.name (.obj a)) := by
     unfold initSelf
     split
@@ -113,14 +128,14 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
   exact init.bind fun _ => wi_pure _ _
 
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
-    (name : String) (length : Nat) (constructor : Bool) (proto : Addr) :
-    WorldIndependent w (makeOpaque code part cells name length constructor proto)
+    (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
+    WorldIndependent w display (makeOpaque code part cells name length constructor proto)
       (makeOpaque code part cells name length constructor proto) := by
   unfold makeOpaque
   apply (wi_alloc w _).bind
   intro a
   have prototype :
-    WorldIndependent w (if constructor then addPrototype a else pure ())
+    WorldIndependent w display (if constructor then addPrototype a else pure ())
       (if constructor then addPrototype a else pure ()) := by
     split
     · exact wi_addPrototype _ _ _
@@ -129,7 +144,7 @@ private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Optio
 
 private theorem wi_initOpaque (w : World) (code : Nat) (cells : List (Option Addr)) (env : Env)
     (funs : List OpaqueHoist) (part : Nat) :
-    WorldIndependent w (initOpaque code cells env funs part)
+    WorldIndependent w display (initOpaque code cells env funs part)
       (initOpaque code cells env funs part) := by
   induction funs generalizing part with
   | nil => exact wi_pure _ _
@@ -138,27 +153,27 @@ private theorem wi_initOpaque (w : World) (code : Nat) (cells : List (Option Add
     cases kind with
     | ordinary constructor =>
       exact
-        (wi_makeOpaque w code part cells name length constructor functionProto).bind fun value =>
+        (wi_makeOpaque w code part cells (.fixed name) length constructor functionProto).bind fun value =>
           (wi_initVar w env name value).bind fun _ => ih (part + 1)
     | asyncFn =>
       exact
-        (wi_makeOpaque w code part cells name length false asyncFunctionProto).bind fun value =>
+        (wi_makeOpaque w code part cells (.fixed name) length false asyncFunctionProto).bind fun value =>
           (wi_initVar w env name value).bind fun _ => ih (part + 1)
     | generator async =>
-      have make : WorldIndependent w (makeOpaqueGenerator code part cells name length async)
-          (makeOpaqueGenerator code part cells name length async) := by
+      have make : WorldIndependent w display (makeOpaqueGenerator code part cells (.fixed name) length async)
+          (makeOpaqueGenerator code part cells (.fixed name) length async) := by
         unfold makeOpaqueGenerator
         exact (wi_alloc w _).bind fun a =>
           (wi_addPrototype w a _).bind fun _ => wi_pure _ _
       exact make.bind fun value => (wi_initVar w env name value).bind fun _ => ih (part + 1)
 
 private theorem wi_initFunctions (w : World) (units : List LinkedUnit) :
-    WorldIndependent w (initFunctions units) (initFunctions units) := by
+    WorldIndependent w display (initFunctions units) (initFunctions units) := by
   induction units with
   | nil => exact wi_pure _ _
   | cons u us
     ih =>
-    have fn : WorldIndependent w (initFunction u) (initFunction u) := by
+    have fn : WorldIndependent w display (initFunction u) (initFunction u) := by
       obtain ⟨id, stmt, env⟩ := u
       cases stmt <;> try exact wi_pure _ _
       case funDecl f =>
@@ -172,7 +187,7 @@ private theorem wi_initFunctions (w : World) (units : List LinkedUnit) :
     exact fn.bind fun _ => ih
 
 private theorem wi_declareTops (w : World) (units : List (Nat × Stmt)) :
-    WorldIndependent w (declareTops units) (declareTops units) := by
+    WorldIndependent w display (declareTops units) (declareTops units) := by
   induction units with
   | nil => exact wi_pure _ _
   | cons u us ih =>
@@ -181,9 +196,9 @@ private theorem wi_declareTops (w : World) (units : List (Nat × Stmt)) :
       (wi_region id (wi_newCells w stmt.bindings)).bind fun frame =>
         ih.bind fun frames => wi_pure w ((id, frame) :: frames)
 
-private theorem wi_link (w : World) (p : Program) : WorldIndependent w (link p) (link p) := by
+private theorem wi_link (w : World) (p : Program) : WorldIndependent w display (link p) (link p) := by
   unfold link linkUsingScopes
-  have ids : WorldIndependent w (checkIdentities p.tops) (checkIdentities p.tops) := by
+  have ids : WorldIndependent w display (checkIdentities p.tops) (checkIdentities p.tops) := by
     unfold checkIdentities
     split <;> (intro s; rfl)
   exact
@@ -195,27 +210,87 @@ private theorem wi_link (w : World) (p : Program) : WorldIndependent w (link p) 
 
 /-- A computed successful link in the probe world describes the scopes and
 initial CoreJS state in every world. -/
-theorem link_from_probe {p : Program} (concrete : CheckedLink p World.probe) (w : World) :
-    link p (initialState w p.regions) = .ok concrete.linked (linkState w concrete.ready) := by
-  change link p (linkState w (initialState World.probe p.regions)) = _
+theorem link_from_probe {p : Program} (concrete : CheckedLink p World.probe []) (w : World)
+    (display : Display) :
+    link p (initialState w p.regions display) = .ok concrete.linked (linkState w display concrete.ready) := by
+  change link p (linkState w display (initialState World.probe p.regions [])) = _
   rw [wi_link w p _, concrete.equation]
   rfl
 
-def CheckedLink.forWorld {p : Program} (checked : CheckedLink p World.probe) (w : World) :
-    CheckedLink p w :=
-  ⟨checked.linked, linkState w checked.ready, link_from_probe checked w⟩
+def CheckedLink.forWorld {p : Program} (checked : CheckedLink p World.probe []) (w : World)
+    (display : Display) : CheckedLink p w display :=
+  ⟨checked.linked, linkState w display checked.ready, link_from_probe checked w display⟩
 
-def checkLink (p : Program) : Except String (CheckedLink p World.probe) :=
-  match h : link p (initialState World.probe p.regions) with
-  | .ok linked ready => .ok ⟨linked, ready, h⟩
-  | .unknown reason _ => .error reason
+/-- Ordered declarations from one statement, without any allocated cells. -/
+structure CachedBindings where
+  stmt : Stmt
+  bindings : List (Name × Binding)
+  exact : bindings = stmt.bindings
+
+abbrev BindingCache := Std.HashMap Nat CachedBindings
+
+def BindingCache.ofProgram (p : Program) : BindingCache :=
+  p.modules.foldl (fun cache m => m.body.foldl (fun cache (id, stmt) =>
+    cache.insert id ⟨stmt, stmt.bindings, rfl⟩) cache) {}
+
+def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
+    {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
+  -- Moves share the original statement objects. Even when an ID is reused for
+  -- different syntax, this shortcut can return only the actual bindings.
+  if same : withPtrEq entry.stmt stmt
+      (fun _ => decide (entry.bindings = stmt.bindings))
+      (fun h => by simp [entry.exact, h]) then
+    ⟨entry.bindings, of_decide_eq_true (by simpa only [withPtrEq] using same)⟩
+  else
+    ⟨stmt.bindings, rfl⟩
+
+def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
+    {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
+  match cache[id]? with
+  | some entry => entry.forStmt stmt
+  | none => ⟨stmt.bindings, rfl⟩
+
+def declareTopsCached {W : World} (cache : BindingCache) :
+    List (Nat × Stmt) → M W (List (Nat × List (Name × Addr)))
+  | [] => pure []
+  | (id, stmt) :: rest => do
+    let frame ← inRegion id (newCells (cache.lookupBindings id stmt).val)
+    let frames ← declareTopsCached cache rest
+    pure ((id, frame) :: frames)
+
+private theorem declareTopsCached_eq {W : World} (cache : BindingCache) (tops : List (Nat × Stmt)) :
+    declareTopsCached (W := W) cache tops = declareTops tops := by
+  induction tops with
+  | nil => rfl
+  | cons top rest ih =>
+    rcases top with ⟨id, stmt⟩
+    simp only [declareTopsCached, declareTops, (cache.lookupBindings id stmt).property, ih]
+
+def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
+    (same : run = link p) : Except String (CheckedLink p World.probe []) :=
+  match h : run (initialState World.probe p.regions []) with
+  | .ok linked ready => .ok ⟨linked, ready, by rw [← same]; exact h⟩
+  | .unknown reason _ => .error reason.message
   | .throw _ _ => .error "the module graph threw during linking"
   | .fuel => .error "linking exhausted fuel"
+  | .violated promise => .error s!"linking violated the promise {promise}"
+
+def checkLink (p : Program) : Except String (CheckedLink p World.probe []) :=
+  checkLinkUsing p (link p) rfl
+
+/-- Link the actual candidate, reusing only the syntax-derived declarations.
+Cell allocation, import resolution and hoisted captures still use its layout. -/
+def checkLinkCached (p : Program) (cache : BindingCache) : Except String (CheckedLink p World.probe []) :=
+  checkLinkUsing p
+    (linkUsingScopes p (fun frames => lift (p.scopes frames p.loaded)) (declareTopsCached cache)) (by
+      have h : declareTopsCached (W := World.probe) cache = declareTops :=
+        funext (declareTopsCached_eq cache)
+      simp only [h, link])
 
 /-- Checked links for two programs in the same probe world. -/
 structure CheckedProbePair (source candidate : Program) where
-  before : CheckedLink source World.probe
-  after : CheckedLink candidate World.probe
+  before : CheckedLink source World.probe []
+  after : CheckedLink candidate World.probe []
 
 def checkProbePair (source candidate : Program) :
     Except String (CheckedProbePair source candidate) := do
@@ -229,7 +304,9 @@ theorem CheckedProbePair.sameExports {source candidate : Program}
     SameExports source candidate := by
   apply sameExports_of_match
   intro w
-  rw [exportsMatch_from_checked (pair.before.forWorld w) (pair.after.forWorld w)]
+  rw [exportsMatch_from_checked (pair.before.forWorld w []) (pair.after.forWorld w [])]
   exact exportsMatched
 
 end CoreJS.LinkedBehavior
+
+end

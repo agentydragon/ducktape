@@ -7,17 +7,22 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.session_delegation.binding import (
+    SESSION_DELEGATION_PEERS,
+    SessionDelegationExecutorBinding,
+)
 from agentplane.identity.auth.listener import Listener
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
+    HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
     ClientTLS,
     PolicyServicePeer,
     ServiceSPIFFEID,
@@ -120,6 +125,11 @@ class Settings(BaseModel):
     action_groups: dict[Key, ActionGroup] = Field(
         default_factory=dict, description="Reviewed ActionGroup catalog, keyed by stable namespaced group key."
     )
+    execution_profiles: dict[Key, ExecutionProfile] = Field(
+        default_factory=dict,
+        exclude_if=lambda profiles: not profiles,
+        description="Service-configured authority contexts, keyed by the stable IDs Actions reference.",
+    )
     mcp_servers: dict[Key, McpOAuthServer] = Field(default_factory=dict)
     mcp_client_metadata: McpClientMetadataSettings | None = None
     web_push: WebPushSettings | None = Field(default=None, description="Optional Web Push delivery identity.")
@@ -131,19 +141,99 @@ class Settings(BaseModel):
     )
     session_delegation_dispatcher: ServicePeer | None = Field(
         default=None,
-        description="Delegated Discovery and Session Dispatcher endpoint/audience for session_delegation groups.",
+        description=(
+            "Environment/Session Dispatcher peer carrying forwarded caller Identity for session_delegation groups "
+            "or orchestration caller_identity profiles."
+        ),
+    )
+    session_service_dispatcher: ServicePeer | None = Field(
+        default=None,
+        description="Session Dispatcher peer called with the Actions service SVID for action_service profiles.",
+    )
+    session_service_history: ServicePeer | None = Field(
+        default=None, description="History peer called with the Actions service SVID for action_service profiles."
     )
     environment_service: EnvironmentServicePeer | None = Field(
         default=None,
         description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the configured Dispatcher peer.",
     )
     session_delegation_history: ServicePeer | None = Field(
-        default=None, description="Delegated History endpoint/audience for session_delegation groups."
+        default=None,
+        description=(
+            "History peer carrying forwarded caller Identity for session_delegation groups or orchestration "
+            "caller_identity profiles."
+        ),
     )
 
-    @field_serializer("caller_service_account_namespaces")
-    def serialize_namespaces(self, namespaces: Set[str]) -> list[str]:
-        return sorted(namespaces)
+    _serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
+
+    @model_validator(mode="after")
+    def action_profiles_are_configured(self) -> Self:
+        profiles = self.execution_profiles
+        for group_key, group in self.action_groups.items():
+            for action_key, action in group.actions.items():
+                if action.allowed_profiles is None:
+                    continue
+                unknown = action.allowed_profiles.difference(profiles)
+                if unknown:
+                    raise ValueError(
+                        f"action_groups.{group_key}.actions.{action_key}.allowed_profiles names unconfigured "
+                        f"profiles: {sorted(unknown)}"
+                    )
+                if isinstance(group.executor, SessionDelegationExecutorBinding):
+                    supported = action_key in SESSION_DELEGATION_PEERS.get(group_key, {})
+                elif isinstance(group.executor, OrchestrationExecutorBinding):
+                    caller_identity_actions = {
+                        "create_session",
+                        "submit_input",
+                        "interrupt_turn",
+                        "change_model",
+                        "change_reasoning_effort",
+                        "get_session",
+                        "list_sessions",
+                        "read_turns",
+                        "wait_for_turn",
+                    }
+                    supported = (
+                        group_key == "orchestration_v1"
+                        and action_key != "list_launch_presets"
+                        and all(
+                            profiles[profile_id].mode == "action_service" or action_key in caller_identity_actions
+                            for profile_id in action.allowed_profiles
+                        )
+                    )
+                else:
+                    supported = False
+                if not supported:
+                    raise ValueError(
+                        f"action_groups.{group_key}.actions.{action_key} does not have a profile-aware executor"
+                    )
+        return self
+
+    @model_validator(mode="after")
+    def action_service_profile_peers(self) -> Self:
+        required = {
+            peer
+            for group_key, group in self.action_groups.items()
+            if isinstance(group.executor, SessionDelegationExecutorBinding)
+            for action_key, action in group.actions.items()
+            if any(
+                self.execution_profiles[profile_id].mode == "action_service"
+                for profile_id in action.allowed_profiles or ()
+            )
+            for peer in SESSION_DELEGATION_PEERS[group_key][action_key]
+        }
+        if "environment_service" in required and self.environment_service is None:
+            raise ValueError("configure environment_service when an Action with an action_service profile calls it")
+        for key, peer, server_uri in (
+            ("session_service_dispatcher", self.session_service_dispatcher, SESSION_DISPATCHER_URI),
+            ("session_service_history", self.session_service_history, HISTORY_SERVICE_URI),
+        ):
+            if (peer is not None) != (key in required):
+                raise ValueError(f"configure {key} exactly when an Action with an action_service profile calls it")
+            if peer is not None and (peer.tls is None or peer.tls.server_uri != server_uri or not peer.tls.uses_svid):
+                raise ValueError(f"{key} must present the Actions SVID to {server_uri}")
+        return self
 
     @model_validator(mode="after")
     def validate_service_trust(self) -> Settings:
@@ -184,10 +274,19 @@ class Settings(BaseModel):
         delegated = any(
             isinstance(group.executor, SessionDelegationExecutorBinding) for group in self.action_groups.values()
         )
+        delegated = delegated or any(
+            isinstance(group.executor, OrchestrationExecutorBinding)
+            and any(
+                self.execution_profiles[profile_id].mode == "caller_identity"
+                for action in group.actions.values()
+                for profile_id in action.allowed_profiles or ()
+            )
+            for group in self.action_groups.values()
+        )
         peers = (self.session_delegation_dispatcher, self.session_delegation_history)
         if (peers[0] is None, peers[1] is None) != (not delegated, not delegated):
             raise ValueError(
                 "configure session_delegation_dispatcher and session_delegation_history exactly when a "
-                "session_delegation group is configured"
+                "session_delegation group or orchestration caller_identity profile is configured"
             )
         return self

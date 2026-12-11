@@ -28,7 +28,7 @@ import {
   batches,
   commandsById,
 } from "./subsets";
-import { type ShapePosition, Shape, PayloadShape } from "./shape";
+import { type ShapeFactory, type ShapePosition, Shape, PayloadShape } from "./shape";
 
 interface WindowState {
   /** Every row the reader holds. */
@@ -58,6 +58,7 @@ export class EpochWindow extends Listeners {
   readonly #restored: boolean;
   readonly #threadId: string;
   #shape: Shape;
+  readonly #makeShape: ShapeFactory;
   readonly #onGone: () => void;
   // Keyed by Electric's row key, which a delete carries without the row.
   readonly #rows = new Map<string, ThreadEntity>();
@@ -66,6 +67,7 @@ export class EpochWindow extends Listeners {
   // Pages load one at a time, each before the oldest row the last one held.
   #pages: Promise<void> = Promise.resolve();
   #lowest: bigint | null = null;
+  #highest: bigint | null = null;
   #exhausted = false;
   #loadingOlder = false;
   // The epoch is gone: the window that replaces this one loads what it would have.
@@ -73,6 +75,7 @@ export class EpochWindow extends Listeners {
   #ready = false;
   // Rows seen since a refetch began; what it did not see was deleted while the log was rebuilt.
   #refreshed: Set<string> | null = null;
+  #refetchAgain = false;
   // The shapes, by path, whose client is retrying a failed request.
   readonly #retrying = new Set<string>();
   #connection: StreamConnection = { phase: "live", since: Date.now() };
@@ -95,9 +98,12 @@ export class EpochWindow extends Listeners {
     onGone: () => void,
     private cache: ThreadCache | null,
     readonly cacheAccount: string | null,
-    saved: SavedWindow | null
+    saved: SavedWindow | null,
+    makeShape: ShapeFactory = (url, onMessages, onError, onAttempt, from) =>
+      new Shape(url, onMessages, onError, onAttempt, from)
   ) {
     super();
+    this.#makeShape = makeShape;
     this.#threadId = threadId;
     this.epoch = scope.projectionEpoch;
     this.#restored = saved !== null;
@@ -106,6 +112,17 @@ export class EpochWindow extends Listeners {
     if (saved) {
       for (const [key, json] of saved.rows) this.#rows.set(key, fromJson(ThreadEntitySchema, json));
       this.#lowest = saved.lowest === null ? null : BigInt(saved.lowest);
+      const indices = [...this.#rows.values()].map((row) => row.entityIndex);
+      this.#highest = saved.highest === null ? null : BigInt(saved.highest);
+      if (this.#lowest !== null) {
+        const lowest = this.#lowest;
+        const highest = this.#highest;
+        // Rows within the paged range are dense and never deleted in an epoch. Rows outside it
+        // can come from independent snapshots ahead of the stream and need not be contiguous.
+        const held = new Set(indices.filter((index) => highest !== null && index >= lowest && index <= highest));
+        if (highest === null || highest < lowest || BigInt(held.size) !== highest - lowest + 1n)
+          throw new Error("Saved thread window has an incomplete page");
+      }
       this.#exhausted = saved.exhausted;
       this.#ready = true;
       this.#state = { ...NO_WINDOW, hasCaughtUp: true };
@@ -216,7 +233,7 @@ export class EpochWindow extends Listeners {
   }
 
   #open(from: ShapePosition | null): Shape {
-    return new Shape(
+    return this.#makeShape(
       this.#url("entities"),
       (messages) => this.#apply(messages),
       (error) => this.#fail(error),
@@ -243,15 +260,19 @@ export class EpochWindow extends Listeners {
 
   /** The page before the oldest row held, or the tail; how many rows it read. */
   async #page(limit: number): Promise<number> {
+    const tail = this.#lowest === null;
     const rows = await this.#shape.subset(
       this.#lowest === null
         ? { orderBy: NEWEST_FIRST, limit }
         : { where: "entity_index < $1", params: { "1": this.#lowest.toString() }, orderBy: NEWEST_FIRST, limit }
     );
+    let highest: bigint | null = null;
     for (const row of rows) {
       const index = parseThreadEntity(row).entityIndex;
+      if (highest === null || index > highest) highest = index;
       if (this.#lowest === null || index < this.#lowest) this.#lowest = index;
     }
+    if (tail) this.#highest = highest;
     this.#exhausted = rows.length < limit || this.#lowest === 0n;
     return rows.length;
   }
@@ -265,26 +286,35 @@ export class EpochWindow extends Listeners {
 
   /** After Electric retires the shape's log, as many rows again, kept on screen meanwhile. */
   async #refetch(): Promise<void> {
-    const held = this.#lowest;
-    let remaining =
-      held === null
-        ? INITIAL_ROWS
-        : [...this.#rows.values()].filter((row) => decimalBigInt(row.entityIndex) >= held).length;
-    this.#refreshed = new Set();
-    await this.#guard(async () => {
-      await Promise.all([
-        this.#serial(async () => {
-          this.#lowest = null;
-          this.#exhausted = false;
-          while (remaining > 0 && !this.#exhausted) remaining -= await this.#page(Math.min(SUBSET_ROWS, remaining));
-        }),
-        this.#shape.subset(VIEW_STATE),
-        this.#shape.subset(PENDING_COMMANDS),
-        ...batches([...this.#commands], SUBSET_ROWS).map((batch) => this.#shape.subset(commandsById(batch))),
-      ]);
-      const refreshed = this.#refreshed ?? new Set<string>();
-      for (const key of this.#rows.keys()) if (!refreshed.has(key)) this.#rows.delete(key);
-    });
+    if (this.#refreshed !== null) {
+      this.#refetchAgain = true;
+      return;
+    }
+    do {
+      this.#refetchAgain = false;
+      const held = this.#lowest;
+      let remaining =
+        held === null
+          ? INITIAL_ROWS
+          : [...this.#rows.values()].filter((row) => decimalBigInt(row.entityIndex) >= held).length;
+      this.#refreshed = new Set();
+      await this.#guard(async () => {
+        await Promise.all([
+          this.#serial(async () => {
+            this.#lowest = null;
+            this.#exhausted = false;
+            while (remaining > 0 && !this.#exhausted) remaining -= await this.#page(Math.min(SUBSET_ROWS, remaining));
+          }),
+          this.#shape.subset(VIEW_STATE),
+          this.#shape.subset(PENDING_COMMANDS),
+          ...batches([...this.#commands], SUBSET_ROWS).map((batch) => this.#shape.subset(commandsById(batch))),
+        ]);
+        if (!this.#refetchAgain) {
+          const refreshed = this.#refreshed ?? new Set<string>();
+          for (const key of this.#rows.keys()) if (!refreshed.has(key)) this.#rows.delete(key);
+        }
+      });
+    } while (this.#refetchAgain && !this.#closed && !this.#suspended && !this.#gone);
     this.#refreshed = null;
     this.#publish();
   }
@@ -401,6 +431,7 @@ export class EpochWindow extends Listeners {
       await this.cache?.saveWindow({
         position,
         lowest: this.#lowest?.toString() ?? null,
+        highest: this.#highest?.toString() ?? null,
         exhausted: this.#exhausted,
         rows: [...this.#rows].map(([key, row]) => [key, toJson(ThreadEntitySchema, row)]),
       });

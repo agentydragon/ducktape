@@ -15,6 +15,5 @@ go_library(
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
-        "//agentplane/testing/jsonassert",
     ],
 )

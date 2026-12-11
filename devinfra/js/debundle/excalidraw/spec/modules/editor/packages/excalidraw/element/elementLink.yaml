@@ -1,0 +1,50 @@
+# Upstream owner: packages/excalidraw/element/elementLink.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var defaultGetElementLinkFromSelection = (id, type) => {
+        let url = window.location.href;
+        try {
+          let link = new URL(url);
+          return (link.searchParams.set(EXPR, id), EXPR);
+        } catch (error) { STMT_LIST; }
+        STMT_LIST;
+      };
+    bindings:
+      - defaultGetElementLinkFromSelection
+
+  - match: |
+      var getLinkIdAndTypeFromSelection = (selected, appState) => {
+        if (selected.length > 0 && canCreateLinkFromElements(selected)) {
+          if (selected.length === 1) return {id: selected[0].id, type: "element"};
+          STMT_LIST;
+        }
+        return null;
+      };
+    bindings:
+      - getLinkIdAndTypeFromSelection
+
+  - match: |
+      var canCreateLinkFromElements = elements => !!(elements.length === 1 || elements.length > 1 && EXPR(elements));
+    bindings:
+      - canCreateLinkFromElements
+
+  - match: |
+      var isElementLink = url => {
+        try {
+          let link = new URL(url);
+          return link.searchParams.has(EXPR) && link.host === window.location.host;
+        } catch { return !1; }
+      };
+    bindings:
+      - isElementLink
+
+  - match: |
+      var parseElementLinkFromURL = url => {
+        try {
+          let {searchParams} = new URL(url);
+          if (searchParams.has(EXPR)) return searchParams.get(EXPR);
+        } catch {}
+        return null;
+      };
+    bindings:
+      - parseElementLinkFromURL

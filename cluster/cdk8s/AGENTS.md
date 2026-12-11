@@ -398,7 +398,7 @@ A bare-tag field (an `*_IMAGE_TAG` env value) also takes the placeholder; the Co
 copies the pinned tag in with a block-style `replacements` rule splitting the container
 `image` on `:` (`images:` runs first) — see `cluster/k8s/agents/airlock/image-pins`.
 `images:` matches by name across every resource in the Kustomization's output, so one
-entry patches e.g. both `app/`'s runner `SandboxTemplate` and its Deployment.
+entry patches e.g. both `app/`'s runner `EnvironmentTemplate` and its Deployment.
 
 ## Restructuring which Kustomization owns an object: land it in two steps
 

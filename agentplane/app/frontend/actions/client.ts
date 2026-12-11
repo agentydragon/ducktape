@@ -1,4 +1,4 @@
-import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromJsonString, toJson, toJsonString } from "@bufbuild/protobuf";
 
 import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
 import { required } from "../transport/response_fields";
@@ -122,10 +122,14 @@ export async function listActionGroups(): Promise<ActionGroup[]> {
   return response.actionGroups;
 }
 
-export async function getAction(requestId: string): Promise<ActionRequest> {
+export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
   const response = fromJsonString(
     GetActionRequestResponseSchema,
-    await fetchText(`${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`)
+    await fetchText(
+      `${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`,
+      { cache: "no-store" },
+      fetcher
+    )
   );
   return validateActionRequest(required(response.actionRequest, "request"));
 }
@@ -250,7 +254,7 @@ export async function decideActionById(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(DecideActionRequestRequestSchema, decision)),
+        body: toJsonString(DecideActionRequestRequestSchema, decision),
       },
       fetcher
     )
@@ -285,7 +289,7 @@ export function followActionRequests(handlers: {
 
 export function followActionGroups(handlers: {
   onOpen: () => void;
-  onFrame: (frame: WatchActionGroupsResponse) => void;
+  onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
@@ -293,7 +297,7 @@ export function followActionGroups(handlers: {
     onFrame: (result) => {
       const message = fromJson(WatchActionGroupsResponseSchema, result);
       if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
-      handlers.onFrame(message);
+      handlers.onFrame(message.frame);
     },
   });
 }

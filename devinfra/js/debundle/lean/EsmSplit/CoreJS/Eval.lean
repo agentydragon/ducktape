@@ -84,13 +84,13 @@ def addPrototype (a : Addr) (kind : FuncKind := .normal) : M W Unit := do
         { proto := some kind.instanceProto,
           props :=
             if kind == .normal then [("constructor", .data (.obj a) true false true)] else [] }
-  modifyObj a fun o =>
+  initializeObj a fun o =>
       { o with
         props :=
           o.props ++ [(PropertyKey.str "prototype", Property.data (.obj p) true false false)] }
 
 /-- A function object for `f`, closed over the bindings of `env` that its code can mean. -/
-def makeFunc (env : Env) (f : Func) (displayName : String := f.name) : M W Val := do
+def makeFunc (env : Env) (f : Func) (displayName : DisplayName := f.display) : M W Val := do
   let env ← selfScope env f.self f.name
   let closed := env.capture f.closes
   let closed := if f.kind == .normal then { closed with home := none } else closed
@@ -99,7 +99,7 @@ def makeFunc (env : Env) (f : Func) (displayName : String := f.name) : M W Val :
         { proto := some f.intrinsicProto, code := some (.closure f closed []),
           props :=
             [("length", .data (.num (Float.ofNat f.length)) false false true),
-              ("name", .data (.str displayName) false false true)] }
+              ("name", displayName.property)] }
   (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
   initSelf env f.self f.name (.obj a)
   pure (.obj a)
@@ -109,27 +109,27 @@ visible name and the closure's lexical name are independent. -/
 def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : String) (f : Func) :
     M W Val :=
   match key with
-  | .str name => makeFunc { env with home := some home } f (affix ++ name)
+  | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | .wellKnownSymbol sym =>
-    makeFunc { env with home := some home } f (affix ++ s!"[{sym.description}]")
-  | .symbol _ => unknown "computed class method needs an unmodeled symbol description"
+    makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
+  | .symbol _ | .registeredSymbol _ => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
-def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String) (length : Nat)
+def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
     (constructor : Bool) (proto : Addr := functionProto) : M W Val := do
   let a ←
     alloc
         { proto := some proto, code := some (.opaque code part cells constructor),
           props :=
             [("length", .data (.num (Float.ofNat length)) false false true),
-              ("name", .data (.str name) false false true)] }
+              ("name", name.property)] }
   (if constructor then addPrototype a else pure ())
   pure (.obj a)
 
 /-- An opaque generator declaration's function object. Like a concrete
 generator (`makeFunc`), it is not a constructor and has its own `prototype`,
 from which the world's generator objects inherit. -/
-def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : String) (length : Nat)
+def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
     (async : Bool) : M W Val := do
   let a ←
     alloc
@@ -137,7 +137,7 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : S
           code := some (.opaque code part cells false),
           props :=
             [("length", .data (.num (Float.ofNat length)) false false true),
-              ("name", .data (.str name) false false true)] }
+              ("name", name.property)] }
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
 
@@ -186,6 +186,14 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     let some names :=
       keys.mapM PropertyKey.string? | unknown "symbol property keys cross the opaque host boundary"
     pure (.keys names)
+  | .stringKeys o => do
+    let keys ← ownKeys (← fromW o)
+    pure (.keys (keys.filterMap PropertyKey.string?))
+  | .numericArray o => do
+    pure (.numbers (← readNumericArray (← fromW o)))
+  | .setEntry receiver index => do
+    let entries ← readPrimitiveSet (← fromW receiver)
+    pure (.setEntry entries[index]?)
   | .call f this args => requestCall (fun run => run) call f this args
   | .construct f args => do
     pure (.value (← toW (← construct (← fromW f) (← args.mapM fromW))))
@@ -197,8 +205,17 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       | some p =>
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
+  | .newIntegerView name backing length target => do
+    let some kind := IntegerViewKind.ofName? name
+      | unknown "unknown typed array constructor"
+    if (← fromW target) != .obj (integerViewConstructor kind) then
+      unknown "unsupported typed array new target"
+    let addr ← alloc {
+      proto := some (integerViewProto kind), props := [],
+      integerView := some { backing, length, kind } }
+    pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
-    pure (.value (← toW (← makeOpaque code part cells name length constructor)))
+    pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
@@ -221,7 +238,7 @@ def initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
     List (Name × DeclKind) → List (String × Nat × Bool) → Nat → M W Unit
   | [], [], _ => pure ()
   | (x, kind) :: decls, (name, length, constructor) :: fns, part => do
-    let v ← makeOpaque code part cells name length constructor
+    let v ← makeOpaque code part cells (.fixed name) length constructor
     (if kind == .var then writeVar env x v else initVar env x v)
     initClosures code cells env decls fns (part + 1)
   | _, _, _ => unknown "model: an opaque statement has as many functions as declarations"
@@ -266,7 +283,7 @@ properties and length are independent of the formal parameter bindings. -/
 def strictArgumentsObject (vs : List Val) : Obj :=
   let indices :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  let poison := Val.host "%ThrowTypeError%"
+  let poison := Val.host IntrinsicName.throwTypeError
   { proto := some objectProto,
     props :=
       indices ++
@@ -318,16 +335,30 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.host name) =>
       if name == "Function.prototype" then
         pure false
+      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome then
+        pure true
       else
         unknown "host constructor capability"
     | some (.opaque _ _ _ constructor) =>
       pure constructor
     | none =>
       pure false
-  | .host _ =>
-    unknown "host constructor capability"
+  | .host name =>
+    if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
+    else unknown "host constructor capability"
   | _ =>
     pure false
+
+/-- Resolve the constructor's own prototype-chain link. -/
+def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option Addr) :=
+  match base with
+  | .obj a => pure (a, parent)
+  | .host name =>
+    if name == IntrinsicName.object then pure (objectConstructorLink, parent)
+    else if name == DOMException.identity then pure (domExceptionConstructorLink, parent)
+    else if name == Error.identity then pure (errorConstructorLink, parent)
+    else unknown "host superclass"
+  | _ => unknown "host superclass"
 
 /-- Resolve non-null heritage through constructor capability and the prototype property. -/
 def classParentsNonNull (call : Call W) (base : Val) : M W (Addr × Option Addr) := do
@@ -346,11 +377,7 @@ def classParentsNonNull (call : Call W) (base : Val) : M W (Addr × Option Addr)
           unknown "host superclass prototype"
         | _ =>
           throwErr .type "superclass prototype is not an object or null"
-      match base with
-      | .obj a =>
-        pure (a, pp)
-      | _ =>
-        unknown "host superclass"
+      finishClassParents base pp
 
 /-- Heritage checks and the two prototype links, before allocating the class. -/
 def classParents (call : Call W) : Val → M W (Addr × Option Addr)
@@ -383,12 +410,12 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
     if captured then .decl .let_ derivedReceiverName .undef :: statements else statements
   match body with
   | .withRest name _ _ fixed rest _ => .withRest name .classCtor false fixed rest statements
-  | _ => .mk body.name .classCtor false body.params statements
+  | _ => .mk body.display .classCtor false body.params statements
 
 /-- Build the class after evaluating and checking its heritage. -/
 def finishDerived
     (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
-    (env : Env) (name : Name) (self : Bool) (members : List ClassMember)
+    (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
     (parents : Addr × Option Addr) (ctor : Option (List Stmt × SuperCall × Func) := none)
     (initStatic : Addr → List (Bool × PropertyKey) → M W Unit := fun _ _ => pure ()) : M W Val := do
   let proto ← alloc { proto := parents.2, props := [] }
@@ -399,9 +426,9 @@ def finishDerived
         { proto := some parents.1, code := some code,
           props :=
             [("length", .data (.num (Float.ofNat arity)) false false true),
-              ("name", .data (.str name) false false true),
+              ("name", name.property),
               ("prototype", .data (.obj proto) false false false)] }
-  modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
+  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
   let keys ← runMembers env proto c members
   let fields :=
     (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
@@ -409,7 +436,7 @@ def finishDerived
   (if fields.isEmpty then pure ()
       else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
       fun _ => do
-      initSelf env self name (.obj c)
+      initSelf env self name.spelling (.obj c)
       initStatic c keys
       pure (.obj c)
 
@@ -547,6 +574,28 @@ def loopIterator (call : Call W) (iteration : Val → M W Flow) : Nat → Iterat
     | .error e =>
       iteratorClose call next (.error e)
 
+/-- The opaque code whose parts are the functions the world makes while it runs a host call (`Told.host`). The world
+tells them apart from the program's opaque code of the same number by the parts it chooses, or by the callee. -/
+def hostCode : Nat := 0
+
+/-- A call of a host value: the world's step for a call `hostCall` answers, else a conversation in which the world is
+handed the receiver and the arguments. -/
+abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
+  if name == Object.getOwnPropertyDescriptorsHandle then
+    sync (getOwnPropertyDescriptors (args.headD .undef))
+  else do
+    let state ← sync getState
+    if hostAnswers state name this args then sync (hostCall name this args)
+    else
+      opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+
+/-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
+arguments. -/
+abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String) (newTarget : Val)
+    (args : List Val) : M W Val := do
+  hostConstructed name (← opaqueBody hostCode [] (.host name (← toW newTarget) (← args.mapM toW) true))
+
 /-- The dispatch table for a resolved call. Capability checks, object lookup
 and host conversions are the same in each observation of the evaluator.
 The callbacks supply execution at the caller's already decremented fuel. -/
@@ -554,7 +603,8 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     (localBody : Func → Env → Val → List Val → m Val)
     (deferred : Func → Env → Val → List Val → String → m Val)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (callee this : Val) (args : List Val) :
-    m Val :=
+    m Val := do
+  let callee ← sync (proxyCallTarget callee)
   match callee with
   | .obj a => do
     match (← sync (getObj a)).code with
@@ -575,13 +625,13 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
         | none =>
           localBody f closed this args
     | some (.host name) =>
-      sync (hostCall name this args)
+      hostInvoke sync opaqueBody name this args
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
     | none =>
       sync (throwErr .type "not a function")
-  | .host name => sync (hostCall name this args)
+  | .host name => hostInvoke sync opaqueBody name this args
   | _ => sync (throwErr .type "not a function")
 
 /-- The ordinary evaluator keeps the existing refusal for deferred closures. -/
@@ -634,7 +684,7 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     do
       sync (throwVal (← sync (fromW v)))
   | .unknown why =>
-    sync (unknown why)
+    sync (worldUnknown why)
   | req =>
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))
@@ -645,6 +695,56 @@ def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : En
     (args : List Val) : M W Val :=
   let run := ordinaryCallBody (m := M W) (fun run => run) body f closed this args
   if f.kind.isAsync then AsyncPrefix.invokeBody promiseProto run else run
+
+/-- Class construction after the inner lexical name has been allocated. -/
+@[inline] abbrev buildBaseClass (eval : Env → Expr → M W Val)
+    (install : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
+    (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
+    (members : List ClassMember) : M W Val := do
+  let proto ← alloc { proto := some objectProto, props := [] }
+  let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
+  let c ←
+    alloc
+        { proto := some functionProto, code := some (.closure ctor closed []),
+          props :=
+            [("length", .data (.num (Float.ofNat ctor.length)) false false true),
+              ("name", name.property),
+              ("prototype", .data (.obj proto) false false false)] }
+  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
+  -- methods and accessors in order; then the class has its name; then the static fields in order
+  let keys ← install env proto c members
+  let fields := keys.zip (fieldInits members)
+  let perInstance :=
+    fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
+  modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
+  initSelf env self name.spelling (.obj c)
+  evalStaticInitializers
+      (eval
+        { env with
+          this := .obj c, home := some c })
+      c (staticInitializers members keys)
+  pure (.obj c)
+
+
+/-- A property step gets the value of the reference and retains its base for EvaluateCall.
+A call produces a value with no receiver. After a nullish guard, the next parenthesis
+boundary resumes evaluation with the value undefined and no receiver. -/
+def evalChain (eval : Expr → M W Val) (args : List Expr → M W (List Val)) (call : Call W) :
+    List (ChainStep Expr) → Val → Val → Bool → M W Val
+  | [], value, _, _ => pure value
+  | .boundary :: tail, value, receiver, _ => evalChain eval args call tail value receiver false
+  | _ :: tail, value, receiver, true => evalChain eval args call tail value receiver true
+  | .guard :: tail, value, receiver, false => do
+    if ← lift (shortCircuits .nullish value W.hostObject) then
+      evalChain eval args call tail value receiver false
+    else
+      evalChain eval args call tail .undef .undef true
+  | .get key :: tail, value, _, false => do
+    let property ← getProp call value (← eval key)
+    evalChain eval args call tail property value false
+  | .call argv :: tail, value, receiver, false => do
+    let result ← call value receiver (← args argv)
+    evalChain eval args call tail result .undef false
 
 mutual
 def evalExpr : Nat → Env → Expr → M W Val
@@ -671,32 +771,10 @@ def evalExpr : Nat → Env → Expr → M W Val
       pure (.obj a)
     | .spreadArg _ => unknown "spread outside an element or argument list"
     | .cls name self ctor members => do
-      let env ← selfScope env self name
-      let proto ← alloc { proto := some objectProto, props := [] }
-      let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
-      let c ←
-        alloc
-            { proto := some functionProto, code := some (.closure ctor closed []),
-              props :=
-                [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-                  ("name", .data (.str name) false false true),
-                  ("prototype", .data (.obj proto) false false false)] }
-      modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
-      -- methods and accessors in order; then the class has its name; then the static fields in order
-      let keys ← evalMembers n env proto c members
-      let fields := keys.zip (fieldInits members)
-      let perInstance :=
-        fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
-      modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-      initSelf env self name (.obj c)
-      evalStaticInitializers
-          (evalExpr n
-            { env with
-              this := .obj c, home := some c })
-          c (staticInitializers members keys)
-      pure (.obj c)
+      let env ← selfScope env self name.spelling
+      buildBaseClass (evalExpr n) (evalMembers n) env name self ctor members
     | .derived name self parent members ctor => do
-      let env ← selfScope env self name
+      let env ← selfScope env self name.spelling
       let base ← evalExpr n env parent
       let parents ← classParents (callFn n) base
       finishDerived (evalMembers n) env name self members parents ctor fun c keys =>
@@ -708,22 +786,10 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .get o k => readProperty (getProp (callFn n)) (evalExpr n env o) (evalExpr n env k)
     | .getSuper k => do
       getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
-    | .getOptional o k => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
-        pure .undef
-      else
-        do
-          let key ← evalExpr n env k
-          getProp (callFn n) base key
-    | .getOptionalThen o k property => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
-        pure .undef
-      else
-        do
-          let value ← getProp (callFn n) base (← evalExpr n env k)
-          getProp (callFn n) value (← evalExpr n env property)
+    | .chain base steps superReceiver => do
+      let value ← evalExpr n env base
+      evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value
+        (if superReceiver then env.this else .undef) false
     | .hasProp k o => do
       let key ← evalExpr n env k
       let base ← evalExpr n env o
@@ -742,13 +808,13 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .assignOp t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      let v ← lift (binop op old (← evalExpr n env rhs))
+      let v ← lift (binop op old (← evalExpr n env rhs) W.hostObject)
       putRef (callFn n) env r v
       pure v
     | .assignLogical t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      if ← lift (shortCircuits op old) then
+      if ← lift (shortCircuits op old W.hostObject) then
         pure old
       else
         let v ← evalExpr n env rhs
@@ -766,34 +832,9 @@ def evalExpr : Nat → Env → Expr → M W Val
       let key ← evalExpr n env k
       let callee ← getProp (callFn n) base key
       callFn n callee base (← evalArgs n env args)
-    | .callSuper k args optional => do
+    | .callSuper k args => do
       let callee ← getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
-      if optional then
-        if !(← lift (shortCircuits .nullish callee)) then
-          return .undef
       callFn n callee env.this (← evalArgs n env args)
-    | .callOptionalReceiver o k args => do
-      let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
-        pure .undef
-      else
-        do
-          let key ← evalExpr n env k
-          let callee ← getProp (callFn n) base key
-          callFn n callee base (← evalArgs n env args)
-    | .callOptionalCallee o k args property => do
-      let base ← evalExpr n env o
-      let key ← evalExpr n env k
-      let callee ← getProp (callFn n) base key
-      if !(← lift (shortCircuits .nullish callee)) then
-        pure .undef
-      else
-        let result ← callFn n callee base (← evalArgs n env args)
-        match property with
-        | none =>
-          pure result
-        | some property =>
-          getProp (callFn n) result (← evalExpr n env property)
     | .new f args => do
       let callee ← evalExpr n env f
       constructTarget n callee callee (← evalArgs n env args)
@@ -810,15 +851,15 @@ def evalExpr : Nat → Env → Expr → M W Val
       lift (unop (← getState) op v)
     | .binary op a b => do
       let x ← evalExpr n env a
-      lift (binop op x (← evalExpr n env b))
+      lift (binop op x (← evalExpr n env b) W.hostObject)
     | .logical op a b => do
       let x ← evalExpr n env a
-      if ← lift (shortCircuits op x) then
+      if ← lift (shortCircuits op x W.hostObject) then
         pure x
       else
         evalExpr n env b
     | .cond c t e => do
-      if ← lift (toBoolean (← evalExpr n env c)) then
+      if ← lift (toBoolean (← evalExpr n env c) W.hostObject) then
         evalExpr n env t
       else
         evalExpr n env e
@@ -877,9 +918,9 @@ def evalProps : Nat → Env → Addr → List PropDef → M W Unit
     | .proto v =>
       match ← evalExpr n env v with
       | .obj parent =>
-        modifyObj a fun o => { o with proto := some parent }
+        initializeObj a fun o => { o with proto := some parent }
       | .null =>
-        modifyObj a fun o => { o with proto := none }
+        initializeObj a fun o => { o with proto := none }
       | .host name =>
         unknown s!"host value {name} is inspected"
       | _ =>
@@ -932,6 +973,8 @@ def evalFields : Nat → Env → Addr → List (PropertyKey × Expr) → M W Uni
     evalFields n env a rest
 def callFn : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
+  | n + 1, .host Object.definePropertiesHandle, _, args =>
+    prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
@@ -1043,10 +1086,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           | _ =>
             pure (.obj this)
       | some (.host name) =>
-        unknown s!"host function {name} is constructed"
+        hostNew (converse n) name newTarget args
       | none =>
         throwErr .type "not a constructor"
-    | .host name => unknown s!"host value {name} is constructed"
+    | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"
 def bindPattern : Nat → Env → DeclKind → BindingPattern → Val → M W Unit
   | 0, _, _, _, _ => outOfFuel
@@ -1090,7 +1133,7 @@ def execStmt : Nat → Env → Stmt → M W Flow
     | .varDecl _ | .funDecl _ => pure .normal
     | .ret e => .ret <$> evalExpr n env e
     | .ite c t e => do
-      if ← lift (toBoolean (← evalExpr n env c)) then
+      if ← lift (toBoolean (← evalExpr n env c) W.hostObject) then
         execStmt n env t
       else
         execStmt n env e
@@ -1174,7 +1217,7 @@ def converse : Nat → Nat → List (Option Addr) → Told → M W Val
 /-- Test the condition at its designated phase. At the other phase, proceed
 without evaluating it or changing state. -/
 def loopCondition (evaluate : Bool) (test : M W Val) : M W Bool :=
-  if evaluate then test >>= fun v => lift (toBoolean v) else pure true
+  if evaluate then test >>= fun v => lift (toBoolean v W.hostObject) else pure true
 /-- A loop turn uses the same sub-fuel for its body and condition. A post-test
 loop reaches its test only after a normal body or an unlabeled continue.
 `fresh` holds the per-iteration `let` bindings of a `for` loop. -/
@@ -1209,38 +1252,46 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
       match evalExpr n env test s with
       | .ok v s' =>
         (do
-            let b ← lift (toBoolean v)
+            let b ← lift (toBoolean v W.hostObject)
             evalExpr n env (if b then yes else no))
           s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel := by
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
   rw [evalExpr]
   cases h : evalExpr n env test s with
   | ok v s' =>
-    cases ht : toBoolean v with
+    cases ht : toBoolean v W.hostObject with
     | ok b => cases b <;> simp [bind, h, ht, lift, pure]
     | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown]
   | _ => simp [bind, h]
 
-/-- A guarded access stops before either key, retaining the state left by the
-receiver. An abrupt receiver is already propagated by the evaluator's bind. -/
-theorem evalExpr_getOptionalThen_skip (n : Nat) (env : Env) (o k property : Expr) {s post : State W}
-    {base : Val} (receiver : evalExpr n env o s = .ok base post)
-    (skips : shortCircuits .nullish base = .ok false) :
-    evalExpr (n + 1) env (.getOptionalThen o k property) s = .ok .undef post := by
-  simp [evalExpr, bind, pure, receiver, skips, lift]
+/-- A skipped chain executes no keys or arguments up to its enclosing boundary. -/
+theorem evalChain_skipped (eval : Expr → M W Val) (args : List Expr → M W (List Val)) (call : Call W)
+    (steps : List (ChainStep Expr)) (unbroken : .boundary ∉ steps) :
+    evalChain eval args call steps .undef .undef true = pure .undef := by
+  induction steps with
+  | nil => rfl
+  | cons step tail ih =>
+    cases step <;> simp_all [evalChain]
 
-/-- Once the guard succeeds, the first property read may throw. In that case
-the continuation does not run, and the getter's actual state is retained. -/
-theorem evalExpr_getOptionalThen_throw (n : Nat) (env : Env) (o k property : Expr)
+theorem evalExpr_chain_skip (n : Nat) (env : Env) (o : Expr) (tail : List (ChainStep Expr))
+    {s post : State W} {base : Val} (receiver : evalExpr n env o s = .ok base post)
+    (skips : shortCircuits .nullish base W.hostObject = .ok false) (unbroken : .boundary ∉ tail) :
+    evalExpr (n + 1) env (.chain o (.guard :: tail)) s = .ok .undef post := by
+  simp [evalExpr, evalChain, bind, pure, receiver, skips, lift, evalChain_skipped _ _ _ tail unbroken]
+
+/-- A throwing getter retains its state and suppresses every continuation, including
+those outside the guarded region. -/
+theorem evalExpr_chain_get_throw (n : Nat) (env : Env) (o k : Expr) (tail : List (ChainStep Expr))
     {s ready keyed stopped : State W} {base key why : Val}
     (receiver : evalExpr n env o s = .ok base ready)
-    (continues : shortCircuits .nullish base = .ok true)
+    (continues : shortCircuits .nullish base W.hostObject = .ok true)
     (evalKey : evalExpr n env k ready = .ok key keyed)
     (getter : getProp (callFn n) base key keyed = .throw why stopped) :
-    evalExpr (n + 1) env (.getOptionalThen o k property) s = .throw why stopped := by
-  simp [evalExpr, bind, pure, receiver, continues, lift, evalKey, getter]
+    evalExpr (n + 1) env (.chain o (.guard :: .get k :: tail)) s = .throw why stopped := by
+  simp [evalExpr, evalChain, bind, pure, receiver, continues, lift, evalKey, getter]
 
 def construct (n : Nat) (callee : Val) (args : List Val) : M W Val :=
   constructTarget n callee callee args
@@ -1311,7 +1362,7 @@ def deleteGlobal (name : Name) : GlobalReference → M W Bool
       pure true
     | some p =>
       if p.configurable then
-        modifyObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
+        writeObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
         pure true
       else
         pure false
@@ -1340,12 +1391,14 @@ bookkeeping (`[[DFSAncestorIndex]]`, `[[CycleRoot]]`) only records which modules
 asynchronous one. A throw ends the run here, and the frontends refuse a top-level `await`.
 -/
 
-def initialState (W : World) (regions : Nat) : State W where
+/-- `display`: the presentation, how binding-derived names read. -/
+def initialState (W : World) (regions : Nat) (display : Display) : State W where
   heap := #[builtins] ++ Array.replicate regions #[]
   cells := Array.replicate (regions + 1) #[]
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
+  display
 
 def Program.find (P : Program) (name : String) : Option Module :=
   P.modules.find? (·.name == name)
@@ -1606,21 +1659,68 @@ module after module, and the statements of a module in order. -/
 def unitsOf (linked : List (Module × Env)) : List LinkedUnit :=
   linked.flatMap fun (m, env) => m.body.map fun (id, s) => (id, s, env)
 
+/-- Index the first cell for each name, including repeated declarations. -/
+def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
+    (bindingMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [bindingMap]
+  | cons b rest ih =>
+    simp only [bindingMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have : (x == b.fst) = false := beq_false_of_ne h
+      simp [List.lookup, this, Ne.symm h]
+
+/-- `List.lookup` on a scope's bindings through a hash map. Every unit of a
+module has the module's scope, often tens of thousands of bindings. -/
+structure ScopeIndex where
+  vars : List (Name × Addr)
+  map : Std.HashMap Name Addr
+  exact : ∀ x, map[x]? = vars.lookup x
+
+/-- Reuse the previous unit's index for the same bindings, which consecutive
+units of one module share as one object, so the comparison is by pointer. -/
+def ScopeIndex.of (vars : List (Name × Addr)) :
+    Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
+  | some i =>
+    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
+    | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
+    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+
+/-- `initVar` at a binding already looked up. -/
+def initAt (a : Option Addr) (v : Val) : M W Unit :=
+  match a with
+  | some a => setCell a v
+  | none => unknown "model: a declaration outside its scope"
+
+theorem initVar_eq (env : Env) (x : Name) (v : Val) :
+    initVar (W := W) env x v = initAt (env.vars.lookup x) v :=
+  rfl
+
 /-- The functions an opaque statement declares get their values: function `k` is part `k` of its code. -/
-def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
+def initOpaqueWith (code : Nat) (cells : List (Option Addr)) (setBinding : Name → Val → M W Unit) :
     List OpaqueHoist → Nat → M W Unit
   | [], _ => pure ()
   | (x, length, kind) :: rest, part => do
     let v ←
       match kind with
       | .ordinary constructor =>
-        makeOpaque code part cells x length constructor
+        makeOpaque code part cells (.fixed x) length constructor
       | .asyncFn =>
-        makeOpaque code part cells x length false asyncFunctionProto
+        makeOpaque code part cells (.fixed x) length false asyncFunctionProto
       | .generator async =>
-        makeOpaqueGenerator code part cells x length async
-    initVar env x v
-    initOpaque code cells env rest (part + 1)
+        makeOpaqueGenerator code part cells (.fixed x) length async
+    setBinding x v
+    initOpaqueWith code cells setBinding rest (part + 1)
+
+def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
+    List OpaqueHoist → Nat → M W Unit :=
+  initOpaqueWith code cells (initVar env)
 
 /-- A declared function gets its value, in the region of its declaration and the scope of its module. -/
 def initFunction : LinkedUnit → M W Unit
@@ -1633,11 +1733,121 @@ def initFunction : LinkedUnit → M W Unit
     inRegion id (initOpaque code (opaqueCells env decls funs free) env funs 1)
   | _ => pure ()
 
+/-- Share one name index between capture lookup and function initialization for an opaque provider. -/
+def initFunctionIndexed : LinkedUnit → M W Unit
+  | (id, .funDecl f, env) =>
+    inRegion id (do initVar env f.name (← makeFunc env f))
+  | (_, .opaque _ _ [] _ _, _) => pure ()
+  | (id, .opaque code decls funs free _, env) =>
+    let index := bindingMap env.vars
+    let cells := (opaqueNames decls funs free).map fun x => index[x]?
+    let setBinding (x : Name) (v : Val) :=
+      match index[x]? with
+      | some a => setCell a v
+      | none => unknown "model: a declaration outside its scope"
+    inRegion id (initOpaqueWith code cells setBinding funs 1)
+  | _ => pure ()
+
+@[csimp]
+theorem initFunction_eq_indexed : @initFunction = @initFunctionIndexed := by
+  funext W u
+  obtain ⟨id, stmt, env⟩ := u
+  cases stmt <;> try rfl
+  rename_i code decls funs free _
+  cases funs with
+  | nil => rfl
+  | cons f rest =>
+    simp only [initFunction, initFunctionIndexed, initOpaque, opaqueCells, bindingMap_lookup]
+    rfl
+
 def initFunctions : List LinkedUnit → M W Unit
   | [] => pure ()
   | u :: rest => do
     initFunction u
     initFunctions rest
+
+/-- `Env.capture` with the scope's bindings looked up through `index`. -/
+def ScopeIndex.capture (index : ScopeIndex) (env : Env) (names : List Name) : Env where
+  vars := names.eraseDups.filterMap fun x => (index.map[x]?).map (x, ·)
+  this := env.this
+  home := env.home
+
+theorem ScopeIndex.capture_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars)
+    (names : List Name) : index.capture env names = env.capture names := by
+  simp only [ScopeIndex.capture, Env.capture, index.exact, h]
+
+/-- `makeFunc` with the scope's bindings looked up through `index`. A function
+with a self binding declares a new frame first, so it takes `makeFunc`. -/
+def makeFuncIndexed (index : ScopeIndex) (env : Env) (f : Func) : M W Val :=
+  if f.self then makeFunc env f else do
+  let closed := index.capture env f.closes
+  let closed := if f.kind == .normal then { closed with home := none } else closed
+  let a ←
+    alloc
+        { proto := some f.intrinsicProto, code := some (.closure f closed []),
+          props :=
+            [("length", .data (.num (Float.ofNat f.length)) false false true),
+              ("name", f.display.property)] }
+  (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
+  (pure () : M W Unit)
+  pure (.obj a)
+
+theorem makeFuncIndexed_eq {index : ScopeIndex} {env : Env} (h : index.vars = env.vars) (f : Func) :
+    makeFuncIndexed (W := W) index env f = makeFunc env f := by
+  unfold makeFuncIndexed
+  split
+  · rfl
+  · rename_i self
+    rw [index.capture_eq h]
+    simp only [makeFunc, selfScope, initSelf, self, Bool.false_eq_true, ↓reduceIte]
+    rfl
+
+/-- `initFunction` with the unit's scope looked up through `index`. -/
+def initFunctionIndexedBy (index : ScopeIndex) : LinkedUnit → M W Unit
+  | (id, .funDecl f, env) =>
+    inRegion id (do initAt (index.map[f.name]?) (← makeFuncIndexed index env f))
+  | (_, .opaque _ _ [] _ _, _) => pure ()
+  | (id, .opaque code decls funs free _, _) =>
+    inRegion id (initOpaqueWith code ((opaqueNames decls funs free).map fun x => index.map[x]?)
+      (fun x v => initAt (index.map[x]?) v) funs 1)
+  | _ => pure ()
+
+theorem initFunctionIndexedBy_eq {index : ScopeIndex} {u : LinkedUnit} (h : index.vars = u.env.vars) :
+    initFunctionIndexedBy (W := W) index u = initFunction u := by
+  obtain ⟨id, stmt, env⟩ := u
+  simp only [LinkedUnit.env] at h
+  cases stmt <;> try rfl
+  · rename_i f
+    simp only [initFunctionIndexedBy, initFunction, makeFuncIndexed_eq h, index.exact, h, initVar_eq]
+  · rename_i code decls funs free _
+    cases funs with
+    | nil => rfl
+    | cons f rest =>
+      have setBinding : (fun x v => initAt (W := W) (env.vars.lookup x) v) = initVar env := rfl
+      simp only [initFunctionIndexedBy, initFunction, initOpaque, opaqueCells, index.exact, h,
+        setBinding]
+
+/-- `initFunctions`, sharing one index of a scope between consecutive units that have it. -/
+def initFunctionsIndexed (us : List LinkedUnit) : M W Unit :=
+  go none us
+where
+  go (prev : Option ScopeIndex) : List LinkedUnit → M W Unit
+    | [] => pure ()
+    | u :: rest => do
+      let ⟨index, _⟩ := ScopeIndex.of u.env.vars prev
+      initFunctionIndexedBy index u
+      go (some index) rest
+
+private theorem initFunctionsIndexed_go (prev : Option ScopeIndex) :
+    ∀ us : List LinkedUnit, initFunctionsIndexed.go (W := W) prev us = initFunctions us
+  | [] => rfl
+  | u :: rest => by
+    simp only [initFunctionsIndexed.go, initFunctions,
+      initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars prev).2, initFunctionsIndexed_go]
+
+@[csimp] theorem initFunctions_eq_indexed : @initFunctions = @initFunctionsIndexed := by
+  funext W us
+  exact (initFunctionsIndexed_go none us).symm
 
 def strictlyAscending : List Nat → Bool
   | a :: b :: rest => a < b && strictlyAscending (b :: rest)
@@ -1686,11 +1896,12 @@ def checkIdentities (tops : List (Nat × Stmt)) : M W Unit :=
 
 /-- Install scopes after declarations have cells but before hoisted functions capture them. -/
 def linkUsingScopes (P : Program)
-    (scopes : List (Nat × List (Name × Addr)) → M W (List (Module × Env))) :
+    (scopes : List (Nat × List (Name × Addr)) → M W (List (Module × Env)))
+    (declare : List (Nat × Stmt) → M W (List (Nat × List (Name × Addr))) := declareTops) :
     M W (List (Module × Env)) := do
   let tops := P.tops
   checkIdentities tops
-  let frames ← declareTops tops
+  let frames ← declare tops
   let linked ← scopes frames
   initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id))
   pure linked
@@ -1710,10 +1921,11 @@ def runUnits (fuel : Nat) : List LinkedUnit → M W Unit
     let _ ← runUnit fuel env id s
     runUnits fuel rest
 
-def runProgram (W : World) (fuel : Nat) (P : Program) : Res W Unit :=
+/-- Run `P` in world `W` under presentation `display`. -/
+def runProgram (W : World) (display : Display) (fuel : Nat) (P : Program) : Res W Unit :=
   (do
       runUnits fuel (unitsOf (← link P)))
-    (initialState W P.regions)
+    (initialState W P.regions display)
 
 end CoreJS
 

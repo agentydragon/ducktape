@@ -36,6 +36,13 @@ service EnvironmentService {
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"};
   }
+  rpc GetEnvironmentResources(GetEnvironmentRequest) returns (EnvironmentResources) {
+    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:resources"};
+  }
+  rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
+      returns (BatchGetEnvironmentResourceSummariesResponse) {
+    option (google.api.http) = {post: "/v1/environments:batchGetResourceSummaries" body: "*"};
+  }
   // Reports only the currently retained Sandbox-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
@@ -49,6 +56,11 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:resume" body: "*"};
   }
+  // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
+  // executor (the Session Dispatcher). Applies the requester's automatic-wake policy and advances the
+  // wake generation only while it still equals expected_wake_generation. The executor owns the wake
+  // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
+  rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"};
   }
@@ -64,6 +76,12 @@ service EnvironmentService {
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {patch: "/v1/environments/{target.namespace}/{target.name}:identity" body: "*"};
   }
+  // The template CRUD is for template writers only: the services named in `template_writers`.
+  rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
+  rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
+  rpc UpdateEnvironmentTemplate(UpdateEnvironmentTemplateRequest) returns (UpdateEnvironmentTemplateResponse);
+  // Sandboxes naming a deleted template fail their next start.
+  rpc DeleteEnvironmentTemplate(DeleteEnvironmentTemplateRequest) returns (DeleteEnvironmentTemplateResponse);
 }
 
 // The app resolves presets before sending this complete Environment request. The preset itself is only a label.
@@ -169,6 +187,93 @@ message GetRuntimeDiagnosticsResponse {
   agentplane.proto.EnvironmentRuntimeStatus status = 4;
 }
 
+message BatchGetEnvironmentResourceSummariesRequest {
+  // 1..100 exact targets.
+  repeated agentplane.proto.EnvironmentTarget targets = 1;
+}
+
+message BatchGetEnvironmentResourceSummariesResponse {
+  repeated EnvironmentResourceSummary items = 1;
+}
+
+message EnvironmentResourceSummary {
+  agentplane.proto.EnvironmentTarget target = 1;
+  ResourceStatus status = 2;
+  repeated EnvironmentResourceWarning warnings = 3;
+}
+
+message EnvironmentResources {
+  agentplane.proto.EnvironmentTarget target = 1;
+  ResourceStatus status = 2;
+  repeated ResourceReading readings = 3;
+}
+
+enum ResourceStatus {
+  RESOURCE_STATUS_UNSPECIFIED = 0;
+  RESOURCE_STATUS_AVAILABLE = 1;
+  RESOURCE_STATUS_UNAVAILABLE = 2;
+  RESOURCE_STATUS_NOT_CONFIGURED = 3;
+  RESOURCE_STATUS_NOT_FOUND = 4;
+}
+
+message ResourceReading {
+  // Stable within this Sandbox's snapshot, e.g. container/compute or volume/workspace.
+  string id = 1;
+  string label = 2;
+  // Absent when the source has no fresh sample. Quantities are absent, never set to zero for missing data.
+  google.protobuf.Timestamp sampled_at = 3;
+  oneof resource {
+    ContainerMemory container_memory = 4;
+    BackingFilesystem backing_filesystem = 5;
+    GuestMemory guest_memory = 7;
+    GuestFilesystem guest_filesystem = 8;
+  }
+  EnvironmentResourceWarning warning = 6;
+}
+
+message ContainerMemory {
+  string incarnation_uid = 1;
+  string container = 2;
+  optional int64 working_set_bytes = 3;
+  optional int64 limit_bytes = 4;
+}
+
+message GuestMemory {
+  string runtime_boot_id = 1;
+  int64 total_bytes = 2;
+  int64 available_bytes = 3;
+}
+
+message GuestFilesystem {
+  string runtime_boot_id = 1;
+  string mount = 2;
+  int64 capacity_bytes = 3;
+  int64 available_bytes = 4;
+  optional int64 inodes_free = 5;
+  optional int64 inodes_total = 6;
+}
+
+message BackingFilesystem {
+  string pvc_uid = 1;
+  optional int64 capacity_bytes = 2;
+  optional int64 available_bytes = 3;
+  optional int64 inodes_free = 4;
+  optional int64 inodes_total = 5;
+}
+
+message EnvironmentResourceWarning {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_LOW_MEMORY = 1;
+    REASON_LOW_DISK_SPACE = 2;
+    REASON_LOW_INODES = 3;
+  }
+  string resource_id = 1;
+  string label = 2;
+  Reason reason = 3;
+  bool critical = 4;
+}
+
 message EnvironmentIdentityRecord {
   // Present only when the current Sandbox-owned WorkloadCredential acts as an Identity.
   agentplane.proto.Identity identity = 1;
@@ -253,6 +358,11 @@ message EnvironmentConfiguration {
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
+  // Groups the Environment's Session mailboxes take messages as; a mailbox sender grant targeting
+  // one of them covers the Environment while it holds the tag.
+  repeated string inbox_tags = 10;
+  // Desired running state. False is a requested stop, which automatic wake never overrides.
+  bool running = 11;
 }
 
 message EnvironmentObservedState {
@@ -267,6 +377,8 @@ message EnvironmentObservedState {
   optional string suspended_by = 8;
   google.protobuf.Timestamp idle_suspend_at = 9;
   repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 10;
+  // When deletion was requested; set from then until the Environment is gone.
+  google.protobuf.Timestamp deletion_requested_at = 11;
 }
 
 // Caller-specific capabilities and preconditions for actions on this environment.
@@ -328,6 +440,25 @@ message ResumeEnvironmentResponse {
   agentplane.proto.WakeAssessment wake = 5;
 }
 
+message WakeEnvironmentRequest {
+  agentplane.proto.EnvironmentTarget target = 1;
+  // The wake generation the executor observed and reserved an attempt to advance.
+  int64 expected_wake_generation = 2;
+  // Whose automatic-wake policy applies: the effective caller retained with the waiting delivery.
+  oneof requester {
+    // Wakes only an Environment acting as this live Identity, under its resume-policy opt-in.
+    agentplane.proto.Identity identity = 3;
+    // A first-party service's exact SPIFFE ID; it must be one of Environments' wake service callers.
+    string service_spiffe_id = 4;
+  }
+}
+
+message WakeEnvironmentResponse {
+  // REQUESTED with the new generation, or why no wake was written. NOT_EVALUATED with reason
+  // TARGET_CHANGED reports the current generation when it no longer equals the expected one.
+  agentplane.proto.WakeAssessment wake = 1;
+}
+
 message SandboxBinding {
   reserved 1;
   reserved "session_defaults";
@@ -366,3 +497,44 @@ enum SandboxPhase {
   // Being deleted, every Session sealed: its Pod or VM and its state volume are being removed.
   SANDBOX_PHASE_TEARING_DOWN = 6;
 }
+
+// What Sandboxes naming the template start from. Names are unique; the UID tells a template from a later one of the
+// same name.
+message EnvironmentTemplate {
+  string name = 1;
+  string uid = 2;
+  // A `SandboxTemplateSpec` (agentplane/sandboxes/api) as JSON: exactly one of `pod`, `vm` and `firecracker`, its
+  // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
+  google.protobuf.Struct spec = 3;
+}
+
+message GetEnvironmentTemplateRequest {
+  string name = 1;
+  // When supplied, answers only with the template this caller's keyed create made, while it exists.
+  string create_idempotency_key = 2;
+}
+message GetEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+message CreateEnvironmentTemplateRequest {
+  string name = 1;
+  google.protobuf.Struct spec = 2;
+  // Optional. An identical retry answers with the template the first attempt made. A taken name, or a key that made
+  // another template or one since deleted, is ALREADY_EXISTS.
+  string idempotency_key = 3;
+}
+message CreateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
+message UpdateEnvironmentTemplateRequest {
+  string name = 1;
+  string uid = 2;
+  google.protobuf.Struct spec = 3;
+}
+message UpdateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
+message DeleteEnvironmentTemplateRequest {
+  string name = 1;
+  string uid = 2;
+}
+message DeleteEnvironmentTemplateResponse {}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -13,19 +14,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // KubeVirt maps Filesystem.Name to QEMU's virtiofs tag, which is limited to 36 UTF-8 bytes.
 const maxVirtiofsTagBytes = 36
 
-// vm is the Sandbox's VirtualMachine, or nil; a same-name VM it does not control is not its.
+// vm is the Sandbox's VirtualMachine, or nil; a same-name VM without its UID label is not its.
 func (r *Reconciler) vm(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
 	var vm kubevirtv1.VirtualMachine
 	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !metav1.IsControlledBy(&vm, sandbox) {
+	if !ownedBy(&vm, sandbox) {
 		return nil, nil
 	}
 	return &vm, nil
@@ -72,7 +72,7 @@ func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *u
 			return &unready{
 				reason: "TemplateInvalid",
 				message: fmt.Sprintf(
-					"SandboxTemplate %s defines virtiofs tag %q with %d UTF-8 bytes; QEMU allows at most %d",
+					"template %s defines virtiofs tag %q with %d UTF-8 bytes; QEMU allows at most %d",
 					template, filesystem.Name, tagBytes, maxVirtiofsTagBytes,
 				),
 			}
@@ -128,7 +128,7 @@ func (r *Reconciler) rotateVMICredential(ctx context.Context, vm *kubevirtv1.Vir
 
 // startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
-func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *sandboxapi.SandboxTemplate) (workload, *unready, error) {
+func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
@@ -143,9 +143,6 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 			w.vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = lastVMIUID
 		}
 		return w, nil, r.Update(ctx, w.vm)
-	}
-	if err := controllerutil.SetControllerReference(sandbox, vm, r.Scheme()); err != nil {
-		return w, nil, err
 	}
 	if err := r.Create(ctx, vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -162,24 +159,24 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 // workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Sandbox's.
-func renderVM(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
-	if blocked := validateWorkspace(template); blocked != nil {
+func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
+	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
 	spec := template.Spec.VM.DeepCopy()
 	if spec.Template == nil {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s has no VM template", template.Name)}
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no VM template", template.Name)}
 	}
 	instance := &spec.Template.Spec
 	volume := template.Spec.StateVolume.Name
 	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == volume }) ||
 		slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == volume }) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the state volume %s itself", template.Name, volume)}
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the state volume %s itself", template.Name, volume)}
 	}
 	workspace := template.Spec.WorkspaceVolume
 	if workspace != nil && (workspace.Name == volume ||
 		slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == workspace.Name })) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the workspace volume %s itself, or as the state volume", template.Name, workspace.Name)}
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the workspace volume %s itself, or as the state volume", template.Name, workspace.Name)}
 	}
 	if blocked := withLaunchDisk(sandbox, template, instance); blocked != nil {
 		return nil, blocked
@@ -217,8 +214,8 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate,
 	if blocked := invalidVirtiofsTag(template.Name, instance.Domain.Devices.Filesystems); blocked != nil {
 		return nil, blocked
 	}
-	// The VMI and its virt-launcher Pod carry the Sandbox label too.
-	spec.Template.ObjectMeta.Labels = withSandboxLabel(spec.Template.ObjectMeta.Labels, sandbox)
+	// The VMI and its virt-launcher Pod carry the Sandbox labels too.
+	spec.Template.ObjectMeta.Labels = withSandboxLabels(spec.Template.ObjectMeta.Labels, sandbox)
 	spec.Template.ObjectMeta.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	always := kubevirtv1.RunStrategyAlways
 	spec.Running, spec.RunStrategy = nil, &always

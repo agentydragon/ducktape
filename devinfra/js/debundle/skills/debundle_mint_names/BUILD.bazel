@@ -1,3 +1,0 @@
-load("//devinfra/js/debundle/skills/shared:defs.bzl", "debundle_skill")
-
-debundle_skill(name = "debundle_mint_names")

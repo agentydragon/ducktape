@@ -7,6 +7,7 @@ import { definePreview, defineReceiptPreview } from "./entry";
 import { batchError, batchOutcome, displayRef, grocyRequest, objectLink, reference } from "./grocy_shared";
 import type { ActionPresentation } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
+import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 const id = z.number().int();
 const apiId = z.union([id, z.string().regex(/^\d+$/).transform(Number)]);
@@ -143,10 +144,11 @@ function StockChanges({ entries, verb }: { entries: z.infer<typeof stockOps>; ve
               {row.best_before_date && <Line>{dateLabel(row.best_before_date)}</Line>}
               {row.entry_id != null && <Line>{objectLink("stockentry", row.entry_id, "Open stock entry")}</Line>}
               {row.transaction_id && (
-                <details>
-                  <summary>Transaction reference</summary>
-                  <Line>{row.transaction_id}</Line>
-                </details>
+                <Disclosure summary="Transaction reference">
+                  <DisclosureBody>
+                    <Line>{row.transaction_id}</Line>
+                  </DisclosureBody>
+                </Disclosure>
               )}
             </>
           )}
@@ -439,10 +441,11 @@ const openedReceipt = defineResultPreview(
             Marked {row.amount} stock units as opened · {objectLink("product", row.product_id, "Open product")}
           </Line>
           {row.transaction_id && (
-            <details>
-              <summary>Transaction reference</summary>
-              <Line>{row.transaction_id}</Line>
-            </details>
+            <Disclosure summary="Transaction reference">
+              <DisclosureBody>
+                <Line>{row.transaction_id}</Line>
+              </DisclosureBody>
+            </Disclosure>
           )}
         </Stack>
       ))}

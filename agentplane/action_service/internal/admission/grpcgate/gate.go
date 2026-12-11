@@ -22,10 +22,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// Callers says whether a live PolicyBinding names a workload Identity incarnation.
-// An implementation logs its refusals.
+// Callers says whether a live PolicyBinding names a workload Identity incarnation, and whether it can tell now: while
+// it cannot, it admits nothing. An implementation logs its refusals.
 type Callers interface {
-	AdmitsIdentity(identity auth.Identity) bool
+	AdmitsIdentity(identity auth.Identity) (admitted, available bool)
 }
 
 // ErrDraining is a call that reaches a service that no longer accepts work.
@@ -33,6 +33,10 @@ var ErrDraining = errors.New("Action Service is draining")
 
 // ErrUnauthenticated does not disclose whether the presented Identity exists or is admitted.
 var ErrUnauthenticated = status.Error(codes.Unauthenticated, "invalid credentials")
+
+// errCallersUnavailable refuses every Identity alike while Callers cannot tell whom it admits, as the service's
+// readiness already reports, so a caller retries instead of taking its credentials for rejected.
+var errCallersUnavailable = status.Error(codes.Unavailable, "the Action Service cannot read its callers' PolicyBindings")
 
 // ErrorMapper translates handler failures using the RPC service's domain contract.
 type ErrorMapper func(context.Context, error) error
@@ -55,6 +59,55 @@ type Options struct {
 	SessionDelegation auth.Methods
 }
 
+type methodPolicy uint8
+
+const (
+	methodPublic methodPolicy = iota
+	methodAction
+	methodServiceReaderAction
+	methodOperator
+)
+
+var methodPolicies = map[string]methodPolicy{
+	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
+	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
+	action_servicepb.ActionService_GetActionRequest_FullMethodName:                            methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionRequest_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionRequests_FullMethodName:                         methodServiceReaderAction,
+	action_servicepb.ActionService_CancelActionRequest_FullMethodName:                         methodAction,
+	action_servicepb.ActionService_ListActionRequestEvents_FullMethodName:                     methodServiceReaderAction,
+	action_servicepb.ActionService_ListActionGroups_FullMethodName:                            methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionGroups_FullMethodName:                           methodServiceReaderAction,
+	action_servicepb.ActionService_GetAction_FullMethodName:                                   methodServiceReaderAction,
+	action_servicepb.ActionService_ListExecutionProfiles_FullMethodName:                       methodServiceReaderAction,
+	action_servicepb.ActionService_GetExecutionProfile_FullMethodName:                         methodServiceReaderAction,
+	action_servicepb.ActionService_GetActionPolicy_FullMethodName:                             methodAction,
+	action_servicepb.ActionService_WatchActionPolicy_FullMethodName:                           methodAction,
+	operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName:        methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGmailResourceSummaries_FullMethodName:  methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGitHubLabelSummaries_FullMethodName:    methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGitHubPushFilesPreview_FullMethodName:  methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGmailThreadSummaries_FullMethodName:    methodOperator,
+	operator_action_servicepb.OperatorActionService_GetTanaNodeSummaries_FullMethodName:       methodOperator,
+	operator_action_servicepb.OperatorActionService_WatchMcpServers_FullMethodName:            methodOperator,
+	operator_action_servicepb.OperatorActionService_StartMcpServerLinkage_FullMethodName:      methodOperator,
+	operator_action_servicepb.OperatorActionService_DisconnectMcpServer_FullMethodName:        methodOperator,
+	web_push_servicepb.WebPushService_GetPushConfig_FullMethodName:                            methodOperator,
+	web_push_servicepb.WebPushService_ListPushSubscriptions_FullMethodName:                    methodOperator,
+	web_push_servicepb.WebPushService_WatchPushSubscriptions_FullMethodName:                   methodOperator,
+	web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName:                   methodOperator,
+	web_push_servicepb.WebPushService_DeletePushSubscription_FullMethodName:                   methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGrocyReferenceSummaries_FullMethodName: methodOperator,
+	// The OAuth callback proves its own single-use state; the metadata document is public.
+	linkage_servicepb.LinkageService_CompleteCallback_FullMethodName:                             methodPublic,
+	linkage_servicepb.LinkageService_GetClientMetadata_FullMethodName:                            methodPublic,
+	healthpb.Health_Check_FullMethodName:                                                         methodPublic,
+	healthpb.Health_List_FullMethodName:                                                          methodPublic,
+	healthpb.Health_Watch_FullMethodName:                                                         methodPublic,
+	operator_action_servicepb.OperatorActionService_GetGoogleCalendarEventPreview_FullMethodName: methodOperator,
+}
+
 // Gate admits only methods its service policy lists. It refuses every call while the service drains, resolves the
 // credentials to the principal the call acts as, and answers a failed call with the status code that names its failure.
 type Gate struct {
@@ -66,7 +119,6 @@ type Gate struct {
 	operators            *operatoroidc.Verifier
 	connectionDelegation auth.Methods
 	sessionDelegation    auth.Methods
-	methods              map[string]func(context.Context) (Admission, error)
 	// draining ends when the service stops accepting work; open watches end with it.
 	draining context.Context
 	drain    context.CancelFunc
@@ -84,44 +136,6 @@ func New(options Options) *Gate {
 		connectionDelegation: options.ConnectionDelegation,
 		sessionDelegation:    options.SessionDelegation,
 		draining:             draining, drain: drain,
-	}
-	g.methods = map[string]func(context.Context) (Admission, error){
-		action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_SubmitActionRequest_FullMethodName),
-		action_servicepb.ActionService_ListActionRequests_FullMethodName:                          g.authenticateAction(action_servicepb.ActionService_ListActionRequests_FullMethodName),
-		action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    g.authenticateAction(action_servicepb.ActionService_ListActionRequestHistory_FullMethodName),
-		action_servicepb.ActionService_GetActionRequest_FullMethodName:                            g.authenticateAction(action_servicepb.ActionService_GetActionRequest_FullMethodName),
-		action_servicepb.ActionService_WatchActionRequest_FullMethodName:                          g.authenticateAction(action_servicepb.ActionService_WatchActionRequest_FullMethodName),
-		action_servicepb.ActionService_WatchActionRequests_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_WatchActionRequests_FullMethodName),
-		action_servicepb.ActionService_CancelActionRequest_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_CancelActionRequest_FullMethodName),
-		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName:                     g.authenticateAction(action_servicepb.ActionService_ListActionRequestEvents_FullMethodName),
-		action_servicepb.ActionService_ListActionGroups_FullMethodName:                            g.authenticateAction(action_servicepb.ActionService_ListActionGroups_FullMethodName),
-		action_servicepb.ActionService_WatchActionGroups_FullMethodName:                           g.authenticateAction(action_servicepb.ActionService_WatchActionGroups_FullMethodName),
-		action_servicepb.ActionService_GetAction_FullMethodName:                                   g.authenticateAction(action_servicepb.ActionService_GetAction_FullMethodName),
-		action_servicepb.ActionService_GetActionPolicy_FullMethodName:                             g.authenticateAction(action_servicepb.ActionService_GetActionPolicy_FullMethodName),
-		action_servicepb.ActionService_WatchActionPolicy_FullMethodName:                           g.authenticateAction(action_servicepb.ActionService_WatchActionPolicy_FullMethodName),
-		operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName:        g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGmailResourceSummaries_FullMethodName:  g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGitHubLabelSummaries_FullMethodName:    g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGitHubPushFilesPreview_FullMethodName:  g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGmailThreadSummaries_FullMethodName:    g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetTanaNodeSummaries_FullMethodName:       g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_WatchMcpServers_FullMethodName:            g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_StartMcpServerLinkage_FullMethodName:      g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_DisconnectMcpServer_FullMethodName:        g.authenticateOperator,
-		web_push_servicepb.WebPushService_GetPushConfig_FullMethodName:                            g.authenticateOperator,
-		web_push_servicepb.WebPushService_ListPushSubscriptions_FullMethodName:                    g.authenticateOperator,
-		web_push_servicepb.WebPushService_WatchPushSubscriptions_FullMethodName:                   g.authenticateOperator,
-		web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName:                   g.authenticateOperator,
-		web_push_servicepb.WebPushService_DeletePushSubscription_FullMethodName:                   g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGrocyReferenceSummaries_FullMethodName: g.authenticateOperator,
-		// The OAuth callback proves its own single-use state; the metadata document is public.
-		linkage_servicepb.LinkageService_CompleteCallback_FullMethodName:  nil,
-		linkage_servicepb.LinkageService_GetClientMetadata_FullMethodName: nil,
-		healthpb.Health_Check_FullMethodName:                              nil,
-		healthpb.Health_List_FullMethodName:                               nil,
-		healthpb.Health_Watch_FullMethodName:                              nil,
-
-		operator_action_servicepb.OperatorActionService_GetGoogleCalendarEventPreview_FullMethodName: g.authenticateOperator,
 	}
 	return g
 }
@@ -209,8 +223,8 @@ func (g *Gate) authenticate(ctx context.Context) (Admission, error) {
 // workloadIdentity admits an Identity incarnation a live PolicyBinding names, as itself. No Identity is a service
 // reader: the reader allowlist names exact service SPIFFE IDs.
 func (g *Gate) workloadIdentity(identity auth.Identity) (Admission, error) {
-	if !g.callers.AdmitsIdentity(identity) {
-		return Admission{}, ErrUnauthenticated
+	if err := g.admitIdentity(identity); err != nil {
+		return Admission{}, err
 	}
 	return Admission{Principal: store.IdentityPrincipal{Identity: store.Identity{Name: identity.Name, UID: identity.UID}}}, nil
 }
@@ -262,7 +276,7 @@ func (g *Gate) Recheck(ctx context.Context) error {
 // authenticateAction accepts Connection delegation only from the existing Connection rules, and
 // Session delegation only from the Central Sampler's separate, narrower rules. Direct
 // workload/SVID authentication keeps the existing path.
-func (g *Gate) authenticateAction(method string) func(context.Context) (Admission, error) {
+func (g *Gate) authenticateAction(method string, serviceReader bool) func(context.Context) (Admission, error) {
 	return func(ctx context.Context) (Admission, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		delegated := len(md.Get(auth.DelegationMetadataKey)) != 0
@@ -274,7 +288,7 @@ func (g *Gate) authenticateAction(method string) func(context.Context) (Admissio
 			if err != nil {
 				return Admission{}, err
 			}
-			if _, service := result.Principal.(store.ServiceSVIDReaderPrincipal); service && !serviceReadMethod(method) {
+			if _, service := result.Principal.(store.ServiceSVIDReaderPrincipal); service && !serviceReader {
 				return Admission{}, status.Error(codes.PermissionDenied, "service is not admitted on this method")
 			}
 			return result, nil
@@ -386,8 +400,22 @@ func (g *Gate) operator(ctx context.Context, token string) (Admission, error) {
 
 // authenticator resolves the method's authentication policy and reports whether the method is admitted at all.
 func (g *Gate) authenticator(method string) (func(context.Context) (Admission, error), bool) {
-	authenticate, ok := g.methods[method]
-	return authenticate, ok
+	policy, ok := methodPolicies[method]
+	if !ok {
+		return nil, false
+	}
+	switch policy {
+	case methodPublic:
+		return nil, true
+	case methodAction:
+		return g.authenticateAction(method, false), true
+	case methodServiceReaderAction:
+		return g.authenticateAction(method, true), true
+	case methodOperator:
+		return g.authenticateOperator, true
+	default:
+		return nil, false
+	}
 }
 
 // admit is the Gate's work before a gated call runs: the context it runs in, which carries its Principal.
@@ -460,8 +488,8 @@ func (g *Gate) connectionIdentity(proof auth.Admission) (auth.Identity, error) {
 	default:
 		return effective, ErrUnauthenticated
 	}
-	if !g.callers.AdmitsIdentity(effective) {
-		return auth.Identity{}, ErrUnauthenticated
+	if err := g.admitIdentity(effective); err != nil {
+		return auth.Identity{}, err
 	}
 	return effective, nil
 }
@@ -473,25 +501,21 @@ func (g *Gate) sessionIdentity(proof auth.Admission) (auth.Identity, error) {
 	if !ok || delegated.Actor.SPIFFEID != peertls.CentralSamplerURI || delegated.Provenance.GetSession() == nil {
 		return auth.Identity{}, ErrUnauthenticated
 	}
-	if !g.callers.AdmitsIdentity(delegated.EffectiveCaller) {
-		return auth.Identity{}, ErrUnauthenticated
+	if err := g.admitIdentity(delegated.EffectiveCaller); err != nil {
+		return auth.Identity{}, err
 	}
 	return delegated.EffectiveCaller, nil
 }
 
-func serviceReadMethod(method string) bool {
-	switch method {
-	case action_servicepb.ActionService_ListActionRequests_FullMethodName,
-		action_servicepb.ActionService_ListActionRequestHistory_FullMethodName,
-		action_servicepb.ActionService_GetActionRequest_FullMethodName,
-		action_servicepb.ActionService_WatchActionRequest_FullMethodName,
-		action_servicepb.ActionService_WatchActionRequests_FullMethodName,
-		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
-		action_servicepb.ActionService_ListActionGroups_FullMethodName,
-		action_servicepb.ActionService_WatchActionGroups_FullMethodName,
-		action_servicepb.ActionService_GetAction_FullMethodName:
-		return true
-	default:
-		return false
+// admitIdentity refuses an Identity incarnation no live PolicyBinding names, and every Identity while Callers cannot
+// tell.
+func (g *Gate) admitIdentity(identity auth.Identity) error {
+	admitted, available := g.callers.AdmitsIdentity(identity)
+	if !available {
+		return errCallersUnavailable
 	}
+	if !admitted {
+		return ErrUnauthenticated
+	}
+	return nil
 }

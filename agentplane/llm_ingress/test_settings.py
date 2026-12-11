@@ -43,5 +43,13 @@ def test_policy_service_rejects_another_caller() -> None:
         Settings.model_validate({**_BASE, "policy_service": peer})
 
 
+@pytest.mark.parametrize(
+    "retired_settings", [{"resolve_workloads_via_policy_service": True}, {"kubeconfig": "/run/legacy/kubeconfig"}]
+)
+def test_retired_reader_settings_are_rejected(retired_settings: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate({**_BASE, "policy_service": _POLICY_SERVICE, **retired_settings})
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

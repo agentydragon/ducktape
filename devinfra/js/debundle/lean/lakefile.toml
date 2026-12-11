@@ -1,27 +1,46 @@
 name = "esm_split"
 defaultTargets = ["EsmSplit"]
 
+[[require]]
+name = "hash"
+git = "https://github.com/pure-algebra/lean4-hash.git"
+rev = "ab7eda433f0390fde7aa240189761540c9744c79"
+
 [[lean_lib]]
 name = "EsmSplit"
 
 [[lean_lib]]
-name = "Experiments"
+name = "Operations"
+srcDir = "operations"
+globs = ["Operations.+"]
+
+[[lean_lib]]
+name = "CoreJSResearch"
+srcDir = "x/corejs_research"
+
+[[lean_lib]]
+name = "NativeJs"
+srcDir = "native_js"
+globs = ["NativeJs.+"]
+
+[[lean_exe]]
+name = "native_js"
+root = "NativeJs.Main"
+srcDir = "native_js"
+
+[[lean_exe]]
+name = "operations"
+root = "Operations.Cli"
+srcDir = "operations"
 
 [[lean_exe]]
 name = "lower"
 root = "EsmSplit.LowerMain"
 
 [[lean_exe]]
-name = "lowersplit"
-root = "EsmSplit.Approaches.OrderedPlan.Main"
-
-[[lean_exe]]
-name = "split_diagnostic"
-root = "EsmSplit.Approaches.OrderedPlan.DiagnosticMain"
-
-[[lean_exe]]
 name = "evalorder"
-root = "EsmSplit.EvalOrder"
+root = "EvalOrder"
+srcDir = "x/es_order"
 
 [[lean_exe]]
 name = "translate"
@@ -34,7 +53,3 @@ root = "EsmSplit.CoreJSMain"
 [[lean_exe]]
 name = "analysis_inventory"
 root = "AnalysisInventory"
-
-[[lean_exe]]
-name = "replicate_plan"
-root = "Experiments.ReplicatePlan"

@@ -1,0 +1,14 @@
+# Upstream: roughjs@4.6.4/bin/svg.js.
+source_matches:
+  - match: |
+      var RoughSVG = class {
+        constructor(svg, config) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        opsToPath(drawable, fixedDecimals) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [RoughSVG]

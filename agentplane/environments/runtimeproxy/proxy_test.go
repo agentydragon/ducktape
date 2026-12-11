@@ -18,7 +18,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
-	kubeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type observedHarnessHost struct {
@@ -231,7 +230,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	// Server's cache. Other proxy methods remain unavailable in that phase.
 	f.sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	f.sandbox.Status.StopStage = ""
-	if err := f.objects.Status().Update(t.Context(), f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
@@ -259,14 +258,14 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatalf("app Quiesce in held suspend = %v, want PermissionDenied", err)
 	}
 	f.sandbox.Status.Incarnation.UID = "replaced-runner-uid"
-	if err := f.objects.Status().Update(t.Context(), f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce for a replaced Runtime = %v, want Unavailable", err)
 	}
 	f.sandbox.Status.Incarnation.UID = string(f.pod.UID)
-	if err := f.objects.Status().Update(t.Context(), f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
 		t.Fatal(err)
 	}
 	f.pod.Status.Conditions[0].Status = corev1.ConditionFalse
@@ -285,17 +284,10 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
-	if err := f.objects.Status().Update(t.Context(), f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
 		t.Fatal(err)
 	}
-	f.sandbox.Finalizers = []string{"test.allegedly.works/hold-deletion"}
-	if err := f.objects.Update(t.Context(), f.sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.objects.Delete(t.Context(), f.sandbox); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.objects.Get(t.Context(), kubeclient.ObjectKeyFromObject(f.sandbox), f.sandbox); err != nil {
+	if err := f.rows.RequestDeletion(t.Context(), f.sandbox); err != nil {
 		t.Fatal(err)
 	}
 	// Observe deletion before Runtime quiescence: no new command may be forwarded,

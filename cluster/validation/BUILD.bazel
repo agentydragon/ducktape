@@ -268,7 +268,6 @@ py_test(
     data = [
         ":cluster_k8s_inputs",
         "//:session_backup_sops_source",
-        "//agentplane/crds:manifests",
         "//cluster:generated_manifests",
         "@multitool//tools/flux",
         "@multitool//tools/kustomize",

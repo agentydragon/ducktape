@@ -49,7 +49,7 @@ debundle spec match-selector --source-file chunk.js \
 ```
 
 The address is a file path followed by `#` and a JSON Pointer to a
-`source_matches` or `anonymous_statements` entry. File paths are relative to
+`source_matches` entry. File paths are relative to
 the current directory. Entry indices are zero-based. The command reads the
 selected entry's mode and target bindings; a source-match group produces one
 local explanation per claimed binding. Use `--target-binding` to select one
@@ -84,11 +84,11 @@ that this comparison alone excludes every alignment. A diagnostic
 work limit or unsupported shape is inconclusive, not proof of a mismatch.
 
 A local match means the shape matches here. It does **not** establish uniqueness
-elsewhere in the chunk, enforce `all_different`, detect competing claims,
+elsewhere in the chunk, detect competing claims,
 resolve references to other spec exports, or validate extraction order. Free
 template identifiers are listed explicitly as external constraints not checked
 by this command. Their local alpha mappings are not a proof of global identity.
-Loading an entry from a spec does not load other selectors into a solve.
+Loading an entry from a spec does not load other selectors into a resolve.
 A claimed target that is itself a free reference requires locating a declaration
 outside the pattern; this returns `unsupported`. Use an inline `--anonymous`
 pattern to inspect just the use-site shape.

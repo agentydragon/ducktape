@@ -15,13 +15,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 )
 
-const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+const (
+	configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+	// databaseURLEnv is the runtime Secret input holding the Environments database's URL.
+	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
+
+	maxDatabaseConnections = 100
+)
 
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
 type config struct {
-	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
-	EnvironmentService          *serving.Config `mapstructure:"environment_service"`
+	EnvironmentService *serving.Config `mapstructure:"environment_service"`
 	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
 	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
 	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
@@ -33,6 +38,31 @@ type config struct {
 	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
 	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
 	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
+	// RecordStore is the Environments database: the templates Sandboxes name, and every Sandbox record in Namespace.
+	// Required.
+	RecordStore *recordStoreConfig `mapstructure:"record_store"`
+	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
+	DatabaseURL string `mapstructure:"-"`
+}
+
+// recordStoreConfig is the `record_store` block. The connection limit is required.
+type recordStoreConfig struct {
+	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
+}
+
+// validateRecordStore requires the block, which the controller reads templates and Sandboxes from, with its database
+// URL.
+func (c config) validateRecordStore() error {
+	if c.RecordStore == nil {
+		return errors.New("record_store is required: the Sandbox Controller reads templates and Sandboxes from it")
+	}
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("record_store needs %s", databaseURLEnv)
+	}
+	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
+		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
+	}
+	return nil
 }
 
 // Identity claims modes.
@@ -91,6 +121,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"environment_service.resolve_workloads_via_policy_service", "environment_service.runtime_proxy.audience"},
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
@@ -98,6 +129,7 @@ func loadConfig() (config, error) {
 	if c.EnvironmentService != nil {
 		c.EnvironmentService.RuntimeCatalog.Models.NormalizeHarnessNames()
 	}
+	c.DatabaseURL = os.Getenv(databaseURLEnv)
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
@@ -114,6 +146,9 @@ func (c config) validate() error {
 		return err
 	}
 	if err := c.IdentityClaims.validate(); err != nil {
+		return err
+	}
+	if err := c.validateRecordStore(); err != nil {
 		return err
 	}
 	if err := c.RunnerSecurity.Validate(); err != nil {

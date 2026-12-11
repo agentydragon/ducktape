@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -40,51 +41,25 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 	return record
 }
 
-func TestWorkloadRegistrationImportPreservesLiveRecordsAndRejectsPartialSnapshot(t *testing.T) {
-	store, _ := openMigrated(t)
-	ctx := t.Context()
-	bound := fixtureRegistration(t, "bound", firstUID, secondUID, true)
-	standing := fixtureRegistration(t, "standing", secondUID, "", false)
-	deleting := fixtureRegistration(t, "deleted", "00000000-0000-0000-0000-000000000003", secondUID, true)
-	now := metav1.Now()
-	deleting.DeletionTimestamp = &now
-	if _, err := store.WorkloadRegistration(ctx, bound.Namespace, bound.Name); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("schema install selected PostgreSQL: %v", err)
-	}
-	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", []*workloadapi.WorkloadCredential{bound, bound}); !errors.Is(err, ErrRegistrationExists) {
-		t.Fatalf("duplicate import = %v", err)
-	}
-	state, err := store.RegistrationAuthority(ctx)
-	if err != nil || state != (RegistrationAuthority{Phase: "kubernetes", Epoch: 1}) {
-		t.Fatalf("failed import advanced authority: %+v, %v", state, err)
-	}
-	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", []*workloadapi.WorkloadCredential{bound, standing, deleting}); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []*workloadapi.WorkloadCredential{bound, standing} {
-		got, err := store.WorkloadRegistration(ctx, want.Namespace, want.Name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(want, got.Record) {
-			t.Errorf("changed registration on import: want %+v, got %+v", want, got.Record)
-		}
-	}
-	if _, err := store.WorkloadRegistration(ctx, deleting.Namespace, deleting.Name); !errors.Is(err, ErrRegistrationNotFound) {
-		t.Fatalf("deleting credential survived import: %v", err)
-	}
-}
-
-func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
+func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	store, _ := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+		t.Fatal(err)
+	}
 	old := fixtureRegistration(t, "replaced", firstUID, subject.UID.String(), true)
-	kept := fixtureRegistration(t, "kept", secondUID, "", false)
-	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", []*workloadapi.WorkloadCredential{old, kept}); err != nil {
+	issued := old.Status
+	old.Generation, old.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	created, err := store.CreateWorkloadRegistration(ctx, 2, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued.ObservedGeneration = 1
+	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, created, issued); err != nil {
 		t.Fatal(err)
 	}
 	read := func(name string) Registration {
@@ -109,10 +84,10 @@ func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
 	if rebound.Record.Status.URI != "" || rebound.Record.Status.AcceptedBinding != nil {
 		t.Fatal("restoring the spec brought the old credential back")
 	}
-	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, before.Version, old.Status); !errors.Is(err, ErrRegistrationChanged) {
+	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, before.Version, issued); !errors.Is(err, ErrRegistrationChanged) {
 		t.Fatalf("stale issuer write: %v", err)
 	}
-	replay := *old.Status.DeepCopy()
+	replay := *issued.DeepCopy()
 	replay.ObservedGeneration = rebound.Record.Generation
 	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, rebound.Version, replay); !errors.Is(err, ErrRegistrationExists) {
 		t.Fatalf("old URI was reissued: %v", err)
@@ -120,38 +95,15 @@ func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
 	if err := store.RevokeWorkloadRegistration(ctx, 2, rebound.Version); err != nil {
 		t.Fatal(err)
 	}
-	export, err := store.FreezeWorkloadRegistrations(ctx, 2)
-	if err != nil || len(export) != 1 || export[0].Record.Status.URI != kept.Status.URI {
-		t.Fatalf("rollback exported anything but the live credential: %v, %v", export, err)
-	}
-	if _, err := store.WorkloadRegistration(ctx, kept.Namespace, kept.Name); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("frozen registration still served: %v", err)
+	if _, err := store.WorkloadRegistration(ctx, old.Namespace, old.Name); !errors.Is(err, ErrRegistrationNotFound) {
+		t.Fatalf("revoked registration still served: %v", err)
 	}
 	unexpectedWrite := func() error {
-		t.Error("fenced epoch reached the Kubernetes provisioning mutation")
+		t.Error("a stale epoch reached the Kubernetes provisioning mutation")
 		return nil
 	}
-	if err := store.WithPostgresWorkloadAuthority(ctx, 2, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("frozen epoch was permitted to provision: %v", err)
-	}
-	if err := store.ResumeWorkloadRegistrations(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.WithPostgresWorkloadAuthority(ctx, 2, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
+	if err := store.WithPostgresWorkloadAuthority(ctx, 1, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
 		t.Fatalf("stale epoch was permitted to provision: %v", err)
-	}
-	wrote := false
-	if err := store.WithPostgresWorkloadAuthority(ctx, 4, func() error { wrote = true; return nil }); err != nil || !wrote {
-		t.Fatalf("resumed epoch could not provision: wrote=%v, error=%v", wrote, err)
-	}
-	if err := store.RevokeWorkloadRegistration(ctx, 2, read(kept.Name).Version); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("old epoch changed restored authority: %v", err)
-	}
-	if err := store.ImportFrozenWorkloadRegistrations(ctx, 4, "old-snapshot", []*workloadapi.WorkloadCredential{old}); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("old Kubernetes snapshot was replayed: %v", err)
-	}
-	if _, err := store.WorkloadRegistration(ctx, old.Namespace, old.Name); !errors.Is(err, ErrRegistrationNotFound) {
-		t.Fatalf("rollback resurrected the revoked credential: %v", err)
 	}
 }
 
@@ -162,7 +114,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", nil); err != nil {
+	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
 		t.Fatal(err)
 	}
 	record := fixtureRegistration(t, "standing", firstUID, "", false)
@@ -200,5 +152,45 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
 	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	if err := store.Listen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	changes, unsubscribe, err := store.SubscribeRegistrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	for range 2 {
+		if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := store.RegistrationAuthority(ctx); err != nil || state != (RegistrationAuthority{Phase: "postgres", Epoch: 2}) {
+			t.Fatalf("fresh start selected %+v, %v", state, err)
+		}
+	}
+	subject, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := fixtureRegistration(t, "fresh", firstUID, subject.UID.String(), false)
+	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	// Drop a wakeup from the LISTEN connection being established.
+	select {
+	case <-changes:
+	default:
+	}
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changes:
+	case <-time.After(30 * time.Second):
+		t.Fatal("a new registration did not wake the provisioner")
 	}
 }

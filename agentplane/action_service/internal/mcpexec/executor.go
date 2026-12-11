@@ -318,10 +318,33 @@ func (e *Executor) wake() {
 // offer makes tools the group's Actions. Callers hold mu.
 func (e *Executor) offer(tools map[string]tool) {
 	now := time.Now()
-	e.actions = make(map[string]catalog.ActionDefinition, len(tools))
+	offered := make(map[string]catalog.ActionDefinition, len(tools))
 	for name, tool := range tools {
-		e.actions[name] = tool.definition
+		offered[name] = tool.definition
 	}
+	group, exists := e.groups.Group(e.key)
+	if !exists {
+		panic(fmt.Sprintf("catalog has no ActionGroup %q", e.key))
+	}
+	actions, err := catalog.ApplyActionProfileOverrides(group, offered)
+	if err == nil {
+		for name, action := range actions {
+			if action.AllowedProfiles != nil {
+				err = fmt.Errorf("MCP Action %s cannot be configured with execution profiles", name)
+				break
+			}
+		}
+	}
+	if err != nil {
+		detail := err.Error()
+		e.actions, e.available, e.availableSince = nil, false, time.Time{}
+		e.state, e.reason, e.detail = action_servicepb.McpLifecycle_MCP_LIFECYCLE_DISCONNECTED,
+			action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_INVALID_CATALOG.Enum(), &detail
+		e.retryAt, e.discovered = time.Time{}, now
+		e.publish()
+		return
+	}
+	e.actions = actions
 	e.available = true
 	if e.availableSince.IsZero() {
 		e.availableSince = now

@@ -1,28 +1,22 @@
 """Retained cert-manager/trust-manager installation and admission readiness."""
 
-import os
 from collections.abc import Callable
 from time import monotonic
 from typing import Any
 
 import yaml
-from python.runfiles import Runfiles
 from tenacity import Retrying, retry_if_exception, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.k3s.release_manifests import load_release_manifest
+from agentplane.system_tests.k3s.release_manifests import release_manifest
 
 Kubectl = Callable[..., str]
 NAMESPACE = "cert-manager"
 READY_SECONDS = 180
 
 
-def _manifest(variable: str) -> list[dict[str, Any]]:
-    return load_release_manifest(Runfiles.CreateOrRaise().root() / os.environ[variable], variable)
-
-
 def releases() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    return _manifest("CERT_MANAGER_INSTALL_RLOCATION"), _manifest("TRUST_MANAGER_INSTALL_RLOCATION")
+    return release_manifest("CERT_MANAGER_INSTALL_RLOCATION"), release_manifest("TRUST_MANAGER_INSTALL_RLOCATION")
 
 
 def _wait_for_api(kubectl: Kubectl, resource: dict[str, Any]) -> None:

@@ -21,27 +21,22 @@
 #    whitespace-agnostic regex sidesteps that (CMake itself doesn't care about
 #    indentation either way).
 #
-# 2. Past that gate, this file's download_and_extract() has no override hook at
-#    all -- it unconditionally `file(DOWNLOAD)`s the prebuilt compiler archive
-#    unless its target extraction directory already exists on disk, and Nix's
-#    sandbox blocks that download outright (this isn't a fixed-output
-#    derivation). So the postPatch pre-creates that exact directory --
-#    temp/compiler_libs/ubuntu24.04/npu_compiler_vcl_ubuntu_24_04-<version>/,
-#    where <version> is PLUGIN_COMPILER_VERSION-PLUGIN_COMPILER_COMMIT_SHA from
-#    the same file -- populated from npu-compiler-libs.nix's hermetic fetch of
-#    the identical archive, so the existence check short-circuits the download
-#    and the rest of the script (configure_file's driver-lib rename, the
-#    install() step) runs unmodified against those files. That directory name
-#    must move in lockstep with whatever openvino release this overrides; see
-#    npu-compiler-libs.nix's own header.
+# 2. NPU_PLUGIN_COMPILER_ROOT tells OpenVINO to use the archive fetched by
+#    npu-compiler-libs.nix instead of downloading inside the build sandbox.
+#    Check its version and checksum against upstream's CMake file so an
+#    OpenVINO update cannot silently use an incompatible compiler.
 {
   lib,
   openvino,
   npu-compiler-libs,
 }:
+let
+  compilerVersion = builtins.match "([0-9]+)\\.([0-9]+)\\.([0-9]+)-([0-9a-f]+)" npu-compiler-libs.version;
+in
 openvino.overrideAttrs (old: {
   cmakeFlags = old.cmakeFlags ++ [
     (lib.cmakeBool "ENABLE_INTEL_NPU_COMPILER" true)
+    (lib.cmakeFeature "NPU_PLUGIN_COMPILER_ROOT" "${npu-compiler-libs}")
   ];
   postPatch = (old.postPatch or "") + ''
     sed -i \
@@ -51,9 +46,10 @@ openvino.overrideAttrs (old: {
     grep -q 'set(OS_NAME "Ubuntu")' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
     grep -q 'set(OS_VERSION "24.04")' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
 
-    compilerLibsDir=src/plugins/intel_npu/temp/compiler_libs/ubuntu24.04/npu_compiler_vcl_ubuntu_24_04-7_6_0-da3cc32
-    mkdir -p "$(dirname "$compilerLibsDir")"
-    cp -r ${npu-compiler-libs} "$compilerLibsDir"
-    chmod -R u+w "$compilerLibsDir"
+    grep -F 'set(PLUGIN_COMPILER_VERSION_MAJOR ${builtins.elemAt compilerVersion 0})' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
+    grep -F 'set(PLUGIN_COMPILER_VERSION_MINOR ${builtins.elemAt compilerVersion 1})' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
+    grep -F 'set(PLUGIN_COMPILER_VERSION_PATCH ${builtins.elemAt compilerVersion 2})' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
+    grep -F 'set(PLUGIN_COMPILER_COMMIT_SHA ${builtins.elemAt compilerVersion 3})' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
+    grep -F 'set(PLUGIN_COMPILER_UBUNTU_24_04_CHECKSUM ${npu-compiler-libs.src.outputHash})' src/plugins/intel_npu/cmake/download_compiler_libs.cmake
   '';
 })

@@ -34,7 +34,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -194,10 +193,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	if wrap != nil {
 		identities = wrap(identities)
 	}
-	svids, err := resolver.New(workload.Objects, []string{runner.Namespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := workload.Policy.WorkloadResolver(t, []string{runner.Namespace}, identities)
 	l := &lab{
 		index:          policy.NewIndex(),
 		records:        &records{},
@@ -802,7 +798,7 @@ func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
 			response := l.send(t, "GET", portOf(upstream), "/allowed", nil, nil)
 			defer response.Body.Close()
 			records := l.records.all()
-			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" ||
+			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != egressRefusal("unavailable") ||
 				counted.accepts.Load() != 0 || len(records) != 1 || records[0].Outcome != decision.Allow {
 				t.Fatalf("status=%d TCP accepts=%d history=%+v", response.StatusCode, counted.accepts.Load(), records)
 			}
@@ -839,9 +835,7 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 					replacement := types.UID("00000000-0000-4000-8000-0000000000aa")
 					record.Spec.Binding = &workloadapi.Binding{PodUID: replacement}
 					record.Spec.Pod = &workloadapi.PodRef{Name: "test-replacement-pod", UID: replacement}
-					if err := l.workload.Objects.Update(t.Context(), record); err != nil {
-						t.Fatal(err)
-					}
+					l.workload.Update(t)
 				}
 			}
 			if got := send(); got != c.status {

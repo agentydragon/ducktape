@@ -32,6 +32,8 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "ServiceAccountGrant.agentplane.m.allegedly.works",
         "KubernetesRoleSet.agentplane.m.allegedly.works",
         "EgressCredential.agentplane.m.allegedly.works",
+        "EnvironmentTemplate.agentplane.m.allegedly.works",
+        "StandingWorkloadRegistration.agentplane.m.allegedly.works",
     },
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
@@ -102,12 +104,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "VolumeSnapshotSource",
         "VolumeUploadSource",
     },
-    "agentplane-crds": {
-        "WorkloadCredential",
-        "Sandbox.agentplane.allegedly.works",
-        "SandboxTemplate.agentplane.allegedly.works",
-    },
-    "agent-sandbox-controller": {"SandboxTemplate.extensions.agents.x-k8s.io", "SandboxWarmPool"},
+    "agent-sandbox-controller": {"SandboxTemplate", "SandboxWarmPool"},
     "sshpiper-crds": {"Pipe"},
     "seaweedfs-operator": {
         "AdminScript",

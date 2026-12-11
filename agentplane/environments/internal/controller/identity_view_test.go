@@ -7,20 +7,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
@@ -150,13 +149,16 @@ func (v *controllableView) setStale(stale bool) {
 	v.waitUntil(func(s identitycache.Snapshot) bool { _, _, err := s.Lookup(""); return err == nil })
 }
 
-func testSandboxes(t *testing.T, names ...string) client.Client {
+// testSandboxes reads the named Sandboxes from their rows.
+func testSandboxes(t *testing.T, names ...string) client.Reader {
 	t.Helper()
-	var objects []client.Object
+	rows, _ := recordstoretesting.Listening(t)
 	for _, name := range names {
-		objects = append(objects, &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}})
+		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build()
+	return recordstore.Reader{Store: rows}
 }
 
 // listCounter counts List calls, so a test can tell the source has begun a round.
@@ -179,6 +181,23 @@ func (c *listCounter) count() int {
 	return c.lists
 }
 
+// failingLists fails as many Lists as failures holds, counting it down.
+type failingLists struct {
+	client.Reader
+	mu       *sync.Mutex
+	failures *int
+}
+
+func (r *failingLists) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if *r.failures > 0 {
+		*r.failures--
+		return errors.New("list unavailable")
+	}
+	return r.Reader.List(ctx, list, opts...)
+}
+
 // startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
 // round the source runs on start.
 func startIdentityChangeSource(t *testing.T, view *controllableView, objects client.Reader) <-chan event.GenericEvent {
@@ -186,7 +205,9 @@ func startIdentityChangeSource(t *testing.T, view *controllableView, objects cli
 	ctx, cancel := context.WithCancel(t.Context())
 	changes := make(chan event.GenericEvent)
 	done := make(chan error)
-	go func() { done <- identityChangeSource{view: view.Cache, objects: objects, changes: changes}.Start(ctx) }()
+	go func() {
+		done <- identityChangeSource{view: view.Cache, objects: objects, namespace: namespace, changes: changes}.Start(ctx)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -194,7 +215,7 @@ func startIdentityChangeSource(t *testing.T, view *controllableView, objects cli
 		}
 	})
 	var sandboxes sandboxapi.SandboxList
-	if err := objects.List(ctx, &sandboxes); err != nil {
+	if err := objects.List(ctx, &sandboxes, client.InNamespace(namespace)); err != nil {
 		t.Fatal(err)
 	}
 	for range sandboxes.Items {
@@ -247,16 +268,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 	view := newControllableView(t)
 	var mu sync.Mutex
 	failures := 0
-	base := testSandboxes(t, "only")
-	objects := interceptor.NewClient(base.(client.WithWatch), interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if failures > 0 {
-			failures--
-			return errors.New("list unavailable")
-		}
-		return c.List(ctx, list, opts...)
-	}})
+	objects := &failingLists{Reader: testSandboxes(t, "only"), mu: &mu, failures: &failures}
 	changes := startIdentityChangeSource(t, view, objects)
 	mu.Lock()
 	failures = 1
@@ -271,7 +283,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 // resyncs, so the held start retries once the view answers; a Reconcile in between reads Unknown, then the live Identity.
 func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	view := newControllableViewWithGrace(t, 50*time.Millisecond)
-	view.setIdentity(defaultTestIdentity, viewIdentityUID)
+	view.setIdentity(defaultTestIdentity, "00000000-0000-4000-8000-00000000000a")
 	changes := startIdentityChangeSource(t, view, testSandboxes(t, "held"))
 
 	// The stream breaks; the view keeps answering through the grace, then turns stale on expiry.

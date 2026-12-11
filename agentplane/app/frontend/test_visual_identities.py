@@ -13,8 +13,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 async def _open_identity(view: VisualPage, app: AgentplaneFixture, name: str) -> None:
     await app.mount_app(f"/identities/{name}")
-    # Both the binding watch and the credential watch have answered once the grants table renders.
-    await expect(view.page.get_by_role("region", name=f"Grants for {name}")).to_be_visible()
+    # The tabs render after the binding and policy set watches have answered.
+    await expect(view.page.get_by_role("tab", name="Policy sets")).to_be_visible()
     await expect(view.page.get_by_role("region", name="Delete identity")).to_be_visible()
 
 
@@ -82,18 +82,60 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.bind_sandbox_identity("ready-sandbox", "sandbox-policy-identity")
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     form = view.page.get_by_role("group", name="New thread")
+    settings = form.get_by_role("region", name="Thread settings")
+    for field in ("Harness", "Model", "Reasoning effort"):
+        await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")
     await expect(identity).to_be_visible()
-    await expect(identity.get_by_text("referenced-identity ·")).to_be_visible()
-    grants = identity.get_by_role("table")
-    await expect(grants.get_by_text("referenced-identity-operator-grant")).to_be_visible()
-    await expect(identity.get_by_role("button", name="Revoke")).to_have_count(0)
-    await view.check(context="existing environment identity and grants loaded read-only")
+    await expect(identity.get_by_text("sandbox-policy-identity ·")).to_be_visible()
+    sets = identity.get_by_role("list", name="Effective policy sets")
+    await expect(sets.get_by_role("listitem").filter(has_text="harness-push").locator("time")).to_have_text("3 h")
+    await expect(sets.get_by_role("listitem").filter(has_text="github-public")).to_have_text("github-public")
+    reviews = sets.get_by_role("listitem").filter(has_text="harness-reviews")
+    await expect(reviews).to_have_count(1)
+    await expect(reviews).to_have_text("harness-reviews")
+    await expect(sets.get_by_text("pypi", exact=True)).to_have_count(0)
+    await expect(sets.get_by_text("harness-release", exact=True)).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
+    policy_set = sets.get_by_role("button", name="github-public")
+    await settings.get_by_role("combobox", name="Harness", exact=True).focus()
+    for _ in range(32):
+        await view.page.keyboard.press("Tab")
+        if await policy_set.evaluate("(element) => element === document.activeElement"):
+            break
+    else:
+        raise AssertionError("The PolicySet preview button was not reachable by keyboard navigation")
+    await expect(policy_set).to_be_focused()
+    assert await policy_set.evaluate("(element) => element.matches(':focus-visible')")
+    preview = view.page.get_by_role("tooltip")
+    await expect(preview).to_contain_text("api.github.com")
+    await expect(preview).to_contain_text("ready-sandbox-github-public")
+    await view.capture("thread-form-policy-set-preview", target=view.page.locator("#app"))
+    directory = form.get_by_role("textbox", name="Working directory")
+    await directory.fill("/state/draft-workspace")
+    await policy_set.press("Enter")
+    details = view.page.get_by_role("dialog", name="Policy set: github-public")
+    await expect(details).to_contain_text("api.github.com")
+    await expect(details).to_contain_text("resolves for egress")
+    await view.capture("thread-form-policy-set-details", target=view.page.locator("#app"))
+    await view.page.keyboard.press("Escape")
+    await expect(details).to_have_count(0)
+    await expect(directory).to_have_value("/state/draft-workspace")
+    await policy_set.click()
+    await details.get_by_role("link", name="ready-sandbox-github-public").click()
+    bindings = view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")
+    binding = bindings.get_by_role("row").filter(has_text="ready-sandbox-github-public")
+    await expect(binding).to_be_focused()
+    await expect(bindings.get_by_text("ready-sandbox-push-afternoon", exact=True)).to_be_visible()
+    await expect(bindings.get_by_role("button", name="Grant policy sets")).to_be_visible()
+    await expect(binding.get_by_role("button", name="Revoke")).to_have_attribute("data-disabled", "true")
+    await view.page.get_by_role("tab", name="Policy sets").click()
+    await expect(view.page.get_by_role("list", name="Effective policy sets")).to_be_visible()
+    await view.capture(name="identity_policy_sets", target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE

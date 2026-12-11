@@ -151,19 +151,21 @@ func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Calle
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
 	scope, args := OwnerScope(caller, "s.", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
+	var id uuid.NullUUID
 	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0), s.closed_at IS NOT NULL
 		FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
 		WHERE s.session_id = $1 AND `+scope, append([]any{sessionID}, args...)...).
-		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
+		Scan(&id, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if mailbox.ID == uuid.Nil {
+	if id.UUID == uuid.Nil {
 		return nil, ErrNoMailbox
 	}
+	mailbox.ID = id.UUID
 	return mailbox, nil
 }
 
@@ -229,9 +231,7 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if event.Provider == "" || event.SourceEventKey == "" {
 		return nil, errors.New("mailbox event requires a provider and source event key")
 	}
-	subscriptions := slices.Clone(event.SubscriptionIDs)
-	slices.Sort(subscriptions)
-	subscriptions = slices.Compact(subscriptions)
+	subscriptions := sortedUnique(event.SubscriptionIDs)
 	if subscriptions == nil {
 		// The column is never NULL: an event no subscription named stores an empty list.
 		subscriptions = []string{}
@@ -250,8 +250,8 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 				return nil, ErrMailboxEntryConflict
 			}
 			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
-			merged := sortedCopy(append(slices.Clone(stored.SubscriptionIDs), subscriptions...))
-			if slices.Equal(merged, sortedCopy(stored.SubscriptionIDs)) {
+			merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
+			if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
 				return existing, nil
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
@@ -363,20 +363,10 @@ func requireServiceCaller(caller Caller) error {
 	return nil
 }
 
-func sortedCopy(values []string) []string {
-	sorted := slices.Clone(values)
+func sortedUnique(groups ...[]string) []string {
+	sorted := slices.Concat(groups...)
 	slices.Sort(sorted)
 	return slices.Compact(sorted)
-}
-
-// nullUUID scans a possibly absent UUID, leaving the target at uuid.Nil.
-type nullUUID struct{ target *uuid.UUID }
-
-func (n nullUUID) Scan(value any) error {
-	if value == nil {
-		return nil
-	}
-	return n.target.Scan(value)
 }
 
 // SentMailboxMessage is a message as its sender sees it.

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -152,7 +154,7 @@ func (p *testCentralProxy) handle(conn net.Conn) {
 				return
 			}
 			if strings.HasPrefix(observed.target, "refused.test") {
-				_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nx-agentplane-egress: denied; reason=no-rule\r\n\r\n")
+				_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nx-agentplane-egress: {\"source\":\"egress\",\"reason\":\"no-rule\"}\r\n\r\n")
 				return
 			}
 			if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
@@ -477,7 +479,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != "reason=proxy-unreachable" {
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
 		t.Fatalf("response = %d, %s; a TLS failure must refuse", response.StatusCode, response.Header.Get(refusedHeader))
 	}
 	_ = client.Close()
@@ -527,7 +529,7 @@ func TestSidecarUnreachableCentralProxyRefuses(t *testing.T) {
 	}
 	_, address := startTestSidecarWithState(t, startTestCentralProxy(t), net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	got := getThroughSidecar(t, address, "/path", nil)
-	if got.status != http.StatusBadGateway || got.refusal != "reason=proxy-unreachable" {
+	if got.status != http.StatusBadGateway || got.refusal != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
 		t.Fatalf("response = %+v", got)
 	}
 }
@@ -726,7 +728,7 @@ func TestSidecarConnectRefusalIsRelayedAndEndsTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusForbidden || response.Header.Get("x-agentplane-egress") != "denied; reason=no-rule" {
+	if response.StatusCode != http.StatusForbidden || response.Header.Get("x-agentplane-egress") != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: "no-rule"}) {
 		t.Fatalf("CONNECT refusal = %q", head)
 	}
 	if _, err := reader.ReadByte(); err != io.EOF {
@@ -764,7 +766,7 @@ func TestSidecarConnectHandshakeUsesConfiguredTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != "reason=proxy-unreachable" {
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
 		t.Fatalf("CONNECT response = %q", head)
 	}
 	central.nextRequest(t)

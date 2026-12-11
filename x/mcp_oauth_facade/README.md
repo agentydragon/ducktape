@@ -12,7 +12,7 @@ upstream.
   on every hop.
 - **Stdio** (`StdioUpstream`): a subprocess that speaks MCP over stdin/stdout.
   The subprocess inherits the facade pod's environment, so Secret-mounted env
-  vars (e.g. `MANIFOLD_API_KEY`) reach the child unchanged.
+  vars (e.g. an upstream MCP server's API key) reach the child unchanged.
 
 ## Configuration
 

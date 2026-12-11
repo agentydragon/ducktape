@@ -154,6 +154,13 @@ mount; inline pages include that CSS automatically. Capture waits for fonts, ima
 paint and the fixture network ledger, and checks uncaught page errors and escaped requests.
 These are **not** application-readiness conditions: the test must assert its content first.
 
+Generic families remain pinned to Liberation. Each browser also gets DejaVu Sans 2.37
+from Bazel runfiles through its own Fontconfig configuration. This supplies missing symbols
+such as U+21BB (↻) without replacing primary fonts or requiring an RBE image change. The
+configuration includes the system aliases and keeps its writable cache inside the temporary
+browser profile. `test_context` checks actual platform fonts through Chromium's CSS domain
+and publishes a symbol specimen for review.
+
 Capture then repaints the whole page (`repaint` in `page_capture.py`) before taking the
 screenshot. Chromium's compositor can keep a layer's tiles rastered for the pixel alignment the
 layer had when the tiles were made. A sticky heading changes alignment as it sticks and unsticks,

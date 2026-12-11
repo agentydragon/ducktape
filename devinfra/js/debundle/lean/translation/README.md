@@ -1,12 +1,12 @@
 # Translation validation: is this tree the bundle, renamed and reshuffled?
 
-The verification frontend parses each module with Acorn and passes its annotated ESTree Program to Lean. The footprint dump, translation checker and CoreJS lowerer use the same Lean definition of a top-level unit. Each declarator in a `var`, `let` or `const` list gets its own unit, including inside a named export. A destructuring pattern stays in one unit. Imports and export lists occupy source ordinals in a bundle. The translation checker derives its links from these declarations and numbers the executable body units for pairing. Linked CoreJS modules handle imports separately and assign body IDs from the caller’s table. In the authored Excalidraw replay the module assignments and evaluation order come from the Rust debundler’s reports. Lean reconstructs that plan, checks it and renders the candidate modules. The synthetic split tests supply their own specs. [Excalidraw replay](../integration/excalidraw/authored.mjs)
+The verification frontend parses each module with Acorn and passes its annotated ESTree Program to Lean. The footprint dump, translation checker and CoreJS lowerer use the same Lean definition of a top-level unit. Each declarator in a `var`, `let` or `const` list gets its own unit, including inside a named export. A destructuring pattern stays in one unit. Imports and export lists occupy source ordinals in a bundle. The translation checker derives its links from these declarations and numbers the executable body units for pairing. Linked CoreJS modules handle imports separately and assign body IDs from the caller’s table.
 
 [`Translate.lean`](../EsmSplit/Translate.lean) takes a bundle and a tree of ES modules and decides whether the tree is the bundle with its top-level statements moved between modules and its names changed. It does not need to know how the tree was made, so it can referee a splitter, a debundler or an agent that edits names and comments.
 
 ## Run it
 
-Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands in this directory:
+Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands, first set up the [Node frontend](../frontend/README.md), then run these from this directory.
 
 ```bash
 cp package.json.in package.json && npm ci --no-audit --no-fund
@@ -16,7 +16,7 @@ node pair.mjs bundle.json output.json --out cert.json
 ../.lake/build/bin/translate bundle.json output.json cert.json [--premises premises.json] [--table table.json] [--obligations obligations.jsonl]
 ```
 
-For source text, use `dump(source, options)` from `parser.mjs`. If a caller already has an Acorn parse and scope manager, pass that parsed value to `dumpParsed` from `annotated_estree.mjs` instead.
+For source text, use `dump(source, options)` from [the parser](../frontend/parser.mjs). If a caller already has an Acorn parse and scope manager, pass that parsed value to [`dumpParsed`](../frontend/annotated_estree.mjs).
 
 Exit code `0` means accepted. Code `1` means rejection during translation or
 structural checking. Code `4` means structural checks passed and the output
@@ -31,7 +31,7 @@ bindings. Code `2` covers incorrect positional usage.
 
 The footprint of a unit is what it touches: whether it reaches the world, which names it may change, which names it reads through functions it calls. [`Effects.lean`](../EsmSplit/Effects.lean) computes it by running the bundle's top level over abstract values, and [`Lower.lean`](../EsmSplit/Lower.lean) scans what the unit declares, mentions and assigns. How it works, the premises and the tests are in [`../effects/README.md`](../effects/README.md). `--premises <file>` is `{"vendor": …, "members": …, "noWorldHooks": true}`; every key is optional, and without a file the checker assumes nothing beyond the premises that are always on. Every verdict starts with the premises it rests on.
 
-A callback can escape before a later `const`, `let`, class or other non-hoisted binding initializes. Any unit that runs code the analysis cannot see may invoke it, so such a unit writes every name that reaches an escaped function's closure, and conflicts with the declaration of a name the function reads. [`inert_escape_test.mjs`](inert_escape_test.mjs) holds the shapes (direct, through aliases in objects and arrays, through a module-local slot, a generated pair, an exported declaration seen by a cyclic importer): Node runs each forced split into a `ReferenceError`, and the checker refuses it. A unit that only builds and changes program objects is not an effect, so reordering two of them gives no obligation.
+A callback can escape before a later `const`, `let`, class or other non-hoisted binding initializes. Any unit that runs code the analysis cannot see may invoke it, so such a unit writes every name that reaches an escaped function's closure, and conflicts with the declaration of a name the function reads. The shapes are direct escape, aliases in objects and arrays, a module-local slot, a generated pair, and an exported declaration seen by a cyclic importer; each forced split reached a `ReferenceError` in Node and was refused. The executable corpus that exercised them, `inert_escape_test.mjs`, was removed in #20479; it remains in the git history. A unit that only builds and changes program objects is not an effect, so reordering two of them gives no obligation.
 
 A source that throws when it runs is outside premise P4. `+1n` always throws, and a statement that reads a `const` before its declaration throws in the original: after a reorder the program may throw something else, or throw first. The tests do not expect a refusal there.
 

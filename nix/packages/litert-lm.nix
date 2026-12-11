@@ -119,7 +119,10 @@ python314Packages.buildPythonApplication rec {
 
   # Dawn opens Vulkan with dlopen, which autoPatchelfHook cannot discover.
   makeWrapperArgs = [
-    "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ vulkan-loader ]}"
+    "--prefix"
+    "LD_LIBRARY_PATH"
+    ":"
+    (lib.makeLibraryPath [ vulkan-loader ])
   ];
 
   meta = {

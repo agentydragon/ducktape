@@ -355,17 +355,17 @@ func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(
 
 	removePostV17SamplerMigrations(t, store.DB())
 	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
-	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_intent
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
+	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent
 		DROP COLUMN provider_step_id, DROP COLUMN provider_attempt_no, DROP COLUMN provider_attempt_budget,
 		DROP COLUMN provider_attempt_lease_until, DROP COLUMN provider_retry_not_before,
 		DROP COLUMN previous_provider_intent_id, DROP COLUMN provider_command_id`)
-	migrationExec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
+	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatalf("apply provider-attempt migration to old unresolved intent: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 		t.Fatalf("committed provider finish readback=%+v err=%v", state, err)
 	}
 	for _, status := range []string{"rejected", "failed", "abandoned"} {
-		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
+		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_result_status=$2::text,provider_has_result_status=TRUE,result_json=json_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
 			t.Fatal(err)
 		}
 		state, err = store.ReadProviderFinish(t.Context(), owner, intentID)
@@ -646,7 +646,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	var result []byte
 	var due bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result,provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&result, &due); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json,provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&result, &due); err != nil {
 		t.Fatal(err)
 	}
 	var resultValue map[string]any
@@ -747,7 +747,7 @@ func TestCapacityRetryWindow(t *testing.T) {
 			}
 			switch outcome {
 			case "expired":
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_set(result,'{capacity_retry_until}',to_jsonb(statement_timestamp()-interval '1 second')) WHERE id=$1`, id); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=statement_timestamp()-interval '1 second' WHERE id=$1`, id); err != nil {
 					t.Fatal(err)
 				}
 			case "other transient failure":
@@ -999,7 +999,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider stalled", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "provider\x00stalled", RetryAfter: time.Second,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1009,7 +1009,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatalf("host loss changed=%v err=%v", changed, err)
 	}
 	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
-	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready {
+	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready || frontier.FailureReason != "provider\x00stalled" {
 		t.Fatalf("host-loss retry frontier=%+v err=%v", frontier, err)
 	}
 	var stepID, previous sql.NullString
@@ -1048,7 +1048,7 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 		t.Fatal("host-loss attempt recorded no failure reason")
 	}
 	var result []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
 		t.Fatal(err)
 	}
 	var resultValue map[string]any
@@ -1207,5 +1207,39 @@ func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *test
 	}
 	if number != 2 || budget != 2 {
 		t.Fatalf("successor attempt=%d budget=%d, want 2/2", number, budget)
+	}
+}
+
+func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
+	for _, audit := range []string{
+		`{ "response" : {"output":"before\u0000after"} }`,
+		`{ "response" : {"output":"before\ud800after"} }`,
+	} {
+		t.Run(audit, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
+			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+			intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			state, err := store.ReadProviderFinish(t.Context(), owner, intentID)
+			if err != nil || state.Open || !state.Completed {
+				t.Fatalf("provider finish readback=%+v err=%v", state, err)
+			}
+			var raw string
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			if raw != audit {
+				t.Fatalf("provider result = %q, want %q", raw, audit)
+			}
+			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+				t.Fatalf("settled provider intent finished again: %v", err)
+			}
+		})
 	}
 }

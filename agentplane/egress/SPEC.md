@@ -164,11 +164,27 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   placeholder presentation remain the only substitution authority.
 - Nothing else is forwarded: no binding, no rule, an unproven token, a Pod that does not match,
   or any failure to reach the API server all refuse. A refusal is `403`
-  (`502` when the proxy itself could not decide) with an empty body and
-  `x-agentplane-egress: denied; reason=<reason>`, where reason is one of `token-missing`,
+  (`502` when the proxy itself could not decide) with
+  `X-Agentplane-Egress: {"source":"egress","reason":"<reason>"}`, where reason is one of `token-missing`,
   `token-rejected`, `pod-mismatch`, `no-binding`, `no-rule`,
   `placeholder-unresolved`, `credential-unavailable`, `impersonation-forbidden`, `invalid-body`,
-  `address-forbidden`, `host-unresolved`, `unavailable`.
+  `protocol-rule-forbidden`, `protocol-content-encoding-unsupported`,
+  `git-push-invalid-commands`, `git-push-unsupported-capability`, `git-push-ref-not-allowed`,
+  `git-push-operation-not-allowed`, `git-push-fast-forward-unverified`,
+  `address-forbidden`, `host-unresolved`, `unavailable`. Git protocol refusals with one of the
+  encoding or push reasons also include a short plain-text explanation. The HTTP relay removes any upstream
+  `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
+- The single diagnostic header matches the [refusal schema](diagnostics/refusal.schema.json).
+  A workload CONNECT failure can include additional fields, for example
+  `{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`.
+  Locally generated sidecar refusals use `"source":"sidecar"` in the same header.
+  Proxy-generated refusals also carry a human-readable text body based on the diagnostic; HTTP
+  HEAD responses have no body. CONNECT clients may discard it. Stages are `policy-check`, `destination-resolution`,
+  `admission-or-identity-check`, `identity-check`, `destination-connect`, and `client-handoff`.
+  Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
+  `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns
+  CONNECT success; raw errors, resolved addresses and credentials stay out of the response. The
+  sidecar forwards the central proxy's headers and strips them from service responses.
 
 ## Upstream address
 

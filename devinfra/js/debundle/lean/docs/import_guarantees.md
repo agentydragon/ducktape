@@ -1,6 +1,6 @@
 # Import guarantees and publication boundaries
 
-An import-preserving split has three proof obligations. It must preserve the resolved CoreJS graph's behavior, preserve the observations available to public clients, and run against the intended modules in the deployed runtime. The [current checker](publication_receipt_boundary.md) covers the first obligation for accepted ordered plans.
+An import-preserving split has three proof obligations. It must preserve the resolved CoreJS graph's behavior, preserve the observations available to public clients, and run against the intended modules in the deployed runtime.
 
 ## CoreJS graph boundary
 
@@ -9,14 +9,25 @@ designated entry and ordered imports. The source and output may each contain
 multiple module records. A rule claiming this boundary must derive both graphs
 from the actual source, the authored ownership and import priority, and the
 independently reread output. It must retain the original public export names
-and their live cells, including aliases. For every modeled world and equal fuel,
-compare the complete run result, including normal, throwing and other modeled
-outcomes and their state where retained. An unsupported or unknown operation does not become
-proved JavaScript behavior merely because both sides are unknown.
+and their live cells, including aliases. The operations CLI proves, in every
+modeled world that satisfies the host premises, one of three levels (the verdict's
+`guarantee`, [`Strength`](../EsmSplit/CoreJS/ThrowEquivalent.lean)):
+
+- `all-outcomes`: equal complete run results at every fuel, `unknown` endings and
+  their states included;
+- `up-to-stop`: the same normal and throwing endings with their observable state
+  (`Preserves`), and when either run stops (`unknown`), the same output, host
+  effects and handed heap at the stop (`StopEquivalent`);
+- `endings`: `Preserves` only, nothing about runs that stop.
+
+An unsupported or unknown operation does not become proved JavaScript behavior
+merely because both sides are unknown: nothing after a stop is claimed. Realistic
+runs stop early ([SPEC § Runs that stop](../SPEC.md#acceptance)), so effects after
+the first stop are not covered by any level.
 
 The CoreJS model, parser and scope annotations, lowering, and host semantics are
 trusted or separately tested as described in [the target theorem and trusted
-parts](../PLAN.md#target).
+parts](../SPEC.md#target).
 
 ## Public-client contract
 

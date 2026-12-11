@@ -1,0 +1,187 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//visibility:private"])
+
+js_binary(
+    name = "update_unicode_tables",
+    data = ["//devinfra/js/debundle/lean/frontend:parser"],
+    entry_point = "unicode_tables.mjs",
+)
+
+js_test(
+    name = "unicode_tables_test",
+    data = [
+        "NativeJs/RegExp.lean",
+        "NativeJs/Unicode.lean",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "unicode_tables.mjs",
+    env = {
+        "REGEXP_FILE": "$(rootpath NativeJs/RegExp.lean)",
+        "UNICODE_FILE": "$(rootpath NativeJs/Unicode.lean)",
+    },
+)
+
+lean_library(
+    name = "unicode",
+    srcs = ["NativeJs/Unicode.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "regexp",
+    srcs = ["NativeJs/RegExp.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
+    deps = [
+        ":unicode",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_number",
+    ],
+)
+
+lean_library(
+    name = "lexer",
+    srcs = ["NativeJs/Lexer.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
+    deps = [
+        ":regexp",
+        ":unicode",
+        "//devinfra/js/debundle/lean:corejs_jsstring",
+        "//devinfra/js/debundle/lean:corejs_number",
+        "//devinfra/js/debundle/lean:estree_syntax",
+    ],
+)
+
+lean_library(
+    name = "parser",
+    srcs = ["NativeJs/Parser.lean"],
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
+    ],
+    deps = [
+        ":lexer",
+        "//devinfra/js/debundle/lean:estree_syntax",
+    ],
+)
+
+lean_library(
+    name = "resolve",
+    srcs = ["NativeJs/Resolve.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    deps = ["//devinfra/js/debundle/lean:estree_syntax"],
+)
+
+executable_test(
+    name = "sha256_test",
+    src = "NativeJs/Sha256Test.lean",
+    module_system = True,
+    deps = [
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_library(
+    name = "input",
+    srcs = ["NativeJs/Input.lean"],
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+    ],
+    deps = [
+        ":parser",
+        ":resolve",
+    ],
+)
+
+lean_library(
+    name = "constructor_sites",
+    srcs = ["NativeJs/ConstructorSites.lean"],
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+    ],
+    deps = [
+        ":parser",
+        ":resolve",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+lean_library(
+    name = "main",
+    srcs = ["NativeJs/Main.lean"],
+    module_system = True,
+    deps = [
+        ":constructor_sites",
+        ":input",
+        "//devinfra/js/debundle/lean:estree_encode",
+    ],
+)
+
+lean_binary(
+    name = "native_js",
+    deps = [":main"],
+)
+
+lean_library(
+    name = "typed_differential_main",
+    testonly = True,
+    srcs = ["NativeJs/TypedDifferentialTest.lean"],
+    module_system = True,
+    deps = [
+        ":input",
+        "//devinfra/js/debundle/lean:estree_decode",
+    ],
+)
+
+lean_binary(
+    name = "typed_differential",
+    testonly = True,
+    deps = [":typed_differential_main"],
+)
+
+js_test(
+    name = "differential_test",
+    data = [
+        ":native_js",
+        ":typed_differential",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
+        "//devinfra/js/debundle/lean/operations:native_js_fixtures",
+        "//devinfra/js/debundle/lean/translation:native_js_fixtures",
+    ] + glob(["testdata/*.mjs.txt"]),
+    entry_point = "differential_test.mjs",
+    env = {
+        "CORPUS_FILES": " ".join([
+            "$(rootpaths //devinfra/js/debundle/lean/operations:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/lean/translation:native_js_fixtures)",
+        ]),
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "NATIVE_JS": "$(rootpath :native_js)",
+        "NATIVE_JS_TYPED": "$(rootpath :typed_differential)",
+    },
+    no_copy_to_bin = [
+        "//devinfra/js/debundle/lean/operations:native_js_fixtures",
+        "//devinfra/js/debundle/lean/translation:native_js_fixtures",
+    ],
+)
+
+js_test(
+    name = "constructor_sites_test",
+    data = [":native_js"],
+    entry_point = "constructor_sites_test.mjs",
+    env = {"NATIVE_JS": "$(rootpath :native_js)"},
+)

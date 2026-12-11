@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
@@ -42,11 +43,19 @@ type ExecutionIdentityReader interface {
 	GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error)
 }
 
-// EnvironmentReader reads the exact live Sandbox selected by a native CreateSession placement.
-// Identity grants are evaluated against its current spec after Dispatcher has taken the shared
-// Sandbox admission lock.
+// EnvironmentReader reads the exact live Environment selected by a native CreateSession placement
+// from EnvironmentService, uncached. Identity grants are evaluated against its current
+// configuration after Dispatcher has taken the shared Sandbox admission lock.
 type EnvironmentReader interface {
-	GetEnvironment(context.Context, SandboxSnapshot) (*sandboxapi.Sandbox, bool, error)
+	GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error)
+}
+
+// stopRequested reports whether the Environment is being deleted or an operator asked it to stop,
+// either of which refuses a new Session.
+func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
+	state := environment.GetObservedState()
+	return state.GetDeletionRequestedAt() != nil || !environment.GetConfiguration().GetRunning() ||
+		state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested)
 }
 
 type SandboxSnapshot struct {
@@ -195,8 +204,8 @@ func (s *Service) authorizeIdentityPlacement(
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "sandbox environment unavailable")
 	}
-	if !found || environment == nil || environment.Name != sandbox.Name || environment.Namespace != sandbox.Namespace ||
-		string(environment.UID) != sandbox.UID {
+	target := environment.GetTarget()
+	if !found || target.GetName() != sandbox.Name || target.GetNamespace() != sandbox.Namespace || target.GetUid() != sandbox.UID {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	identity, identityFound, err := s.executionIdentity(ctx, sandbox)
@@ -204,17 +213,18 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		environment.Spec.Identity == nil || environment.Spec.Identity.Name != identity.GetName() {
+		environment.IdentityName == nil || environment.GetIdentityName() != identity.GetName() {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}
-	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", environment) == access.Denied {
+	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
+	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied {
 		if store.SameIdentity(identity, caller.Identity) {
 			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
 		}
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
-	if environment.DeletionTimestamp != nil || environment.StopRequested() {
+	if stopRequested(environment) {
 		return nil, status.Error(codes.FailedPrecondition, "sandbox cannot accept a new Session")
 	}
 	return identity, nil
@@ -379,6 +389,9 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_SubmitInput{
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
+	if status.Code(err) == codes.NotFound {
+		return nil, status.Error(codes.NotFound, "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -459,9 +472,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	if isIdentityCaller && sessionPlacement != placement.EnvironmentHosted {
-		return nil, status.Error(codes.PermissionDenied, "an Identity caller may only create a native Session on a granted sandbox")
-	}
 	current, err := s.sandbox(ctx, target.GetName())
 	if err != nil {
 		return nil, err

@@ -1,0 +1,20 @@
+# Upstream owner: packages/excalidraw/components/canvases/StaticCanvas.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getStaticCanvasAppStateProps = (appState) => ({
+        zoom: appState.zoom,
+        ANYTHING,
+        shouldCacheIgnoreZoom: appState.shouldCacheIgnoreZoom,
+        ANYTHING,
+        currentHoveredFontFamily: appState.currentHoveredFontFamily,
+        croppingElementId: appState.croppingElementId
+      });
+    bindings:
+      - getStaticCanvasAppStateProps
+
+  - match: |
+      var areStaticCanvasPropsEqual = (previous, next) => EXPR ? !1
+        : EXPR(getStaticCanvasAppStateProps(previous.appState), getStaticCanvasAppStateProps(next.appState))
+          && EXPR(previous.renderConfig, next.renderConfig);
+    bindings:
+      - areStaticCanvasPropsEqual

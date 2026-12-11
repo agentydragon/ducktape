@@ -20,26 +20,24 @@ unreferenced once the bases linking to it are gone):
   per-session ones) and bases linked to workspaces under `/tmp`;
 - **repo-cache** — entries of Bazel's repo contents cache that no output base links to.
 
-`workspace-gc` with no subcommand runs `all` (every domain). `workspace-gc worktrees`,
-`workspace-gc bazel-bases` and `workspace-gc repo-cache` are **views** of that same computed
-result, scoped to one domain.
-All use the PRUNE/KEEP/REVIEW model and are dry by default. Worktrees and branches are
-removed based on the scan; Bazel bases and repo-cache entries are rechecked under locks.
+`workspace-gc` with no subcommand runs `all` (every domain). The `worktrees`, `branches`,
+`bazel-bases`, and `repo-cache` subcommands scan one domain each.
+All are dry by default and report eligible, kept, and review counts. Per-item details
+label eligible entries `candidate`. Cleanup rechecks candidates before removing them.
+Bazel bases and repo-cache entries are rechecked under Bazel's locks.
 The workspace must not be modified by other processes while workspace-gc runs: checks and
 removals are not atomic.
 Gitignored files are not uncommitted changes: removing a worktree or foreign clone deletes
 them (a gitignored `.env` or local data is lost), so inspect KEEP/REVIEW reasons for
 anything you would miss.
 
-Scans emit INFO progress to stderr as they inspect each worktree, branch, output base, PR
-batch, or requested size, so a large or slow item is identifiable before the final report.
+In a terminal, scans and removals show live progress counts on stderr. The summary prints
+the path to the per-item log. Add `--all` to print findings and removal outcomes to stdout.
 
-Git or filesystem failures inspecting a worktree, branch, or foreign clone produce `REVIEW`
-with the error, leaving that item intact while other items continue. An existing directory
-with unreadable Git metadata is never treated as
-a missing worktree. Failures that block the entire command exit nonzero with a diagnostic.
-An item skipped at deletion (it no longer qualifies, or its Bazel lock or the cache is busy) is
-reported as `SKIPPED` and does not change the exit status; a failed removal does.
+Git or filesystem failures inspecting a worktree, branch, or foreign clone go to review
+with the error, leaving that item intact while other items continue. Failures that block the
+entire command exit nonzero with a diagnostic. A skipped deletion, such as when a Bazel lock
+is busy or a candidate has changed, appears in the summary. A failed removal exits nonzero.
 
 **The tool automates what's easy to automate; you apply intelligence where the automation
 needs supplementation.** It makes the clear-cut calls — an ancestor merge, a merged PR, a
@@ -61,61 +59,57 @@ with an ad hoc script.
   installed as part of `ducktape`, so it is present on your machines. Run it directly
   (`workspace-gc …`). Check with `command -v workspace-gc` first; only if it is absent
   (e.g. a bare Ducktape source checkout without the package installed) do you fall back
-  to building+running it under Bazel: load the devshell and prefix the same args with
-  `bb run //devinfra/gc:workspace_gc_bin --` — so `workspace-gc worktrees` becomes
-  `bb run //devinfra/gc:workspace_gc_bin -- worktrees`.
+  to building and running it under Bazel. From the Ducktape checkout, load the devshell
+  and run `bb run //devinfra/gc/native -- worktrees --repo "$PWD"`.
 
 ## Inventory First
 
 Run these read-only views before deleting anything:
 
 ```bash
-workspace-gc                        # the default: worktrees + branches + bases together
-workspace-gc --sizes                # add du-measured base sizes (slow on a large cache)
-workspace-gc worktrees              # the worktree slice only
-workspace-gc bazel-bases            # the output-base slice only
-workspace-gc repo-cache             # the repo-contents-cache slice only
+workspace-gc                            # all domains
+workspace-gc worktrees --all            # individual worktree findings
+workspace-gc branches                   # local branches
+workspace-gc bazel-bases                # Bazel output bases
+workspace-gc repo-cache                 # Bazel repo contents cache
 git worktree prune --dry-run --verbose   # stale admin records
 ```
 
-Repo-cache reports summarize PRUNE and KEEP entries and list REVIEW entries; use `--verbose`
-to list PRUNE entries and individual deletion results, or `--all` to list all cache entries.
-Add `--all` to show KEEP rows in other domains too. Omit `--sizes` for a quick first pass on a large cache.
-Pass `--no-prs` to skip the GitHub PR cross-check (offline, or to avoid one API call per
-branch on a repo with many branches). The base scanner covers one output-user-root at a time
-(default `$XDG_CACHE_HOME/bazel/_bazel_$USER`) plus, always, every Claude Code per-session base
-(`~/.claude/session-env/*/bazel-output-base`, where each session's `bazelrc` points Bazel);
-re-run with `--output-user-root PATH` for known custom cache locations rather than assuming the
-default is the only root.
+Pass `--repo PATH` to scan a Git checkout from another directory. Pass `--sizes` to
+measure allocated bytes for eligible Bazel bases and repo-cache entries in a preview.
+After the scan, the terminal announces size measurement before the first `du`. Results
+appear as each candidate finishes, and large caches can delay the final summary.
+
+GitHub checks use the GitHub CLI's credential settings. Open PRs protect their refs.
+When credentials, API results, or same-named fork branches leave open-PR status
+uncertain, affected refs go to review. Non-GitHub remotes and `--no-prs` scans use
+local Git evidence.
+
+The base scanner covers one Bazel output user root (default
+`${XDG_CACHE_HOME:-$HOME/.cache}/bazel/_bazel_$USER`) and the Claude Code per-session
+bases at `~/.claude/session-env/*/bazel-output-base`. Use `--bazel-output-user-root PATH`
+for a custom root.
 
 ## Worktrees
 
-`workspace-gc worktrees` classifies each worktree; interpret it literally:
+`workspace-gc worktrees` classifies each worktree.
 
-- `PRUNE`: clean, idle (not main/active, no process cwd'd inside), and its work is already
-  in the main branch — an ancestor, a squash/rebase-merge (merging into main is a no-op),
-  an empty branch, or a **merged GitHub PR** for its branch. Remove with
-  `workspace-gc worktrees --prune`: it runs `git worktree remove` **without `--force`**
-  (so Git refuses tracked and untracked changes) and **never deletes branches** — the work
-  stays reachable through them.
-- `KEEP`: main checkout, the invoking worktree, uncommitted (tracked or untracked)
-  changes, an open PR, or a live process. Not safe to auto-prune — but inspect it anyway
-  (see below); most KEEP rows are dirty trees and the label alone doesn't say whether the
-  dirt is real work.
-- `REVIEW`: clean but has commits not in main and no merged PR, a detached HEAD with
-  unique commits, or an undeterminable default branch. Judge these yourself — inspect the
-  commits/PR and decide; removal must not make any commit unreachable.
+- `candidate`: a clean, idle linked worktree whose tip is proven landed by Git or a
+  merged PR. Use `workspace-gc worktrees --prune` for worktree-only cleanup. Git
+  removes the worktree without force and retains its branch.
+- `keep`: the main checkout, the invoking worktree, a worktree with uncommitted
+  changes, an open PR, a live process, an in-progress Git operation, or index flags
+  that can hide edits.
+- `review`: a worktree whose eligibility could not be established. Inspect the
+  reason in the report and check the commits and PR before deciding its fate.
 
-The PR cross-check uses `GITHUB_TOKEN` or `gh auth token`; pass `--no-prs` to classify on
-git signals only (offline). After pruning, re-run `git worktree prune --dry-run --verbose`
+After pruning, re-run `git worktree prune --dry-run --verbose`
 and run `git worktree prune --verbose` only if every listed record is confirmed stale.
 
-### Inspect KEEP worktrees, don't just trust the label
+### Inspect dirty worktrees
 
-`KEEP` means "not auto-prunable", not "leave unexamined". The tool cannot tell real
-uncommitted work from build-tool noise, so look inside each dirty KEEP row and report its
-real disposition. The report's `LAST ACTIVITY` column and the PR annotation on a dirty row
-(`uncommitted changes (PR #N merged)`) are the first triage signals:
+For dirty worktrees, use the following checks to identify uncommitted work and
+build-tool output.
 
 - **What is dirty?** `git -C PATH status --porcelain`, then `git -C PATH diff --stat`. If
   the only changes are regenerated or reformatted `BUILD.bazel` / other build-tool output
@@ -123,59 +117,71 @@ real disposition. The report's `LAST ACTIVITY` column and the PR annotation on a
   **propose** reverting just those files (`git -C PATH checkout -- FILE`), which makes the
   tree flip to a clean PRUNE — but never run the revert without explicit user approval:
   `git checkout` discards uncommitted state and is not the agent's to decide.
-- **How stale?** `git -C PATH rev-list --left-right --count origin/HEAD...HEAD`. A tree
-  thousands of commits behind is almost certainly an abandoned spike; its uncommitted churn
-  is stale mass-reformat noise, not recoverable work.
-- **Is the work already safe elsewhere?** Commits pushed to a remote branch, or a merged PR
-  (the report annotates the dirty row's PR state), survive worktree removal — so the tree
-  can go once you confirm nothing uncommitted still matters.
+- **How far has it diverged?** `git -C PATH rev-list --left-right --count origin/HEAD...HEAD`.
+  Use the counts to guide which commits and changes you inspect.
+- **Is the work already safe elsewhere?** Check for a remote branch containing the tip
+  or a PR merged into the default branch whose head contains the tip. Confirm that
+  uncommitted changes have been saved or approved for disposal before removing the worktree.
 
 Classify each dirty KEEP as build-noise, abandoned-spike, or live-WIP; only live-WIP is a
 genuine keep.
 
 ## Branches
 
-The joint scan (`workspace-gc`, shown in the `# Branches` section) classifies each local
-branch; interpret it literally:
+Run `workspace-gc branches` for local branch findings or `workspace-gc all` to
+consider worktree cleanup in the same run.
 
-- `PRUNE`: its work is provably in the default branch and it is not held by a kept worktree —
+- `candidate`: its work is provably in the default branch and it is not held by a kept worktree —
   established by git (an ancestor, an empty branch, a squash/rebase-merge no-op, or every
-  commit having a patch-equivalent already on the default branch) **or** by
-  a merged PR whose merged head the branch has not advanced beyond. A branch checked out in a
-  _prunable_ worktree is eligible too; `all --prune` removes that worktree first, then the
-  branch. Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); it removes
-  the ref (recoverable only via reflog).
-- `KEEP`: the default branch, a branch with an open PR, or a branch checked out in a retained
-  worktree (git won't delete a checked-out branch anyway).
-- `REVIEW`: commits not in the default branch and no merged PR, or a merged PR the branch has
-  advanced beyond (unmerged local commits past the merge point). Judge these yourself —
-  removal must not make any commit unreachable.
+  branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
+  a PR merged into the default branch whose head contains the scanned branch tip.
+  `all --prune` removes an eligible worktree before pruning its branch. Before deleting
+  the branch, cleanup rechecks worktree checkouts and requires the ref to still point
+  to the inspected commit. It also removes the branch's local Git configuration.
+- `keep`: the default branch, branches with open PRs, branches checked out in
+  retained worktrees, and symbolic branch aliases with their targets.
+- `review`: a branch whose tip cannot be proven landed or whose PR status is unknown.
+  Inspect the commits and PR before deciding its fate.
 
-Branch deletion requires an explicit `--prune` and is never implied by the dry scan. The PR
-cross-check uses `GITHUB_TOKEN` or `gh auth token`; `--no-prs` classifies on git signals
-alone (so squash-merges the API would have confirmed fall to REVIEW).
+Patch IDs preserve whitespace and ignore line numbers. This recognizes ordinary rebases and
+cherry-picks when lines shift. Identical edits in repeated sections can match.
+
+Branch deletion requires `--prune`. Run it while the repository is idle so that
+worktree checkouts stay stable through the deletion.
+
+## Independent clones
+
+The default scan reports other clones of the same project discovered through Bazel workspace
+metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligible clones.
+Both flags are required.
+
+Both CLIs check the primary checkout, linked worktrees, and local refs before removing a
+clone. Stashes and unshared local refs block deletion. Unchecked-out branches need proof from
+the source checkout. Go also accepts a PR merged into the matching source upstream's default
+branch when the PR covers the clone's branch tip. Remote-tracking refs are cached remote state.
+Removing an eligible clone can delete older remote-tracking history absent from the source checkout.
+In the Go CLI, removing a clone can make its output bases and cache entries eligible in the
+same run.
 
 ## Bazel Output Bases
 
 `workspace-gc bazel-bases` classifies each base; interpret it literally:
 
-- `PRUNE`: a default MD5-named base, or a per-session base under `~/.claude/session-env/`,
+- `candidate`: a default MD5-named base, or a per-session base under `~/.claude/session-env/`,
   whose recorded workspace is absent or under `/tmp`, with no live server or nested mount. A
   server is live only when some process's argv names that very base as `--output_base` — a
   bare recorded PID proves nothing, since a sandboxed server records its namespace-local PID
   and a host PID is recycled once the server exits. Remove with `workspace-gc bazel-bases --delete`;
   it revalidates and locks every candidate before deletion. Deleting a `/tmp` output base
   leaves its workspace intact.
-- `KEEP`: leave it alone. A base whose workspace is a **prunable worktree** outside `/tmp`
-  stays KEEP in the `bazel-bases` view (its workspace still exists) but is annotated
-  "workspace is a prunable worktree"; run `all --prune` to remove the worktree and then its
-  newly orphaned base in one pass.
-- `REVIEW`: inspect the stated metadata, ownership, symlink, mount, live-use, or
+- `keep`: for example, the base still has a workspace outside `/tmp`. Run `all --prune`
+  to clean up eligible worktrees and their newly orphaned bases in one pass.
+- `review`: inspect the stated metadata, ownership, symlink, mount, live-use, or
   failed-quarantine issue. Never convert `REVIEW` into `rm -rf` without proving what the
   directory is and why removal is safe.
 
-Re-run the dry scan after deletion. A nonzero delete result (a failed removal) or a `.bazel-output-base-gc-*`
-quarantine means cleanup is incomplete and needs inspection.
+Re-run the dry scan after deletion. Inspect failed removals, including any remaining
+`.workspace-gc-base-*` or legacy `.bazel-output-base-gc-*` quarantines.
 
 ## Repo Contents Cache
 
@@ -185,7 +191,7 @@ symlink `external/<repo>`. Bazel's own GC (`--repo_contents_cache_gc_max_age`) i
 runs only on an idle server, and never asks whether anything still links to an entry.
 `workspace-gc repo-cache` does; interpret it literally:
 
-- `PRUNE`: no output base the scan knows — the root's and the per-session ones — links to the
+- `candidate`: no output base the scan knows — the root's and the per-session ones — links to the
   entry, and every known base's reference inventory was complete. A missing `external/`
   directory, a vanished entry, or a real non-symlink entry is harmless. Remove with
   `workspace-gc repo-cache --delete`: it takes Bazel's `gc_lock` exclusively (every Bazel
@@ -193,19 +199,17 @@ runs only on an idle server, and never asks whether anything still links to an e
   busy lock skips the round), re-lists the bases and their links, then removes the entry the
   way Bazel's GC does (recorded inputs first, directory via `_trash/`). An incomplete fresh
   reference inventory skips every candidate for that round.
-- `KEEP`: some base that itself stays (KEEP or REVIEW) links to it. An entry whose only
-  referrers are **prunable bases** is KEEP in this view, annotated "only prunable bases
-  reference it"; run `all --prune` to remove those bases and then the entry in one pass.
-- `REVIEW`: a malformed name, a directory without its `.recorded_inputs` (or the reverse), a
+- `keep`: a known output base links to the entry. Run `all --prune` to remove eligible
+  bases and the entries they stop referencing in one pass.
+- `review`: a malformed name, a directory without its `.recorded_inputs` (or the reverse), a
   nested mount, an unreadable entry, or an entry with no known referrers when any base's
   `external/` directory or a link could not be inspected. Never `rm -rf` one without proving
   what it is.
 
-`LAST USED` is the recorded-inputs mtime, which Bazel touches on every cache hit. `--sizes`
-runs `du` per entry and is slow on thousands of entries. The scan derives the cache location
-from `--output-user-root` as Bazel's default does; a base under _another_ output user root
-that points `--repo_contents_cache` at this cache is invisible, and an entry only it links to
-is deleted — that base re-fetches the repo, the same exposure Bazel's own GC already creates.
+The log's `last_used` field is the recorded-inputs mtime, which Bazel touches on every
+cache hit. The scan derives the cache location from `--bazel-output-user-root` as Bazel's
+default does. A base under _another_ output user root that points
+`--repo_contents_cache` at this cache may have to re-fetch an entry it alone references.
 
 ## Leave Judgment Where It Belongs
 
@@ -222,5 +226,5 @@ is never implied — do that only when the user separately requests it and its s
 established.
 
 Finish with a concise ledger: worktrees removed and retained, branches deleted and retained,
-output bases and repo-cache entries deleted, space reclaimed, roots scanned, and every item
+output bases and repo-cache entries deleted, roots scanned, and every item
 still requiring review.

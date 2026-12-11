@@ -20,59 +20,24 @@ var registrationResource = schema.GroupResource{
 	Group: workloadapi.SchemeGroupVersion.Group, Resource: "workloadcredentials",
 }
 
-// EnableWorkloadAuthoritySelection is called by the cutover fixture once all its consumers use
-// this API. Production must first migrate the issuer, lifecycle readers and native writers.
-func (s *Service) EnableWorkloadAuthoritySelection() {
-	s.selectWorkloadAuthority = true
-}
-
+// workloadRecords pins one registration operation to the active PostgreSQL authority epoch.
 func (s *Service) workloadRecords(ctx context.Context) (requester.Records, error) {
-	native, err := requester.NativeRecords(s.objects, s.objects)
-	if err != nil || !s.selectWorkloadAuthority {
-		return native, err
-	}
-	authority, err := s.policies.RegistrationAuthority(ctx)
+	records, err := openPostgresRegistrations(ctx, s.policies)
 	if err != nil {
 		return nil, err
 	}
-	switch authority.Phase {
-	case "kubernetes":
-		return nativeFence{native, s.policies, authority}, nil
-	case "postgres":
-		return postgresRegistrations{s.policies, authority.Epoch}, nil
-	default:
-		return nil, identitystore.ErrRegistrationFenced
+	return records, nil
+}
+
+func openPostgresRegistrations(ctx context.Context, store *identitystore.Store) (postgresRegistrations, error) {
+	authority, err := store.RegistrationAuthority(ctx)
+	if err != nil {
+		return postgresRegistrations{}, err
 	}
-}
-
-// A native operation takes a shared authority lease. This is additional to the Kubernetes
-// admission fence, which is what prevents writes from old binaries and out-of-band controllers.
-type nativeFence struct {
-	records   requester.Records
-	store     *identitystore.Store
-	authority identitystore.RegistrationAuthority
-}
-
-func (n nativeFence) Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error) {
-	var record *workloadapi.WorkloadCredential
-	err := n.store.WithNativeWorkloadAuthority(ctx, n.authority.Epoch, func() error {
-		var err error
-		record, err = n.records.Get(ctx, key)
-		return err
-	})
-	return record, err
-}
-
-func (n nativeFence) Create(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.store.WithNativeWorkloadAuthority(ctx, n.authority.Epoch, func() error { return n.records.Create(ctx, record) })
-}
-
-func (n nativeFence) Update(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.store.WithNativeWorkloadAuthority(ctx, n.authority.Epoch, func() error { return n.records.Update(ctx, record) })
-}
-
-func (n nativeFence) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.store.WithNativeWorkloadAuthority(ctx, n.authority.Epoch, func() error { return n.records.Delete(ctx, record) })
+	if authority.Phase != "postgres" {
+		return postgresRegistrations{}, identitystore.ErrRegistrationFenced
+	}
+	return postgresRegistrations{store, authority.Epoch}, nil
 }
 
 type postgresRegistrations struct {

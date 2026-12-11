@@ -46,7 +46,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.session_dispatcher.testing.runner_server import runner_server
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.context import deterministic_browser_context, disable_animations_script
@@ -290,7 +290,7 @@ async def electric(
 async def scripted_runner(
     source: ReplicationSource,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[None]:
@@ -347,7 +347,7 @@ def thread_browser_session(
     electric: ElectricService,
     certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,

@@ -123,6 +123,33 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 	}
 }
 
+func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	intent, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", session.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	err = New(store.DB(), 100*time.Millisecond, nil).FinishNested(t.Context(), owner, intent, map[string]any{"outcome": "completed"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("FinishNested error = %v, want deadline exceeded", err)
+	}
+	for _, detail := range []string{"sampler.finish_nested", "backend PID", "started", "elapsed", "sampler_conversation row FOR UPDATE"} {
+		if !strings.Contains(err.Error(), detail) {
+			t.Errorf("FinishNested error %q missing %q", err, detail)
+		}
+	}
+}
+
 func fixtureExecutionIdentity() *identitypb.Identity {
 	return &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
 }
@@ -899,7 +926,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	}
 	// Corrupt only the fixture request to prove recovery checks the intent kind as well
 	// as the durable pending ID, rather than clearing a mismatched pointer.
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"') WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET effect_kind='compaction', request_json=jsonb_set(request_json::jsonb,'{kind}','"compaction"')::json WHERE id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
@@ -1175,6 +1202,14 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 					t.Fatalf("same-host block was cleared: blocked=%v err=%v", still.Blocked, err)
 				}
 				return
+			}
+			var retainedRequest, retainedResult []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
+				Scan(&retainedRequest, &retainedResult); err != nil {
+				t.Fatal(err)
+			}
+			if string(retainedRequest) != `{"kind":"sampling"}` || !bytes.Contains(retainedResult, []byte(`"automatic_replay":false`)) {
+				t.Fatalf("retained abandoned attempt: request=%s, result=%s", retainedRequest, retainedResult)
 			}
 			result, err := intentResultForDB(t, store, intentID)
 			if err != nil || result["status"] != string(IntentResultAbandoned) || result["output_committed"] != false || result["provider_completion_unknown"] != true {
@@ -1469,6 +1504,13 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
+	var result string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_interrupt WHERE id=$1`, requests[0]).Scan(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result != `{"reason":"target turn ended","status":"not_applied","turn_result":"done"}` {
+		t.Fatalf("unexpected stored late interrupt: %s", result)
+	}
 	response, err := store.GetCommand(t.Context(), session.ID, "interrupt-1")
 	if err != nil {
 		t.Fatal(err)
@@ -1518,6 +1560,40 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 	}
 }
 
+func TestInterruptOutputRetainsRawJSON(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	for _, output := range []json.RawMessage{json.RawMessage(`"a\u0000b"`), json.RawMessage(`"a\ud800b"`)} {
+		intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := map[string]any{"cleanup_complete": true, "output": output}
+		if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{request}, result); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []*sql.Row{
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
+		} {
+			var wire []byte
+			var settled bool
+			if err := row.Scan(&wire, &settled); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Output json.RawMessage
+			}
+			if err := json.Unmarshal(wire, &got); err != nil || !settled || string(got.Output) != string(output) {
+				t.Fatalf("interrupt result %s settled=%t err=%v, want output %s", wire, settled, err, output)
+			}
+		}
+	}
+}
+
 func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
@@ -1536,6 +1612,13 @@ func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	}
 	if conversation.Pending == nil || conversation.Pending.Kind != PendingIntentInterrupt {
 		t.Fatalf("incomplete interrupt did not persist a blocking intent: %v", conversation.Pending)
+	}
+	var request string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, conversation.Pending.ID).Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`{"kind":"interrupt","requests":[%q]}`, requestID); request != want {
+		t.Fatalf("interrupt intent request = %s, want %s", request, want)
 	}
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); !errors.As(err, new(*protocol.UnknownEffectError)) {
 		t.Fatalf("incomplete interrupt allowed a new effect: %v", err)
@@ -1594,7 +1677,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					t.Fatalf("turn settlement left current-generation interrupts pending: %v err=%v", pending, err)
 				}
 				var unresolved int
-				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
+				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
 					t.Fatalf("turn settlement left interrupt rows unresolved: count=%d err=%v", unresolved, err)
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {
@@ -1823,7 +1906,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var result map[string]any
@@ -1837,7 +1920,7 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var request map[string]any

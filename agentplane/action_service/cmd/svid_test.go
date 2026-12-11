@@ -121,7 +121,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 					break
 				}
 			}
-			workload.Delete(t)
+			workload.Revoke(t)
 			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 			if status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("deleted Sandbox on existing TLS connection: %v", err)

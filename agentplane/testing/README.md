@@ -9,7 +9,7 @@ here or in the owning service's `testing/`.
 
 ## Naming
 
-- **Python launcher of a built binary:** `<binary>_process.py` defining `<Binary>Process` (`gateway_process.py` → `GatewayProcess`). Shared base: `go_process.py`.
+- **Python launcher of a built binary:** `<binary>_process.py` defining `<Binary>Process` (`dispatcher_process.py` → `DispatcherProcess`). Shared base: `go_process.py`.
 - **Python pytest fixture module:** `fixtures.py` when it holds the package's fixtures, `<topic>_fixtures.py` beside other topics.
 - **Go helper library:** `<pkg>test` for helpers serving one package's consumers, as `net/http` → `httptest` (`servicetest`, `configtest`); otherwise a plain noun for what it provides (`postgres`, `grpcserver`). Never a `fixture` suffix: `testing/` already says test.
 - **Go helper binary** (`package main`): snake_case directory named for its role (`serving_fixture`, `runtime_probe`).
@@ -19,8 +19,8 @@ here or in the owning service's `testing/`.
 - [`go_process.py`](go_process.py): run a built Go service as a child; `go_process` waits for gRPC health SERVING,
   stops with TERM + grace (SIGQUIT goroutine dump on overrun), asserts exit 0. `GoProcess.paused()` simulates an
   outage; `restartable_go_process` restarts with a callback while stopped.
-- [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, Agentplane CRDs, no
-  scheduler/kubelet). `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
+- [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, no scheduler/kubelet).
+  `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
   `kubernetes_apiserver()` a control plane of one test's own. `KubernetesApiServer.pod_token` mints Pod-bound SA
   tokens; `dry_run_admitted`/`wait_until_refused` for admission policy.
 - [`kubernetes_apiserver_fixtures.py`](kubernetes_apiserver_fixtures.py): `kubeconfig` (session) + `api_server`
@@ -53,17 +53,19 @@ here or in the owning service's `testing/`.
   `WithCRDs`/`WithAPIServerFlag`, Pod-bound SA tokens.
 - [`envtest`](envtest/): the `server` binary `kubernetes_apiserver.py` launches (envtest assets + CRDs → kubeconfig).
 - [`postgres`](postgres/): real PostgreSQL container migrated by the service's Goose code; `RunIntegrationTests`
-  (`…WithCloneTemplate` for pristine clones), `Open`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
+  (`…WithCloneTemplate` for pristine clones), `Open`, `Exec`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
   `EnsureElectricRole`.
 - [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
-  The Kubernetes client supplied to `New` serves live Kubernetes objects only, such as Sandboxes and
-  WorkloadCredentials. `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  The Kubernetes client supplied to `New` serves live native Kubernetes objects. Use
+  `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
+  `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
+- [`listenertest`](listenertest/): hold a TCP listener and hand an independently owned `fd:` address to a service.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
   policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
@@ -71,8 +73,9 @@ here or in the owning service's `testing/`.
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/): `Load` with prefix-scrubbed env; `WriteSettings` writes a temp `settings.yaml`.
-- [`testscheme`](testscheme/): Kubernetes scheme with built-ins + Sandbox, policy, WorkloadCredential and KubeVirt
-  kinds (Environments tests).
+- [`testscheme`](testscheme/): scheme with built-ins, KubeVirt and the Sandbox, policy and
+  WorkloadCredential Go types used by Environments tests. Registration in the scheme does not imply
+  that those Agentplane types are served as Kubernetes resources.
 - [`jsonassert`](jsonassert/): JSON equality without number rounding.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
@@ -104,8 +107,8 @@ Only `testing/` packages with importers outside the owning service (checked by i
   - [`servicetest`](../environments/testing/servicetest/): production EnvironmentService handlers for Go
     consumer tests (Actions orchestration).
 - `session_dispatcher/testing/`
-  - [`gateway_process.py`](../session_dispatcher/testing/gateway_process.py): Sessions + its Environments peer against
-    a supplied API server and PostgreSQL (`run_gateway`).
+  - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
+    a supplied API server and PostgreSQL (`run_dispatcher_with_environment`).
   - [`runner_server.py`](../session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
     proxy over mTLS.
 - `sandboxes/testing/`

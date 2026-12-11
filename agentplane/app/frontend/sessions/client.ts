@@ -1,4 +1,4 @@
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, toJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { displayableError, fetchJson, fetchText, fetchWithLogin, HttpError } from "../transport/client";
@@ -687,7 +687,7 @@ export async function renameThread(threadId: string, name: string | null): Promi
     new Request(new URL(`/upstream/app/v1/threads/${encodeURIComponent(threadId)}`, window.location.href), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(toJson(RenameThreadRequestSchema, request)),
+      body: toJsonString(RenameThreadRequestSchema, request),
     })
   );
   return fromJson(ThreadMetadataSchema, metadata);
@@ -704,7 +704,7 @@ export async function archiveThread(threadId: string, archived: boolean): Promis
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(ThreadMetadataTargetSchema, request)),
+        body: toJsonString(ThreadMetadataTargetSchema, request),
       }
     )
   );

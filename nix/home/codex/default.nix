@@ -57,9 +57,8 @@ let
     };
   };
 
-  # Common base config for every host. Local (gpt-oss) model profiles live in
-  # localModelSettings (opt-in via ducktape.codex.localModels);
-  # the writable-roots sandbox block is appended only under workspace-write.
+  # Common base config for every host. The writable-roots sandbox block is
+  # appended only under workspace-write.
   baseSettings = {
     model = "gpt-6.1-terra";
     # To exceed a model's default, set `model_context_window = <tokens>;` here;
@@ -199,25 +198,8 @@ let
     };
   };
 
-  # Local (gpt-oss) model profiles. Workstation-only; agent VMs running OpenAI
-  # Codex don't need them. Opt in via ducktape.codex.localModels.
-  localModelSettings = {
-    profiles = {
-      # GPT-OSS-20B via Codex's built-in provider for a local Ollama.
-      gpt-oss-ollama = {
-        model = "gpt-oss:20b";
-        model_provider = "ollama";
-        web_search = "disabled";
-      };
-    };
-  };
-
-  codexSettings = lib.recursiveUpdate baseSettings (
-    lib.optionalAttrs cfg.localModels.enable localModelSettings
-  );
-
   tomlFormat = pkgs.formats.toml { };
-  baseConfigFile = tomlFormat.generate "codex-config.nix-base" codexSettings;
+  baseConfigFile = tomlFormat.generate "codex-config.nix-base" baseSettings;
 
   useXdgDirectories = config.home.preferXdgDirectories;
   xdgConfigHomeRelative = lib.removePrefix "${config.home.homeDirectory}/" config.xdg.configHome;
@@ -241,6 +223,7 @@ let
   mkSkills = import ../skills.nix sharedSkillsArgs;
   # Codex currently skips symlinked SKILL.md files, so deploy each skill as a directory symlink.
   skillFiles = mkSkills {
+    agent = "codex";
     prefix = codexHomeRelative;
     mode = "directory-symlink";
   };
@@ -340,7 +323,6 @@ in
       default = null;
       description = "Optional TMPDIR for commands started by Codex.";
     };
-    localModels.enable = lib.mkEnableOption "the local (gpt-oss) Codex model profiles";
     chatgptPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
       default = null;

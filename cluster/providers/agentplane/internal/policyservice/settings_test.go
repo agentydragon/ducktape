@@ -40,9 +40,28 @@ func TestLoadRejectsAnotherServicesIdentity(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownKeys(t *testing.T) {
-	if err := load(t, validConfig+"extra: true\n"); err == nil {
-		t.Fatal("accepted an unknown key")
+const environmentService = `environment_service:
+  target: environments.fake-namespace.svc:8082
+  tls:
+    ca_file: /run/trust/ca.crt
+    server_uri: spiffe://agentplane/sandbox-controller
+    cert_file: /run/tls/tls.crt
+    key_file: /run/tls/tls.key
+    client_uri: spiffe://agentplane/crossplane-provider-agentplane
+`
+
+func TestLoadChecksTheEnvironmentServicePeer(t *testing.T) {
+	if err := load(t, validConfig+environmentService); err != nil {
+		t.Fatal(err)
+	}
+	if err := load(t, validConfig+strings.Replace(environmentService, "sandbox-controller", "policy-controller", 1)); err == nil {
+		t.Fatal("accepted an EnvironmentService peer that is not the Sandbox Controller")
+	}
+}
+
+func TestLoadIgnoresAdditions(t *testing.T) {
+	if err := load(t, validConfig+"extra: true\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 

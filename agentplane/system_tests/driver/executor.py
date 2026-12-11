@@ -1,4 +1,4 @@
-"""A SandboxTemplate and working directory selected from a running deployment."""
+"""A template and working directory selected from a running deployment."""
 
 from dataclasses import dataclass
 

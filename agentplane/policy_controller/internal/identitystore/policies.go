@@ -110,7 +110,7 @@ func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, s
 func (s *Store) PolicyBindingExpiryOverdue(ctx context.Context) (float64, error) {
 	var seconds float64
 	err := s.db.QueryRowContext(ctx, `SELECT GREATEST(0, MAX(EXTRACT(EPOCH FROM
-		statement_timestamp() - (object #>> '{spec,expiresAt}')::timestamptz)))
+		statement_timestamp() - binding_expires_at)))
 		FROM policy_object WHERE kind = 'PolicyBinding'`).Scan(&seconds)
 	return seconds, err
 }

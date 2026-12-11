@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 // SSEStream writes server-sent events to one response and flushes after each, so the client
@@ -94,15 +93,6 @@ func (r *EvidenceRecorder) Record(_ context.Context, evidence protocol.ProviderE
 		r.Wire = append(r.Wire, value.Bytes...)
 	}
 	return nil
-}
-
-// AssertJSONEqual fails the test unless want and got decode to the same JSON value; large numbers
-// stay exact.
-func AssertJSONEqual(t testing.TB, want, got []byte) {
-	t.Helper()
-	if !jsonassert.Equal(t, got, want) {
-		t.Fatalf("JSON differs:\n got: %s\nwant: %s", got, want)
-	}
 }
 
 // MemoryContent is a content store held in memory. Reads return copies and do not verify hashes, so

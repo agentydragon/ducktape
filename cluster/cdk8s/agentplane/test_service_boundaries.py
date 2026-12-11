@@ -10,7 +10,7 @@ from more_itertools import one
 
 from agentplane.crd_group import GROUP
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import app, history_service, notifications, runner_gateway, sandbox_controller
+from cluster.cdk8s.agentplane import app, history_service, notifications, runner_gateway
 from cluster.cdk8s.testing.manifests import find_resource
 
 
@@ -42,13 +42,10 @@ def rbac(staging_manifests: list[dict[str, Any]]) -> Rbac:
 @pytest.mark.parametrize(
     ("service", "group", "resource", "verbs", "exclusive"),
     [
-        (app.NAME, GROUP, "sandboxes", {"get", "list", "watch"}, True),
-        (app.NAME, GROUP, "sandboxtemplates", {"list"}, True),
+        (app.NAME, GROUP, "sandboxes", set(), True),
+        (app.NAME, "", "pods", set(), True),
         (app.NAME, "subresources.kubevirt.io", "virtualmachineinstances/console", {"get"}, False),
-        (runner_gateway.NAME, GROUP, "sandboxes", {"get", "list", "watch", "patch"}, True),
-        (runner_gateway.NAME, GROUP, "sandboxtemplates", set(), True),
-        (sandbox_controller.NAME, GROUP, "sandboxes", {"create", "patch", "delete"}, False),
-        (sandbox_controller.NAME, GROUP, "sandboxtemplates", {"get", "list"}, False),
+        (runner_gateway.NAME, GROUP, "sandboxes", set(), True),
     ],
 )
 def test_environment_management_authority(

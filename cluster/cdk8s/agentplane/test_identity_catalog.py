@@ -154,17 +154,15 @@ def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
     }
 
 
-def test_every_standing_record_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
-    """Every `WorkloadCredential` staging renders is standing and acts as an Identity the policy
-    namespace renders, never as a ServiceAccount."""
+def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
+    """Every standing registration staging declares acts as an Identity the policy namespace renders."""
     policy_namespace = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")["policy_namespace"]
     identities = _names(staging_manifests, "Identity")
-    records = _of(staging_manifests, "WorkloadCredential")
-    assert records
-    for record in records:
-        assert set(record["spec"]) == {"subject"}, record["metadata"]
-        assert set(record["spec"]["subject"]) == {"identity"}, record["metadata"]
-        assert (policy_namespace, record["spec"]["subject"]["identity"]["name"]) in identities, record["metadata"]
+    registrations = _of(staging_manifests, "StandingWorkloadRegistration")
+    assert registrations
+    for registration in registrations:
+        identity = registration["spec"]["forProvider"]["identityName"]
+        assert (policy_namespace, identity) in identities, registration["metadata"]
 
 
 def test_every_binding_names_an_identity_that_exists(identity_catalog_manifests: list[dict[str, Any]]) -> None:

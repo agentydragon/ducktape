@@ -9,15 +9,6 @@ on:
     branches: [main, devel]
   workflow_dispatch:
 
-# Serialize per branch. Let an active publish finish, but keep only the newest
-# pending run (`queue: single`), dropping stale pending commits during a burst.
-# Each retained run evaluates the full output set, and attic push skips paths
-# already present in the cache.
-concurrency:
-  group: nix-attic-push-${{ github.ref }}
-  cancel-in-progress: false
-  queue: single
-
 jobs:
   nix-attic-push:
     name: Build & push ${{ matrix.cache }} to Attic
@@ -28,6 +19,12 @@ jobs:
       fail-fast: false
       matrix:
         cache: [main, public]
+    # Serialize each cache independently so a slow main publish cannot hold
+    # up public publishes for newer commits. Keep only the latest pending job.
+    concurrency:
+      group: nix-attic-push-${{ github.ref }}-${{ matrix.cache }}
+      cancel-in-progress: false
+      queue: single
     # 360 min (GitHub-hosted ceiling) so the first run after enabling
     # extra-substituters (below) can do the one-time cold build of paths
     # cache.nixos.org can't serve — notably the unfree CUDA stack
@@ -42,10 +39,11 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
 
-      # nix-images.yml builds the Nix images for this same push, sharing much of this closure
-      # (tools.nix, nix/packages). Let it go first and substitute its uploads instead of building
-      # the same derivations side by side.
+      # The main cache shares much of its closure with nix-images.yml. Wait so it can substitute
+      # the image build's uploads. Let public bootstrap start independently because an older
+      # Forgejo publish can keep this commit's image build queued. Both caches can substitute from main.
       - name: Wait for this commit's Nix image build
+        if: matrix.cache == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m devinfra.ci.nix_images wait-build --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --max-minutes 90

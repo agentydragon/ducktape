@@ -1,8 +1,8 @@
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.LinkedSuffix
+import CoreJSResearch.LinkedSuffix
 
 /-! Conditional schedule obligation for the saved
-`e2e/cases/emission/lowering/split_declarator_fragments/spec.yaml`.
+`cases/emission/lowering/split_declarator_fragments/spec.yaml`.
 
 The declaration prefix follows the original and emitted schedules. The
 retained final operation is modeled as an arbitrary world interaction with
@@ -71,15 +71,15 @@ private def originalLinked : List (Module × Env) :=
 private def splitLinked : List (Module × Env) :=
   [(residualModule, residualEnv), (xModule, xEnv), (entryModule, entryEnv)]
 
-private def ready (w : World) : State w :=
+private def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
-  { initialState w 4 with cells := #[#[], frame, frame, frame, frame] }
+  { initialState w 4 display with cells := #[#[], frame, frame, frame, frame] }
 
-private def originalLink (w : World) : LinkedBehavior.CheckedLink originalPrefix w :=
-  ⟨originalLinked, ready w, by cbv⟩
+private def originalLink (w : World) (display : Display) : LinkedBehavior.CheckedLink originalPrefix w display :=
+  ⟨originalLinked, ready w display, by cbv⟩
 
-private def splitLink (w : World) : LinkedBehavior.CheckedLink splitPrefix w :=
-  ⟨splitLinked, ready w, by cbv⟩
+private def splitLink (w : World) (display : Display) : LinkedBehavior.CheckedLink splitPrefix w display :=
+  ⟨splitLinked, ready w display, by cbv⟩
 
 /-- The entry's priority names x first; x evaluates its residual dependency first. -/
 theorem dependency_schedule :
@@ -93,7 +93,7 @@ theorem terminal_exports (w : World) :
     LinkedBehavior.exports w originalPrefix = some [("c", ⟨3, 0⟩), ("z", ⟨4, 0⟩)] ∧
       LinkedBehavior.exports w splitPrefix = some [("c", ⟨3, 0⟩), ("z", ⟨4, 0⟩)] := by
   unfold LinkedBehavior.exports
-  rw [(originalLink w).equation, (splitLink w).equation]
+  rw [(originalLink w []).equation, (splitLink w []).equation]
   exact ⟨rfl, rfl⟩
 
 /-- In both scopes the argument of unit 4 refers to the original c cell. -/
@@ -103,10 +103,10 @@ theorem console_argument :
 
 /-- Moving z before c preserves the entire initialized state. Low fuel also
 agrees: the first literals or the binary expression exhaust fuel on both sides. -/
-theorem prefix_outcomes (w : World) (fuel : Nat) :
-    runProgram w fuel originalPrefix = runProgram w fuel splitPrefix := by
-  rw [LinkedBehavior.run_after_link fuel (originalLink w),
-    LinkedBehavior.run_after_link fuel (splitLink w)]
+theorem prefix_outcomes (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel originalPrefix = runProgram w display fuel splitPrefix := by
+  rw [LinkedBehavior.run_after_link fuel (originalLink w display),
+    LinkedBehavior.run_after_link fuel (splitLink w display)]
   cases fuel with
   | zero => rfl
   | succ n =>
@@ -131,22 +131,22 @@ def originalWithTail : Program :=
 def splitWithTail : Program :=
   ⟨entryPath, [retainTail entryModule, xModule, residualModule]⟩
 
-private def readyWithTail (w : World) : State w :=
-  { ready w with
-    heap := (ready w).heap.push #[], cells := (ready w).cells.push #[] }
+private def readyWithTail (w : World) (display : Display) : State w :=
+  { ready w display with
+    heap := (ready w display).heap.push #[], cells := (ready w display).cells.push #[] }
 
-private def originalTailLink (w : World) : LinkedBehavior.CheckedLink originalWithTail w :=
-  ⟨[(retainTail originalModule, originalEnv)], readyWithTail w, by cbv⟩
+private def originalTailLink (w : World) (display : Display) : LinkedBehavior.CheckedLink originalWithTail w display :=
+  ⟨[(retainTail originalModule, originalEnv)], readyWithTail w display, by cbv⟩
 
-private def splitTailLink (w : World) : LinkedBehavior.CheckedLink splitWithTail w :=
+private def splitTailLink (w : World) (display : Display) : LinkedBehavior.CheckedLink splitWithTail w display :=
   ⟨[(residualModule, residualEnv), (xModule, xEnv), (retainTail entryModule, entryEnv)],
-    readyWithTail w, by cbv⟩
+    readyWithTail w display, by cbv⟩
 
 /-- The proved declaration prefix still agrees in the full linked state:
 the final operation's additional, empty region is present on both sides. -/
-private theorem fullPrefix (w : World) (fuel : Nat) :
-    runUnits fuel ((unitsOf (originalTailLink w).linked).take 4) (originalTailLink w).ready =
-      runUnits fuel ((unitsOf (splitTailLink w).linked).take 4) (splitTailLink w).ready := by
+private theorem fullPrefix (w : World) (display : Display) (fuel : Nat) :
+    runUnits fuel ((unitsOf (originalTailLink w display).linked).take 4) (originalTailLink w display).ready =
+      runUnits fuel ((unitsOf (splitTailLink w display).linked).take 4) (splitTailLink w display).ready := by
   cases fuel with
   | zero => rfl
   | succ n =>
@@ -159,11 +159,11 @@ private theorem fullPrefix (w : World) (fuel : Nat) :
 
 /-- The complete modeled execution, including any result from the retained
 world operation, agrees without a premise about the actual console. -/
-theorem retained_outcomes (w : World) (fuel : Nat) :
-    runProgram w fuel originalWithTail = runProgram w fuel splitWithTail := by
-  let before := originalTailLink w
-  let after := splitTailLink w
-  apply LinkedSuffix.run_eq fuel 4 before after (fullPrefix w fuel)
+theorem retained_outcomes (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel originalWithTail = runProgram w display fuel splitWithTail := by
+  let before := originalTailLink w display
+  let after := splitTailLink w display
+  apply LinkedSuffix.run_eq fuel 4 before after (fullPrefix w display fuel)
   change SameUnits [(tail.1, tail.2, originalEnv)] [(tail.1, tail.2, entryEnv)]
   apply SameUnits.cons _ SameUnits.nil
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
@@ -178,10 +178,10 @@ theorem retained_same_exports : LinkedBehavior.SameExports originalWithTail spli
   let table : List (Name × Addr) := [("c", ⟨3, 0⟩), ("z", ⟨4, 0⟩)]
   refine ⟨table, table, ?_, ?_, List.Perm.refl _⟩
   · unfold LinkedBehavior.exports
-    rw [(originalTailLink w).equation]
+    rw [(originalTailLink w []).equation]
     rfl
   · unfold LinkedBehavior.exports
-    rw [(splitTailLink w).equation]
+    rw [(splitTailLink w []).equation]
     rfl
 
 end CoreJS.SplitDeclaratorSchedule

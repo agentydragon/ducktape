@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -21,14 +22,23 @@ type Config struct {
 	ServiceLaunchers   []string                      `mapstructure:"service_launchers"`
 	ServiceOperators   []string                      `mapstructure:"service_operators"`
 	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
+	WakeExecutors      []string                      `mapstructure:"wake_executors"`
 	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	ResourceMetrics    *resourcemetrics.Config       `mapstructure:"resource_metrics"`
 	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
 	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	// TemplateWriters read and write templates through the template RPCs; they need the record store.
+	TemplateWriters []string `mapstructure:"template_writers"`
 }
 
 func (c Config) Validate() error {
 	if c.PolicyNamespace == "" {
 		return errors.New("policy_namespace is required")
+	}
+	if c.ResourceMetrics != nil {
+		if err := c.ResourceMetrics.Validate(); err != nil {
+			return fmt.Errorf("resource_metrics: %w", err)
+		}
 	}
 	if c.RuntimeProxy != nil {
 		if err := c.RuntimeProxy.Validate(); err != nil {
@@ -38,7 +48,7 @@ func (c Config) Validate() error {
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc: %w", err)
 	}
-	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers} {
+	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers, c.WakeExecutors, c.TemplateWriters} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return err
 		}

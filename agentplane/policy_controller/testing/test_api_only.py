@@ -134,18 +134,6 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
 
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await actions.GrantSandboxPolicyBinding(
-                pb.GrantSandboxPolicyBindingRequest(
-                    sandbox_namespace=catalog.namespace,
-                    sandbox_name=sandbox_name,
-                    sandbox_uid=sandbox_uid,
-                    policy_sets=["ordinary"],
-                ),
-                timeout=_TIMEOUT,
-            )
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
-
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
             await actions.RevokeSandboxPolicyBinding(
                 pb.RevokeSandboxPolicyBindingRequest(
                     sandbox_namespace=catalog.namespace,

@@ -39,7 +39,7 @@ from cluster.validation.image_automation import check_image_automation_webhook, 
 from cluster.validation.k8s import (
     AgentplaneKubernetesRoleSetResource,
     AgentplanePolicySetResource,
-    AgentplaneSandboxTemplateResource,
+    EnvironmentTemplateResource,
     K8sResource,
     load_k8s_resources,
 )
@@ -274,13 +274,13 @@ def test_session_archive_importers_receive_the_backup_credentials(
         assert base64.b64decode(secret["data"][key]) == expected
 
 
-def test_staging_sandbox_templates_use_their_pinned_images(cluster: ParsedCluster, k8s_dir: Path) -> None:
+def test_staging_environment_templates_use_their_pinned_images(cluster: ParsedCluster, k8s_dir: Path) -> None:
     component = yaml.safe_load((k8s_dir / "agentplane-staging/image-pins/kustomization.yaml").read_text())
     pins = {entry["name"]: entry["newTag"] for entry in component["images"]}
     templates = [
         resource
         for resource in cluster.rendered_resources["agentplane-staging"]
-        if isinstance(resource, AgentplaneSandboxTemplateResource)
+        if isinstance(resource, EnvironmentTemplateResource)
     ]
     assert templates
     for template in templates:

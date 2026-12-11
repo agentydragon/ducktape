@@ -6,3 +6,7 @@ resources:
   - litellm-codex-clients-key.sops.yaml
   - litellm-gemini-clients-key.sops.yaml
   - litellm-antigravity-clients-key.sops.yaml
+  - litellm-atlas-inference-wyrm2-key.sops.yaml
+  - litellm-atlas-inference-rugged-key.sops.yaml
+  - litellm-atlas-inference-iguana-key.sops.yaml
+  - litellm-atlas-inference-atlas-key.sops.yaml

@@ -49,9 +49,6 @@ def test_fixture_cas_are_fresh_on_the_same_controllers(tmp_path: Path) -> None:
                 controllers[name] = node.kubectl(
                     "-n", "cert-manager", "get", "deployment", name, "-o", "jsonpath={.metadata.uid}"
                 )
-        # The normal cleanup boundary also verifies that no Sandboxes survived.
-        for crd in sorted((runfiles / "ducktape/agentplane/crds/manifests").glob("crd-*.yaml")):
-            node.kubectl("apply", "-f", str(crd))
         previous: dict[str, str] = {}
         for cycle in range(2):
             node.kubectl(

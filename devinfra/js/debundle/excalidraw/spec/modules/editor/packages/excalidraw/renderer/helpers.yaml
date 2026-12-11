@@ -1,0 +1,25 @@
+# Upstream: packages/excalidraw/renderer/helpers.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var getNormalizedCanvasDimensions = (canvas, scale) => [canvas.width / scale, canvas.height / scale];
+    bindings: [getNormalizedCanvasDimensions]
+
+  - match: |
+      var fillCircle = (context, x, y, radius, stroke = !0) => {
+        context.beginPath(), context.arc(x, y, radius, 0, Math.PI * 2), context.fill(), stroke && context.stroke();
+      };
+    bindings:
+      - fillCircle
+
+  - match: |
+      var bootstrapCanvas = ({canvas, scale, normalizedWidth, normalizedHeight, theme, isExporting, viewBackgroundColor}) => {
+        let context = canvas.getContext("2d");
+        STMT_LIST;
+      };
+    bindings:
+      - bootstrapCanvas
+
+# The link images initialize before these renderer closures in the source chunk.
+imports:
+  - module: packages/excalidraw/components/hyperlink/helpers
+  - module: packages/excalidraw/constants

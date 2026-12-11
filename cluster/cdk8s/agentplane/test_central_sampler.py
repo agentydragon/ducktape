@@ -33,9 +33,10 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
+from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
-from model_catalog.catalog import Provider, TokenLimits
+from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
 
 
 def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
@@ -88,6 +89,29 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
+    assert config["context_compatibility_groups"] == {
+        "anthropic-api-claude5": [
+            "anthropic-api/ant-messages/claude-opus-5-5",
+            "anthropic-api/ant-messages/claude-sonnet-5-5",
+            "anthropic-api/ant-messages/claude-haiku-5-5",
+            "anthropic-api/ant-messages/claude-fable-5-2",
+        ],
+        "antigravity-gemini-flash": [
+            "antigravity/ant-messages/gemini-3-flash",
+            "antigravity/ant-messages/gemini-3.5-flash-lite",
+        ],
+        "chatgpt-sub-gpt6": [
+            "chatgpt-sub/oai-responses/gpt-6.2-astra",
+            "chatgpt-sub/oai-responses/gpt-6-luna",
+            "chatgpt-sub/oai-responses/gpt-6.2-sol",
+            "chatgpt-sub/oai-responses/gpt-6.1-terra",
+        ],
+        "tabby-qwen3.8-flash-next": [
+            "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions",
+            "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw",
+            "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated",
+        ],
+    }
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
@@ -235,6 +259,10 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
 def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     assert staging.ENV.central_sampler is not None
     models = staging.ENV.central_sampler.models
+    compact_routes = [
+        route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT
+    ]
+    compact_thresholds = codex_auto_compact_tokens(compact_routes)
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
@@ -254,10 +282,20 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert model.responses is not None
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
-                assert model.auto_compact_tokens is not None
+                assert model.auto_compact_tokens == compact_thresholds[route]
+            elif route.upstream.provider == Provider.OPENAI:
+                assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
+                assert model.auto_compact_tokens == 829_800
+                assert model.reasoning_efforts == {"", *route.reasoning_efforts}
             else:
                 assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
                 assert model.auto_compact_tokens is None
+    assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
+        OPENAI_API_ROUTES
+    )
+    openai_ids = {route.id for route in OPENAI_API_ROUTES}
+    compatibility_groups = staging.ENV.central_sampler.context_compatibility_groups
+    assert all(openai_ids.isdisjoint(members) for members in compatibility_groups.values())
 
 
 if __name__ == "__main__":

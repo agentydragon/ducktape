@@ -11,12 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -46,6 +44,22 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 		serviceIDs = append(serviceIDs, peertls.ActionsURI)
 	}
 	return auth.Services(serviceIDs)
+}
+
+// sandboxWorkloadWriterRule admits only the Sandbox Controller: Actions revokes an exact box incarnation
+// through RevokeActionBoxWorkloadRegistration, never by registration UID alone.
+func (s *Service) sandboxWorkloadWriterRule() (auth.Rule, error) {
+	if len(s.workloadWriters.Sandboxes) == 0 {
+		return auth.Services(nil)
+	}
+	return auth.Services([]string{peertls.SandboxControllerURI})
+}
+
+func (s *Service) actionWorkloadWriterRule() (auth.Rule, error) {
+	if len(s.workloadWriters.Actions) == 0 {
+		return auth.Services(nil)
+	}
+	return auth.Services([]string{peertls.ActionsURI})
 }
 
 func validRegistrationUID(value string) bool {
@@ -89,10 +103,7 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		if !validRegistrationUID(owner.GetSandboxUid()) {
 			return result, status.Error(codes.InvalidArgument, "exact Sandbox UID is required")
 		}
-		result.Holder = requester.Controller{Reference: metav1.OwnerReference{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: owner.GetName(),
-			UID: types.UID(owner.GetSandboxUid()), Controller: new(true), BlockOwnerDeletion: new(true),
-		}}
+		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetSandboxUid())}
 	case peertls.ActionsURI:
 		if owner.GetSandboxUid() != "" || !validRegistrationUID(owner.GetSubject().GetUid()) ||
 			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
@@ -153,17 +164,14 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		return nil, status.Error(codes.InvalidArgument, "exact Identity name and UID are required")
 	}
 	if caller == peertls.SandboxControllerURI {
-		var sandbox sandboxapi.Sandbox
-		err := s.objects.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name}, &sandbox)
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "Sandbox does not exist")
-		}
+		sandbox, err := s.sandbox(ctx, resolved.Namespace, resolved.Name, owner.GetSandboxUid())
 		if err != nil {
-			return nil, unavailable(ctx, err)
+			return nil, err
 		}
-		if sandbox.UID != types.UID(owner.GetSandboxUid()) || !sandbox.DeletionTimestamp.IsZero() ||
-			sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != subject.GetName() {
-			return nil, status.Error(codes.FailedPrecondition, "Sandbox changed or does not name that Identity")
+		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
+		// Sessions, with the credential registered here. Its controller revokes after teardown.
+		if sandbox.identity != subject.GetName() {
+			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}
 	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
@@ -252,9 +260,6 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if caller == peertls.ActionsURI && request.GetRecordUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required for box revocation")
-	}
 	resolved, err := workloadOwner(caller, owner, request.GetRecordUid())
 	if err != nil {
 		return nil, err
@@ -264,6 +269,39 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 		return nil, unavailable(ctx, err)
 	}
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
+}
+
+func (s *Service) RevokeActionBoxWorkloadRegistration(
+	ctx context.Context, request *policypb.RevokeActionBoxWorkloadRegistrationRequest,
+) (*policypb.RevokeWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
+	caller, err := s.workloadWriter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if caller != peertls.ActionsURI {
+		return nil, status.Error(codes.PermissionDenied, "Action Service required for box revocation")
+	}
+	if request.GetRecordUid() == "" || request.GetPodUid() == "" || request.GetCredentialId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "exact registration, Pod and credential IDs are required")
+	}
+	resolved, err := workloadOwner(caller, owner, request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	resolved.ExpectedPodUID = types.UID(request.GetPodUid())
+	resolved.ExpectedCredentialID = request.GetCredentialId()
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
+		if errors.Is(err, requester.ErrRecordChanged) || apierrors.IsConflict(err) {
+			return nil, status.Error(codes.Aborted, "workload registration changed before box revocation")
+		}
 		return nil, unavailable(ctx, err)
 	}
 	return &policypb.RevokeWorkloadRegistrationResponse{}, nil

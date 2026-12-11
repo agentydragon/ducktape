@@ -1,7 +1,8 @@
-import { Alert, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Stack, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
+import { Link } from "react-router";
 
-import { BindingsTable } from "../policy/table";
+import { EffectivePolicySets, identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 
 /** Read-only identity and grants attached to the selected Sandbox. */
@@ -15,7 +16,7 @@ export function EnvironmentIdentity({
   if (identityName === null) {
     return (
       <Stack component="section" aria-label="Environment identity" gap="xs">
-        <Title order={5}>Identity</Title>
+        <Title order={5}>Sandbox identity</Title>
         <Text size="sm" c="dimmed">
           No identity is assigned to this environment.
         </Text>
@@ -35,7 +36,7 @@ function NamedEnvironmentIdentity({ identityName }: { identityName: string }): J
 
   return (
     <Stack component="section" aria-label="Environment identity" gap="xs">
-      <Title order={5}>Identity</Title>
+      <Title order={5}>Sandbox identity</Title>
       {identityState.error ? (
         <Alert color="red" role="alert" title="Could not load the environment identity">
           {identityState.error}
@@ -58,15 +59,14 @@ function NamedEnvironmentIdentity({ identityName }: { identityName: string }): J
             {identityName}
             {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
           </Text>
-          <Text size="sm" c="dimmed">
-            Policy bindings naming this environment&apos;s configured Identity.
-          </Text>
-          <BindingsTable
+          <EffectivePolicySets
+            identityName={identityName}
             bindings={policyState.resources.bindings}
-            policySets={policyState.resources.sets}
-            onRevoke={null}
-            subjectKind="identity"
+            sets={policyState.resources.sets}
           />
+          <Anchor component={Link} to={identityBindingsPath(identityName)} size="sm">
+            View full bindings
+          </Anchor>
         </>
       )}
     </Stack>

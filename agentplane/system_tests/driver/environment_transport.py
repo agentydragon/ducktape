@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from typing import Self
+from contextlib import aclosing, asynccontextmanager
+from datetime import timedelta
+from typing import Any, Self
 
 import grpc
 from google.protobuf.empty_pb2 import Empty
+from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
@@ -20,6 +22,26 @@ ENVIRONMENT_SERVICE = "environments"
 ENVIRONMENT_PORT = 8082
 RECONNECT_PAUSE_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
+STOPPED_STAGE = "Stopped"
+
+
+def is_ready(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
+    return (
+        view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
+        and view.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
+    )
+
+
+def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
+    return (
+        view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
+        and view.observed_state.stop_stage == STOPPED_STAGE
+    )
+
+
+def sandbox_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
+    """The controller's full status record, for facts the descriptor does not type."""
+    return MessageToDict(view.kubernetes_diagnostics.sandbox_status)
 
 
 class EnvironmentServiceClient:
@@ -83,6 +105,79 @@ class EnvironmentServiceClient:
         ):
             raise RuntimeError(f"EnvironmentService resume was not accepted for {requested}: {response}")
         return response
+
+    async def delete_environment(self, target: identity_pb2.EnvironmentTarget) -> None:
+        await self.unary(
+            self.stub.DeleteEnvironment,
+            environment_service_pb2.EnvironmentMutationRequest(target=self._copy_target(target)),
+        )
+
+    async def set_environment_idle_suspend(
+        self, target: identity_pb2.EnvironmentTarget, after: timedelta | None
+    ) -> None:
+        """Suspend the Environment once its runner has idled for `after`; None clears the policy."""
+        request = environment_service_pb2.SetEnvironmentIdleSuspendRequest(target=self._copy_target(target))
+        if after is not None:
+            request.idle_suspend_after.FromTimedelta(after)
+        await self.unary(self.stub.SetEnvironmentIdleSuspend, request)
+
+    async def get_template(self, name: str) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.GetEnvironmentTemplateRequest(name=name)
+        return (await self.unary(self.stub.GetEnvironmentTemplate, request)).template
+
+    async def create_template(self, name: str, spec: dict[str, Any]) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.CreateEnvironmentTemplateRequest(name=name)
+        request.spec.update(spec)
+        return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
+
+    async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
+        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(name=template.name, uid=template.uid)
+        await self.unary(self.stub.DeleteEnvironmentTemplate, request)
+
+    async def environment_updates(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> AsyncGenerator[environment_service_pb2.EnvironmentDescriptor]:
+        """Yield the exact target as it changes and return once it is gone; only UNAVAILABLE reconnects."""
+        request = environment_service_pb2.WatchEnvironmentRequest(target=self._copy_target(target))
+        while True:
+            stream = self.stub.WatchEnvironment(request, metadata=())
+            try:
+                async for response in stream:
+                    yield response.environment
+            except grpc.aio.AioRpcError as error:
+                if error.code() == grpc.StatusCode.NOT_FOUND:
+                    return
+                if error.code() != grpc.StatusCode.UNAVAILABLE:
+                    raise_status(error)
+            else:
+                raise RuntimeError(f"EnvironmentService watch of {target.name} ended")
+            finally:
+                stream.cancel()
+            await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
+
+    async def wait_for_environment(
+        self,
+        target: identity_pb2.EnvironmentTarget,
+        predicate: Callable[[environment_service_pb2.EnvironmentDescriptor], bool],
+        *,
+        timeout_s: float,
+    ) -> environment_service_pb2.EnvironmentDescriptor:
+        last: environment_service_pb2.EnvironmentDescriptor | None = None
+        try:
+            async with asyncio.timeout(timeout_s), aclosing(self.environment_updates(target)) as updates:
+                async for view in updates:
+                    if predicate(view):
+                        return view
+                    last = view
+        except TimeoutError as error:
+            error.add_note(f"Last observed state of {target.name}: {None if last is None else last.observed_state}")
+            raise
+        raise RuntimeError(f"Environment {target.name} was deleted while waiting")
+
+    async def wait_for_environment_removal(self, target: identity_pb2.EnvironmentTarget, *, timeout_s: float) -> None:
+        async with asyncio.timeout(timeout_s), aclosing(self.environment_updates(target)) as updates:
+            async for _ in updates:
+                pass
 
     async def environment_snapshots(self) -> AsyncGenerator[list[environment_service_pb2.EnvironmentDescriptor]]:
         """Yield complete inventories; only UNAVAILABLE reconnects into a fresh snapshot."""

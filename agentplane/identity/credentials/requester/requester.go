@@ -10,13 +10,12 @@ import (
 	"maps"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Requester declares the credential one owner's workload runs with and reports what is issued.
@@ -51,16 +50,10 @@ type Lifecycle interface {
 	Inspector
 }
 
-// InspectRecord projects a native or imported record only for its exact owner.
+// InspectRecord projects a record only for its exact owner.
 func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapshot {
 	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
 		return nil
-	}
-	if holder, ok := owner.Holder.(Controller); ok {
-		controller := metav1.GetControllerOfNoCopy(record)
-		if controller.APIVersion != holder.Reference.APIVersion || controller.Kind != holder.Reference.Kind || controller.Name != holder.Reference.Name {
-			return nil
-		}
 	}
 	result := &Snapshot{UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
 	if subject := record.Spec.Subject.Identity; subject != nil {
@@ -98,32 +91,55 @@ func (Pod) isBinding() {}
 func (VMI) isBinding() {}
 
 // Owner is whose a WorkloadCredential is: the record is Namespace/Name, and Holder is how the
-// requester tells that record from another's. A record usually takes its owner's name (OwnedBy);
-// an owner of several workloads names each record after its workload, as the Action Service names
-// a box's after the box.
+// requester tells that record from another's. A Sandbox's record takes the Sandbox's name
+// (ForSandbox); an owner of several workloads names each record after its workload, as the Action
+// Service names a box's after the box.
 type Owner struct {
 	Namespace, Name string
 	Holder          Holder
 	// ExpectedUID pins operations on a record already observed by its owner.
 	ExpectedUID types.UID
+	// ExpectedPodUID and ExpectedCredentialID pin an Action box revocation to the Pod and
+	// credential it started with. They are checked against the same record snapshot that is
+	// conditionally deleted. Both are empty for other workload owners.
+	ExpectedPodUID       types.UID
+	ExpectedCredentialID string
 }
 
-// Holder is a Controller or Unowned.
+// Holder is a Sandbox or Unowned.
 type Holder interface{ isHolder() }
 
-// Controller is an object the record carries Reference to as its controller owner reference, so it
-// goes when the object does. A record whose controller is another object of the same kind and name
-// is a gone predecessor's, which Ensure deletes.
-type Controller struct{ Reference metav1.OwnerReference }
+// Sandbox is the Sandbox whose workload the record is for. The requester writes the Sandbox's name
+// and UID labels on the record and no owner reference, since a Sandbox need not be a Kubernetes
+// object: the record lives until the Sandbox's teardown revokes it. A record labelled for another
+// Sandbox of the same name is a gone predecessor's, which Ensure deletes.
+type Sandbox struct {
+	Name string
+	UID  types.UID
+}
+
+// sandboxOf returns the Sandbox a record is for, or nil for any other record. A record that also
+// carries UnownedLabel is neither holder's.
+func sandboxOf(record *workloadapi.WorkloadCredential) *Sandbox {
+	name, uid, ok := record.Sandbox()
+	if !ok || record.Labels[UnownedLabel] != "" {
+		return nil
+	}
+	return &Sandbox{Name: name, UID: uid}
+}
+
+func (s Sandbox) labels() map[string]string {
+	return map[string]string{sandboxapi.SandboxLabel: s.Name, sandboxapi.SandboxUIDLabel: string(s.UID)}
+}
 
 // Unowned is a record no object owns, which lives until it is revoked. The requester writes Labels
-// and UnownedLabel on the record, and a record of the name with no owner references that carries
-// all of them is the owner's; any other is another's, never adopted or deleted, whatever happened
-// to its owner.
+// and UnownedLabel on the record, and a record of the name with no Sandbox labels that carries all
+// of them is the owner's; any other is another's, never adopted or deleted,
+// whatever happened to its owner.
 type Unowned struct{ Labels map[string]string }
 
-func (Controller) isHolder() {}
-func (Unowned) isHolder()    {}
+func (Sandbox) isHolder() {}
+func (Unowned) isHolder() {}
 
 // UnownedLabel marks a record an Unowned owner requested.
 const UnownedLabel = "agentplane.allegedly.works/unowned-workload-credential"
@@ -136,9 +152,9 @@ func ActionBoxLabels(name, uid string) map[string]string {
 	}
 }
 
-// OwnedBy names owner, of kind gvk, as the controller of the record of its own name.
-func OwnedBy(owner metav1.Object, gvk schema.GroupVersionKind) Owner {
-	return Owner{Namespace: owner.GetNamespace(), Name: owner.GetName(), Holder: Controller{Reference: *metav1.NewControllerRef(owner, gvk)}}
+// ForSandbox names the Sandbox as the holder of the record of its own name.
+func ForSandbox(namespace, name string, uid types.UID) Owner {
+	return Owner{Namespace: namespace, Name: name, Holder: Sandbox{Name: name, UID: uid}}
 }
 
 // Request is what an owner asks for.
@@ -184,45 +200,23 @@ type Records interface {
 
 type requester struct{ records Records }
 
-type nativeRecords struct {
-	reader client.Reader
-	writer client.Writer
-}
-
-func NativeRecords(reader client.Reader, writer client.Writer) (Records, error) {
-	if reader == nil || writer == nil {
-		return nil, errors.New("WorkloadCredential reader and writer are required")
-	}
-	return nativeRecords{reader: reader, writer: writer}, nil
-}
-
-func (n nativeRecords) Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error) {
-	record := new(workloadapi.WorkloadCredential)
-	return record, n.reader.Get(ctx, key, record)
-}
-
-func (n nativeRecords) Create(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Create(ctx, record)
-}
-
-func (n nativeRecords) Update(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Update(ctx, record)
-}
-
-func (n nativeRecords) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	return n.writer.Delete(ctx, record, client.Preconditions{UID: &record.UID, ResourceVersion: &record.ResourceVersion})
-}
-
-func ForRecords(records Records) Requester { return &requester{records: records} }
-
-// New returns a native Requester. The reader must read the API server directly.
-func New(reader client.Reader, writer client.Writer) (Requester, error) {
-	records, err := NativeRecords(reader, writer)
-	if err != nil {
+func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error) {
+	if err := checkOwner(owner); err != nil {
 		return nil, err
 	}
-	return ForRecords(records), nil
+	record, err := r.records.Get(ctx, types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read WorkloadCredential %s/%s: %w", owner.Namespace, owner.Name, err)
+	}
+	return InspectRecord(record, owner), nil
 }
+
+// ForRecords is the requester over records. PolicyService serves its workload writers with it over its
+// registration store; owners elsewhere reach that through NewPolicyService.
+func ForRecords(records Records) Lifecycle { return &requester{records: records} }
 
 func (r *requester) Ensure(ctx context.Context, request Request) (Credential, error) {
 	spec, err := specFor(request)
@@ -238,8 +232,8 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 		}
 		record = &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Spec: spec}
 		switch holder := owner.Holder.(type) {
-		case Controller:
-			record.OwnerReferences = []metav1.OwnerReference{holder.Reference}
+		case Sandbox:
+			record.Labels = holder.labels()
 		case Unowned:
 			record.Labels = maps.Clone(holder.Labels)
 			record.Labels[UnownedLabel] = "true"
@@ -260,15 +254,15 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 		return Pending{Reason: "RecordDeleting", Message: fmt.Sprintf("WorkloadCredential %s is being deleted", key)}, nil
 	}
 	if !holds(record, owner.Holder) {
-		controller := metav1.GetControllerOfNoCopy(record)
-		if holder, ok := owner.Holder.(Controller); ok && !request.WaitForGC && controller != nil && controller.APIVersion == holder.Reference.APIVersion &&
-			controller.Kind == holder.Reference.Kind && controller.Name == holder.Reference.Name {
-			// An earlier owner of the same name is gone, since this one holds the name now, and
-			// the garbage collector has yet to remove its record.
-			if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("delete predecessor's WorkloadCredential %s: %w", key, err)
+		if holder, ok := owner.Holder.(Sandbox); ok && !request.WaitForGC {
+			if prior := sandboxOf(record); prior != nil && prior.Name == holder.Name {
+				// An earlier Sandbox of the same name is gone, since this one holds the name now,
+				// and its record was left behind.
+				if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
+					return nil, fmt.Errorf("delete predecessor's WorkloadCredential %s: %w", key, err)
+				}
+				return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("WorkloadCredential %s belonged to an earlier Sandbox and is being deleted", key)}, nil
 			}
-			return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("WorkloadCredential %s belonged to an earlier %s and is being deleted", key, controller.Kind)}, nil
 		}
 		return Pending{Reason: "RecordConflict", Message: fmt.Sprintf("WorkloadCredential %s belongs to another owner", key)}, nil
 	}
@@ -297,9 +291,22 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
 	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+		if owner.ExpectedPodUID != "" {
+			return ErrRecordChanged
+		}
 		return nil
 	}
+	if owner.ExpectedPodUID != "" {
+		binding := record.Spec.Binding
+		if record.Status.CredentialID != owner.ExpectedCredentialID ||
+			(binding != nil && binding.PodUID != owner.ExpectedPodUID) {
+			return ErrRecordChanged
+		}
+	}
 	if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
+		if apierrors.IsConflict(err) {
+			return fmt.Errorf("%w: delete WorkloadCredential %s: %v", ErrRecordChanged, key, err)
+		}
 		return fmt.Errorf("delete WorkloadCredential %s: %w", key, err)
 	}
 	return nil
@@ -352,18 +359,23 @@ func checkOwner(owner Owner) error {
 	if owner.Namespace == "" || owner.Name == "" {
 		return errors.New("a WorkloadCredential owner needs a record namespace and name")
 	}
+	if (owner.ExpectedPodUID == "") != (owner.ExpectedCredentialID == "") ||
+		(owner.ExpectedPodUID != "" && owner.ExpectedUID == "") {
+		return errors.New("an exact box revocation needs its registration UID, Pod UID, and credential ID")
+	}
 	switch holder := owner.Holder.(type) {
-	case Controller:
-		reference := holder.Reference
-		if reference.Name == "" || reference.UID == "" || reference.Controller == nil || !*reference.Controller {
-			return errors.New("a controller owner needs a controller reference with a name and UID")
+	case Sandbox:
+		if holder.Name == "" || holder.UID == "" {
+			return errors.New("a Sandbox holder needs the Sandbox's name and UID")
 		}
 	case Unowned:
 		if len(holder.Labels) == 0 {
 			return errors.New("an unowned record needs the labels that tell it from another's")
 		}
-		if _, reserved := holder.Labels[UnownedLabel]; reserved {
-			return fmt.Errorf("label %s is the requester's", UnownedLabel)
+		for _, label := range []string{UnownedLabel, sandboxapi.SandboxLabel, sandboxapi.SandboxUIDLabel} {
+			if _, reserved := holder.Labels[label]; reserved {
+				return fmt.Errorf("label %s is the requester's", label)
+			}
 		}
 	default:
 		return fmt.Errorf("unknown holder %T", owner.Holder)
@@ -374,11 +386,11 @@ func checkOwner(owner Owner) error {
 // holds reports whether record is the one holder requested.
 func holds(record *workloadapi.WorkloadCredential, holder Holder) bool {
 	switch holder := holder.(type) {
-	case Controller:
-		controller := metav1.GetControllerOfNoCopy(record)
-		return controller != nil && controller.UID == holder.Reference.UID
+	case Sandbox:
+		sandbox := sandboxOf(record)
+		return sandbox != nil && *sandbox == holder
 	case Unowned:
-		if len(record.OwnerReferences) != 0 || record.Labels[UnownedLabel] != "true" {
+		if record.Labels[UnownedLabel] != "true" || record.Labels[sandboxapi.SandboxUIDLabel] != "" {
 			return false
 		}
 		for key, value := range holder.Labels {

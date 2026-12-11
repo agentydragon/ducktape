@@ -5,8 +5,8 @@ import "fmt"
 const (
 	SandboxKind  = "Sandbox"
 	SandboxLabel = "agentplane.allegedly.works/sandbox"
-	// SandboxUIDLabel names the Sandbox incarnation associated with a workload credential's Certificate
-	// and Secret, so they remain findable after the Sandbox and its name are gone.
+	// SandboxUIDLabel names the Sandbox every object the Sandbox Controller makes for it belongs to, so teardown
+	// finds those objects by the Environment UID, without owner references or the name.
 	SandboxUIDLabel = "agentplane.allegedly.works/sandbox-uid"
 	// CreateIntentAnnotation is the receipt a Sandbox's creator writes with it, so that its retry of the same create
 	// adopts the Sandbox where another create of the name is refused. Each creator compares it only with its own
