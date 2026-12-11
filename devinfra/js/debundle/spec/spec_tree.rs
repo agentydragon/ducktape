@@ -78,6 +78,49 @@ struct AuthoringConfig {
     import_order: BTreeMap<String, Vec<ModulePath>>,
     #[serde(default, deserialize_with = "spec::deserialize_chunk_imports")]
     chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
+    /// Source-order phase plans supported by the Operations CLI.
+    #[serde(default, deserialize_with = "deserialize_startup_phases")]
+    startup_phases: BTreeMap<String, StartupPhases>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartupPhases {
+    colocate: Option<Vec<StartupOrdinalRange>>,
+    retained: Option<StartupOrdinalRange>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartupOrdinalRange {
+    first: usize,
+    last: usize,
+}
+
+fn deserialize_startup_phases<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, StartupPhases>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let phases = BTreeMap::<String, StartupPhases>::deserialize(deserializer)?;
+    for (chunk, options) in &phases {
+        for (key, range) in options
+            .colocate
+            .iter()
+            .flatten()
+            .map(|range| ("colocate", range))
+            .chain(options.retained.iter().map(|range| ("retained", range)))
+        {
+            if range.first > range.last {
+                return Err(serde::de::Error::custom(format_args!(
+                    "startup_phases.{chunk}.{key}: reversed range {}–{}",
+                    range.first, range.last
+                )));
+            }
+        }
+    }
+    Ok(phases)
 }
 
 /// Update one chunk's priority while retaining every other YAML claim and
@@ -288,6 +331,11 @@ pub fn compile_spec_tree_with_roots(
         &options.vendor_marks_path,
         options.source_root.as_deref(),
     )?;
+    if let Some(chunk) = config.startup_phases.keys().next() {
+        bail!(
+            "{chunk}: `startup_phases:` plans need the operations CLI; the transform pipeline cannot honour them"
+        );
+    }
     let source_root = options.source_root.as_deref();
     let inputs = resolve_inputs(config.inputs, source_root);
     let input_root = inputs.input_root.clone();
@@ -329,7 +377,8 @@ pub fn compile_spec_tree_with_roots(
     Ok((spec, roots))
 }
 
-/// Load the same authored tree for selector resolution without binding output paths.
+/// Load the same authored tree for selector resolution without binding output
+/// paths or realizing its startup phases.
 pub fn compile_placement_tree(
     config_path: &Path,
     modules_root: &Path,
@@ -826,6 +875,55 @@ chunk_renames:
     }
 
     #[test]
+    fn placement_accepts_startup_phases_and_transform_refuses_them() {
+        let temp = tempfile::tempdir().unwrap();
+        let options = fixture(temp.path());
+        let config = fs::read_to_string(&options.config_path).unwrap();
+        write_file(
+            &options.config_path,
+            &format!(
+                "{config}startup_phases:\n  static/main:\n    colocate: [{{first: 1, last: 3}}]\n    retained: {{first: 4, last: 6}}\n"
+            ),
+        );
+
+        let placement = compile_placement_tree(
+            &options.config_path,
+            &options.modules_root,
+            &options.vendor_marks_path,
+            None,
+        )
+        .unwrap();
+        assert!(placement.logical_modules["static/main"].contains_key("ui/active"));
+
+        let error = compile_spec_tree(&options).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("static/main: `startup_phases:` plans need the operations CLI"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn startup_phase_schema_remains_strict() {
+        let config =
+            "main_chunk_id: main\ninputs: {root: ., js_list_path: js.txt}\nunassigned_mode: {}\n";
+        for (options, expected) in [
+            ("{unknown: true}", "unknown field `unknown`"),
+            ("{retained: {first: -1, last: 1}}", "invalid value"),
+            ("{colocate: [{first: 3, last: 1}]}", "reversed range"),
+            (
+                "{retained: {first: 1, last: 3, unknown: true}}",
+                "unknown field `unknown`",
+            ),
+        ] {
+            let yaml = format!("{config}startup_phases: {{main: {options}}}\n");
+            let error = parse_authoring_config(yaml.as_bytes()).unwrap_err();
+            assert!(format!("{error:#}").contains(expected), "{error:#}");
+        }
+    }
+
+    #[test]
     fn configured_chunk_ids_use_main_or_module_root_values() {
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("spec_config.yaml");
@@ -870,6 +968,10 @@ chunk_analysis_options:
 import_order:
   static/main: [Core/Runtime, utils/date]
   empty: []
+startup_phases:
+  static/main:
+    colocate: [{first: 1, last: 3}]
+    retained: {first: 4, last: 6}
 "#;
         let mut original_value: serde_yaml::Value = serde_yaml::from_slice(bytes).unwrap();
         let priority = vec![ModulePath::parse("new/owner", "").unwrap()];
