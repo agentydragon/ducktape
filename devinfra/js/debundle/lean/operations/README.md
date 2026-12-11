@@ -71,6 +71,9 @@ the `in` operator and property reads still use the underlying model. Unknown
 properties that were omitted stay unanswered.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
+`features.clipboard` accepts a boolean for presence of `navigator.clipboard`, or
+an object with `available` and optional presence observations for `readText`,
+`writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
 
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 

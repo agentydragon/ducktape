@@ -41,13 +41,29 @@ private def parseWindowPresence (json : Json) : Except String (List (String × B
     if known && !present then throw s!"{name}: present in the Window profile"
     return (name, present)
 
+private def parseClipboard (json : Json) : Except String ClipboardFeatures := do
+  if let .ok available := json.getBool? then
+    return { available }
+  let path := "features.clipboard"
+  checkFields path ["available", "readText", "writeText", "write", "item", "toBlob"] json
+  let available ← json.getObjValAs? Bool "available"
+  let readText ← optionalField path json "readText" Json.getBool?
+  let writeText ← optionalField path json "writeText" Json.getBool?
+  let write ← optionalField path json "write" Json.getBool?
+  if !available && [readText, writeText, write].contains (some true) then
+    throw "clipboard methods cannot be present when navigator.clipboard is absent"
+  return {
+    available, readText, writeText, write
+    item := ← optionalField path json "item" Json.getBool?
+    toBlob := ← optionalField path json "toBlob" Json.getBool? }
+
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
   checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
     pure tag
-  let clipboard ← optionalField "features" json "clipboard" Json.getBool?
+  let clipboard ← optionalField "features" json "clipboard" parseClipboard
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
   let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
   let presence ← optionalField "features" json "windowPresence" parseWindowPresence
@@ -58,7 +74,7 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
       throw "features.windowPresence.showOpenFilePicker: conflicts with features.openFilePicker"
   return {
     workerType := workerType
-    clipboard := clipboard.map fun available => { available }
+    clipboard
     topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window"
     windowPresence := presence.getD []
     openFilePicker := openFilePicker }
