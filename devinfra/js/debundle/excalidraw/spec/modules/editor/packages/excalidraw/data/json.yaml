@@ -39,10 +39,10 @@ source_matches:
       var saveLibraryAsJSON = AST_CONTAINS_STRING("Excalidraw library file");
     bindings: [saveLibraryAsJSON]
 
-# Initialize the embeddable allowlist before these JSON helpers.
+# Initialize the embeddable action, SVG renderer, and filesystem before the JSON helpers.
 imports:
+  - module: packages/excalidraw/data/filesystem
   - module: packages/excalidraw/element/embeddable
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/data/blob
-  - module: packages/excalidraw/data/filesystem
   - chunk: editor
