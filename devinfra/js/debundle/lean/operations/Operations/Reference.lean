@@ -92,6 +92,7 @@ private def referenceCallable (name : String) : Bool :=
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity || PromiseSetup.isResolver name ||
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name ||
+    (NativePrimitiveCalls.numericCall name []).isSome ||
     (OwnEnumeration.kindFor name).isSome ||
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
