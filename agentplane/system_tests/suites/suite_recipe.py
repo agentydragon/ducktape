@@ -11,7 +11,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     Backend,
     SandboxRuntime,
 )
-from agentplane.system_tests.suites.mcp import mcp_deployment, mcp_services_deployment
+from agentplane.system_tests.suites.mcp import mcp_deployment
 
 
 def main() -> None:
@@ -65,13 +65,12 @@ def main() -> None:
     )
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
 
-    for filename, recipe in (
-        ("mcp_manifests.json", mcp_deployment.render),
-        ("mcp_services_manifests.json", mcp_services_deployment.render),
-    ):
-        write_fixture(
-            args.output_dir / filename, recipe(), models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL], mcp=MCP_PLACEHOLDERS
-        )
+    write_fixture(
+        args.output_dir / "mcp_manifests.json",
+        mcp_deployment.render(),
+        models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL],
+        mcp=MCP_PLACEHOLDERS,
+    )
 
 
 if __name__ == "__main__":

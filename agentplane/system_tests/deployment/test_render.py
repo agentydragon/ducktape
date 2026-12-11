@@ -1002,22 +1002,6 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert "CREATE ROLE app " not in bootstrap
 
 
-def test_mcp_services_fixture_omits_sampler_and_keeps_app_and_oauth(
-    runfiles: Runfiles, mcp_fixture: rendered_fixture.RenderedFixture
-) -> None:
-    services = _read_fixture(runfiles, "K3S_MCP_SERVICES_FIXTURE_RLOCATION")
-    assert not services.central_sampler
-    assert services.app_origin == mcp_fixture.app_origin
-    assert services.mcp_fixtures == mcp_fixture.mcp_fixtures
-    full_deployments = {doc["metadata"]["name"] for doc in mcp_fixture.objects if doc["kind"] == "Deployment"}
-    deployments = {doc["metadata"]["name"] for doc in services.objects if doc["kind"] == "Deployment"}
-    assert deployments == full_deployments - {"central-sampler"}
-    assert {"app", "mcp-edge", "dex", "oauth-fixture", "mcp-everything"} <= deployments
-    assert not any(doc["metadata"]["name"] == "postgres-central-sampler" for doc in services.objects)
-    bootstrap = _resource(services.objects, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
-    assert "CREATE ROLE central_sampler " not in bootstrap
-
-
 def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_FIRECRACKER_FIXTURE_RLOCATION")
     assert fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER

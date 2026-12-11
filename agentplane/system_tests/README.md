@@ -40,7 +40,6 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services`                   | App-backed delegated Action admission                 |
-| `//agentplane/system_tests/suites/mcp:test_services_mcp`               | MCP Sandbox policy binding and expiry                 |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
@@ -106,6 +105,11 @@ README](deployment/README.md) for stack behavior and the [VM Sandboxes guide](de
 for VM image layout and lifecycle.
 
 ## Behavior-specific anchors
+
+- Action argument matching and binding expiry are exercised by
+  `//agentplane/action_service/cmd:no_kube_startup_test` using a registered workload SVID,
+  PostgreSQL, and a loopback MCP tool. The deployed MCP suite still covers native harness CLI
+  calls and operator decisions.
 
 - [`thread_history.py`](scenarios/thread_history.py) checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. History can settle
