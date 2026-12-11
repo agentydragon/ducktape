@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
@@ -116,6 +117,75 @@ func (d *recordingDelivery) Deliver(_ context.Context, _ SandboxSnapshot, _ stri
 
 func (d *recordingDelivery) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return nil
+}
+
+type gatedIdentityCatalog struct {
+	testCatalog
+	lookups        int
+	entered        chan struct{}
+	continueLookup chan struct{}
+}
+
+func (c *gatedIdentityCatalog) GetExecutionIdentity(ctx context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
+	c.lookups++
+	if c.lookups == 2 {
+		close(c.entered)
+		select {
+		case <-c.continueLookup:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+	}
+	return c.testCatalog.GetExecutionIdentity(ctx, sandbox)
+}
+
+func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const sessionID = "closing-materialization-session"
+	queueStore := testStore(t, 3)
+	sandbox := SandboxSnapshot{Name: "sandbox-materialization", UID: sandboxUID}
+	if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, sandbox.UID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	catalog := &gatedIdentityCatalog{
+		testCatalog: testCatalog{sandbox: sandbox}, entered: make(chan struct{}), continueLookup: make(chan struct{}),
+	}
+	host := &placingRuntime{placed: make(chan store.SessionExecution, 2)}
+	worker := &DeliveryWorker{Store: queueStore, Catalog: catalog, Delivery: host}
+	worker.init()
+	defer worker.queue.ShutDown()
+	result := make(chan error, 1)
+	go func() { result <- worker.processSession(ctx, sessionID) }()
+	select {
+	case <-catalog.entered:
+	case err := <-result:
+		t.Fatalf("delivery exited before the final Identity lookup: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := queueStore.CloseSession(ctx, sessionID, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	close(catalog.continueLookup)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if row, err := queueStore.GetSession(ctx, sessionID); err != nil || row.State != store.SessionWaitingState {
+		t.Fatalf("held materialization: %+v, %v", row, err)
+	}
+	if len(host.placed) != 0 {
+		t.Fatal("closed Session reached the host")
+	}
+	if _, err := queueStore.ReopenSession(ctx, sessionID, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.processSession(ctx, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := queueStore.GetSession(ctx, sessionID); err != nil || row.State != store.SessionAcceptedState || len(host.placed) != 1 {
+		t.Fatalf("resumed materialization: %+v, %v, host calls=%d", row, err, len(host.placed))
+	}
 }
 
 func TestClosedSessionTurnIsInterruptedOnceSandboxIsReady(t *testing.T) {

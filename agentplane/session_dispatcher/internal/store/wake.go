@@ -99,7 +99,8 @@ func (s *Store) NoteWaking(ctx context.Context, id string, owner SessionOwner, i
 		}
 		// Persist uncertainty before the external wake call; cancellation must retain it.
 		result, err := tx.ExecContext(ctx, `UPDATE `+table+` SET wake_from_incarnation=COALESCE(wake_from_incarnation,$3),
-			wake_assessment=$5,updated_at=now() WHERE `+key+`=$1 AND session_id=$2 AND state_value=$4`,
+			wake_assessment=$5,updated_at=now() WHERE `+key+`=$1 AND session_id=$2 AND state_value=$4
+			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL)`,
 			id, owner.SessionID, value, waiting, assessmentBytes)
 		if err != nil {
 			return err
@@ -211,7 +212,8 @@ func (s *Store) FailExpiredWake(
 		}
 		var requested time.Time
 		err = tx.QueryRowContext(ctx, `SELECT wake_requested_at FROM `+table+` WHERE `+key+`=$1
-			AND session_id=$2 AND state_value=$3 AND wake_requested_at IS NOT NULL FOR UPDATE`,
+			AND session_id=$2 AND state_value=$3 AND wake_requested_at IS NOT NULL
+			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL) FOR UPDATE`,
 			id, owner.SessionID, waiting).Scan(&requested)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

@@ -588,6 +588,20 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		),
 	)
 	defer span.End()
+	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	if identityErr != nil {
+		w.retryStorage(ctx, func() error {
+			return w.Store.NoteWaiting(ctx, head.CommandID, owner, "execution_identity_unavailable")
+		})
+		w.backoff(head.SessionID, head.CommandID)
+		return true
+	}
+	if !current {
+		w.retryStorage(ctx, func() error {
+			return w.failExecutionIdentity(ctx, session, head, owner)
+		})
+		return true
+	}
 	claimed, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.DeliveringState, "", nil)
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "dispatch claim failed")
@@ -597,29 +611,6 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 	}
 	if claimed == nil {
 		return false
-	}
-	if session != nil {
-		current, identityErr := w.executionCurrent(ctx, session, sandbox)
-		if identityErr != nil {
-			w.retryStorage(ctx, func() error {
-				_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.DeliveringState}, store.QueueState, "execution_identity_unavailable", nil)
-				return err
-			})
-			w.backoff(head.SessionID, head.CommandID)
-			return true
-		}
-		if !current {
-			w.retryStorage(ctx, func() error {
-				state := store.FailedState
-				if head.DeliveryAttempted {
-					state = store.UnknownState
-				}
-				_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.DeliveringState}, state, "execution_identity_changed", nil)
-				return err
-			})
-			w.clearRetry(head.SessionID)
-			return true
-		}
 	}
 	var marked bool
 	w.retryStorage(ctx, func() error {
@@ -663,6 +654,22 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 	)
 	defer span.End()
 	key := "session:" + session.SessionID
+	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	if identityErr != nil {
+		w.retryStorage(ctx, func() error {
+			return w.Store.NoteSessionWaiting(ctx, session.SessionID, owner, "execution_identity_unavailable")
+		})
+		w.backoff(session.SessionID, key)
+		return true
+	}
+	if !current {
+		w.retryStorage(ctx, func() error {
+			return w.failExecutionIdentity(ctx, session, nil, owner)
+		})
+		return true
+	}
+	// The claim is ordered with admission changes and may be followed by a
+	// CreateSession RPC even if a close commits before the host receives it.
 	claimed, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionInProgressState, "")
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "Session claim failed")
@@ -670,25 +677,8 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		w.backoff(session.SessionID, "session:"+session.SessionID)
 		return false
 	}
-	if claimed == nil {
+	if claimed == nil || ctx.Err() != nil {
 		return false
-	}
-	current, identityErr := w.executionCurrent(ctx, session, sandbox)
-	if identityErr != nil {
-		w.retryStorage(ctx, func() error {
-			_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionInProgressState}, store.SessionWaitingState, "execution_identity_unavailable")
-			return err
-		})
-		w.backoff(session.SessionID, key)
-		return true
-	}
-	if !current {
-		w.retryStorage(ctx, func() error {
-			_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionInProgressState}, store.SessionFailedState, "execution_identity_changed")
-			return err
-		})
-		w.clearRetry(session.SessionID)
-		return true
 	}
 	callErr := w.Delivery.CreateSession(ctx, sandbox, session.SessionID, session.Spec, session.SetupScript, session.Execution())
 	if callErr != nil {

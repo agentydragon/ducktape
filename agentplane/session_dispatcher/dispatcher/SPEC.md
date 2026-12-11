@@ -78,9 +78,11 @@ refused `PERMISSION_DENIED`. Both are idempotent.
 - refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`. A retry
   of a command accepted before the close still answers with its original receipt. Mailbox reads and
   watches keep working;
-- holds queued commands: delivery skips the Session, each queued dispatch carries the `SESSION_CLOSED`
-  delivery blocker, and no wake is requested, whatever the wake policy. Cancellation still works.
-  A command already being delivered resolves as it does today;
+- holds queued commands: each queued dispatch carries the `SESSION_CLOSED` delivery blocker, and
+  cancellation still works. The Dispatcher orders close against its authorization to request a Sandbox
+  wake, materialize a Session, or forward a command. An RPC authorized before close may still reach its
+  destination. Delivery records its outcome or preserves the evidence of possible forwarding when it
+  requeues. The Identity claim remains held while the required Environment exists;
 - stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
 - interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
   through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
