@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sort
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup.ArraySort
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Instance
@@ -181,9 +182,10 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
-  | .sortNumericTuples => sortNumericTuples (arg 0) (arg 1)
-  | .sortDistinctStringRecords => sortDistinctStringRecords (arg 0) (arg 1)
-  | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
+  | .sortNumericTuples => ECMAScriptStartup.ArraySort.numericTuples (arg 0) (arg 1)
+  | .sortDistinctStringRecords => ECMAScriptStartup.ArraySort.distinctStringRecords (arg 0) (arg 1)
+  | .replayArraySort property keys order =>
+    ECMAScriptStartup.ArraySort.replay property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
