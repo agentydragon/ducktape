@@ -248,6 +248,26 @@ test("the reference world tests supported RegExp literals", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world splits strings and invokes an inherited split hook", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = "a--b--c".split("--", 2);
+      if (first.length !== 2 || first[0] !== "a" || first[1] !== "b") throw 1;
+      const units = "🚲".split("");
+      if (units.length !== 2 || units[0].charCodeAt(0) !== 0xd83d ||
+          units[1].charCodeAt(0) !== 0xdeb2) throw 2;
+      Object.prototype[Symbol.split] = function(input, limit) {
+        return [input, limit];
+      };
+      const hooked = "xyz".split("y", "unchanged");
+      if (hooked[0] !== "xyz" || hooked[1] !== "unchanged") throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("an untouched dependency is a stand-in the reference world does not run", () => {
   const verdict = split(
     {
