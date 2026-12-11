@@ -31,6 +31,7 @@ def main() -> None:
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
+    parser.add_argument("--browser-empty-import-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
@@ -38,6 +39,8 @@ def main() -> None:
     command = [str(args.operations), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")
+    if args.browser_empty_import_map:
+        command.append("--browser-empty-import-map")
     if args.placement_only:
         command.append("--placement-only")
     if args.keep_going:
