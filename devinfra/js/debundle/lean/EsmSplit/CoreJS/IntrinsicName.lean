@@ -6,10 +6,6 @@ module
 
 namespace CoreJS.IntrinsicName
 
-/-- ECMA-262 intrinsic notation encloses the whole path, e.g. `%Object.assign%`.
-Global binding names and keys in property observations have no delimiters. -/
-def ofPath (path : String) : String := "%" ++ path ++ "%"
-
 @[match_pattern] abbrev symbol : String := "%Symbol%"
 @[match_pattern] abbrev symbolFor : String := "%Symbol.for%"
 @[match_pattern] abbrev symbolKeyFor : String := "%Symbol.keyFor%"
@@ -56,17 +52,6 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev stringSplit : String := "String.prototype.split"
 @[match_pattern] abbrev functionCall : String := "Function.prototype.call"
 
-def prototypeMethod : String → String → String
-  | "Array.prototype" => fun
-    | "slice" => arrayPrototypeSlice
-    | "join" => arrayPrototypeJoin
-    | "reverse" => arrayPrototypeReverse
-    | key => s!"Array.prototype.{key}"
-  | "String.prototype" => fun
-    | "substring" => stringPrototypeSubstring
-    | key => s!"String.prototype.{key}"
-  | owner => fun key => s!"{owner}.{key}"
-
 end CoreJS.IntrinsicName
 
 namespace CoreJS
@@ -80,20 +65,39 @@ structure IntrinsicIdentity where
 
 namespace IntrinsicIdentity
 
-def ofPath (path : String) : IntrinsicIdentity := ⟨IntrinsicName.ofPath path⟩
+/-- Host encodings for constructors installed under these names in the startup realm. -/
+def constructor (name : String) : IntrinsicIdentity :=
+  match name with
+  | "Boolean" | "Number" | "String" | "Date" | "Proxy" => ⟨name⟩
+  | _ => ⟨"%" ++ name ++ "%"⟩
+
+/-- Resolve the modeled intrinsic for a named member of an initial realm object.
+A writable binding or member still needs a realm observation before dispatch.
+Keep historical host handles at this boundary. Number.parseInt and Number.parseFloat
+are aliases of their global functions. See [Number.parseInt](https://tc39.es/ecma262/#sec-number.parseint). -/
+def member (owner key : String) : IntrinsicIdentity :=
+  let path := owner ++ "." ++ key
+  match owner, key with
+  | "Array.prototype", "slice" => ⟨IntrinsicName.arrayPrototypeSlice⟩
+  | "Array.prototype", "join" => ⟨IntrinsicName.arrayPrototypeJoin⟩
+  | "Array.prototype", "reverse" => ⟨IntrinsicName.arrayPrototypeReverse⟩
+  | "Array.prototype", "includes" => ⟨IntrinsicName.arrayPrototypeIncludes⟩
+  | "String.prototype", "substring" => ⟨IntrinsicName.stringPrototypeSubstring⟩
+  | "Function.prototype", "toString" => ⟨IntrinsicName.functionPrototypeToString⟩
+  | "Number", "parseFloat" | "Number", "parseInt" => ⟨key⟩
+  | "Set.prototype", "keys" => ⟨"Set.prototype.values"⟩
+  | "MapIteratorPrototype", "next" | "Map.prototype", "values" | "Object", _ | "Math", _ | "Reflect", _
+  | "Promise", _ | "Array", _ | "Number", _ | "Symbol", "for" | "Symbol", "keyFor"
+  | "String", "fromCharCode" | "String", "fromCodePoint" => ⟨"%" ++ path ++ "%"⟩
+  | _, _ => ⟨path⟩
+
 def math : IntrinsicIdentity := ⟨IntrinsicName.math⟩
-def mathMin : IntrinsicIdentity := ofPath "Math.min"
+def mathMin : IntrinsicIdentity := member "Math" "min"
 def symbol : IntrinsicIdentity := ⟨IntrinsicName.symbol⟩
 def function : IntrinsicIdentity := ⟨IntrinsicName.function⟩
 def object : IntrinsicIdentity := ⟨IntrinsicName.object⟩
 def array : IntrinsicIdentity := ⟨IntrinsicName.array⟩
 def regExp : IntrinsicIdentity := ⟨IntrinsicName.regExp⟩
-
-/-- Number.parseInt and Number.parseFloat are aliases of the respective global function
-([ECMA-262](https://tc39.es/ecma262/#sec-number.parseint)). -/
-def staticMethod (owner key : String) : IntrinsicIdentity :=
-  if owner == "Number" && (key == "parseInt" || key == "parseFloat") then ⟨key⟩
-  else ofPath s!"{owner}.{key}"
 
 end IntrinsicIdentity
 end CoreJS

@@ -25,7 +25,7 @@ def NativeErrorKind.name : NativeErrorKind → String
   | .range => "RangeError"
   | .type => "TypeError"
 
-def NativeErrorKind.identity (kind : NativeErrorKind) : String := IntrinsicName.ofPath kind.name
+def NativeErrorKind.identity (kind : NativeErrorKind) : String := (IntrinsicIdentity.constructor kind.name).handle
 
 /-- The standard own properties of %Error.prototype%, with its realm-specific
 parent and constructor supplied by the caller. -/
@@ -35,7 +35,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
       [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
-        intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
+        intrinsicLink "toString" (.member "Error.prototype" "toString")] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
 prototype supplied by the caller. Calling or constructing it remains opaque. -/

@@ -11,7 +11,7 @@ namespace CoreJS
 /-- The constructor identity returned by a host observation. The modeled heap
 constructor uses the plain kind name when sending a construction request. -/
 def IntegerViewKind.identity (kind : IntegerViewKind) : String :=
-  IntrinsicName.ofPath kind.name
+  (IntrinsicIdentity.constructor kind.name).handle
 
 def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
   all.find? (·.identity == handle)

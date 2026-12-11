@@ -11,6 +11,12 @@ private def require (condition : Bool) (message : String) : IO Unit :=
     throw (IO.userError message)
 
 def main : IO Unit := do
+  require ((IntrinsicIdentity.member "Array.prototype" "includes").handle == "Array.prototype.includes")
+    "includes lookup must reach its existing host handler"
+  require ((IntrinsicIdentity.member "Array.prototype" "slice").handle == "%Array.prototype.slice%")
+    "slice lookup must reach its existing host handler"
+  require ((IntrinsicIdentity.member "Number" "parseInt").handle == "parseInt")
+    "Number.parseInt must retain the global function identity"
   for name in BrowserGlobals.aliases ++ BrowserGlobals.functions ++ BrowserGlobals.objects do
     require (HostProfile.browserPage.readsBinding name)
       s!"browser-page stopped lowering the catalog binding {name} as a world read"

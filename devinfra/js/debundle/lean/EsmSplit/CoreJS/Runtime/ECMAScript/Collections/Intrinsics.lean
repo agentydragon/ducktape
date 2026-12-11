@@ -22,7 +22,7 @@ def global : CollectionKind → String
 
 /-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
 def identity (k : CollectionKind) : String :=
-  IntrinsicName.ofPath k.global
+  (IntrinsicIdentity.constructor k.global).handle
 
 /-- Decode the constructor handle returned by a host observation. -/
 def ofHostHandle? (handle : String) : Option CollectionKind :=
@@ -44,7 +44,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ [intrinsicLink "values" ⟨Collection.mapPrototypeValuesHandle⟩, hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" (.member "Map.prototype" "values"), hostIterator "Map.prototype.entries"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
@@ -62,7 +62,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
 
 def mapIteratorPrototype : Obj :=
   { proto := some iteratorProto,
-    props := [intrinsicLink "next" ⟨Collection.mapIteratorPrototypeNextHandle⟩, stringTag "Map Iterator"] }
+    props := [intrinsicLink "next" (.member "MapIteratorPrototype" "next"), stringTag "Map Iterator"] }
 
 end CoreJS
 

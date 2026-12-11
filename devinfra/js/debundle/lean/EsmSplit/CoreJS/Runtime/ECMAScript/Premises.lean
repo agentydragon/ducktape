@@ -35,7 +35,7 @@ def ecmascript : HostPremises := Id.run do
     rows.map fun (key, handle) => member owner key handle
   let fromCharCode := IntrinsicName.stringFromCharCode
   let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round"].map fun key =>
-    member IntrinsicName.math key (IntrinsicIdentity.staticMethod "Math" key).handle
+    member IntrinsicName.math key (IntrinsicIdentity.member "Math" key).handle
   return {
     typeofBindings := types .function ["BigInt"]
     typeofIdentities := types .function (mapIteratorFunctions ++ ["Proxy",
@@ -52,13 +52,13 @@ def ecmascript : HostPremises := Id.run do
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),
         ("defineProperties", Object.definePropertiesHandle), ("defineProperty", Object.definePropertyHandle),
-        ("is", Object.isHandle), ("getOwnPropertyDescriptor", IntrinsicName.ofPath "Object.getOwnPropertyDescriptor"),
+        ("is", Object.isHandle), ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),
         ("getOwnPropertySymbols", Object.getOwnPropertySymbolsHandle),
-        ("getPrototypeOf", IntrinsicName.ofPath "Object.getPrototypeOf"),
-        ("entries", IntrinsicName.ofPath "Object.entries"), ("keys", IntrinsicName.ofPath "Object.keys"),
-        ("setPrototypeOf", Object.setPrototypeOfHandle), ("values", IntrinsicName.ofPath "Object.values"),
+        ("getPrototypeOf", (IntrinsicIdentity.member "Object" "getPrototypeOf").handle),
+        ("entries", (IntrinsicIdentity.member "Object" "entries").handle), ("keys", (IntrinsicIdentity.member "Object" "keys").handle),
+        ("setPrototypeOf", Object.setPrototypeOfHandle), ("values", (IntrinsicIdentity.member "Object" "values").handle),
         ("prototype", Object.prototypeHandle)] ++
       members IntrinsicName.array [("isArray", Array.isArrayHandle), ("prototype", Array.prototypeHandle)] ++
       [member Error.identity "prototype" Error.prototypeHandle] ++

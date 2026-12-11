@@ -21,9 +21,9 @@ def Promise.prototype (objectPrototype : Addr) : Obj :=
   { proto := some objectPrototype,
     props :=
       (PropertyKey.str "constructor", Property.data (.host Promise.identity) true false true) ::
-        [intrinsicLink "then" ⟨Promise.prototypeThen⟩,
-         intrinsicLink "catch" ⟨Promise.prototypeCatch⟩,
-         intrinsicLink "finally" ⟨Promise.prototypeFinally⟩,
+        [intrinsicLink "then" (.member "Promise.prototype" "then"),
+         intrinsicLink "catch" (.member "Promise.prototype" "catch"),
+         intrinsicLink "finally" (.member "Promise.prototype" "finally"),
          stringTag "Promise"] }
 
 /-- Modeled Promises start pending and inherit from the realm's Promise prototype. -/

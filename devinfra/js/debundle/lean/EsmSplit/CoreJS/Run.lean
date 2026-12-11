@@ -246,9 +246,8 @@ def errorKind : String → Except String ErrorKind
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
   let fn := match name.splitOn "." with
-    | [owner, "prototype", key] => IntrinsicName.prototypeMethod (owner ++ ".prototype") key
-    | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then
-        (IntrinsicIdentity.staticMethod owner key).handle else name
+    | [owner, "prototype", key] => (IntrinsicIdentity.member (owner ++ ".prototype") key).handle
+    | [owner, key] => (IntrinsicIdentity.member owner key).handle
     | _ => name
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
@@ -426,10 +425,9 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
         | [.str receiver, .str key] =>
-          if ((hostNamespaces.lookup receiver).getD []).contains key then
-            let owner := if receiver == "Math" then IntrinsicName.math else receiver
-            pure (HostRef.property owner key, (IntrinsicIdentity.staticMethod receiver key).handle)
-          else pure (HostRef.property receiver key, IntrinsicName.prototypeMethod receiver key)
+          let owner := if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
+            IntrinsicName.math else receiver
+          pure (HostRef.property owner key, (IntrinsicIdentity.member receiver key).handle)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
@@ -441,7 +439,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .error _ => pure []
   return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
-      registry.map (fun key => (.property IntrinsicName.symbol key, IntrinsicName.ofPath s!"Symbol.{key}")) ++ members ++ bindings
+      registry.map (fun key => (.property IntrinsicName.symbol key, (IntrinsicIdentity.member "Symbol" key).handle)) ++ members ++ bindings
 
 end Decode
 
