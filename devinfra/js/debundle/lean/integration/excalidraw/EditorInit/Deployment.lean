@@ -18,6 +18,7 @@ def editorWindow : WindowEnvironment :=
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment extends StartupReplay where
   window : WindowEnvironment := editorWindow
+  performance : Option WindowPerformance.Samples := none
 
 def Deployment.parse (input : String) : Except String Deployment := do
   let json ← Json.parse input
@@ -40,7 +41,11 @@ def Deployment.parse (input : String) : Except String Deployment := do
       let some tag := TypeofTag.ofText? name | throw "invalid typeof Worker observation"
       pure (some tag)
     | .error _ => pure none
+  let performance ← match json.getObjVal? "performance" with
+    | .ok value => some <$> WindowPerformance.Samples.parse value
+    | .error _ => pure none
   return {
+    performance
     toStartupReplay := {replay with numericTupleSort := true}
     window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 

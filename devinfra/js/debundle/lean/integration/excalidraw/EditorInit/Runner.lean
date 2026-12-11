@@ -19,7 +19,7 @@ namespace EditorInit
 /-- The synchronous observations shared by the two replays. Unit ownership and
 declaration locations are deliberately layout-specific and reported separately. -/
 private def observations {world : World} (s : State world) (state : ReplayWindowState)
-    (replay : StartupReplay) : List (String × Json) :=
+    (replay : StartupReplay) (config : Startup.Config) : List (String × Json) :=
   let deployment : Deployment := {toStartupReplay := replay}
   [("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
@@ -39,10 +39,11 @@ private def observations {world : World} (s : State world) (state : ReplayWindow
     ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
     ("messageChannels", Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count state.channels)),
-      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
+      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])] ++
+    config.performance.toList.map (fun _ => ("performanceNowConsumed", Lean.toJson state.performanceNowConsumed))
 
 private def traceGraph (state : GraphState) (world : World) (view : world.σ → ReplayWindowState)
-    (replay : StartupReplay) : IO Json := do
+    (replay : StartupReplay) (config : Startup.Config) : IO Json := do
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
@@ -51,7 +52,11 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
   let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
   let (s, ending) ← match traced with
     | .normal _ s =>
-      let fields := match replay.checkConsumed (view s.world.state).input with
+      let state := view s.world.state
+      let checked := do
+        replay.checkConsumed state.input
+        config.checkPerformance state.toWindow
+      let fields := match checked with
         | .ok () => [("end", Json.str "normal")]
         | .error why => incomplete why
       pure (s, fields)
@@ -72,7 +77,7 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  let json := Json.mkObj (ending ++ observations s (view s.world.state) replay ++ [
+  let json := Json.mkObj (ending ++ observations s (view s.world.state) replay config ++ [
     ("units", Lean.toJson report.count),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
@@ -90,8 +95,8 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
   if let some configured := configured then
     let world := (HostPromise.premisesFor promises).specialize configured.world
-    traceGraph state world id configured.replay
-  else traceGraph state (page origin deployment) id deployment.toStartupReplay
+    traceGraph state world id configured.replay configured.startup
+  else traceGraph state (page origin deployment) id deployment.toStartupReplay (pageConfig deployment)
 
 end EditorInit
 

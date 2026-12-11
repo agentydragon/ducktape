@@ -33,6 +33,16 @@ const independent = trace('if ((0.5).toString(36) !== "0.i") throw "wrong format
 assert.equal(independent.end, "normal", JSON.stringify(independent));
 assert.equal(independent.randomConsumed, 0);
 
+const clocks = trace(
+  `if (performance.timeOrigin !== 1700.5 || performance.timing.navigationStart !== 1700 ||
+      performance.now() !== 0.5 || Date.now() !== 1701 || performance.now() !== 1.25) throw "wrong clocks";`,
+  { now: [1701], performance: { now: [0.5, 1.25], timeOrigin: 1700.5, navigationStart: 1700 } }
+);
+assert.equal(clocks.end, "normal", JSON.stringify(clocks));
+assert.equal(clocks.nowConsumed, 1);
+assert.equal(clocks.performanceNowConsumed, 2);
+assert.deepEqual(clocks.calls, ["performance.now", "Date.now", "performance.now"]);
+
 for (const [program, observations, reason] of [
   ["Date.now();", {}, /Date.now exhausted/],
   ["Math.random();", {}, /Math.random exhausted/],
@@ -40,6 +50,13 @@ for (const [program, observations, reason] of [
   ["Math.random().toString(36);", { random: [draw] }, /no Number.toString observation/],
   ["Date.now();", { now: [12, 34] }, /unused Date.now/],
   ["Math.random();", { random: [draw, draw] }, /unused Math.random/],
+  ["performance.now();", {}, /performance.now exhausted/],
+  [
+    "performance.now(); performance.now();",
+    { performance: { now: [0.5], timeOrigin: 1700.5, navigationStart: 1700 } },
+    /performance.now exhausted/,
+  ],
+  ["0;", { performance: { now: [0.5], timeOrigin: 1700.5, navigationStart: 1700 } }, /unused performance.now/],
   ["0;", { arraySorts: [{ property: "rank", keys: [[97]], order: [0] }] }, /unused Array.sort/],
 ]) {
   const refusal = trace(program, observations);

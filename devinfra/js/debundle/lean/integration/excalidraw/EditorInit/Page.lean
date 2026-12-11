@@ -30,7 +30,8 @@ def pageConfig (deployment : Deployment) : Startup.Config := {
   readOnlyValues := [(("window", "EXCALIDRAW_ASSET_PATH"), .str "/")]
   undefinedGlobals := ["define", "exports", "module", "global", "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"]
   expandos := ReactRoot.expandos deployment
-  recordListenerArguments := true }
+  recordListenerArguments := true
+  performance := deployment.performance }
 
 @[expose] def basePage (deployment : Deployment) : World :=
   Startup.worldWith (pageConfig deployment) ({deployment.toStartupReplay with numericTupleSort := true} : StartupReplay).services

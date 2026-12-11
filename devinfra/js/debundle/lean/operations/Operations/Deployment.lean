@@ -231,7 +231,7 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
 private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Startup.Config × StartupReplay) := do
   let path := "startup"
   checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
-    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
+    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort", "performance"] json
   let root ← optionalField path json "rootId" Json.getStr?
   let errorRealm ← optionalField path json "errorRealm" fun value => do
     let name ← value.getStr?
@@ -244,13 +244,14 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
   let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
   let expandos ← optionalField path json "expandos" (parseExpandos root)
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
+  let performance ← optionalField path json "performance" WindowPerformance.Samples.parse
   let replay ← StartupReplay.parse json
   return ({
     dom, errorRealm, root := root.map (·, "root")
     readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD []
-    recordListenerArguments := recordListenerArguments.getD false }, replay)
+    recordListenerArguments := recordListenerArguments.getD false, performance }, replay)
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json

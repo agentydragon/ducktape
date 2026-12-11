@@ -6,6 +6,7 @@ public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
+public import EsmSplit.CoreJS.Runtime.Web.Window.Performance
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 
 public section
@@ -32,6 +33,7 @@ structure Config extends ECMAScriptStartup.Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
+  performance : Option WindowPerformance.Samples := none
 
 /-- Argument shape recorded by the browser wrapper without reading option properties. -/
 structure ListenerArguments where
@@ -61,6 +63,7 @@ structure State extends ECMAScriptStartup.State where
   channels : MessageChannels.State := {}
   mutationObservers : MutationObserver.State := {}
   microtasks : Array WVal := #[]
+  performanceNowConsumed : Nat := 0
   dom : DOM.State := {}
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
@@ -74,6 +77,11 @@ def State.expando? (s : State) (owner key : String) : Option WVal :=
 
 def Config.allowsExpando (config : Config) (owner key : String) (kind : ExpandoKind) : Bool :=
   config.expandos.any fun e => e.owner == owner && e.key == key && e.kind == kind
+
+/-- The captured monotonic clock has its own cursor, independent of Date.now. -/
+def Config.checkPerformance (config : Config) (state : State) : Except String Unit := do
+  unless state.performanceNowConsumed == (config.performance.map (·.now.size)).getD 0 do
+    throw "unused performance.now deployment inputs"
 
 def setExpando (s : State) (owner key : String) (value : WVal) (callable : Bool) :
     HostResult × State :=
@@ -111,13 +119,14 @@ def addListener (config : Config) (s : State) (receiver : WVal) (args : List WVa
   eventRequest s (step, listeners)
 
 inductive WindowCall where
-  | queueMicrotask | getElementById | addEventListener | removeEventListener
+  | queueMicrotask | getElementById | addEventListener | removeEventListener | performanceNow
 
 def windowCall? : String → Option WindowCall
   | WebName.queueMicrotask => some .queueMicrotask
   | WebName.documentGetElementById => some .getElementById
   | WebName.eventTargetAdd => some .addEventListener
   | WebName.eventTargetRemove => some .removeEventListener
+  | WebName.performanceNow => some .performanceNow
   | _ => none
 
 def callable (name : String) : Bool := (windowCall? name).isSome
@@ -144,6 +153,12 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
       if key == id then return ⟨.done (.host name), s, none⟩
       else return ⟨.unknown "document.getElementById queries an unmodeled element", s, none⟩
     | none => return ⟨.unknown "no modeled element for document.getElementById", s, none⟩
+  | .performanceNow, .host "performance", _ =>
+    let some value := WindowPerformance.now config.performance s.performanceNowConsumed |
+      return ⟨.unknown "performance.now exhausted the deployment input", s, none⟩
+    return ⟨.done (.prim (.num value)), {s with
+      performanceNowConsumed := s.performanceNowConsumed + 1
+      calls := s.calls.push "performance.now"}, none⟩
   | .addEventListener, _, _ =>
     let s := {s with calls := s.calls.push "addEventListener"}
     if config.recordListenerArguments then
@@ -176,6 +191,7 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
 
 def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
   if let .property owner key := r then
+    if let some value := WindowPerformance.ref config.performance owner key then return (value, s)
     if let some value := s.mutationObservers.ref owner key then return (value, s)
     if let some value := MessageChannels.portRef s.channels owner key then
       return (value, {s with calls := s.calls.push key})
@@ -200,7 +216,8 @@ def windowSet (config : Config) (owner key : String) (value : Primitive) (s : St
       else none
 
 def windowGetValue (config : Config) (owner key : String) (s : State) : Option (WVal × State) :=
-  ((DOM.readValue s.dom owner key).orElse fun _ =>
+  ((WindowPerformance.read config.performance owner key).orElse fun _ =>
+    (DOM.readValue s.dom owner key).orElse fun _ =>
     (MessageChannels.getHandler s.channels owner key).orElse fun _ =>
       ((config.readOnlyValues.lookup (owner, key)).map WVal.prim).orElse fun _ =>
         if config.expandos.any (fun e => e.owner == owner && e.key == key) then
@@ -212,12 +229,13 @@ def windowObject (config : Config) (name : String) : Option HostObjectIdentity :
       ["window", "document", "location", "navigator", "performance", WebName.abortController,
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
-      name == MutationObserver.observe then some {identity := name}
+      (config.performance.isSome && name == "performance.timing") || name == MutationObserver.observe then some {identity := name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
 
 def windowTypeof (config : Config) (name : String) : Option String :=
   if callable name then some "function"
   else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
+      (config.performance.isSome && name == "performance.timing") ||
       (MessageChannels.identity? name).isSome then some "object"
   else DOM.hostTypeof config.dom name
 
