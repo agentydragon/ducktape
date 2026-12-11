@@ -3,6 +3,7 @@ package identitystore
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,5 +257,69 @@ func TestWorkloadRegistrationSubjectMigrationKeepsDeletionGuardDuringRoll(t *tes
 	postgres.Exec(t, db, `UPDATE workload_registration SET revoked=true WHERE uid=$1`, pinnedUID)
 	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
 		t.Fatalf("revoked registration or old pin blocked deletion: %v", err)
+	}
+}
+
+func TestWorkloadRegistrationJSONCutoverRetainsDataAndAcceptsOpaqueStatus(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	subject, err := store.Create(ctx, "agent", "live Identity", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := fixtureRegistration(t, "pinned", firstUID, subject.UID.String(), true)
+	issued := record.Status
+	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	registered, err := store.CreateWorkloadRegistration(ctx, 2, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	postgres.Exec(t, db, `ALTER TABLE workload_registration DISABLE TRIGGER workload_registration_mirror_object`)
+	postgres.Exec(t, db, `UPDATE workload_registration SET object_json='{}' WHERE uid=$1`, registered.UID)
+	postgres.Exec(t, db, `ALTER TABLE workload_registration ENABLE TRIGGER workload_registration_mirror_object`)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "workload registration projections disagree") {
+		t.Fatalf("cutover failed to report mismatched projections: %v", err)
+	}
+	postgres.Exec(t, db, `UPDATE workload_registration SET object=object WHERE uid=$1`, registered.UID)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Fatalf("cutover changed the stored registration: %v", err)
+	}
+
+	issued.ObservedGeneration = 1
+	issued.Conditions[0].Message = "before\x00after"
+	if err := store.ReportWorkloadRegistration(ctx, 2, record.Namespace, record.Name, registered, issued); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Record.Status, issued) {
+		t.Fatalf("readback lost the issuer status: %+v", got.Record.Status)
+	}
+	_, err = store.Delete(ctx, subject.Name, subject.UID, true)
+	var refs *WorkloadRegistrationReferencesError
+	if !errors.As(err, &refs) || !reflect.DeepEqual(refs.Names, []string{"workloads/pinned"}) {
+		t.Fatalf("Identity deletion guard missed the live registration: %v", err)
 	}
 }

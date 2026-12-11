@@ -28,7 +28,7 @@ async def live_registration(cluster: Cluster, name: str) -> dict[str, Any]:
     rows = json.loads(
         await policy_sql(
             cluster,
-            f"""SELECT coalesce(jsonb_agg(jsonb_set(object, '{{metadata,uid}}', to_jsonb(uid::text))), '[]')
+            f"""SELECT coalesce(json_agg(json_build_object('uid', uid, 'record', object)), '[]')
                 FROM workload_registration
                 WHERE namespace = '{cluster.namespace}' AND name = '{name}' AND NOT revoked""",
         )
@@ -36,5 +36,7 @@ async def live_registration(cluster: Cluster, name: str) -> dict[str, Any]:
     if not rows:
         raise LookupError(f"no live workload registration {name=}")
     (row,) = rows
-    assert isinstance(row, dict)
-    return row
+    record = row["record"]
+    assert isinstance(record, dict)
+    record["metadata"]["uid"] = row["uid"]
+    return record
