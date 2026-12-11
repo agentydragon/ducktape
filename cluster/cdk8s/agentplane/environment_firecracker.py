@@ -91,7 +91,10 @@ class EnvironmentFirecrackerTemplate(Construct):
             content=json_config(
                 validate_settings_fragment(
                     Config,
-                    {"relay_port": sandbox_pod.SIDECAR_LISTEN_PORT, "platform_route_ports": [PLATFORM_ROUTES_PORT]},
+                    {
+                        "relay_port": sandbox_pod.SIDECAR_LISTEN_PORT,
+                        "platform_route_ports": [PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
+                    },
                 )
             ),
         )

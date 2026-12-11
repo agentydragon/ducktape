@@ -111,7 +111,7 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     EgressCredentials,
     credential_external_secret,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import PLAID_POSTGRES_CA_COPY, add_staging_egress_credentials
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
     AppProps,
@@ -898,6 +898,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
         environment_runtime_key_files=(_BUILDBUDDY_KEY,),
+        egress_upstream_ca_secret=PLAID_POSTGRES_CA_COPY,
     )
     EnvironmentSandboxTemplate(
         chart,

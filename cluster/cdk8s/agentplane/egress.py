@@ -46,6 +46,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpec,
     BundleSpecSources,
     BundleSpecSourcesConfigMap,
+    BundleSpecSourcesSecret,
     BundleSpecTarget,
     BundleSpecTargetAdditionalFormats,
     BundleSpecTargetAdditionalFormatsPkcs12,
@@ -55,7 +56,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.settings import APIServer, Settings
+from agentplane.egress.settings import APIServer, PostgresSettings, Settings
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -90,6 +91,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
+POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
 _LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
@@ -591,6 +593,7 @@ class Egress(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
         tls_passthrough_services: Sequence[ServiceRef] = (),
+        upstream_ca_secret: str | None = None,
     ) -> None:
         """`runners` are the runner Pods, which the proxy admits."""
         super().__init__(scope, id)
@@ -604,6 +607,7 @@ class Egress(Construct):
         self.container_env = container_env or {}
         self.memory_request = memory_request
         self.memory_limit = memory_limit
+        self.upstream_ca_secret = upstream_ca_secret
 
         workload_tls.certificate(
             self,
@@ -638,13 +642,35 @@ class Egress(Construct):
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             log_levels={},
         )
-        settings_file = SettingsFile(
+        # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
+        # while the Deployment rolls out the PostgreSQL-enabled settings.
+        SettingsFile(
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
             content=yaml_config(settings),
             # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
             # can mount inside a read-only ConfigMap volume.
+            path="/etc/agentplane-egress/settings/settings.yaml",
+        )
+        # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
+        # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
+        postgres_settings = settings.model_copy(
+            update={
+                "postgres": PostgresSettings(
+                    cancel_capacity=2000,
+                    cancel_workers=8,
+                    cancel_timeout_seconds=10,
+                    setup_timeout_seconds=30,
+                    drain_grace_seconds=3,
+                )
+            }
+        )
+        settings_file = SettingsFile(
+            self,
+            "settings-postgres",
+            metadata=ApiObjectMetadata(name=POSTGRES_SETTINGS_CONFIG_MAP, namespace=env.namespace),
+            content=yaml_config(postgres_settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)
@@ -669,6 +695,8 @@ class Egress(Construct):
         """Add fleet CA issuance, trust bundle, and Cilium network admission."""
         self._add_certificate_and_bundle()
         self._add_upstream_bundle()
+        if self.upstream_ca_secret is not None:
+            self._add_upstream_bundle(extra_ca=self.upstream_ca_secret)
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
@@ -699,7 +727,11 @@ class Egress(Construct):
             ),
         )
 
-    def _add_upstream_bundle(self) -> Bundle:
+    def _upstream_bundle_name(self, extra_ca: str | None) -> str:
+        base = f"{self.env.namespace}-egress-upstream-ca"
+        return base if extra_ca is None else f"{base}-internal"
+
+    def _add_upstream_bundle(self, *, extra_ca: str | None = None) -> Bundle:
         """What this proxy verifies destinations against, as distinct from what a runner trusts.
 
         The runner's bundle carries the interception root, because the proxy is what answers it.
@@ -713,12 +745,17 @@ class Egress(Construct):
         """
         return Bundle(
             self,
-            "upstream-bundle",
-            metadata=ApiObjectMetadata(name=f"{self.env.namespace}-egress-upstream-ca"),
+            "upstream-bundle" if extra_ca is None else "upstream-bundle-internal",
+            metadata=ApiObjectMetadata(name=self._upstream_bundle_name(extra_ca)),
             spec=BundleSpec(
                 sources=[
                     BundleSpecSources(use_default_c_as=True),
                     BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
+                    *(
+                        [BundleSpecSources(secret=BundleSpecSourcesSecret(name=extra_ca, key="ca.crt"))]
+                        if extra_ca
+                        else []
+                    ),
                 ],
                 target=BundleSpecTarget(
                     config_map=BundleSpecTargetConfigMap(
@@ -749,7 +786,9 @@ class Egress(Construct):
         upstream_ca_volume = Volume.from_config_map(
             self,
             "upstream-ca-volume",
-            ConfigMap.from_config_map_name(self, "upstream-ca-ref", f"{self.env.namespace}-egress-upstream-ca"),
+            ConfigMap.from_config_map_name(
+                self, "upstream-ca-ref", self._upstream_bundle_name(self.upstream_ca_secret)
+            ),
             name="upstream-ca",
         )
         svid_secret = Secret.from_secret_name(self, "svid-secret-ref", PROXY_MTLS_SECRET)

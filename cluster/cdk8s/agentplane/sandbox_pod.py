@@ -154,10 +154,11 @@ def add_sidecar_settings(
     proxy_transport: sidecar_config.TLSProxyTransport,
     workload_routes: Mapping[str, sidecar_config.WorkloadRoute] | None = None,
     listen_address: str | None = None,
-    postgres_listen_address: str | None = None,
 ) -> SettingsFile:
-    """The ConfigMap `name` holding the settings of the egress sidecar of one Pod template, which
-    `pod_spec` mounts. Every Pod of a template gets the same file; nothing in it is per Pod."""
+    """Keep the legacy ConfigMap and return the PostgreSQL-enabled map for new Pods.
+
+    Every Pod of a template gets the same settings file; nothing in it is per Pod.
+    """
     settings = sidecar_config.Settings(
         idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
         read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
@@ -167,20 +168,42 @@ def add_sidecar_settings(
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
-        postgres_listen_address=postgres_listen_address,
+        postgres_listen_address=_postgres_listener_address(listen_address),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
         workload_routes=dict(workload_routes) if workload_routes is not None else {},
     )
     if listen_address is not None:
         settings.listen_address = listen_address
-    return SettingsFile(
+    # Keep the old name and content available to existing Pods. An old Sandbox can be restarted
+    # from a template that still reads this map, so only newly rendered templates use the suffixed
+    # map below.
+    SettingsFile(
         scope,
         f"{name}-settings",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+        content=yaml_config(settings.model_copy(update={"postgres_listen_address": None}), exclude_none=True),
+        path=_SIDECAR_SETTINGS_PATH,
+    )
+    # TODO(SERVICE_SETTINGS_RETHINK): Retire legacy maps after no old Sandbox incarnations can use
+    # them; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
+    return SettingsFile(
+        scope,
+        f"{name}-postgres-settings",
+        metadata=ApiObjectMetadata(name=f"{name}-postgres", namespace=env.namespace),
         content=yaml_config(settings, exclude_none=True),
         path=_SIDECAR_SETTINGS_PATH,
     )
+
+
+def _postgres_listener_address(http_proxy_address: str | None) -> str:
+    """Use loopback for a Pod workload and the existing relay bind host for VM guests."""
+    if http_proxy_address is None:
+        return sidecar_config.POSTGRES_LISTEN_ADDRESS
+    host, separator, _port = http_proxy_address.rpartition(":")
+    if not separator or not host:
+        raise ValueError(f"HTTP proxy listen address must end in a port: {http_proxy_address!r}")
+    return f"{host}:{sidecar_config.POSTGRES_LISTEN_PORT}"
 
 
 def _egress_sidecar(

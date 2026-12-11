@@ -9,13 +9,14 @@ import pytest
 import pytest_bazel
 from cdk8s import App
 
+from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import staging
 from cluster.cdk8s.agentplane.actions_staging_policies import ANKIWEB_SYNC_POLICY, HAKU_NOTEBOOK_FETCH_POLICY
 from cluster.cdk8s.haku import rbac as haku_rbac, ui_egress
 from cluster.cdk8s.haku.namespace import NAMESPACE
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_yaml
 
 
 @pytest.fixture(scope="module")
@@ -86,7 +87,7 @@ def test_ankiweb_policy_presents_no_credential_and_reaches_only_ankiweb(resource
 
 
 def test_haku_sandbox_reaches_the_tls_proxy_and_actions(resources: list[dict[str, Any]]) -> None:
-    egress = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
+    egress = mounted_config_yaml(resources, "egress", "proxy", EgressSettings.config_file_env)
     actions = config_map_yaml(resources, "actions-settings", "settings.yaml")
 
     assert NAMESPACE in egress["allowed_service_account_namespaces"]
@@ -129,7 +130,7 @@ def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict
 def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str, Any]]) -> None:
     """The proxy delegates standing SVID lookup to the scoped PolicyService reader; a missing grant
     or Identity fails closed."""
-    settings = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
+    settings = mounted_config_yaml(resources, "egress", "proxy", EgressSettings.config_file_env)
     allowed = set(settings["allowed_service_account_namespaces"])
     policy_namespace = settings["rules_namespace"]
     identities = {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in resources if d["kind"] == "Identity"}

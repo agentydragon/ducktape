@@ -32,6 +32,7 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
     ("credential", "source_namespace", "secret", "key"),
     [
         ("forgejo-haku", "haku-sandbox", "haku-forgejo-git", "password"),
+        ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
         (
             clickhouse.AIQUOTA_HISTORY_CREDENTIALS,
             clickhouse.NAMESPACE,
@@ -219,3 +220,27 @@ def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[di
 
 if __name__ == "__main__":
     pytest_bazel.main()
+
+
+def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[dict[str, Any]]) -> None:
+    name = "plaid-postgres-read"
+    assert find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]["targets"] == [
+        {"method": "postgresPassword"}
+    ]
+    assert find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"] == [
+        {
+            "type": "postgres",
+            "credentialRef": {"name": name},
+            "postgres": {
+                "host": "plaid-mcp-db-rw.plaid-mcp.svc.cluster.local",
+                "port": 5432,
+                "databases": ["plaidmcp"],
+                "username": "plaid_ro",
+                "clusterInternal": True,
+            },
+        }
+    ]
+    ca_copy = find_resource(credentials, "ExternalSecret", "agentplane-plaid-postgres-ca", namespace="cert-manager")
+    assert ca_copy["spec"]["data"] == [
+        {"secretKey": "ca.crt", "remoteRef": {"key": "plaid-mcp-db-ca", "property": "ca.crt"}}
+    ]

@@ -13,6 +13,7 @@ from cdk8s_plus_34 import ConfigMap, k8s
 from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE, CodexReadiness, EnvironmentVariables
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
@@ -269,12 +270,27 @@ def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
 def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connections(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
-    runner_settings = config_map_yaml(staging_manifests, f"{staging.POD_TEMPLATE}-egress-sidecar", "settings.yaml")
-    launcher_settings = config_map_yaml(staging_manifests, "launcher-relay-egress-sidecar", "settings.yaml")
+    runner_name = f"{staging.POD_TEMPLATE}-egress-sidecar"
+    launcher_name = "launcher-relay-egress-sidecar"
+    runner_legacy = config_map_yaml(staging_manifests, runner_name, "settings.yaml")
+    launcher_legacy = config_map_yaml(staging_manifests, launcher_name, "settings.yaml")
+    runner_settings = config_map_yaml(staging_manifests, f"{runner_name}-postgres", "settings.yaml")
+    launcher_settings = config_map_yaml(staging_manifests, f"{launcher_name}-postgres", "settings.yaml")
+    assert "postgres_listen_address" not in runner_legacy
+    assert "postgres_listen_address" not in launcher_legacy
+    assert {**runner_legacy, "postgres_listen_address": runner_settings["postgres_listen_address"]} == runner_settings
+    assert {
+        **launcher_legacy,
+        "postgres_listen_address": launcher_settings["postgres_listen_address"],
+    } == launcher_settings
     assert runner_settings["listen_address"] == "127.0.0.1:3128"
     assert launcher_settings["listen_address"] == "0.0.0.0:3128"
-    assert "postgres_listen_address" not in runner_settings
-    assert "postgres_listen_address" not in launcher_settings
+    assert runner_settings["postgres_listen_address"] == f"127.0.0.1:{POSTGRES_LISTEN_PORT}"
+    assert launcher_settings["postgres_listen_address"] == f"0.0.0.0:{POSTGRES_LISTEN_PORT}"
+    sidecar_settings_volume = one(
+        volume for volume in staging_runner_pod["volumes"] if volume["name"] == "egress-sidecar-settings"
+    )
+    assert sidecar_settings_volume["configMap"]["name"] == f"{runner_name}-postgres"
     assert runner_settings["proxy"]["transport"]["mode"] == "tls"
     assert runner_settings["proxy"]["transport"]["auth"]["mode"] == "spiffe"
     listener = runner_settings["platform_routes"]["listen_address"]
@@ -297,6 +313,7 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
         if "launcher-relay-egress-sidecar" in m["jsonPatch"]["expression"]
     )
     assert "egress-sidecar-settings" in volume_patch
+    assert f"{launcher_name}-postgres" in volume_patch
     # The relay is copied from the runner template, so its mounts must name volumes the template Pod has.
     template_relay = one(c for c in pod["initContainers"] if c["name"] == "egress-sidecar")
     assert {mount["name"] for mount in template_relay["volumeMounts"]} <= {volume["name"] for volume in pod["volumes"]}

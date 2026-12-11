@@ -11,6 +11,7 @@ from __future__ import annotations
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ServiceAccount, k8s
 from cnpg_cluster_crds.io.cnpg.postgresql import (
+    ClusterSpecCertificates,
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
@@ -32,8 +33,9 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 NAMESPACE = "plaid-mcp"
 POSTGRES = cluster.PostgresRef.generated(name="plaid-mcp-db", namespace=NAMESPACE)
-_DATABASE = "plaidmcp"
-_READONLY_ROLE = "plaid_ro"
+DATABASE = "plaidmcp"
+SERVER_CA_SECRET = f"{POSTGRES.name}-ca"
+READONLY_ROLE = "plaid_ro"
 READONLY = SecretRef(namespace=NAMESPACE, name="plaid-mcp-db-readonly")
 FINANCE_DIAGNOSTICS_READER = "plaid-finance-diagnostics-reader"
 _SPEND_ROLE = "plaid_spend"
@@ -60,10 +62,11 @@ def _cluster(chart: Chart) -> None:
         profile=cluster.OVH_PIRAEUS_SSD,
         size="5Gi",
         resize_in_use_volumes=False,
+        certificates=ClusterSpecCertificates(server_alt_dns_names=[POSTGRES.rw.fqdn]),
         managed=ClusterSpecManaged(
             roles=[
                 ClusterSpecManagedRoles(
-                    name=_READONLY_ROLE,
+                    name=READONLY_ROLE,
                     ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                     login=True,
                     password_secret=ClusterSpecManagedRolesPasswordSecret(name=READONLY.name),
@@ -81,7 +84,7 @@ def _cluster(chart: Chart) -> None:
                 ),
             ]
         ),
-        initdb=cluster.same_owner_initdb(_DATABASE),
+        initdb=cluster.same_owner_initdb(DATABASE),
         wal_archive=True,
     )
     backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
@@ -95,8 +98,8 @@ def _readonly_credentials(chart: Chart) -> None:
         "readonly-external-secret",
         name=READONLY.name,
         cluster=POSTGRES,
-        role=_READONLY_ROLE,
-        database=_DATABASE,
+        role=READONLY_ROLE,
+        database=DATABASE,
         secret_type=None,
     )
 
@@ -109,7 +112,7 @@ def _spend_credentials(chart: Chart) -> None:
         name=SPEND.name,
         cluster=POSTGRES,
         role=_SPEND_ROLE,
-        database=_DATABASE,
+        database=DATABASE,
         secret_type=None,
     )
 
@@ -209,7 +212,7 @@ def _readonly_provisioner(chart: Chart) -> None:
                                 POSTGRES.app_secret.key("username").env_var("PGUSER"),
                                 POSTGRES.app_secret.key("password").env_var("PGPASSWORD"),
                                 k8s.EnvVar(name="PGHOST", value=POSTGRES.rw.host),
-                                k8s.EnvVar(name="PGDATABASE", value=_DATABASE),
+                                k8s.EnvVar(name="PGDATABASE", value=DATABASE),
                             ],
                             volume_mounts=[k8s.VolumeMount(name="sql", mount_path="/sql", read_only=True)],
                         )

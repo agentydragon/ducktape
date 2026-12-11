@@ -616,6 +616,7 @@ py_library(
         ":workload_session",
         "//agentplane:crd_group",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//agentplane/system_tests/deployment:svid_box",
         "//agentplane/system_tests/driver:action_cli",
