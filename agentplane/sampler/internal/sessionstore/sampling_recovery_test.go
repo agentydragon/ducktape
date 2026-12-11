@@ -123,9 +123,9 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 	}
 }
 
-func TestLegacySamplingJournalAppendInvalidatesProjectionAndSettlementCleansIt(t *testing.T) {
+func TestAbandonmentCleansSamplingRecoveryProjection(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	const commandID = "legacy-sampling-writer-command"
+	const commandID = "abandon-sampling-command"
 	admitInput(t, store, session.ID, commandID, "Start")
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
@@ -140,43 +140,6 @@ func TestLegacySamplingJournalAppendInvalidatesProjectionAndSettlementCleansIt(t
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "legacy-partial-item"}}}); err != nil {
 		t.Fatal(err)
 	}
-	indexed := readSamplingReconciliation(t, store, session.ID, intentID)
-
-	// This transaction stands in for an older binary: it appends a valid unrelated event
-	// without setting the migration-24 writer flag. The trigger must make this attempt fall
-	// back to the authoritative journal before the new owner constructs a report.
-	if err := store.transaction(t.Context(), "test.legacy_sampler_append", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT set_config('agentplane.sampler_indexed_recovery_writer', 'off', TRUE)`); err != nil {
-			return err
-		}
-		_, lockedSession, err := lockSession(ctx, tx, session.ID)
-		if err != nil {
-			return err
-		}
-		_, err = store.appendEvent(ctx, tx, lockedSession, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{
-			BoundaryRecord: &eventpb.BoundaryRecord{
-				Boundary: "sampling", Direction: "received", CorrelationId: "unrelated-legacy-operation",
-				Payload: []byte(`{"unrelated":true}`), MediaType: "application/json",
-			},
-		}})
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var turnID sql.NullString
-	var dispatchSequence sql.NullInt64
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id,dispatch_sequence FROM sampler_intent WHERE id=$1`, intentID).
-		Scan(&turnID, &dispatchSequence); err != nil {
-		t.Fatal(err)
-	}
-	if turnID.Valid || dispatchSequence.Valid {
-		t.Fatalf("legacy append left a complete marker: turn=%v sequence=%v", turnID, dispatchSequence)
-	}
-	fallback := readSamplingReconciliation(t, store, session.ID, intentID)
-	if !proto.Equal(indexed, fallback) {
-		t.Fatalf("legacy-writer fallback differs from indexed report:\nindexed=%v\nfallback=%v", indexed, fallback)
-	}
-
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
 		Class: ProviderAttemptPermanent, Reason: "interrupted sampling attempt",
 	}); err != nil {

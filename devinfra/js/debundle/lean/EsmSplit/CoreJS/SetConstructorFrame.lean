@@ -20,7 +20,7 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
   unfold primitiveSetEntries guardCollectionInput
   split
   · exact inert_pure _
-  · apply inert_bind (inert_getObj _) fun prototype => ?_
+  · apply inert_bind (inert_getNonProxyObj _) fun prototype => ?_
     split <;> dsimp only <;> try exact inert_unknown _
     split
     · apply inert_bind ?_ fun _ => inert_pure _
@@ -30,9 +30,9 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
       split <;> try exact inert_unknown _
       apply inert_bind ?_ fun _ => ?_
       · unfold checkArrayIteratorNext
-        apply inert_bind (inert_getObj _) fun _ => ?_
+        apply inert_bind (inert_getNonProxyObj _) fun _ => ?_
         split <;> first | exact inert_pure _ | exact inert_unknown _
-      · apply inert_bind (inert_getObj _) fun obj => ?_
+      · apply inert_bind (inert_getNonProxyObj _) fun obj => ?_
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM
         intro index

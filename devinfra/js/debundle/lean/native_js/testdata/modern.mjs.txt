@@ -27,3 +27,8 @@ export async function* values(iterable) {
 export const build = () => new import.meta.factory();
 export const construct = () => new (import("./loader.js"))();
 export class Factory extends Base { make() { return new super.factory(); } }
+export async function useResource(using) {
+  await using();
+  await using resource = using();
+  return resource;
+}

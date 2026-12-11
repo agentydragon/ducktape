@@ -47,8 +47,8 @@ a literal replacement, and patterns accepted by `RegExpData.replaceLiteral`. -/
 def regexpWordReplace (receiver search replacement : Val) : M W Val :=
   match search, receiver, replacement with
   | .obj a, .str text, .str literal => do
-    let obj ← getObj a
-    let proto ← getObj regexpProto
+    let obj ← getNonProxyObj a
+    let proto ← getNonProxyObj regexpProto
     match guardedWordReplacement obj proto text literal with
     | some (true, result) =>
       writeObj a id
@@ -99,9 +99,9 @@ def readRegExp (call : Call W) (getter : RegExpGetter) (receiver : Val) : M W Va
   let a ← requireObj "RegExp getter receiver" receiver
   match getter with
   | .source =>
-    regexpSlot a (← getObj a).regexp none
+    regexpSlot a (← getNonProxyObj a).regexp none
   | .flag c =>
-    regexpSlot a (← getObj a).regexp (some c)
+    regexpSlot a (← getNonProxyObj a).regexp (some c)
   | .flags =>
     .str <$> regexpFlags call receiver regexpFlagOrder
 

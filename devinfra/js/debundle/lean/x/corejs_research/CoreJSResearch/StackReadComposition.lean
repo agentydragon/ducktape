@@ -127,7 +127,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
     setProp noCall (.obj registry) (.str stack) value (marked W) =
       .ok () (written W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
-      State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
+      State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject, bind, pure, lift,
       Except.pure]
@@ -135,7 +135,7 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
     setProp noCall (.obj registry) (.str stack) value (initial W) =
       .ok () (writtenBeforeMark W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
-      State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
+      State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       writtenBeforeMark, SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject,
       bind, pure, lift, Except.pure]

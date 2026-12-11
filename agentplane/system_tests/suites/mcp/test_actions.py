@@ -49,12 +49,7 @@ class ActionResources:
     base_url: str
     token: str
     scripted: ScriptedUpstream
-    credentials: OperatorCredentials | None
-
-    def operator_credentials(self) -> OperatorCredentials:
-        if self.credentials is None:
-            raise RuntimeError("this MCP Actions case requires operator credentials")
-        return self.credentials
+    credentials: OperatorCredentials
 
     @asynccontextmanager
     async def open_case(self) -> AsyncIterator[tuple[Client, SessionDispatcherClient, Sandboxes]]:
@@ -69,49 +64,8 @@ class ActionResources:
             yield client, dispatcher, sandboxes
 
 
-async def _executes_action(resources: ActionResources) -> None:
-    async with resources.open_case() as (client, dispatcher, _), PolicyObjects(resources.cluster) as policies:
-        await run_harness_pair_in_own_sandboxes(
-            resources.cluster,
-            client,
-            lambda harness, offered_model, sandbox: mcp.agent_executes_mcp_action(
-                client,
-                dispatcher,
-                sandbox,
-                harness,
-                offered_model,
-                resources.scripted,
-                policies,
-                "systest-actions-executes",
-            ),
-        )
-
-
-async def _bff_decision(resources: ActionResources) -> None:
-    credentials = resources.operator_credentials()
-    async with (
-        resources.open_case() as (client, dispatcher, _),
-        operator_bff_client(resources.base_url, credentials) as operator_bff,
-    ):
-        await run_harness_pair_in_own_sandboxes(
-            resources.cluster,
-            client,
-            lambda harness, offered_model, sandbox: mcp.agent_mcp_bff_decision(
-                operator_bff,
-                credentials,
-                client,
-                dispatcher,
-                sandbox,
-                harness,
-                offered_model,
-                resources.scripted,
-                "systest-actions-bff",
-            ),
-        )
-
-
 async def _launcher_ownership(resources: ActionResources) -> None:
-    credentials = resources.operator_credentials()
+    credentials = resources.credentials
     async with (
         resources.open_case() as (client, dispatcher, _),
         operator_bff_client(resources.base_url, credentials) as operator_bff,
@@ -136,7 +90,7 @@ async def _launcher_ownership(resources: ActionResources) -> None:
 
 
 async def _oauth_linkage(resources: ActionResources, *, harness: session_pb2.Harness) -> None:
-    credentials = resources.operator_credentials()
+    credentials = resources.credentials
     server_id = {
         session_pb2.HARNESS_CLAUDE: mcp_servers.OAUTH_CLAUDE,
         session_pb2.HARNESS_CODEX: mcp_servers.OAUTH_CODEX,
@@ -164,12 +118,9 @@ async def _oauth_linkage(resources: ActionResources, *, harness: session_pb2.Har
 @dataclass(frozen=True)
 class ActionCase:
     run: Callable[[ActionResources], Awaitable[None]]
-    requires_operator: bool = True
 
 
 CASES = (
-    pytest.param(ActionCase(_executes_action, requires_operator=False), id="test_agent_executes_mcp_action"),
-    pytest.param(ActionCase(_bff_decision), id="test_agent_mcp_bff_decision"),
     pytest.param(ActionCase(_launcher_ownership), id="test_launcher_drives_only_the_sandbox_it_launched"),
     pytest.param(
         ActionCase(partial(_oauth_linkage, harness=session_pb2.HARNESS_CLAUDE)),
@@ -195,21 +146,14 @@ async def action_cases(
     scripted_listener: Listener,
 ) -> AsyncIterator[CaseBatch]:
     selected = {item: cast(ActionCase, item.callspec.params["case"]) for item in selected_items(request)}
-    needs_operator = any(case.requires_operator for case in selected.values())
-    credentials = None
-    if needs_operator:
-        if pytestconfig.option.showlocals:
-            pytest.fail(
-                "BLOCKED: disable pytest local-variable dumps before reading operator credentials", pytrace=False
-            )
-        if deployment.mcp_fixtures is None:
-            raise ValueError("operator login requires MCP fixtures in this deployment")
-        try:
-            credentials = read_operator_credentials(
-                deployment.cluster, secret_name=deployment.mcp_fixtures.operator_secret
-            )
-        except LoginBlockedError as exc:
-            pytest.fail(str(exc), pytrace=False)
+    if pytestconfig.option.showlocals:
+        pytest.fail("BLOCKED: disable pytest local-variable dumps before reading operator credentials", pytrace=False)
+    if deployment.mcp_fixtures is None:
+        raise ValueError("operator login requires MCP fixtures in this deployment")
+    try:
+        credentials = read_operator_credentials(deployment.cluster, secret_name=deployment.mcp_fixtures.operator_secret)
+    except LoginBlockedError as exc:
+        pytest.fail(str(exc), pytrace=False)
 
     scripted = ScriptedUpstream()
     resources = ActionResources(
@@ -218,8 +162,7 @@ async def action_cases(
     cases = {item.nodeid: Case.for_item(item, case.run) for item, case in selected.items()}
 
     previous_logging = logging.root.manager.disable
-    if needs_operator:
-        logging.disable(logging.CRITICAL)
+    logging.disable(logging.CRITICAL)
     try:
         async with (
             scripted.serving(listener=scripted_listener.socket),
@@ -227,8 +170,7 @@ async def action_cases(
         ):
             yield running
     finally:
-        if needs_operator:
-            logging.disable(previous_logging)
+        logging.disable(previous_logging)
 
 
 @pytest.mark.parametrize("case", CASES)

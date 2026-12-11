@@ -11,7 +11,7 @@ namespace CoreJS
 variable {W : World}
 
 def checkArrayIteratorNext : M W Unit := do
-  let proto ← getObj arrayIteratorProto
+  let proto ← getNonProxyObj arrayIteratorProto
   match proto.props.lookup (.str "next") with
   | some (.data (.host "ArrayIterator.prototype.next") ..) =>
     pure ()
@@ -35,7 +35,7 @@ def readDenseArrayWith (read : Val → M W α) (bound : Nat) (why : String)
   let iterator ← lookupProp address (.wellKnownSymbol .iterator)
   if iterator matches some (.data (.host "Array.prototype.values") ..) then
     checkArrayIteratorNext
-    let obj ← getObj address
+    let obj ← getNonProxyObj address
     let indices ← lift (denseArrayIndices bound why obj)
     indices.mapM fun i =>
       match obj.props.lookup (.str (toString i)) with

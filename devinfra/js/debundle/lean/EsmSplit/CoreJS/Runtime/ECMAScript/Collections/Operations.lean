@@ -23,7 +23,7 @@ def canonicalCollectionKey : Primitive → Primitive
 
 def readPrimitiveSet : Val → M W (List Primitive)
   | .obj address => do
-    let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
+    let some entries := (← getNonProxyObj address).setData | throwErr .type "incompatible Set receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
@@ -54,7 +54,7 @@ def setSize (receiver : Val) : M W Val := do
 
 def readMap : Val → M W (List (Primitive × Val))
   | .obj address => do
-    let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
+    let some entries := (← getNonProxyObj address).mapData | throwErr .type "incompatible Map receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
@@ -81,7 +81,7 @@ def iteratorResult (value : Val) (done : Bool) : M W Val := do
 The model represents the iterator's suspended execution with a cursor. -/
 def mapIteratorNext (receiver : Val) : M W Val := do
   let .obj a := receiver | throwErr .type "incompatible Map iterator receiver"
-  let obj ← getObj a
+  let obj ← getNonProxyObj a
   let some cursor := obj.mapValueCursor | throwErr .type "incompatible Map iterator receiver"
   let some source := cursor.source | iteratorResult .undef true
   let entries ← readMap (.obj source)
@@ -123,7 +123,7 @@ def mapSet (receiver key value : Val) : M W Val :=
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
     (empty : α) (read : M W α) : M W α := do
   if isNullish iterable then return empty
-  let prototype ← getObj (collectionProto kind)
+  let prototype ← getNonProxyObj (collectionProto kind)
   let expected := s!"{kind.global}.prototype.{method}"
   let intrinsic := match prototype.props.lookup (.str method) with
     | some (.data (.host name) ..) => name == expected
@@ -145,13 +145,28 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
+/-! [AddEntriesFromIterable](https://tc39.es/ecma262/#sec-add-entries-from-iterable)
+reads each entry with `Get(entry, "0")` and then `Get(entry, "1")`. The supported
+path resolves data properties (including inherited ones) and missing properties;
+an accessor or proxy stops as unknown because this constructor has no effectful
+`Call` available for invoking a getter. Non-object entries also stop as unknown:
+their TypeError path performs `IteratorClose`, whose `return` lookup is not modeled. -/
+def readMapEntryProperty (address : Addr) (key : String) : M W Val := do
+  match ← lookupProp address (.str key) with
+  | none => pure .undef
+  | some (.data value ..) => pure value
+  | some (.accessor ..) => unknown "Map entry Get requires an effectful accessor call"
+  | some (.named ..) => unknown "Map entry Get reaches a named binding"
+
 def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
-  let pair ← readDenseArrayWith pure 2 "Map entries require dense pairs" entry
-  match pair with
-  | [key, value] =>
-    let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
-    pure (primitive, value)
-  | _ => unknown "Map entry is not a pair"
+  let address ← match entry with
+    | .obj address => pure address
+    | .host _ | .error .. => unknown "Map entry object identity is unsupported"
+    | _ => unknown "Map entry rejection may invoke the outer iterator's return method"
+  let key ← readMapEntryProperty address "0"
+  let value ← readMapEntryProperty address "1"
+  let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
+  pure (primitive, value)
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
   guardCollectionInput .map "set" iterable [] do

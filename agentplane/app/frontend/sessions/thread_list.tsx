@@ -101,6 +101,7 @@ function ThreadRow({
       <ThreadStatusIndicator
         kind={status.kind}
         label={status.label}
+        closed={status.closed}
         status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
       />

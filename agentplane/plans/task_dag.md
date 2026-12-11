@@ -1242,7 +1242,6 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    SAMPLER_PENDING_JSONB_RETIREMENT[In rollout: retire the legacy pending column]
     AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
@@ -1481,17 +1480,6 @@ Interrupt polling and export checkpointing held conversation locks while stream 
 Compare narrower locks, fewer round trips and bounded batching. Exit when an identical
 buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
 without regressing first-delta latency, ordered replay or rejection of a stale writer.
-
-### `SAMPLER_PENDING_JSONB_RETIREMENT` — retire the legacy pending column
-
-**In rollout, 2026-12-11.** The typed pending ID and kind, plain JSON context controls, and removal
-of the obsolete environment-context copy have merged. The final reader moved to the typed columns
-in [#23369](https://github.com/agentydragon/ducktape/pull/23369), and both staging replicas are serving
-that image. A read-only check found zero mismatches between the typed and legacy values.
-
-**Exit:** ship [the separate drop migration](https://github.com/agentydragon/ducktape/pull/23377)
-and verify the staging sampler schema has no live `jsonb` columns. See the
-[sampler rollout notes](../sampler/docs/effect_json_rollout.md#conversation-metadata).
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
@@ -2046,6 +2034,7 @@ flowchart TD
     ENVIRONMENT_SUSPEND_MODES_DESIGN[Decision: distinct suspend modes, section 4] -. multi-mode notice .-> AGENT_RESUME_NOTICE
     RUNNER_BUSY_TRACKING[Unscheduled: the runner counts terminals and background processes as busy]
     SESSION_ACTIVITY_STREAM[Unscheduled: schedule inbox notices by Session idleness]
+    SAMPLER_NOTICE_DELIVERY_DESIGN[Unscheduled: use sampler progress to schedule inbox notices]
     RESUME_CREDENTIALS_VALID[Decision: optional grants versus resume prerequisites]
     VOLUME_LAYOUT_CONVERSION -. future incompatible edits only .-> SANDBOX_SPEC_EDIT
     WORKSPACE_NODE_PORTABILITY -. related .-> SANDBOX_ARCHIVE
@@ -2470,6 +2459,28 @@ makes progress when that signal is unavailable. Suspension continues to use the 
 Controller's live Runtime busy facts.
 
 Control design: [ADR](../docs/adr_sandbox_session_control.md).
+
+### `SAMPLER_NOTICE_DELIVERY_DESIGN` — schedule inbox notices by agent progress in the sampler
+
+**Unscheduled design decision.** The Dispatcher sends [inbox notices as ordinary input commands](../session_dispatcher/dispatcher/README.md#contract)
+after a quiet window or a maximum wait. The next notice can become due once the previous command
+was admitted by the runner, even if the agent never got a model turn with that notice in context.
+For sampler-hosted Sessions, use the sampler's knowledge of queued input, model turns and tool
+waits to decide when another notice would help.
+
+Compare using those signals to time the existing user-message notices with presenting pending
+inbox work at a safe sampler turn boundary. Start by evaluating the smallest change: coalesce
+new entries while an earlier notice is queued or the agent has not had an opportunity to act on
+it, and arrange a notice for an idle agent with pending work so it can make progress. Specify
+what counts as an opportunity and how the scheduler makes progress across failures, restarts or
+missing activity signals. An opportunity is neither proof of handling nor an inbox
+acknowledgement. Preserve durable inbox entries, explicit acknowledgement and existing wake
+authority. The generic Session-idleness policy in [`SESSION_ACTIVITY_STREAM`](#session_activity_stream--schedule-inbox-notices-by-session-idleness)
+is related; sampler-specific progress signals do not require every harness to report them.
+
+**Exit:** review the delivery surface, progress signal and bounded fallback. Define deterministic
+acceptance cases for a burst of entries before the agent can act on the previous notice, entries
+arriving while the agent is idle, and recovery when progress evidence is lost or delayed.
 
 ### `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE` — replace v0 service trust with scoped sender grants
 

@@ -41,17 +41,17 @@ theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v 
       (∀ a, a ≠ promise → t.objAt a = s.objAt a) ∧
       t.cells = s.cells ∧ t.region = s.region ∧ t.world = s.world ∧ t.out = s.out := by
   cases found : s.objAt promise with
-  | none => simp [settle, getObj, found, M.bind_apply] at done
+  | none => simp [settle, getNonProxyObj, found, M.bind_apply] at done
   | some obj =>
     cases ordinary : obj.proxy with
-    | some _ => simp [settle, getObj, found, M.bind_apply, ordinary, unknown] at done
+    | some _ => simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, unknown] at done
     | none =>
       cases slot : obj.promise with
-      | none => simp [settle, getObj, found, M.bind_apply, ordinary, slot, unknown] at done
+      | none => simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, slot, unknown] at done
       | some
         current =>
         cases current <;> cases result <;>
-          simp [settle, getObj, found, M.bind_apply, ordinary, slot, unknown] at done
+          simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, slot, unknown] at done
         all_goals
           rcases done with ⟨rfl, rfl⟩
           exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
@@ -83,7 +83,7 @@ private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : A
     ReachFrame G r R cells A (SafeVal A)
       (settle promise (if reject then .rejected value else .fulfilled value) : M W Val) := by
   unfold settle
-  apply (reachFrame_getObj away hp).bind
+  apply (reachFrame_getNonProxyObj away hp).bind
   intro obj _
   cases obj.promise with
   | none => cases reject <;> exact reachFrame_unknown r R cells A _ _

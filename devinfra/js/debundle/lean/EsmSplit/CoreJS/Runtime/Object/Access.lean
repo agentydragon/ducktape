@@ -71,7 +71,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     throwErr .type "cannot set properties of undefined or null"
   | .obj a =>
     let k ← toKey key
-    let o ← getObj a
+    let o ← getNonProxyObj a
     match o.integerView, integerIndex k with
     | some view, some index =>
       let n ← lift (toNumber v)

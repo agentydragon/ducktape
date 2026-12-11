@@ -15,9 +15,9 @@ private def observe (program : Program) : M World.probe Json := do
   let .obj second ← read "second" | unknown "expected second promise"
   let .obj rejected ← read "rejected" | unknown "the caller did not continue after the rejection"
   let .obj payload ← read "payload" | unknown "expected the thrown object"
-  let one ← getObj first
-  let two ← getObj second
-  let rejection ← getObj rejected
+  let one ← getNonProxyObj first
+  let two ← getNonProxyObj second
+  let rejection ← getNonProxyObj rejected
   let some (.fulfilled (.num v1)) := one.promise | unknown "expected first fulfillment"
   let some (.fulfilled (.num v2)) := two.promise | unknown "expected second fulfillment"
   let some (.rejected (.obj reason)) := rejection.promise | unknown "expected an object rejection"
@@ -39,10 +39,10 @@ private def observeArrows (program : Program) : M World.probe Json := do
   runUnits 120 (unitsOf linked)
   let read := readVar env (W := World.probe)
   let .obj fn ← read "run" | unknown "expected arrow closure"
-  let callee ← getObj fn
+  let callee ← getNonProxyObj fn
   let values ← ["first", "second"].mapM fun name => do
     let .obj result ← read name | unknown "expected promise"
-    let promise ← getObj result
+    let promise ← getNonProxyObj result
     let some (.fulfilled (.str value)) := promise.promise | unknown "expected fulfilled string"
     return value
   return Json.mkObj [("values", toJson values),

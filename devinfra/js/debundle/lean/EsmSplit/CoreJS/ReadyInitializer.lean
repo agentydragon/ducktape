@@ -351,12 +351,12 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     rcases conf (k, p) (props_lookup_mem hp) with c | ⟨k', hk', eq⟩
     · exact c
     · exact (hk k' hk' eq).elim
-  have getObj_eq : (getObj a : M W Obj) s = .ok o s := by simp [getObj, ho, ordinary]
+  have getNonProxyObj_eq : (getNonProxyObj a : M W Obj) s = .ok o s := by simp [getNonProxyObj, ho, ordinary]
   rcases applyDesc_configurable current hd with ⟨p, hp, pconf⟩ | ⟨why, hp⟩
   · have run :
         (defineOwn a k d : M W Unit) s =
           writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
     rw [run]
     refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
     replace hs' := (writeObj_ok hs').2
@@ -368,7 +368,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
   · have run : (defineOwn a k d : M W Unit) s = .unknown (.model why) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩
 

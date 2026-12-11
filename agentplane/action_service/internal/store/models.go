@@ -227,6 +227,8 @@ type ProviderVote struct {
 
 // Admission is what admission settled about a submission before the store sees it.
 type Admission struct {
+	PresentationContract  string
+	PresentationBindingID string
 	// RequestID is the ID the request is stored under.
 	RequestID uuid.UUID
 	// Attribution records the authenticated actor and its typed audit correlation when another component delegated
@@ -271,9 +273,11 @@ type DecisionInput struct {
 
 // ActionRequest is a request as it is read back. Every reader sees the same one.
 type ActionRequest struct {
-	ID             uuid.UUID
-	IdempotencyKey string
-	Action         ActionIdentity
+	PresentationContract  string
+	PresentationBindingID string
+	ID                    uuid.UUID
+	IdempotencyKey        string
+	Action                ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
 	ExecutionProfile *executionprofile.Profile
 	// Arguments is a JSON object, as submitted.

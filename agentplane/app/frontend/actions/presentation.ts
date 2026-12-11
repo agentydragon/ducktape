@@ -26,9 +26,24 @@ export function executionError(execution: Execution | undefined): JsonValue | un
   return execution?.error === undefined ? undefined : toJson(ExecutionErrorSchema, execution.error);
 }
 
-export function actionIdentity(request: ActionRequest): ActionIdentity {
+export type PresentedAction = ActionIdentity & { presentationContract?: string };
+
+export function actionIdentity(request: ActionRequest): PresentedAction {
   if (request.action === undefined) throw new Error("The Action Service omitted ActionRequest.action.");
-  return request.action;
+  return { ...request.action, presentationContract: request.presentationContract };
+}
+
+/** The contract: prefix contains a colon, which an ActionGroup key cannot contain. */
+export function actionPresentation<T>(
+  registry: ReadonlyMap<string, ReadonlyMap<string, T>>,
+  action: PresentedAction
+): T | undefined {
+  const contract = action.presentationContract;
+  if (!contract) return registry.get(action.group)?.get(action.name);
+  const match = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(contract);
+  const [, family, operation] = match ?? [];
+  if (!family || !operation) return undefined;
+  return registry.get(`contract:${family}`)?.get(operation);
 }
 
 /** Newer caller kinds may be unknown to this UI, so the wire contract can omit both known forms. */

@@ -106,14 +106,6 @@ def proxyLookup (s : State W) (a : Addr) (k : PropertyKey) : Option ProxySlots :
 def inspectProxyLookup (a : Addr) (key : PropertyKey) : M W (Option ProxySlots) :=
   fun s => .ok (proxyLookup s a key) s
 
-def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
-  match v with
-  | .obj a => (s.objAt a).bind (·.proxy)
-  | _ => none
-
-def inspectProxy (value : Val) : M W (Option ProxySlots) :=
-  fun s => .ok (s.proxyOf value) s
-
 def hostConstructorLookupStep (s : State W) (key : PropertyKey) (addr : Addr) (object : Obj) : Option Bool :=
   match propertyAt s object key with
   | some _ => some false
@@ -259,7 +251,7 @@ def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
 def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
-  let original ← getObj a
+  let original ← getNonProxyObj a
   if original.frozen && (original.props.lookup k).isNone then
     throwErr .type "cannot add property to a frozen object"
   else if original.array && k == .str "length" && d.value.isSome then
@@ -315,22 +307,31 @@ def PropertyKey.val : PropertyKey → Val
   | .symbol address => .symbol address
   | .registeredSymbol name => .registeredSymbol name
 
-def checkProxyGetInvariant (found : Option Property) (result : Val) : Except Abort Bool :=
+def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
+  let o ← getNonProxyObj a
+  return (propertyAt (← getState) o k).join
+
+/-- Read the display-dependent value, if the property has one. -/
+def Property.descriptorDisplay : Property → M W Val
+  | .named key .. => do return .str ((← getState).display.render key)
+  | _ => pure .undef
+
+def checkProxyGetInvariant (found : Property) (shown result : Val) : Except Abort Bool :=
   match found with
-  | some (.data value false _ false) => sameValue result value
-  | some (.named _ false _ false) => .error (.unknown "unsupported Proxy get trap for a fixed name")
-  | some (.accessor .undef _ _ false) => .ok (result == .undef)
+  | .data value false _ false => sameValue result value
+  | .named _ false _ false => sameValue result shown
+  | .accessor .undef _ _ false => .ok (result == .undef)
   | _ => .ok true
 
-/-- A trap cannot misreport a non-configurable property with a fixed value.
-Read the descriptor after the trap has run. -/
+/-- ECMA-262 Proxy [[Get]] reads the target's own descriptor after calling the
+trap. For modeled targets this includes integer-indexed descriptors and the
+current display spelling of a fixed function name. Reading the descriptor
+does not call the target's getter. -/
 def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val := do
-  let object ← getObj target
-  if object.integerView.isSome then
-    unknown "unsupported Proxy get trap for an integer-indexed target"
-  else
-    let allowed ← lift (checkProxyGetInvariant (object.props.lookup key) result)
-    if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
+  let some desc ← readOwnProperty target key | return result
+  let shown ← desc.descriptorDisplay
+  let allowed ← lift (checkProxyGetInvariant desc shown result)
+  if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
 /-- At the first proxy in a property walk, use the trap's handler as its
 receiver and keep the original receiver when forwarding the property read. -/
@@ -369,7 +370,7 @@ An own writable data property keeps its attributes; a missing one becomes a new 
 def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
   match receiver with
   | .obj r =>
-    match (← getObj r).props.lookup k with
+    match (← getNonProxyObj r).props.lookup k with
     | some (.accessor ..) =>
       throwErr .type s!"cannot set property {k}, which is an accessor of the receiver"
     | some (.data _ false ..) | some (.named _ false ..) =>
@@ -404,7 +405,7 @@ def deleteProp (base key : Val) : M W Val := do
     throwErr .type "cannot convert undefined or null to object"
   | .obj a =>
     let k ← toKey key
-    let o ← getObj a
+    let o ← getNonProxyObj a
     if o.integerView.isSome && (integerIndex k).isSome then
       unknown "deleting an integer-indexed property of a typed array"
     else match o.props.lookup k with
@@ -429,10 +430,6 @@ def deleteProp (base key : Val) : M W Val := do
   | .host name =>
     unknown s!"a property of host value {name}"
 
-def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
-  let o ← getObj a
-  return (propertyAt (← getState) o k).join
-
 inductive PrototypeHit where
   | target | proxy
 
@@ -449,11 +446,11 @@ def walkPrototype (target : Addr) (parent : Option Addr) : M W Bool := fun s =>
 
 /-- Test the prototype chain, starting at the instance's parent. -/
 def chainContains (target : Addr) (parent : Option Addr) : M W Bool := do
-  let _ ← getObj target
+  let _ ← getNonProxyObj target
   walkPrototype target parent
 
 def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
-  let object ← getObj target
+  let object ← getNonProxyObj target
   if object.proto == parent then
     pure (.obj target)
   else if object.frozen then
@@ -467,7 +464,7 @@ def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
 /-- ECMAScript [[OwnPropertyKeys]] for objects represented by CoreJS. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    pure (← getObj a).orderedOwnKeys
+    pure (← getNonProxyObj a).orderedOwnKeys
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
@@ -500,8 +497,8 @@ consulted until a proxy operation needs one of its methods. -/
 def constructProxy (args : List Val) : M W Val := do
   match args.headD .undef, args[1]?.getD .undef with
   | .obj target, .obj handler =>
-    let object ← getObj target
-    let _ ← getObj handler
+    let object ← getNonProxyObj target
+    let _ ← getNonProxyObj handler
     .obj <$> alloc (proxyObject target handler object.code.isSome)
   | .host _, _ | _, .host _ | .error .., _ | _, .error .. =>
     unknown "Proxy requires modeled target and handler objects"

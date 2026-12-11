@@ -57,20 +57,20 @@ private def rangeError (m : M World.probe Val) : M World.probe Bool := do
 
 private def scenario : M World.probe (List Bool) := do
   let .obj sparse ← construct 30 ctor [.num 3] | throwErr .type "Array constructor failed"
-  let first ← getObj sparse
+  let first ← getNonProxyObj sparse
   setProp (callFn 30) (.obj sparse) (.str "1") .undef
-  let filled ← getObj sparse
+  let filled ← getNonProxyObj sparse
   defineOwn sparse (.str "length") { writable := some false }
   setProp (callFn 30) (.obj sparse) (.str "2") (.str "last")
-  let frozenLength ← getObj sparse
+  let frozenLength ← getNonProxyObj sparse
   let .obj denseOne ← callFn 30 ctor .undef [.undef] | throwErr .type "Array call failed"
-  let one ← getObj denseOne
+  let one ← getNonProxyObj denseOne
   let .obj denseTwo ← construct 30 ctor [.num 1, .num 2] |
     throwErr .type "dense Array constructor failed"
-  let two ← getObj denseTwo
+  let two ← getNonProxyObj denseTwo
   let .obj maximum ← construct 30 ctor [.num 4294967295] |
     throwErr .type "maximum Array length failed"
-  let max ← getObj maximum
+  let max ← getNonProxyObj maximum
   let setter ← alloc
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "set") .method false ["v"] [.ret .undef])
@@ -79,7 +79,7 @@ private def scenario : M World.probe (List Bool) := do
     { get := some .undef, set := some (.obj setter), configurable := some true }
   let .obj inherited ← construct 30 ctor [.num 3] | throwErr .type "setter Array failed"
   setProp (callFn 30) (.obj inherited) (.str "0") (.num 7)
-  let afterSetter ← getObj inherited
+  let afterSetter ← getNonProxyObj inherited
   pure
     [lengthIs first 3, (first.props.lookup (.str "0")).isNone,
       (first.props.lookup (.str "1")).isNone, ownData filled "1" .undef,
@@ -112,7 +112,7 @@ private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (
   let current ← getProp call reread (.str "at")
   let currentInherited ← getProp call xs (.str "at")
   let result ← call currentInherited xs [.num 0]
-  let methodDescriptor := (← getObj a).props.lookup (.str "at")
+  let methodDescriptor := (← getNonProxyObj a).props.lookup (.str "at")
   setProp call proto (.str "4294967295") (.num 1)
   let named ← getProp call proto (.str "4294967295")
   let protoLength ← getProp call proto (.str "length")
@@ -144,6 +144,87 @@ private def constructorScenario : M replacedArrayWorld (List Bool) := do
   let savedResult ← call saved .undef [.num 3]
   return [saved == ctor, global == .num 0, originalLength == .num 2, current == .num 7,
     (← getProp call savedResult (.str "length")) == .num 3]
+
+private def constructorSemanticsWorld : World :=
+  { World.probe with
+    hostObject := fun name =>
+      if name == IntrinsicName.array then some { identity := name } else none }
+
+private def opaqueCompletionWorld (completion : WVal) : World :=
+  { constructorSemanticsWorld with
+    talk := fun told state =>
+      match told with
+      | .run _ _ _ _ _ true => (.done completion, state)
+      | _ => (.unknown "unexpected opaque constructor request", state) }
+
+/-- Base constructors use the selected `prototype`, return explicit object
+results, and fall back to their receiver for primitive results. `Array` is a
+known host object here, so returning it must preserve that identity. -/
+private def baseConstructorScenario : M constructorSemanticsWorld (List Bool) := do
+  let env : Env := ⟨[], .undef, none⟩
+  let call := callFn 30
+  let primitiveCtor ← makeFunc env
+    (.mk (.fixed "PrimitiveCtor") .normal false [] [.ret (.num 7)])
+  let .obj primitiveProto ← getProp call primitiveCtor (.str "prototype") |
+    throwErr .type "primitive constructor prototype was not an object"
+  let .obj primitiveResult ← constructTarget 30 primitiveCtor primitiveCtor [] |
+    throwErr .type "primitive-returning constructor failed"
+  let primitiveObject ← getNonProxyObj primitiveResult
+  let replacement ← alloc { proto := some objectProto, props := [] }
+  let objectCtor ← makeFunc env
+    (.mk (.fixed "ObjectCtor") .normal false ["replacement"] [.ret (.var "replacement")])
+  let objectResult ← constructTarget 30 objectCtor objectCtor [.obj replacement]
+  let hostCtor ← makeFunc env
+    (.mk (.fixed "HostCtor") .normal false [] [.ret (.host IntrinsicName.array)])
+  let hostResult ← constructTarget 30 hostCtor hostCtor []
+  pure
+    [primitiveObject.proto == some primitiveProto, objectResult == .obj replacement,
+      hostResult == .host IntrinsicName.array]
+
+/-- The opaque body's completion passes through the same base-constructor
+return rule as an ordinary closure. -/
+private def opaqueBaseConstructorScenario (completion : WVal) :
+    M (opaqueCompletionWorld completion) (List Bool) := do
+  let ctor ← makeOpaque 71 0 [] (.fixed "OpaqueCtor") 0 true
+  let .obj proto ← getProp (callFn 30) ctor (.str "prototype") |
+    throwErr .type "opaque constructor prototype was not an object"
+  let result ← constructTarget 30 ctor ctor []
+  let expected ←
+    match completion with
+    | .prim _ =>
+      match result with
+      | .obj receiver => pure ((← getNonProxyObj receiver).proto == some proto)
+      | _ => pure false
+    | .host name => pure (result == .host name)
+    | .error kind message => pure (result == .error kind message)
+    | _ => pure false
+  pure [expected]
+
+private def withOpaqueArrayPrototype (isOpaque : Bool) : M World.probe Val := do
+  let env : Env := ⟨[], .undef, none⟩
+  let ctor ←
+    if isOpaque then makeOpaque 72 0 [] (.fixed "OpaqueProto") 0 true
+    else makeFunc env (.mk (.fixed "ClosureProto") .normal false [] [])
+  setProp (callFn 30) ctor (.str "prototype") (.host IntrinsicName.array)
+  constructTarget 30 ctor ctor []
+
+private def checkOpaqueArrayPrototypes : IO Unit := do
+  for isOpaque in [false, true] do
+    match withOpaqueArrayPrototype isOpaque (initialState World.probe 1 []) with
+    | .unknown (.model message) _ =>
+      unless message == s!"opaque constructor prototype {IntrinsicName.array} is inspected" do
+        throw (IO.userError s!"unexpected constructor prototype refusal: {message}")
+      IO.println "true"
+    | _ => throw (IO.userError "an opaque object constructor prototype was replaced by Object.prototype")
+
+private def checkUnclassifiedOpaqueReturn : IO Unit := do
+  let completion := WVal.host "unclassified return"
+  let world := opaqueCompletionWorld completion
+  match opaqueBaseConstructorScenario completion (initialState world 1 []) with
+  | .unknown (.model message) _ =>
+    unless message == "host value unclassified return is inspected" do
+      throw (IO.userError s!"unexpected opaque return refusal: {message}")
+  | _ => throw (IO.userError "an unclassified host return was treated as a primitive")
 
 private def checkPrototypeRefusals : IO Unit := do
   let ref := HostRef.property "%Array%" "prototype"
@@ -225,5 +306,11 @@ def main : IO Unit := do
   printScenario arrayBrandScenario
   printScenario observedObjectPrototypeScenario
   printScenario constructorScenario
+  printScenario baseConstructorScenario
+  printScenario (opaqueBaseConstructorScenario (.prim (.num 7)))
+  printScenario (opaqueBaseConstructorScenario (.host IntrinsicName.array))
+  printScenario (opaqueBaseConstructorScenario (.error .type "returned error"))
+  checkUnclassifiedOpaqueReturn
+  checkOpaqueArrayPrototypes
 
 end

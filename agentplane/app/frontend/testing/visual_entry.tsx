@@ -831,6 +831,7 @@ COMPACT_RESOURCE_ACTION.idempotencyKey = "visual-resource-compact-pending";
 const GMAIL_DRAFT_ACTION: ActionRequest = fromJson(ActionRequestSchema, {
   id: "70000000-0000-4000-8000-000000000010",
   action: { group: "gmail", name: "drafts_create" },
+  presentationContract: "gmail.drafts_create",
   arguments: {
     to: ["reviewer@example.com"],
     cc: ["release-team@example.com"],

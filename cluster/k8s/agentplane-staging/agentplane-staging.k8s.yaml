@@ -2767,6 +2767,7 @@ data:
       setup_timeout_seconds: 30
       drain_grace_seconds: 3
     github_author_timeout_seconds: 5
+    github_stack_pr_lookup_parallelism: 4
     forward:
       listen_address: 0.0.0.0:8888
       tls:
@@ -9610,6 +9611,50 @@ data:
             url: https://grocy-mcp-sf.allegedly.works/mcp
             server_id: grocy_sf
             auth: oauth
+          presentation_binding_id: staging-grocy-sf
+          presentation_contracts:
+            entities_create: grocy.entities_create
+            entities_get: grocy.entities_get
+            entities_list: grocy.entities_list
+            entity_delete: grocy.entity_delete
+            entity_update: grocy.entity_update
+            file_get: grocy.file_get
+            file_upload: grocy.file_upload
+            get_below_minimum_stock: grocy.get_below_minimum_stock
+            get_current_user: grocy.get_current_user
+            get_db_changed_time: grocy.get_db_changed_time
+            get_expired_stock: grocy.get_expired_stock
+            get_expiring_stock: grocy.get_expiring_stock
+            get_product_stock: grocy.get_product_stock
+            get_system_info: grocy.get_system_info
+            list_volatile_stock: grocy.list_volatile_stock
+            locations_create: grocy.locations_create
+            locations_list: grocy.locations_list
+            open_product_stock: grocy.open_product_stock
+            product_delete: grocy.product_delete
+            product_groups_create: grocy.product_groups_create
+            product_groups_list: grocy.product_groups_list
+            products_create: grocy.products_create
+            products_edit: grocy.products_edit
+            products_list: grocy.products_list
+            products_merge: grocy.products_merge
+            quantity_units_create: grocy.quantity_units_create
+            quantity_units_list: grocy.quantity_units_list
+            shopping_list_clear: grocy.shopping_list_clear
+            shopping_list_get: grocy.shopping_list_get
+            shopping_list_item_edit: grocy.shopping_list_item_edit
+            shopping_list_items_add: grocy.shopping_list_items_add
+            shopping_list_items_remove: grocy.shopping_list_items_remove
+            shopping_lists_create: grocy.shopping_lists_create
+            shopping_lists_list: grocy.shopping_lists_list
+            stock_add: grocy.stock_add
+            stock_consume: grocy.stock_consume
+            stock_entries_list: grocy.stock_entries_list
+            stock_entry_edit: grocy.stock_entry_edit
+            stock_get: grocy.stock_get
+            stock_set: grocy.stock_set
+            stock_transfer: grocy.stock_transfer
+            transaction_undo: grocy.transaction_undo
         available: true
         actions: {}
       sandbox:
@@ -9683,6 +9728,26 @@ data:
             url: http://google-mcp.google-mcp.svc.cluster.local:8080/gmail/mcp
             auth: static_bearer
             bearer_file: /run/secrets/google-mcp/bearer-token
+          presentation_binding_id: staging-gmail
+          presentation_contracts:
+            drafts_create: gmail.drafts_create
+            drafts_delete: gmail.drafts_delete
+            drafts_get: gmail.drafts_get
+            drafts_list: gmail.drafts_list
+            drafts_update: gmail.drafts_update
+            filters_create: gmail.filters_create
+            filters_delete: gmail.filters_delete
+            filters_get: gmail.filters_get
+            filters_list: gmail.filters_list
+            labels_create: gmail.labels_create
+            labels_delete: gmail.labels_delete
+            labels_get: gmail.labels_get
+            labels_list: gmail.labels_list
+            labels_patch: gmail.labels_patch
+            messages_get: gmail.messages_get
+            threads_get: gmail.threads_get
+            threads_list: gmail.threads_list
+            threads_modify_labels: gmail.threads_modify_labels
         available: true
         actions: {}
       google_calendar:

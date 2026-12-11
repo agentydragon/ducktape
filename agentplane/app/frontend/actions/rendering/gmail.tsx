@@ -384,4 +384,4 @@ const gmailRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, 
   ["threads_modify_labels", relabelPresentation],
 ]);
 
-export const gmailPresentationGroup: readonly [string, typeof gmailRenderers] = ["gmail", gmailRenderers];
+export const gmailPresentationGroup: readonly [string, typeof gmailRenderers] = ["contract:gmail", gmailRenderers];

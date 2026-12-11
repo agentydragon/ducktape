@@ -52,7 +52,7 @@ theorem classParents_ownPrototype {s : State W} {a p : Addr} {o : Obj} {f : Func
     (hProto : o.props.lookup (PropertyKey.str "prototype") = some (.data (.obj p) w e c)) :
     classParents call (.obj a) s = .ok (a, some p) s := by
   have hConstructor : isConstructor (.obj a) s = .ok true s := by
-    simp only [isConstructor, M.bind_apply, getObj, hObj, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hCode, hKind] <;> rfl
+    simp only [isConstructor, M.bind_apply, getNonProxyObj, hObj, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hCode, hKind] <;> rfl
   have hGet := getProp_ownData call hObj ordinary hProto
   simp only [classParents, classParentsNonNull, M.bind_apply, hConstructor, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte, hGet]

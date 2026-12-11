@@ -174,7 +174,7 @@ private theorem eval_withWrapper
         t =>
         have he := (allocOnly_keeps (n + 1)).2.1 env [.func callback] s s rfl (Extends.refl s)
         rw [ha] at he
-        have hg : getObj factory t = .ok o t := by simp [getObj, he.objs _ _ ho, ordinary]
+        have hg : getNonProxyObj factory t = .ok o t := by simp [getNonProxyObj, he.objs _ _ ho, ordinary]
         simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
           M.bind_apply, pure, he.objs _ _ ho, Option.bind_some, ordinary, runLocalCall, hg,
           hcode]

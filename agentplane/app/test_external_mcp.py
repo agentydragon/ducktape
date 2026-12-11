@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
+from uuid import uuid4
 
 import grpc
 import httpx
@@ -21,7 +22,7 @@ from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service import settings as actions_settings
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
 from agentplane.app.testing.replication_process import OIDCProviderOptions, oidc_provider, spawn_go_app
@@ -33,7 +34,7 @@ from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, ClientTLS, ServerTLSListener
 from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
-from agentplane.system_tests.driver.action_requests import action_request, decide_pending_action
+from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -105,11 +106,11 @@ async def external_mcp(
         client_id="test-agentplane", client_secret="test-secret", session_secret="test-session-secret"
     )
     issuer_options = OIDCProviderOptions(authentik_compatible=True)
-    echo_server = FastMCP("denied-action-target")
+    echo_server = FastMCP("operator-decision-target")
 
     @echo_server.tool(name=_ACTION_NAME)
     def echo(message: str) -> str:
-        return message
+        return f"Echo: {message}"
 
     runfiles = Runfiles.CreateOrRaise().root()
     async with AsyncExitStack() as resources:
@@ -310,7 +311,12 @@ async def external_mcp(
             logging.disable(previous_logging)
 
 
-async def test_external_mcp_connection_uses_its_consented_identity(external_mcp: ExternalMcp) -> None:
+@pytest.mark.parametrize(
+    "verdict", [action_service_pb2.VERDICT_DENY, action_service_pb2.VERDICT_ALLOW], ids=["deny", "allow"]
+)
+async def test_external_mcp_connection_uses_its_consented_identity(
+    external_mcp: ExternalMcp, verdict: action_service_pb2.Verdict
+) -> None:
     operator_bff = external_mcp.bff
     response = await operator_bff.get("/upstream/connections/v1/operator/connection-identities")
     assert response.status_code == HTTPStatus.OK
@@ -351,7 +357,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(external_mcp:
             if candidate.status == connection_service_pb2.GRANT_STATUS_ACTIVE
         )
 
-        action_marker = f"external-MCP-{connection.id}"
+        action_marker = f"external-MCP-{connection.id}-" + "x" * 201
         submitted = await session.call_tool(
             "request_action",
             arguments={
@@ -370,12 +376,59 @@ async def test_external_mcp_connection_uses_its_consented_identity(external_mcp:
         request_id = submitted.structured_content.get("id")
         assert isinstance(request_id, str)
 
-        # Deny the pending request before inspecting its retained receipt.
-        await decide_pending_action(operator_bff, request_id, action_service_pb2.VERDICT_DENY)
-        receipt_response = await operator_bff.get(f"/upstream/actions/v1/action-requests/{request_id}")
-        assert receipt_response.status_code == HTTPStatus.OK
-        receipt = action_request(receipt_response)
-        assert receipt.state == action_service_pb2.ACTION_STATE_DENIED
+        path = f"/upstream/actions/v1/action-requests/{request_id}"
+        decision_path = f"/upstream/actions/v1/operator/action-requests/{request_id}/decision"
+        pending_response = await operator_bff.get(path)
+        assert pending_response.status_code == HTTPStatus.OK
+        pending = action_request(pending_response)
+        assert pending.id == request_id
+        assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING
+        assert pending.version == 1
+        assert not pending.HasField("decision")
+        assert not pending.HasField("execution")
+
+        decision = operator_action_service_pb2.DecideActionRequestRequest(
+            request_id=request_id, verdict=verdict, expected_version=pending.version, idempotency_key=str(uuid4())
+        )
+        body = json_format.MessageToDict(decision)
+        decided_response = await operator_bff.post(decision_path, json=body)
+        assert decided_response.status_code == HTTPStatus.OK
+        decided = decision_response(decided_response)
+        allowed = verdict == action_service_pb2.VERDICT_ALLOW
+        assert decided.state == (
+            action_service_pb2.ACTION_STATE_ALLOWED if allowed else action_service_pb2.ACTION_STATE_DENIED
+        )
+        assert decided.version == pending.version + 1
+        assert decided.decision.verdict == verdict
+        assert decided.decision.idempotency_key == decision.idempotency_key
+        assert decided.HasField("execution") == allowed
+        terminal_state = (
+            action_service_pb2.ACTION_STATE_SUCCEEDED if allowed else action_service_pb2.ACTION_STATE_DENIED
+        )
+        async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.2), reraise=True):
+            with attempt:
+                receipt_response = await operator_bff.get(path)
+                assert receipt_response.status_code == HTTPStatus.OK
+                receipt = action_request(receipt_response)
+                assert receipt.state == terminal_state
+        assert (receipt.id, receipt.idempotency_key) == (request_id, pending.idempotency_key)
+        assert receipt.decision == decided.decision
+        assert receipt.HasField("execution") == allowed
+        if allowed:
+            assert receipt.execution.id == decided.execution.id
+            assert receipt.execution.state == action_service_pb2.EXECUTION_STATE_SUCCEEDED
+            assert not receipt.execution.HasField("error")
+            assert_echoed_result(receipt.execution.result, action_marker)
+
+        duplicate = await operator_bff.post(decision_path, json=body)
+        assert duplicate.status_code == HTTPStatus.OK
+        assert decision_response(duplicate) == receipt
+        decision.idempotency_key = str(uuid4())
+        stale = await operator_bff.post(decision_path, json=json_format.MessageToDict(decision))
+        assert stale.status_code == HTTPStatus.CONFLICT
+        unchanged = await operator_bff.get(path)
+        assert unchanged.status_code == HTTPStatus.OK
+        assert action_request(unchanged) == receipt
         assert receipt.action.group == _ACTION_GROUP
         assert receipt.action.name == _ACTION_NAME
         assert receipt.arguments.fields["message"].string_value == action_marker

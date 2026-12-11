@@ -22,7 +22,7 @@ def linkRecord (p : Program) (record : String) (receiver : Env → M W Addr) :
         if md.name != record then
           return (md, env)
         let a ← receiver env
-        let _ ← getObj a
+        let _ ← getNonProxyObj a
         let c ← newCell ⟨some (.obj a), false⟩
         return (md, { env with vars := (slot, c) :: env.vars })
 

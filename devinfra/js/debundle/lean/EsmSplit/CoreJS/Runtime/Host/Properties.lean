@@ -72,7 +72,7 @@ def intrinsicConstant? (owner key : String) : Option HostValue :=
 /-- Check that a method observation still agrees with the modeled
 Function.prototype after any heap writes. -/
 def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
-  return match (← getObj functionProto).props.lookup (.str key) with
+  return match (← getNonProxyObj functionProto).props.lookup (.str key) with
   | some (.data (.host current) ..) => current == name
   | _ => false
 
@@ -88,7 +88,7 @@ def readInheritedHostMethod (owner key : String) : M W Val := do
 def readObjectToString : M W Val := do
   let observed ← readObservedRef (.property IntrinsicName.object "toString")
   if observed == .obj functionToString then
-    let current := (← getObj functionProto).props.lookup (.str "toString")
+    let current := (← getNonProxyObj functionProto).props.lookup (.str "toString")
     let intact := current.any fun
       | .data value .. => value == observed
       | _ => false

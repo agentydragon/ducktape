@@ -61,7 +61,7 @@ def putRef (call : Call W) (env : Env) : Ref → Val → M W Unit
   | .frozen _, _ => throwErr .type "assignment to constant variable"
   | .prop base key, v => setProp call base key v
   | .superProp home parent receiver key, v => do
-    if (← getObj home).proto != parent then
+    if (← getNonProxyObj home).proto != parent then
       unknown "the right-hand side changed the super base"
     else
       match parent with
@@ -327,7 +327,7 @@ def copyBindings (env : Env) (names : List Name) : M W Env := do
 def isConstructor (v : Val) : M W Bool := do
   match v with
   | .obj a =>
-    match (← getObj a).code with
+    match (← getNonProxyObj a).code with
     | some .derived | some (.derivedFields ..) | some (.derivedBody ..) =>
       pure true
     | some (.closure f _ _) =>
@@ -466,7 +466,7 @@ def initDerivedFields (runFields : Env → Addr → List (PropertyKey × Expr) �
 indices, length and the intrinsic array-values iterator. Only its iterator's next method is
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
-  match (← getObj arrayIteratorProto).props.lookup (.str "next") with
+  match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
   | some (.data (.host "ArrayIterator.prototype.next") ..) =>
     pure args
   | _ =>
@@ -489,7 +489,7 @@ def evalSuperArguments (evalArgs : List Expr → M W (List Val)) (env : Env) (re
 def getSuperProp (call : Call W) (home : Option Addr) (receiver key : Val) : M W Val := do
   let some home := home | unknown "super property requires a home object"
   let key ← toKey key
-  let obj ← getObj home
+  let obj ← getNonProxyObj home
   match obj.proto with
   | some parent =>
     getFrom call parent receiver key
@@ -607,7 +607,7 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
   let callee ← sync (proxyCallTarget callee)
   match callee with
   | .obj a => do
-    match (← sync (getObj a)).code with
+    match (← sync (getNonProxyObj a)).code with
     | some .derived | some (.derivedFields ..) | some (.derivedBody ..) =>
       sync (throwErr .type "class constructor cannot be invoked without 'new'")
     | some (.closure f closed _) =>
@@ -890,7 +890,7 @@ def evalTarget : Nat → Env → Target → M W Ref
     -- and before the right-hand side. PutValue converts the key.
     let key ← evalExpr n env k
     let some home := env.home | unknown "super property requires a home object"
-    pure (.superProp home (← getObj home).proto env.this key)
+    pure (.superProp home (← getNonProxyObj home).proto env.this key)
 /-- The properties of an object literal, in order, on the new object at `a`. -/
 def evalProps : Nat → Env → Addr → List PropDef → M W Unit
   | 0, _, _, _ => outOfFuel
@@ -977,18 +977,60 @@ def callFn : Nat → Val → Val → List Val → M W Val
     prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
+
+/-- Select the prototype for a base-constructor receiver using
+[`GetPrototypeFromConstructor`](https://tc39.es/ecma262/#sec-getprototypefromconstructor):
+read the new target's `prototype`, use it when it is an object, and otherwise
+use the realm's `%Object.prototype%`.
+
+CoreJS stores a modeled object's prototype as an `Addr`. A host identity has
+no corresponding address or modeled prototype chain, so it is not safe to
+take the primitive fallback for one: for example, `F.prototype = Array`
+makes instances inherit from the host `Array` constructor. We stop when the
+property is an opaque host or engine-error value. The remaining `Val` cases
+are known non-objects and therefore take `%Object.prototype%`. The property
+read remains the ordinary `getProp`, so getters and prototype lookup keep
+their observable effects; this helper only classifies the observed value. -/
+def constructorProto : Val → M W Addr
+  | .obj p => pure p
+  | .host name => unknown s!"opaque constructor prototype {name} is inspected"
+  | .error _ _ => unknown "engine error is an opaque constructor prototype"
+  | _ => pure objectProto
+
+/-- Allocate the `this` value for an ordinary base constructor after
+`GetPrototypeFromConstructor` has selected its parent. -/
+def constructorReceiver (prototype : Val) : M W Addr := do
+  let parent ← constructorProto prototype
+  alloc { proto := some parent, props := [] }
+
+/-- Apply the ordinary base-constructor return rule from the ECMAScript
+function [`[[Construct]]`](https://tc39.es/ecma262/#sec-ecmascript-function-objects-construct-argumentslist-newtarget)
+algorithm: an object completion replaces the allocated receiver; a primitive
+completion returns that receiver. CoreJS's `.error` is its object-like modeled
+error completion and is preserved, matching the closure path. A host identity
+is also an object when `World.hostObject` classifies it. Without that
+observation its type is unresolved, so CoreJS stops instead of treating it as
+a primitive and silently substituting `this`. -/
+def baseConstructorResult (receiver result : Val) : M W Val :=
+  match result with
+  | .obj _ | .error .. => pure result
+  | .host name =>
+    if (W.hostObject name).isSome then pure result
+    else unknown s!"host value {name} is inspected"
+  | _ => pure receiver
+
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
 def constructTarget : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, newTarget, callee, args =>
     match callee with
     | .obj a => do
-      match (← getObj a).code with
+      match (← getNonProxyObj a).code with
       | some .derived =>
-        constructParent (constructTarget n newTarget) (← getObj a).proto args
+        constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
       | some (.derivedFields closed fields) =>
         do
-          let receiver ← constructParent (constructTarget n newTarget) (← getObj a).proto args
+          let receiver ← constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
           initDerivedFields (evalFields n) closed receiver fields
           pure receiver
       | some (.derivedBody before superArgs body closed fields) =>
@@ -999,10 +1041,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           match ← execStmts n env before with
           | .normal =>
             do
-              let parent := (← getObj a).proto
+              let parent := (← getNonProxyObj a).proto
               let argv ← evalSuperArguments (evalArgs n env) env args superArgs
               -- ECMA-262 selects the superclass before evaluating arguments. V8 can select it after.
-              if (← getObj a).proto != parent then
+              if (← getNonProxyObj a).proto != parent then
                 unknown "superclass changed while evaluating super arguments"
               else
                 do
@@ -1030,15 +1072,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
         else
           do
             let proto ← getProp (callFn n) newTarget (.str "prototype")
-            let this ←
-              alloc
-                  {
-                    proto :=
-                      some
-                        (match proto with
-                        | .obj p => p
-                        | _ => objectProto),
-                    props := [] }
+            let this ← constructorReceiver proto
             evalFields n { closed with this := .obj this } this fields
             let result ←
               match f.opaqueBody with
@@ -1054,37 +1088,17 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
                   pure value
                 | _ =>
                   pure .undef
-            match result with
-            | .obj r =>
-              pure (.obj r)
-            | .error kind msg =>
-              pure (.error kind msg)
-            | .host name =>
-              unknown s!"host value {name} is inspected"
-            | _ =>
-              pure (.obj this)
+            baseConstructorResult (.obj this) result
       | some (.opaque _ _ _ false) =>
         throwErr .type "not a constructor"
       | some (.opaque code part cells true) =>
         do
           let proto ← getProp (callFn n) newTarget (.str "prototype")
-          let this ←
-            alloc
-                {
-                  proto :=
-                    some
-                      (match proto with
-                      | .obj p => p
-                      | _ => objectProto),
-                  props := [] }
-          match
-            ←
-              converse n code cells
-                  (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true) with
-          | .obj r =>
-            pure (.obj r)
-          | _ =>
-            pure (.obj this)
+          let this ← constructorReceiver proto
+          let result ←
+            converse n code cells
+              (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
+          baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
       | none =>
@@ -1314,7 +1328,7 @@ def resolveGlobal (env : Env) (global : GlobalEnv) (name : Name) : M W GlobalRef
   | some a =>
     pure (.declarative a)
   | none =>
-    let _ ← getObj global.object
+    let _ ← getNonProxyObj global.object
     if (← lookupProp global.object (.str name)).isSome then
       pure (.object global.object)
     else
@@ -1357,7 +1371,7 @@ def deleteGlobal (name : Name) : GlobalReference → M W Bool
   | .unresolvable => pure true
   | .declarative _ => pure false
   | .object a => do
-    match (← getObj a).props.lookup (.str name) with
+    match (← getNonProxyObj a).props.lookup (.str name) with
     | none =>
       pure true
     | some p =>

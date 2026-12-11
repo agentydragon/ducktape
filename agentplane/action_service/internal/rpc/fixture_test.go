@@ -377,11 +377,16 @@ func (s *served) submit(t *testing.T, owner store.Owner, key string) store.Actio
 // submitAction stores a pending request of the caller for the Action with the JSON arguments, as admission would.
 func (s *served) submitAction(t *testing.T, group, name, arguments string) store.ActionRequest {
 	t.Helper()
+	return s.submitPresentedAction(t, group, name, arguments, "", "")
+}
+
+func (s *served) submitPresentedAction(t *testing.T, group, name, arguments, contract, binding string) store.ActionRequest {
+	t.Helper()
 	id := uuid.New()
 	request, err := s.store.Submit(t.Context(), s.caller, store.ActionRequestInput{
 		IdempotencyKey: id.String(), Action: store.ActionIdentity{Group: group, Name: name},
 		Arguments: json.RawMessage(arguments), Title: name,
-	}, store.Admission{RequestID: id})
+	}, store.Admission{RequestID: id, PresentationContract: contract, PresentationBindingID: binding})
 	if err != nil {
 		t.Fatal(err)
 	}

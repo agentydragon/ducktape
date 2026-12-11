@@ -37,7 +37,7 @@ primitives, of which only strings have own keys. -/
 def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
   match target with
   | .obj a => do
-    let o ← getObj a
+    let o ← getNonProxyObj a
     constructArray (kind.values o)
   | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
@@ -57,11 +57,6 @@ def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
     | .named _ writable .. => [("value", shown), ("writable", .bool writable)]
   let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
   { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
-
-/-- Read the display-dependent value, if the property has one. -/
-def Property.descriptorDisplay : Property → M W Val
-  | .named key .. => do return .str ((← getState).display.render key)
-  | _ => pure .undef
 
 def fromPropertyDescriptor : Option Property → M W Val
   | none => pure .undef

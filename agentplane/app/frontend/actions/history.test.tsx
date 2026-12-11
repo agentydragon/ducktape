@@ -110,7 +110,8 @@ function stateName(state: ActionState): string {
 
 function gmailDraft(): ActionRequest {
   const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: "gmail", name: "drafts_create" });
+  row.action = create(ActionIdentitySchema, { group: "mail-alias", name: "create_draft" });
+  row.presentationContract = "gmail.drafts_create";
   row.arguments = {
     to: ["reader@example.com"],
     cc: ["copy@example.com"],
@@ -438,7 +439,7 @@ describe("ActionHistory", () => {
   });
 
   it("shows a Gmail draft's arguments and result together, with both available in Raw", async () => {
-    const container = await renderHistory([gmailDraft()], [group("gmail", ExecutorKind.MCP)]);
+    const container = await renderHistory([gmailDraft()], [group("mail-alias", ExecutorKind.MCP)]);
     expect(container.textContent).toContain("Release notes saved");
     expect(container.textContent).toContain("reader@example.com");
     expect(container.textContent).toContain("The release is ready.");

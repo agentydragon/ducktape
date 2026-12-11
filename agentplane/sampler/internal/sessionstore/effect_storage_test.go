@@ -35,8 +35,9 @@ func TestDropLegacyEffectColumnsKeepsRawEvidence(t *testing.T) {
 	if err := migrations.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CheckEffectReadiness(t.Context()); err != nil {
-		t.Fatal(err)
+	var rollbackReady bool
+	if err := db.QueryRowContext(t.Context(), "SELECT sampler_effect_backfill_ready()").Scan(&rollbackReady); err != nil || !rollbackReady {
+		t.Fatalf("rollback image readiness = %t, err = %v", rollbackReady, err)
 	}
 	if found := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
 		WHERE table_name IN ('sampler_intent','sampler_interrupt') AND column_name IN ('request','result')`); found != 0 {

@@ -318,13 +318,14 @@ func (e *Executor) wake() {
 // offer makes tools the group's Actions. Callers hold mu.
 func (e *Executor) offer(tools map[string]tool) {
 	now := time.Now()
-	offered := make(map[string]catalog.ActionDefinition, len(tools))
-	for name, tool := range tools {
-		offered[name] = tool.definition
-	}
 	group, exists := e.groups.Group(e.key)
 	if !exists {
 		panic(fmt.Sprintf("catalog has no ActionGroup %q", e.key))
+	}
+	binding := group.Executor.(catalog.MCPBinding)
+	offered := make(map[string]catalog.ActionDefinition, len(tools))
+	for name, tool := range tools {
+		offered[name] = binding.WithPresentation(name, tool.definition)
 	}
 	actions, err := catalog.ApplyActionProfileOverrides(group, offered)
 	if err == nil {

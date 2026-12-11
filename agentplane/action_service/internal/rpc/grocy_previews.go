@@ -16,16 +16,18 @@ func (s *OperatorService) GetGrocyReferenceSummaries(ctx context.Context, reques
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Action.Group != "grocy_sf" {
+	operation := presentationOperation(receipt.PresentationContract, "grocy")
+	if operation == "" {
 		return nil, invalidRequest("request has no matching Grocy preview")
 	}
 	response := &operator_action_servicepb.GetGrocyReferenceSummariesResponse{}
 	// After execution, use recorded names and IDs. A current name could refer to a changed or removed object.
-	if receipt.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING || s.previews.Grocy == nil {
+	provider := s.previews.Grocy[receipt.PresentationBindingID]
+	if receipt.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING || provider == nil {
 		return response, nil
 	}
-	if keys, fields := grocyPreviewReferences(receipt.Action.Name, receipt.Arguments); len(keys) != 0 {
-		response.References = s.previews.Grocy.GrocyReferenceSummaries(ctx, keys, fields)
+	if keys, fields := grocyPreviewReferences(operation, receipt.Arguments); len(keys) != 0 {
+		response.References = provider.GrocyReferenceSummaries(ctx, keys, fields)
 	}
 	return response, nil
 }

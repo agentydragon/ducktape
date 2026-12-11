@@ -29,7 +29,7 @@ type rowScanner interface{ Scan(...any) error }
 
 const requestColumns = `id, idempotency_key, action_group, action_name, arguments, title, description, caller_namespace, caller_name, caller_uid,
 	caller_identity_name, caller_identity_uid, state, version, created_at, updated_at, history_at,
-	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id, execution_profile`
+	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id`
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
@@ -144,7 +144,7 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	var state string
 	if err := row.Scan(&r.ID, &r.IdempotencyKey, &r.Action.Group, &r.Action.Name, &arguments, &r.Title, &r.Description, &callerNamespace,
 		&callerName, &callerUID, &identityName, &identityUID, &state, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.HistoryAt,
-		&delegationActor, &sessionID, &connectionID, &connectionGrantID, &executionProfileJSON); err != nil {
+		&delegationActor, &sessionID, &connectionID, &connectionGrantID, &executionProfileJSON, &r.PresentationContract, &r.PresentationBindingID); err != nil {
 		return requestRow{}, err
 	}
 	switch {
@@ -480,14 +480,14 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
 				description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
 				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-				provenance_connection_id, provenance_connection_grant_id, execution_profile)
+				provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id)
 			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
-				$14, $15, $16, $17, $18::jsonb)
+				$14, $15, $16, $17, $18::jsonb, $19, $20)
 			ON CONFLICT (`+conflict+`) DO NOTHING
 			RETURNING `+requestColumns,
 			admission.RequestID, input.IdempotencyKey, input.Action.Group, input.Action.Name, string(input.Arguments),
 			input.Title, input.Description, namespace, name, uid, identityName, identityUID, at,
-			delegationActor, sessionID, connectionID, connectionGrantID, executionProfileJSON))
+			delegationActor, sessionID, connectionID, connectionGrantID, executionProfileJSON, admission.PresentationContract, admission.PresentationBindingID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return &ConflictError{
 				Reason:  ConflictIdempotencyKeyUsed,

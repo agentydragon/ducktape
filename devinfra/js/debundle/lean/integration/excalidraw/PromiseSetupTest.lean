@@ -22,7 +22,7 @@ private def callMethod (receiver : Val) (key : String) (args : List Val) : M wor
 
 private def expectSlot (value : Val) (slot : PromiseSlot) : M world Unit := do
   let .obj addr := value | unknown "expected a Promise object"
-  let object ← getObj addr
+  let object ← getNonProxyObj addr
   unless object.proto == some promiseProto && decide (object.promise = some slot) do
     unknown "unexpected Promise prototype or state"
 

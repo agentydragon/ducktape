@@ -1,5 +1,5 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
-import { actionArguments, actionIdentity } from "../presentation";
+import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { tanaTitles } from "../schemas/tana_titles";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
@@ -82,7 +82,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "grocy_sf",
+    "contract:grocy",
     new Map([
       ["products_list", fixedActionNotification("List Grocy products")],
       ["quantity_units_list", fixedActionNotification("List quantity units")],
@@ -184,7 +184,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "gmail",
+    "contract:gmail",
     new Map([
       ["drafts_create", fixedActionNotification("Gmail: Draft email")],
       ["drafts_delete", fixedActionNotification("Delete Gmail draft")],
@@ -380,8 +380,7 @@ export function formatActionNotification(
   names?: ReadonlyMap<string, string>
 ): ActionNotificationContent {
   const action = actionIdentity(request);
-  const parts =
-    ACTION_NOTIFICATION_FORMATTERS.get(action.group)?.get(action.name)?.(request, names) ?? fallbackParts(request);
+  const parts = actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action)?.(request, names) ?? fallbackParts(request);
   return {
     title: combineNotificationTitle(request.title, parts.actionTitle),
     text: parts.text,

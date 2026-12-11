@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Construction
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sort
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup.ArraySort
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Instance
@@ -168,7 +169,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .templateIterable =>
     let v := arg 0
     let .obj a := v | unknown "Array.from source needs a modeled iterable"
-    let o ← getObj a
+    let o ← getNonProxyObj a
     if !(o.array && o.frozen) then
       unknown "Array.from source is not a template array"
     else
@@ -181,9 +182,10 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
-  | .sortNumericTuples => sortNumericTuples (arg 0) (arg 1)
-  | .sortDistinctStringRecords => sortDistinctStringRecords (arg 0) (arg 1)
-  | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
+  | .sortNumericTuples => ECMAScriptStartup.ArraySort.numericTuples (arg 0) (arg 1)
+  | .sortDistinctStringRecords => ECMAScriptStartup.ArraySort.distinctStringRecords (arg 0) (arg 1)
+  | .replayArraySort property keys order =>
+    ECMAScriptStartup.ArraySort.replay property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
@@ -191,13 +193,13 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .allocatePromise => .obj <$> alloc (Promise.pendingObject promiseProto)
   | .isPromise => do
     match arg 0 with
-    | .obj promise => pure (.bool (← getObj promise).promise.isSome)
+    | .obj promise => pure (.bool (← getNonProxyObj promise).promise.isSome)
     | .host _ => unknown "Promise brand of opaque host value"
     | _ => pure (.bool false)
   | .settlePromise reject => do
     let .obj promise := arg 0 | unknown "settlement requires a modeled Promise"
     let value := arg 1
-    let obj ← getObj promise
+    let obj ← getNonProxyObj promise
     match obj.promise with
     | some .pending =>
       if reject then
@@ -245,7 +247,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | .obj a =>
       do
         pure
-            (match (← getObj a).proto with
+            (match (← getNonProxyObj a).proto with
             | some p => prototypeValue p
             | none => .null)
     | _ =>

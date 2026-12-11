@@ -18,7 +18,7 @@ import (
 
 type gmailSummariesFunc struct {
 	// Embed unused preview methods so the test fails if it calls an unrelated resource.
-	gmailPreviewProvider
+	GmailPreviewProvider
 	threads func(context.Context, []string) []*operator_action_servicepb.GmailThreadSummary
 }
 
@@ -43,14 +43,14 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 	gmailIDs := make(chan []string, 1)
 	tanaIDs := make(chan []string, 2)
 	previews := IntegrationPreviews{
-		Gmail: gmailSummariesFunc{threads: func(_ context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
+		Gmail: map[string]GmailPreviewProvider{"test-mail": gmailSummariesFunc{threads: func(_ context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
 			select {
 			case gmailIDs <- ids:
 			default:
 				t.Error("unexpected extra Gmail lookup")
 			}
 			return []*operator_action_servicepb.GmailThreadSummary{{ThreadId: "thread-1", Subject: "Deployment review"}}
-		}},
+		}}},
 		Tana: tanaSummariesFuncs{nodes: func(_ context.Context, ids []string) []*operator_action_servicepb.TanaNodeSummary {
 			select {
 			case tanaIDs <- ids:
@@ -67,7 +67,7 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 	}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
-	gmail := s.submitAction(t, "gmail", "threads_modify_labels", `{"thread_ids":["thread-1","thread-1","../other","2","3","4","5","6","7","8","9"]}`)
+	gmail := s.submitPresentedAction(t, "mail-alias", "threads_modify_labels", `{"thread_ids":["thread-1","thread-1","../other","2","3","4","5","6","7","8","9"]}`, "gmail.threads_modify_labels", "test-mail")
 	tana := s.submitAction(t, "tana", "move_node", `{"nodeId":"draft","targetNodeId":"target","sourceParentId":"source","referenceNodeId":"draft"}`)
 	gmailCall := &operator_action_servicepb.GetGmailThreadSummariesRequest{RequestId: gmail.ID.String()}
 	_, err := s.operators.GetGmailThreadSummaries(as(t, callerCertificate), gmailCall)
@@ -139,12 +139,12 @@ func TestGmailThreadSummariesForStoredReplyAndSearch(t *testing.T) {
 	var lookedUp []string
 	var mu sync.Mutex
 	previews := IntegrationPreviews{
-		Gmail: gmailSummariesFunc{threads: func(_ context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
+		Gmail: map[string]GmailPreviewProvider{"test-mail": gmailSummariesFunc{threads: func(_ context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
 			mu.Lock()
 			defer mu.Unlock()
 			lookedUp = append(lookedUp, ids...)
 			return nil
-		}},
+		}}},
 	}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
@@ -155,8 +155,8 @@ func TestGmailThreadSummariesForStoredReplyAndSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lookup(s.submitAction(t, "gmail", "drafts_create", `{"thread_id":"reply-thread","thread_ids":["unrelated-thread"]}`))
-	search := s.submitAction(t, "gmail", "threads_list", `{"thread_id":"unrelated-thread","q":"test"}`)
+	lookup(s.submitPresentedAction(t, "mail-alias", "drafts_create", `{"thread_id":"reply-thread","thread_ids":["unrelated-thread"]}`, "gmail.drafts_create", "test-mail"))
+	search := s.submitPresentedAction(t, "mail-alias", "threads_list", `{"thread_id":"unrelated-thread","q":"test"}`, "gmail.threads_list", "test-mail")
 	lookup(search)
 	s.decide(t, search, store.VerdictAllow)
 	s.execute(t, search, store.ExecutionOutcome{
@@ -275,7 +275,7 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 }
 
 type gmailResourceRecorder struct {
-	gmailPreviewProvider
+	GmailPreviewProvider
 	labels     chan []string
 	drafts     chan []string
 	mailLabels func(string, bool, []string) []*operator_action_servicepb.GmailResourceTitle
@@ -299,7 +299,7 @@ func TestGmailResourceSummariesLookUpOnlyRecordedResources(t *testing.T) {
 	gmail := gmailResourceRecorder{labels: make(chan []string, 4), drafts: make(chan []string, 4)}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(
-		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: gmail},
+		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
 	)
 	lookup := func(receipt store.ActionRequest) *operator_action_servicepb.GetGmailResourceSummariesRequest {
 		t.Helper()
@@ -311,11 +311,11 @@ func TestGmailResourceSummariesLookUpOnlyRecordedResources(t *testing.T) {
 		return request
 	}
 
-	filter := s.submitAction(t, "gmail", "filters_create", `{"criteria":{"subject":"review"},"action":{"addLabelIds":["Label_19"],"removeLabelIds":["INBOX"]},"label_id":"unrelated-label"}`)
+	filter := s.submitPresentedAction(t, "mail-alias", "filters_create", `{"criteria":{"subject":"review"},"action":{"addLabelIds":["Label_19"],"removeLabelIds":["INBOX"]},"label_id":"unrelated-label"}`, "gmail.filters_create", "test-mail")
 	request := lookup(filter)
 	_, err := s.operators.GetGmailResourceSummaries(as(t, callerCertificate), request)
 	wantCode(t, "workload cannot read Gmail resource summaries", err, codes.Unauthenticated)
-	draft := s.submitAction(t, "gmail", "drafts_delete", `{"draft_id":"test-draft","id":"unrelated-draft"}`)
+	draft := s.submitPresentedAction(t, "mail-alias", "drafts_delete", `{"draft_id":"test-draft","id":"unrelated-draft"}`, "gmail.drafts_delete", "test-mail")
 	lookup(draft)
 	s.decide(t, draft, store.VerdictDeny)
 	lookup(draft)
@@ -358,7 +358,7 @@ func TestGmailMailLabelsUseOnlyTheMatchingSuccessfulReceipt(t *testing.T) {
 	}}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(
-		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: gmail},
+		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
 	)
 	for _, tc := range []struct {
 		name, args, rawResult string
@@ -381,7 +381,7 @@ func TestGmailMailLabelsUseOnlyTheMatchingSuccessfulReceipt(t *testing.T) {
 			`{"content":[],"isError":true,"structuredContent":{"id":"thread-3","messages":[{"labelIds":["Label_82"]}]}}`, false,
 		},
 	} {
-		request := s.submitAction(t, "gmail", tc.name, tc.args)
+		request := s.submitPresentedAction(t, "mail-alias", tc.name, tc.args, "gmail."+tc.name, "test-mail")
 		s.decide(t, request, store.VerdictAllow)
 		s.execute(t, request, store.ExecutionOutcome{State: store.ExecutionSucceeded, Result: json.RawMessage(tc.rawResult)})
 		response, err := s.operators.GetGmailResourceSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetGmailResourceSummariesRequest{RequestId: request.ID.String()})
@@ -421,7 +421,7 @@ func TestGitHubLabelSummariesUseOnlyRecordedIssueLabels(t *testing.T) {
 	if got := <-recorder.calls; !slices.Equal(got, []string{"owner", "repo", "bug", "needs review", "3", "4", "5", "6", "7", "8"}) {
 		t.Errorf("looked up %q", got)
 	}
-	wrong := s.submitAction(t, "gmail", "labels_get", `{"id":"bug"}`)
+	wrong := s.submitPresentedAction(t, "mail-alias", "labels_get", `{"id":"bug"}`, "gmail.labels_get", "test-mail")
 	_, err = s.operators.GetGitHubLabelSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetGitHubLabelSummariesRequest{RequestId: wrong.ID.String()})
 	wantCode(t, "wrong integration", err, codes.InvalidArgument)
 }
@@ -485,5 +485,69 @@ func TestGitHubPushPreviewUsesOnlyPendingRecordedTargets(t *testing.T) {
 	got, err = s.operators.GetGitHubPushFilesPreview(as(t, s.operatorToken), input)
 	if err != nil || len(got.GetFiles()) != 0 || calls.Load() != 2 {
 		t.Fatalf("cancelled preview: %v, %v, provider calls %d", got, err, calls.Load())
+	}
+}
+
+func TestGmailPresentationFollowsTheAdmittedBinding(t *testing.T) {
+	const groups = `
+test-group:
+  title: Work mailbox
+  description: Mail for work
+  executor:
+    kind: mcp
+    description: Work provider
+    presentation_binding_id: work-mail
+    presentation_contracts: {relabel: gmail.threads_modify_labels}
+  actions: {relabel: {description: Relabel threads}}
+test-github:
+  title: Personal mailbox
+  description: Personal mail
+  executor:
+    kind: mcp
+    description: Personal provider
+    presentation_binding_id: personal-mail
+    presentation_contracts: {relabel: gmail.threads_modify_labels}
+  actions: {relabel: {description: Relabel threads}}
+test-offline:
+  title: Other integration
+  description: An unrelated tool with the same name
+  executor: {kind: mcp, description: Other provider}
+  actions: {relabel: {description: An unrelated operation}}
+`
+	providers := map[string]GmailPreviewProvider{}
+	for _, id := range []string{"work-mail", "personal-mail"} {
+		providers[id] = gmailSummariesFunc{threads: func(_ context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
+			if !slices.Equal(ids, []string{"same-id"}) {
+				t.Errorf("lookup IDs = %v", ids)
+			}
+			return []*operator_action_servicepb.GmailThreadSummary{{ThreadId: "same-id", Subject: id}}
+		}}
+	}
+	namespace := newPolicyNamespace(t)
+	s := serveWithPolicyOptions(t, newCatalog(t, groups), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: providers})
+	for _, tc := range []struct{ group, binding string }{
+		{"test-group", "work-mail"}, {"test-github", "personal-mail"}, {"test-offline", ""},
+	} {
+		t.Run(tc.group, func(t *testing.T) {
+			receipt, err := s.submitAs(t, callerCertificate, envelope(t, tc.group, tc.group, "relabel", map[string]any{"thread_ids": []any{"same-id"}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "gmail.threads_modify_labels"
+			if tc.binding == "" {
+				want = ""
+			}
+			if receipt.GetPresentationContract() != want {
+				t.Fatalf("contract = %q; want %q", receipt.GetPresentationContract(), want)
+			}
+			result, err := s.operators.GetGmailThreadSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetGmailThreadSummariesRequest{
+				RequestId: receipt.GetId(),
+			})
+			if tc.binding == "" {
+				wantCode(t, "untagged request", err, codes.InvalidArgument)
+			} else if err != nil || len(result.GetThreads()) != 1 || result.GetThreads()[0].GetSubject() != tc.binding {
+				t.Fatalf("looked up %s through the wrong binding: %v, %v", tc.group, result, err)
+			}
+		})
 	}
 }

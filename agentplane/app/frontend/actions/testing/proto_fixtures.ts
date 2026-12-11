@@ -29,11 +29,13 @@ export function actionRequest(fields: {
   arguments: JsonObject;
   title: string;
   description?: string | null;
+  presentationContract?: string;
 }): ActionRequest {
   return create(ActionRequestSchema, {
     id: "00000000-0000-4000-8000-000000000001",
     action: create(ActionIdentitySchema, fields.action),
     arguments: fields.arguments,
+    presentationContract: fields.presentationContract ?? "",
     title: fields.title,
     description: fields.description ?? undefined,
     caller: { namespace: "test-namespace", name: "test-account" },

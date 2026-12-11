@@ -2625,6 +2625,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_startup_array_sort",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Startup/ArraySort.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_array_sort"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_collections_operations",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/Operations.lean"],
     module_system = True,
@@ -2664,6 +2671,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_integrity",
         ":corejs_runtime_ecmascript_object_reflection",
         ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_ecmascript_startup_array_sort",
         ":corejs_runtime_ecmascript_string",
         ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_ecmascript_typed_arrays",

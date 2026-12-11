@@ -299,7 +299,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   case host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
   case obj a =>
     simp only [runLocalCall]
-    apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hc)).bind
     intro obj safe
     cases kind : obj.code with
     | none => exact reachFrame_typeError "not a function"
@@ -350,7 +350,7 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
     · exact yes
     · exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    apply (reachFrame_getObj away (safeVal_obj.1 hv)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hv)).bind
     intro o _
     cases h : o.code with
     | none => exact no
@@ -373,10 +373,6 @@ private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=
   safeVal_obj.2 (safe (.obj parent) (by simp [Obj.nodes, hp]))
 
-private def constructorProto : Val → Addr
-  | .obj p => p
-  | _ => objectProto
-
 private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj objectProto))
     (allocate :
       ∀ o : Obj,
@@ -384,12 +380,36 @@ private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj obj
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (proto : Val) (safe : SafeVal A proto) :
     ReachFrame G r R cells A (fun a => A (.obj a))
-      (alloc { proto := some (constructorProto proto), props := [] } : M W Addr) := by
-  have parent : A (.obj (constructorProto proto)) := by
-    cases proto <;> try exact root
-    exact safeVal_obj.1 safe
-  apply allocate
-  simpa [Obj.nodes] using parent
+      (constructorReceiver proto : M W Addr) := by
+  cases proto with
+  | obj parent =>
+    simp only [constructorReceiver, constructorProto, pure_bind]
+    apply allocate
+    simpa [Obj.nodes] using (safeVal_obj.1 safe)
+  | host _ =>
+    exact reachFrame_unknown r R cells A _ _
+  | error _ _ =>
+    exact reachFrame_unknown r R cells A _ _
+  | _ =>
+    simp only [constructorReceiver, constructorProto, pure_bind]
+    apply allocate
+    simpa [Obj.nodes] using root
+
+private theorem reachFrame_baseConstructorResult {r R cells A}
+    (receiver : Addr) (hr : SafeVal A (.obj receiver)) (result : Val) (hs : SafeVal A result) :
+    ReachFrame G r R cells A (SafeVal A)
+      (baseConstructorResult (.obj receiver) result : M W Val) := by
+  cases result with
+  | obj _ => exact reachFrame_pure r R cells A _ hs
+  | error _ _ => exact reachFrame_pure r R cells A _ hs
+  | host name =>
+    by_cases object : (W.hostObject name).isSome
+    · simp [baseConstructorResult, object]
+      exact reachFrame_pure r R cells A _ hs
+    · simp [baseConstructorResult, object]
+      exact reachFrame_unknown r R cells A _ _
+  | _ =>
+    exact reachFrame_pure r R cells A _ hr
 
 private theorem reachFrame_initDerivedFields {r R cells A n}
     (run :
@@ -424,7 +444,7 @@ private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r 
   unfold guardCollectionInput
   split
   · exact reachFrame_pure r R cells A _ emptySafe
-  · apply (reachFrame_getObj away root).bind
+  · apply (reachFrame_getNonProxyObj away root).bind
     intro prototype _
     split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
     split <;> first | exact framed | exact reachFrame_unknown r R cells A _ _
@@ -444,20 +464,56 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
+private theorem reachFrame_readMapEntryProperty {r R cells A} (away : Away r R A)
+    {address : Addr} (addressSafe : A (.obj address)) (key : String) :
+    ReachFrame G r R cells A (SafeVal A) (readMapEntryProperty address key : M W Val) := by
+  unfold readMapEntryProperty
+  apply (reachFrame_lookupProp away addressSafe (.str key)).bind
+  intro result accessible
+  cases result with
+  | none =>
+    change ReachFrame G r R cells A (SafeVal A) (pure Val.undef)
+    exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+  | some property =>
+    have safeProperty := accessible property rfl
+    cases property with
+    | data value _ _ _ =>
+      change ReachFrame G r R cells A (SafeVal A) (pure value)
+      apply reachFrame_pure
+      intro node member
+      exact safeProperty node (by simpa [Property.nodes] using member)
+    | accessor getter setter enumerable configurable =>
+      change ReachFrame G r R cells A (SafeVal A)
+        (unknown "Map entry Get requires an effectful accessor call")
+      exact reachFrame_unknown r R cells A _ _
+    | named name writable enumerable configurable =>
+      change ReachFrame G r R cells A (SafeVal A) (unknown "Map entry Get reaches a named binding")
+      exact reachFrame_unknown r R cells A _ _
+
 private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A)
-    (root : A (.obj arrayIteratorProto)) (entry : Val) (safe : SafeVal A entry) :
+    (entry : Val) (safe : SafeVal A entry) :
     ReachFrame G r R cells A (fun pair => SafeVal A pair.2)
       (readPrimitiveMapPair entry : M W (Primitive × Val)) := by
-  unfold readPrimitiveMapPair
-  apply (reachFrame_readDenseArrayWith_result away root _ _ _
-    (fun value accessible => reachFrame_pure r R cells A value accessible) entry safe).bind
-  intro values hs
-  split
-  · rename_i eq key value
+  cases entry with
+  | obj address =>
+    have addressSafe := (safeVal_obj).1 safe
+    simp [readPrimitiveMapPair]
+    apply (reachFrame_readMapEntryProperty away addressSafe "0").bind
+    intro key keySafe
+    apply (reachFrame_readMapEntryProperty away addressSafe "1").bind
+    intro value valueSafe
     split
-    · exact reachFrame_pure r R cells A _ (hs value (by simp_all))
+    · exact reachFrame_pure r R cells A _ valueSafe
     · exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_unknown r R cells A _ _
+  | host name =>
+    unfold readPrimitiveMapPair
+    exact reachFrame_unknown r R cells A _ _
+  | error kind message =>
+    unfold readPrimitiveMapPair
+    exact reachFrame_unknown r R cells A _ _
+  | undef | null | bool _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+    unfold readPrimitiveMapPair
+    exact reachFrame_unknown r R cells A _ _
 
 private theorem mapEntries_fold_safe {A : HeapNode → Prop} (entries accumulated : List (Primitive × Val))
     (entrySafe : ∀ entry ∈ entries, SafeVal A entry.2)
@@ -482,7 +538,7 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
   · apply reachFrame_guardCollectionInput away mapRoot
     · simp
     · exact (reachFrame_readDenseArrayWith_result away iteratorRoot _ _ _
-        (reachFrame_readPrimitiveMapPair away iteratorRoot) iterable safe).bind fun pairs accessible =>
+        (reachFrame_readPrimitiveMapPair away) iterable safe).bind fun pairs accessible =>
       reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
   · refine (allocate _ ?_).bind ?_
     · intro node member
@@ -526,9 +582,9 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
       | cons value rest => exact safe value (by simp)
     have ht : A (.obj target) := safeVal_obj.1 (targetEq ▸ head)
     have hh : A (.obj handler) := safeVal_obj.1 (handlerEq ▸ arg 1)
-    apply (reachFrame_getObj away ht).bind
+    apply (reachFrame_getNonProxyObj away ht).bind
     intro object _
-    apply (reachFrame_getObj away hh).bind
+    apply (reachFrame_getNonProxyObj away hh).bind
     intro _ _
     apply (allocate (proxyObject target handler object.code.isSome) ?_).bind
     · intro addr h
@@ -635,7 +691,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         safeArgs
   case obj a =>
     simp only [constructTarget]
-    apply (reachFrame_getObj away (safeVal_obj.1 safeCallee)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safeCallee)).bind
     intro o safe
     cases hc : o.code with
     | none => exact reachFrame_typeError "not a constructor"
@@ -655,7 +711,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           cases test
           · exact reachFrame_typeError "superclass is not a constructor"
           · exact smaller target (.obj p) vs safeTarget parent hvs
-      have active := reachFrame_getObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
+      have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
       | derived =>
@@ -697,7 +753,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
                 · exact evalArgsFrame env no he
                 · exact evalArgsFrame env yes he
             | forward =>
-              apply (reachFrame_getObj away iteratorRoot).bind
+              apply (reachFrame_getNonProxyObj away iteratorRoot).bind
               intro proto _
               split <;>
                 first
@@ -758,10 +814,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           apply
             ((conversation code inner (.run code part f this argv true) roots).withCells roots).bind
           intro result hs
-          cases result <;>
-            first
-            | exact reachFrame_pure r R cells A _ hs
-            | exact reachFrame_pure r R cells A _ hr
+          exact reachFrame_baseConstructorResult receiver hr result hs
       | closure f closed fs =>
         simp only []
         split
@@ -776,19 +829,10 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           have fieldEnv := Env.Safe.setThis caps hr
           apply (fields { closed with this := .obj receiver } receiver fs fieldEnv hra).bind
           intro _ _
-          let finishValue : Val → M W Val
-            | .obj r => pure (.obj r)
-            | .error kind msg => pure (.error kind msg)
-            | .host name => unknown s!"host value {name} is inspected"
-            | _ => pure (.obj receiver)
           have finish (result : Val) (hs : SafeVal A result) :
-            ReachFrame G r R cells A (SafeVal A) (finishValue result) := by
-            cases result
-            case host name => exact reachFrame_unknown r R cells A _ _
-            all_goals
-              first
-              | exact reachFrame_pure r R cells A _ hs
-              | exact reachFrame_pure r R cells A _ hr
+            ReachFrame G r R cells A (SafeVal A)
+              (baseConstructorResult (.obj receiver) result : M W Val) :=
+            reachFrame_baseConstructorResult receiver hr result hs
           cases h : f.opaqueBody with
           | none =>
             simp only []

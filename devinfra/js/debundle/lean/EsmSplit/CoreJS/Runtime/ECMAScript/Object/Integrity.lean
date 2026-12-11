@@ -38,7 +38,7 @@ frozen. Opaque objects may be proxies and stay on the host-call route. -/
 def objectFreeze (arg : Val) : M W Val := do
   match arg with
   | .obj a =>
-    if ((← getObj a).integerView.any (·.length != 0)) then
+    if ((← getNonProxyObj a).integerView.any (·.length != 0)) then
       unknown "freezing a nonempty typed array"
     writeObj a Obj.freeze
     pure arg

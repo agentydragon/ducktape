@@ -6,6 +6,7 @@ export interface ThreadTabStatus {
   kind: ThreadStatusKind;
   label: string;
   tabLabel: string;
+  closed?: boolean;
 }
 
 /** The shell's non-thread routes, named so their browser tabs identify the current surface. */
@@ -30,7 +31,7 @@ export function appDocumentTitle(pathname: string, settingsOpen: boolean): strin
 }
 
 /** What a thread's tab title needs of its status: the kind picks the leading glyph, the label is the text. */
-type ThreadTabTitleStatus = Pick<ThreadTabStatus, "kind" | "tabLabel">;
+type ThreadTabTitleStatus = Pick<ThreadTabStatus, "kind" | "tabLabel" | "closed">;
 
 /** The glyph leads because a narrow tab truncates the end of a title, and the status label with it. */
 export function threadDocumentTitle(
@@ -39,5 +40,5 @@ export function threadDocumentTitle(
   status: ThreadTabTitleStatus
 ): string {
   const identity = name?.trim() || `Thread ${threadId.slice(0, 8)}`;
-  return `${THREAD_STATUS_MARKS[status.kind].glyph} ${identity} · ${status.tabLabel} — ${DEFAULT_APP_TITLE}`;
+  return `${status.closed ? "□ " : ""}${THREAD_STATUS_MARKS[status.kind].glyph} ${identity} · ${status.tabLabel} — ${DEFAULT_APP_TITLE}`;
 }

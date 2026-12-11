@@ -2,8 +2,7 @@
 
 `SessionSpec.instructions` is carried by the app as proto-JSON, put in front of the model by the
 runner -- appended to Claude's system prompt, given to Codex as the thread's developer instructions
--- and honoured, or not, by the model itself. The scripted scenario checks that the deployed chain
-delivers them to the model; the real one checks that a model obeys them.
+-- and honoured, or not, by the model itself. This live scenario checks whether it obeys them.
 
 The real-model scenario is a **deviation** from this suite's rule of asserting on the system's record
 rather than on the agent's prose (this package's README): whether a model does what the instruction
@@ -16,17 +15,12 @@ would pass on a model that says it anyway.
 
 from __future__ import annotations
 
-import asyncio
-
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes
-from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.testing.scripted_model import Text
 
 # Not a word, not a plausible identifier, and in no harness's vocabulary: a model reaches for it
 # only because it was told to. It appears nowhere in the prompt, so the instruction is the only
@@ -90,59 +84,6 @@ async def the_model_obeys_the_standing_instruction_its_session_was_created_with(
         f"a session created with no instructions produced {MARKER} anyway, so the instructed half "
         f"proves nothing.\n[prompt] {PROMPT}\n{uninstructed.transcript}"
     )
-
-
-async def the_standing_instruction_reaches_the_model_and_only_in_its_own_session(
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    view: environment_service_pb2.EnvironmentDescriptor,
-    harness: session_pb2.Harness,
-    offered_model: str,
-    scripted: ScriptedUpstream,
-) -> None:
-    """Two sessions on one sandbox, as in the real-model scenario: what each sends the model shows
-    whether the app, the Dispatcher and the runner carried the instruction, and to that session only."""
-    assert view.kubernetes_diagnostics.HasField("pod")
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-
-    instructed = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-        instructions=INSTRUCTIONS,
-    )
-    with tracer.start_as_current_span(
-        "system_test.session_instructions.instructed_exchange", record_exception=False, set_status_on_exception=False
-    ):
-        async with asyncio.TaskGroup() as turns:
-            obeyed = turns.create_task(instructed.run(PROMPT))
-            request = await model.request()
-            assert INSTRUCTIONS in request.system_text, request.system_text
-            await model.reply(request, Text(f"A checksum detects corrupted data.\n{MARKER}"))
-    # The scripted reply is the thread's answer: the model's side of the turn came back through ingress.
-    assert MARKER in obeyed.result().answer
-
-    plain = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
-    with tracer.start_as_current_span(
-        "system_test.session_instructions.plain_exchange", record_exception=False, set_status_on_exception=False
-    ):
-        async with asyncio.TaskGroup() as turns:
-            turns.create_task(plain.run(PROMPT))
-            request = await model.request()
-            assert INSTRUCTIONS not in request.system_text, request.system_text
-            await model.reply(request, Text("A checksum detects corrupted data."))
 
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.

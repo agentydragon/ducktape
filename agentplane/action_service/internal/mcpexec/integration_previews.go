@@ -116,13 +116,13 @@ func (e *Executor) GitHubLabelSummaries(ctx context.Context, owner, repo string,
 }
 
 func (e *Executor) GmailThreadSummaries(ctx context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
-	return readSummaries(ctx, e, ids, "gmail", "threads_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "", "threads_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata"}
 	}, gmailThreadSummary)
 }
 
 func (e *Executor) GmailDraftSubjects(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "gmail", "drafts_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "", "drafts_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata"}
 	}, func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
 		var draft struct {
@@ -137,7 +137,7 @@ func (e *Executor) GmailDraftSubjects(ctx context.Context, ids []string) []*oper
 }
 
 func (e *Executor) GmailMessageSubjects(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "gmail", "messages_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "", "messages_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata", "metadataHeaders": []string{"Subject"}}
 	}, func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
 		var message struct {
@@ -152,7 +152,7 @@ func (e *Executor) GmailMessageSubjects(ctx context.Context, ids []string) []*op
 }
 
 func (e *Executor) GmailLabelNames(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "gmail", "labels_get", gmailIDArgument, gmailLabelName)
+	return readSummaries(ctx, e, ids, "", "labels_get", gmailIDArgument, gmailLabelName)
 }
 
 func gmailLabelName(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
@@ -166,7 +166,7 @@ func gmailLabelName(id string, result *mcp.CallToolResult) *operator_action_serv
 // Label IDs are mailbox-local. Before resolving a saved receipt's IDs in the current Gmail
 // mailbox, confirm that it contains the recorded message or thread, using the same MCP session.
 func (e *Executor) GmailMailLabelNames(ctx context.Context, id string, thread bool, labelIDs []string) []*operator_action_servicepb.GmailResourceTitle {
-	if e == nil || e.key != "gmail" || len(labelIDs) == 0 {
+	if e == nil || len(labelIDs) == 0 {
 		return nil
 	}
 	s := e.pin()
@@ -218,7 +218,7 @@ func (e *Executor) GmailMailLabelNames(ctx context.Context, id string, thread bo
 }
 
 func (e *Executor) GmailFilters(ctx context.Context, ids []string) []*operator_action_servicepb.GmailFilterSummary {
-	return readSummaries(ctx, e, ids, "gmail", "filters_get", gmailIDArgument,
+	return readSummaries(ctx, e, ids, "", "filters_get", gmailIDArgument,
 		func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailFilterSummary {
 			filter := new(operator_action_servicepb.GmailFilterSummary)
 			payload := previewPayload(result)
@@ -372,10 +372,11 @@ func previewPayload(result *mcp.CallToolResult) []byte {
 	return nil
 }
 
-// These operator lookups share the supervisor's MCP session. Each method fixes its provider and
-// tool in code. A discovery annotation alone cannot authorize a tool call.
+// These operator lookups share the supervisor's MCP session and use a fixed read tool.
+// A nonempty group checks the legacy provider binding. Gmail's callers select the
+// supervisor through the recorded presentation binding instead.
 func readSummaries[T any](ctx context.Context, e *Executor, ids []string, group, name string, arguments func(string) map[string]any, summary func(string, *mcp.CallToolResult) *T) []*T {
-	if e == nil || e.key != group || len(ids) == 0 {
+	if e == nil || (group != "" && e.key != group) || len(ids) == 0 {
 		return nil
 	}
 	s := e.pin()
