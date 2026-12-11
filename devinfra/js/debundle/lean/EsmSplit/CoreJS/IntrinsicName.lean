@@ -57,6 +57,17 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev stringSplit : String := "String.prototype.split"
 @[match_pattern] abbrev functionCall : String := "Function.prototype.call"
 
+def prototypeMethod : String → String → String
+  | "Array.prototype" => fun
+    | "slice" => arrayPrototypeSlice
+    | "join" => arrayPrototypeJoin
+    | "reverse" => arrayPrototypeReverse
+    | key => s!"Array.prototype.{key}"
+  | "String.prototype" => fun
+    | "substring" => stringPrototypeSubstring
+    | key => s!"String.prototype.{key}"
+  | owner => fun key => s!"{owner}.{key}"
+
 end CoreJS.IntrinsicName
 
 namespace CoreJS
@@ -83,18 +94,7 @@ def constructor (name : String) : IntrinsicIdentity :=
 /-- Handles used to populate ordinary prototype objects. Keep this small: object
 initialization is reduced throughout the proof suite. -/
 def prototypeMember (owner key : String) : IntrinsicIdentity :=
-  match owner with
-  | "Array.prototype" =>
-    match key with
-    | "slice" => ⟨IntrinsicName.arrayPrototypeSlice⟩
-    | "join" => ⟨IntrinsicName.arrayPrototypeJoin⟩
-    | "reverse" => ⟨IntrinsicName.arrayPrototypeReverse⟩
-    | _ => ⟨owner ++ "." ++ key⟩
-  | "String.prototype" =>
-    match key with
-    | "substring" => ⟨IntrinsicName.stringPrototypeSubstring⟩
-    | _ => ⟨owner ++ "." ++ key⟩
-  | _ => ⟨owner ++ "." ++ key⟩
+  ⟨IntrinsicName.prototypeMethod owner key⟩
 
 /-- Resolve the modeled intrinsic for a named member of an initial realm object.
 A writable binding or member still needs a realm observation before dispatch.
