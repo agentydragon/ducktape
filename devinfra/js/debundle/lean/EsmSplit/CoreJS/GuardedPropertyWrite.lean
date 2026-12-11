@@ -56,12 +56,14 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
           findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
   have get : getNonProxyObj receiver s = .ok o s := by simp [getNonProxyObj, present, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, get, noView]
-  simp only [setFrom, setOnReceiver, M.bind_apply, lookup, get, own, defineOwn, extensible,
+  have writes : writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s =
+      .ok () (s.withOwnData receiver key v) := by
+    simp only [State.rootAllowsOwnData] at allows
+    simp [writeObj, unsealed, allows, State.withOwnData, modifyObj]
+  simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup, get, own, defineOwn, extensible,
     ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
     Option.getD_some]
-  change writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s = _
-  simp only [State.rootAllowsOwnData] at allows
-  simp [writeObj, unsealed, allows, State.withOwnData, modifyObj]
+  simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]
 
 /-- The conditional body of esbuild's normal-property helper. Re-reading the
 three parameters is effect-free in this frame. A live negative lookup selects

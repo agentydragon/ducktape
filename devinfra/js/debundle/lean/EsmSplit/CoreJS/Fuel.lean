@@ -147,7 +147,7 @@ theorem getSuperProp_le {call call' : Call W} (h : Call.le call call') (home : O
 theorem setFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr)
     (receiver : Val) (k : PropertyKey) (v : Val) :
     setFrom call a receiver k v ⊑ setFrom call' a receiver k v := by
-  unfold setFrom
+  unfold setFrom ordinarySetOutcome
   repeat' mono_step
   exact h _ _ _
 

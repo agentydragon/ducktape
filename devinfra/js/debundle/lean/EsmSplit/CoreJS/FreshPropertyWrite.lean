@@ -56,10 +56,13 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     | zero => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, findProp]
     | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, proxyLookupStep,
         findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
-  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
+  simp only [setFrom, ordinarySetOutcome, SetOutcome.requireSuccess, M.bind_apply, lookup, setOnReceiverOutcome, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
     defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
-  rfl
+  change ((writeObj a (insertField k v) >>= fun _ => pure SetOutcome.applied) >>=
+    SetOutcome.requireSuccess) s = writeObj a (insertField k v) s
+  simp only [M.bind_apply]
+  cases writeObj a (insertField k v) s <;> rfl
 
 private def expression (key value : JSString) : Expr :=
   .assign (.member literal (.str key)) (.str value)
