@@ -909,6 +909,7 @@ func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error)
 }
 
 // MarkDeliveryAttempt authorizes forwarding under the same Session lock as CloseSession.
+// If close wins, return the claimed command to the held queue in this transaction.
 // Once committed, the RPC may reach the host even after a close. Requeue, restart and
 // lease handoff preserve that possibility.
 func (s *Store) MarkDeliveryAttempt(ctx context.Context, id string, owner SessionOwner) (bool, error) {
@@ -918,15 +919,25 @@ func (s *Store) MarkDeliveryAttempt(ctx context.Context, id string, owner Sessio
 		if err != nil || !current {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE dispatch SET delivery_attempted=true
-			WHERE command_id=$1 AND session_id=$2 AND state_value=$3
-			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL)`, id, owner.SessionID, DeliveringState)
+		blocker, err := sessionClosedBlocker()
 		if err != nil {
 			return err
 		}
-		count, err := result.RowsAffected()
-		marked = count == 1
-		return err
+		err = tx.QueryRowContext(ctx, `UPDATE dispatch AS d
+			SET delivery_attempted=d.delivery_attempted OR (o.closed_at IS NULL),
+				state_value=CASE WHEN o.closed_at IS NOT NULL THEN $4 ELSE d.state_value END,
+				delivery_blocker=CASE WHEN o.closed_at IS NOT NULL THEN $5 ELSE d.delivery_blocker END,
+				updated_at=CASE WHEN o.closed_at IS NOT NULL THEN now() ELSE d.updated_at END
+			FROM session AS o
+			WHERE d.command_id=$1 AND d.session_id=$2 AND o.session_id=d.session_id AND d.state_value=$3
+			RETURNING o.closed_at IS NULL`, id, owner.SessionID, DeliveringState, QueueState, blocker).Scan(&marked)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil || marked {
+			return err
+		}
+		return notify(ctx, tx, owner.SessionID)
 	})
 	return marked, err
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -20,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -117,6 +119,99 @@ func (d *recordingDelivery) Deliver(_ context.Context, _ SandboxSnapshot, _ stri
 
 func (d *recordingDelivery) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return nil
+}
+
+func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *testing.T) {
+	for _, previous := range []struct {
+		name      string
+		attempted bool
+	}{{"first attempt", false}, {"earlier attempt", true}} {
+		t.Run(previous.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			queueStore, databaseURL := testStoreWithURL(t, 3)
+			const sessionID, commandID = "close-delivering-session", "close-delivering-command"
+			sandbox := SandboxSnapshot{Name: "sandbox-m", UID: sandboxUID}
+			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, sandbox.UID, input(commandID, "hello"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := queueStore.GetSession(ctx, sessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := claimSessionOwner(t, queueStore, sessionID)
+			if previous.attempted {
+				if claimed, err := queueStore.Settle(ctx, commandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.DeliveringState, "", nil); err != nil || claimed == nil {
+					t.Fatalf("claim command for earlier attempt: %+v, %v", claimed, err)
+				}
+				if marked, err := queueStore.MarkDeliveryAttempt(ctx, commandID, owner); err != nil || !marked {
+					t.Fatalf("mark earlier attempt: %t, %v", marked, err)
+				}
+				head, err = queueStore.Settle(ctx, commandID, owner, []dispatcherpb.DeliveryState{store.DeliveringState}, store.QueueState, "uncertain response", nil)
+				if err != nil || head == nil {
+					t.Fatalf("requeue earlier attempt: %+v, %v", head, err)
+				}
+			}
+			deliveryDB := postgres.Open(t, databaseURL)
+			deliveryDB.SetMaxOpenConns(1)
+			deliveryPID := postgres.BackendPID(t, ctx, deliveryDB)
+			closeDB := postgres.Open(t, databaseURL)
+			closeDB.SetMaxOpenConns(1)
+			closePID := postgres.BackendPID(t, ctx, closeDB)
+			closer := store.NewStore(closeDB, 3)
+			host := &recordingDelivery{}
+			worker := &DeliveryWorker{Store: store.NewStore(deliveryDB, 3), Catalog: testCatalog{sandbox: sandbox}, Delivery: host}
+			worker.init()
+			defer worker.queue.ShutDown()
+
+			gate, err := queueStore.DB.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback()
+			var gatePID int
+			if err := gate.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM dispatch WHERE command_id=$1 FOR UPDATE", commandID).Scan(&gatePID); err != nil {
+				t.Fatal(err)
+			}
+			delivered := make(chan bool, 1)
+			go func() { delivered <- worker.deliverCommand(ctx, head, sandbox, owner, session) }()
+			postgres.WaitForBlocker(t, ctx, queueStore.DB, deliveryPID, gatePID)
+			// The worker is claiming the dispatch under the Session lock. Queue close
+			// behind that claim so it acquires the lock before the worker can mark.
+			closed := make(chan error, 1)
+			go func() {
+				_, err := closer.CloseSession(ctx, sessionID, testStoreCaller())
+				closed <- err
+			}()
+			postgres.WaitForBlocker(t, ctx, queueStore.DB, closePID, deliveryPID)
+			if err := gate.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+			if continued := <-delivered; continued || len(host.commands) != 0 {
+				t.Fatalf("closed command continued=%t, host calls=%d", continued, len(host.commands))
+			}
+			held, err := queueStore.GetDispatch(ctx, commandID)
+			if err != nil || held.State != store.QueueState || held.DeliveryAttempted != previous.attempted ||
+				held.DeliveryBlocker.GetKind() != environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_SESSION_CLOSED {
+				t.Fatalf("held command: %+v, %v", held, err)
+			}
+			if _, err := closer.ReopenSession(ctx, sessionID, testStoreCaller()); err != nil {
+				t.Fatal(err)
+			}
+			// Read the head before any recovery pass takes the lease.
+			_, head, err = queueStore.SessionHead(ctx, sessionID)
+			if err != nil || head == nil || head.CommandID != commandID || head.DeliveryBlocker != nil {
+				t.Fatalf("head after reopen: %+v, %v", head, err)
+			}
+			if continued := worker.deliverCommand(ctx, head, sandbox, owner, session); !continued || len(host.commands) != 1 {
+				t.Fatalf("reopened command continued=%t, host calls=%d", continued, len(host.commands))
+			}
+		})
+	}
 }
 
 type gatedIdentityCatalog struct {

@@ -132,18 +132,13 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 			if result := <-marked; result.err != nil || result.ok != order.markFirst {
 				t.Fatalf("authorized forwarding=%t, err=%v, want %t", result.ok, result.err, order.markFirst)
 			}
-			if marked, err := marker.MarkDeliveryAttempt(ctx, head.CommandID, owner); err != nil || marked {
-				t.Fatalf("authorized forwarding after close=%t, err=%v", marked, err)
-			}
-
 			if order.markFirst {
 				if row, err := marker.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{DeliveringState}, QueueState, "uncertain response", nil); err != nil || row == nil {
 					t.Fatalf("requeue uncertain delivery: %+v, %v", row, err)
 				}
-			} else {
-				if recovered, err := marker.RecoverSession(ctx, owner); err != nil || !recovered {
-					t.Fatalf("recover command after close: %t, %v", recovered, err)
-				}
+			}
+			if marked, err := marker.MarkDeliveryAttempt(ctx, head.CommandID, owner); err != nil || marked {
+				t.Fatalf("authorized forwarding after close=%t, err=%v", marked, err)
 			}
 			held, err := store.GetDispatch(ctx, head.CommandID)
 			if err != nil || held.State != QueueState || held.DeliveryAttempted != order.markFirst ||
