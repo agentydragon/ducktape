@@ -11,7 +11,7 @@ namespace CoreJS
 @[match_pattern] abbrev Array.isArrayHandle : String := "%Array.isArray%"
 @[match_pattern] abbrev Array.prototypeHandle : String := "%Array.prototype%"
 
-def Array.prototypeAtHandle : String := (IntrinsicIdentity.member "Array.prototype" "at").handle
+def Array.prototypeAtHandle : String := IntrinsicName.arrayPrototypeAt
 
 def arrayProtoMethods : List String :=
   ["at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",

@@ -21,7 +21,7 @@ namespace CoreJS
 @[match_pattern] abbrev Object.isHandle : String := "%Object.is%"
 
 def Object.prototypeHasOwnPropertyHandle : String :=
-  (IntrinsicIdentity.member "Object.prototype" "hasOwnProperty").handle
+  IntrinsicName.objectHasOwnProperty
 
 /-- The string-keyed members of `Object.prototype`. A program reads one from any object that has no property of that name. -/
 def objectProtoMethods : List String :=

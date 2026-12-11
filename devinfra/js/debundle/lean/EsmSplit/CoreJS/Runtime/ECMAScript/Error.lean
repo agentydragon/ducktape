@@ -35,7 +35,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
       [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
-        intrinsicLink "toString" (.member "Error.prototype" "toString")] }
+        intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
 prototype supplied by the caller. Calling or constructing it remains opaque. -/

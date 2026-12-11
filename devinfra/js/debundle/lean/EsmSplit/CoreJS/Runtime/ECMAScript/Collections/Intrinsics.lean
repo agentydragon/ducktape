@@ -44,7 +44,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ [intrinsicLink "values" (.member "Map.prototype" "values"), hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" ⟨Collection.mapPrototypeValuesHandle⟩, hostIterator "Map.prototype.entries"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
@@ -62,7 +62,7 @@ def collectionPrototype (k : CollectionKind) : Obj :=
 
 def mapIteratorPrototype : Obj :=
   { proto := some iteratorProto,
-    props := [intrinsicLink "next" (.member "MapIteratorPrototype" "next"), stringTag "Map Iterator"] }
+    props := [intrinsicLink "next" ⟨Collection.mapIteratorPrototypeNextHandle⟩, stringTag "Map Iterator"] }
 
 end CoreJS
 

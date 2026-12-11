@@ -38,9 +38,9 @@ def functionPrototype : Obj :=
             .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
           hostAccessor "Function.prototype" "arguments",
           hostAccessor "Function.prototype" "caller"] ++
-        [intrinsicLink "apply" (.member "Function.prototype" "apply"),
-          intrinsicLink "bind" (.member "Function.prototype" "bind"),
-          intrinsicLink "call" (.member "Function.prototype" "call"),
+        [intrinsicLink "apply" ⟨Function.prototypeApplyHandle⟩,
+          intrinsicLink "bind" ⟨Function.prototypeBindHandle⟩,
+          intrinsicLink "call" ⟨Function.prototypeCallHandle⟩,
           intrinsicLink "constructor" .function,
           (PropertyKey.str "toString", Property.data (.obj functionToString) true false true)] }
 
