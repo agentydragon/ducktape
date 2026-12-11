@@ -63,8 +63,6 @@ structure Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
-  /-- A diagnostic boundary for dynamic imports; it does not load a module. -/
-  recordImports : Bool := false
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
   arraySorts : Array ArraySortObservation := #[]
@@ -124,7 +122,8 @@ structure State where
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
   arraySortsConsumed : Nat := 0
-  imports : Array String := #[]
+  /-- Requests sent to the module loader; async loads are outside startup. -/
+  imports : Array JSString := #[]
   /-- The supported Function.prototype.bind instances retain their original call target and arguments. -/
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
@@ -213,11 +212,8 @@ def objectIs : WVal → WVal → Option Bool
 def deploymentCall (config : Config) (fn : String) (self : Primitive)
     (args : List Primitive) (s : State) : HostResult × State :=
   match fn, self, args with
-  | "import()", _, [.str specifier] =>
-    if !config.recordImports then (.unknown "dynamic import outside the modeled graph", s) else
-    match specifier.toString? with
-    | some target => (.ret .undef, {s with imports := s.imports.push target})
-    | none => (.unknown "ill-formed dynamic import specifier", s)
+  -- CoreJS has allocated the pending Promise. Only the request is synchronous.
+  | "import()", .undef, [.str specifier] => (.ret .undef, {s with imports := s.imports.push specifier})
   | "%Math.random%", _, [] =>
     match config.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})

@@ -172,7 +172,7 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
 private def parseStartup (dom : DOM.Features) (json : Json) : Except String Startup.Config := do
   let path := "startup"
   checkFields path ["random", "now", "arraySorts", "rootId", "windowStrings", "windowUndefined",
-    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "recordImports", "numericTupleSort"] json
+    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
   let root ← optionalField path json "rootId" Json.getStr?
   let errorRealm ← optionalField path json "errorRealm" fun value => do
     let name ← value.getStr?
@@ -188,7 +188,6 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String Star
   let now ← optionalField path json "now" parseStartupTimes
   let arraySorts ← optionalField path json "arraySorts" Lean.fromJson?
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
-  let recordImports ← optionalField path json "recordImports" Json.getBool?
   let numericTupleSort ← optionalField path json "numericTupleSort" Json.getBool?
   return {
     window := true, dom, errorRealm, root := root.map (·, "root")
@@ -196,7 +195,7 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String Star
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD [], random := random.getD #[], now := now.getD #[], arraySorts := arraySorts.getD #[]
     recordListenerArguments := recordListenerArguments.getD false
-    recordImports := recordImports.getD false, numericTupleSort := numericTupleSort.getD false }
+    numericTupleSort := numericTupleSort.getD false }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json

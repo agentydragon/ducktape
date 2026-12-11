@@ -1086,7 +1086,6 @@ async def test_operations_split_editor(
                 ],
                 "errorRealm": "chromium",
                 "recordListenerArguments": True,
-                "recordImports": True,
                 "numericTupleSort": True,
                 "random": startup_inputs["random"],
                 "now": startup_inputs["now"],

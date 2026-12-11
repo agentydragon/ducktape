@@ -427,6 +427,27 @@ def cluster_chart(app: App) -> Chart:
                 "nodeAffinity": _CLUSTER_NODE_AFFINITY,
                 # Satellites and CSI node Pods run on the laptops too, once one is labelled ready.
                 "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION, node_scheduling.ROAMING_TOLERATION],
+                # Keep local WFFC claims on the scheduler-selected node. Replicated claims
+                # can still satisfy the requirement through their same-zone remote access policy.
+                "patches": [
+                    {
+                        "target": {
+                            "group": "apps",
+                            "version": "v1",
+                            "kind": "Deployment",
+                            "name": "linstor-csi-controller",
+                        },
+                        # Guard the positional append against upstream container reordering.
+                        "patch": (
+                            "- op: test\n"
+                            "  path: /spec/template/spec/containers/3/name\n"
+                            "  value: csi-provisioner\n"
+                            "- op: add\n"
+                            "  path: /spec/template/spec/containers/3/args/-\n"
+                            "  value: --strict-topology\n"
+                        ),
+                    }
+                ],
                 "properties": [{"name": "TcpPortAutoRange", "value": "7900-7999"}],
                 "controller": {"enabled": True, "podTemplate": {"spec": {"nodeSelector": _CONTROLLER_NODE_SELECTOR}}},
                 "csiController": {

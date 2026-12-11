@@ -365,6 +365,20 @@ const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
+test("the reference world starts dynamic imports during synchronous evaluation", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = import("./lazy.mjs");
+      const second = import("./lazy.mjs");
+      if (first === second || typeof first !== "object" || typeof second !== "object") throw 0;
+      export { marker };`,
+    "lazy.mjs": "throw 1;",
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a finite loop nest within the budget runs to the end", () => {
   const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` }, [0], []);
   assert.equal(verdict.reference.end, "normal");

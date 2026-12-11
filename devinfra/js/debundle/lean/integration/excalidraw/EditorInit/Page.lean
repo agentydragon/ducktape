@@ -32,7 +32,6 @@ def pageConfig (deployment : Deployment) : Startup.Config := {
   undefinedGlobals := ["define", "exports", "module", "global", "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"]
   expandos := ReactRoot.expandos deployment
   recordListenerArguments := true
-  recordImports := true
   random := deployment.random
   now := deployment.now
   arraySorts := deployment.arraySorts
