@@ -67,9 +67,10 @@ def literalImportTarget (importer : String) (e : ESTree.Expr) : Option String :=
 def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=
   match literalImportTarget origin (.importCall (.literal l) none) with
   | some target =>
-    let request := EsmSplit.relativeUrlSpecifier importer target
-    if l.string? == some request then l
-    else { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+    if literalImportTarget importer (.importCall (.literal l) none) == some target then l
+    else
+      let request := EsmSplit.relativeUrlSpecifier importer target
+      { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
            span := l.span }
   | none => l
 

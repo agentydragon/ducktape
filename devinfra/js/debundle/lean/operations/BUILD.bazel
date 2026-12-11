@@ -1247,6 +1247,7 @@ lean_library(
     srcs = ["Operations/FrameMap.lean"],
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:constructor_sites",
         "@lean4_hash//:fast",
@@ -1267,10 +1268,22 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_callable_readback",
+    testonly = False,
+    srcs = ["Operations/CallableReadback.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
     deps = [
+        ":operations_callable_readback",
         ":operations_deployment",
         ":operations_discover",
         ":operations_frame_map",

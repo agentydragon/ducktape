@@ -135,8 +135,8 @@ def check (prior : ReadbackContext) (caller provider : String) (site : FileUnitO
   let helperId ← spareUnit prior
   let callerNodes ← restoredNodes callerPart caller callerRead
   let providerNodes ← restoredNodes providerPart provider providerRead
-  let callerSlots := LinkedInput.executableSlots callerNodes
-  let providerSlots := LinkedInput.executableSlots providerNodes
+  let callerSlots := ESTreeUnits.executableSlots callerNodes
+  let providerSlots := ESTreeUnits.executableSlots providerNodes
   unless callerSlots.size == callerBefore.body.length do
     throw s!"{caller}: initializer changed the number of caller units"
   unless providerSlots.size == providerBefore.body.length + 1 do

@@ -166,13 +166,40 @@ def Original.renderSlice (original : Original) (span : Span) (node : Node) : Exc
 /-- An outer callable's text covers every callable nested inside it. The structural
 comparison checks the children's syntax as well. -/
 private partial def callableTexts (source : Original) (planned : Bool) (node : Node)
-    (texts : Array String) : Except String (Array String) := do
+    (texts : Array String) (requireVisible := false) : Except String (Array String) := do
   if let some range := callableRange node then
     let some span := range | throw "missing callable source range"
     unless span.start < span.stop do throw "empty callable source range"
     let text ← if planned then source.renderSlice span node else source.source.slice span.start span.stop
     return texts.push text
-  node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts
+  if requireVisible then
+    match node with
+    | .expr (.unknown kind ..) | .stmt (.unknown kind ..) =>
+      throw s!"unsupported {kind} may hide a callable; retain its entire module verbatim"
+    | _ => pure ()
+  node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts requireVisible
+
+/-- Facts compared against physical input spelling, before any rename restoration.
+The context includes the declaration, assignment, property key or default export
+which can name an anonymous callable even when its own source is unchanged. -/
+structure CallableUnit where
+  texts : Array String
+  context : ModuleItem
+
+def unedited (text : String) : Original := ⟨Source.ofText text, #[]⟩
+
+def Original.callableUnit (source : Original) (item : ModuleItem) : Except String (Option CallableUnit) := do
+  let node := Node.ofModuleItem item
+  let texts ← callableTexts source false node #[] (requireVisible := true)
+  if texts.isEmpty then return none
+  -- An inline named export and the same declaration plus an export list
+  -- have identical naming semantics. A default export can infer "default".
+  let context := match item with
+    | .exportNamed { declaration := some d, .. } => .statement (.declaration d)
+    | .exportDefault (.function_ f) => if f.id.isSome then .statement (.declaration (.function_ f)) else item
+    | .exportDefault (.class_ c) => if c.id.isSome then .statement (.declaration (.class_ c)) else item
+    | _ => item
+  return some ⟨texts, comparableItem context⟩
 
 def compare (source : Original) (planned observed : Program) : Except String Unit := do
   unless planned.sourceType == observed.sourceType && planned.hashbang == observed.hashbang do

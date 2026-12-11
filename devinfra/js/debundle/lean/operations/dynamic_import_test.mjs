@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -120,3 +120,45 @@ for (const [name, move, refusal] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+test("a same-directory move keeps literal spelling; a necessary rebase changes callable source", async () => {
+  const root = mkdtempSync(path.join(tmp, "literal-spelling-"));
+  const entry = path.join(root, "entry.mjs");
+  const ops = path.join(root, "ops.json");
+  writeFileSync(
+    entry,
+    readFileSync(path.join(fixture, "entry.mjs"), "utf8").replaceAll('"./lazy.mjs"', "'././lazy.mjs'")
+  );
+  copyFileSync(path.join(fixture, "shared.mjs"), path.join(root, "shared.mjs"));
+  copyFileSync(path.join(fixture, "lazy.mjs"), path.join(root, "lazy.mjs"));
+  const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
+  const original = (await import(entry)).load;
+  for (const [target, label, strict] of [
+    ["worker.mjs", "preserved", true],
+    ["sub/worker.mjs", "changed", false],
+    ["sub/worker.mjs", "refused", true],
+  ]) {
+    const out = path.join(root, label);
+    writeFileSync(ops, JSON.stringify([...moves, { source: "entry.mjs", target, units: [4, 5] }]));
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--placement-only", ...(strict ? ["--require-callable-source"] : []), entry, ops, out],
+      { encoding: "utf8" }
+    );
+    if (label === "refused") {
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(
+        JSON.parse(run.stdout).reason,
+        /entry.mjs .*unit 4 in sub\/worker.mjs.*callable source text changed/
+      );
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    copyFileSync(path.join(root, "lazy.mjs"), path.join(out, "lazy.mjs"));
+    const reread = (await import(path.join(out, "entry.mjs"))).load;
+    assert.equal(reread.name, original.name);
+    assert.equal(Function.prototype.toString.call(reread) === Function.prototype.toString.call(original), strict);
+    assert.equal((await reread()).view().counter, (await original()).view().counter);
+  }
+});

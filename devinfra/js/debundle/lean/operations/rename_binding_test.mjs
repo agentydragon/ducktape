@@ -7,8 +7,8 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
-function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
+function operations(entry, ops, out, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], {
     encoding: "utf8",
     env: { ...process.env, DEBUNDLE_LEAN_OUTPUT_AUDIT: "1" },
   });
@@ -142,4 +142,69 @@ test("a graph module's binding renames inside an opaque body and a moved unit", 
   const { load, total } = await import(path.join(out, "main.mjs"));
   assert.equal(total(), 42);
   assert.equal(await load(), 40);
+});
+
+function reflect(fn) {
+  return { name: fn.name, text: Function.prototype.toString.call(fn) };
+}
+
+for (const [description, initializer] of [
+  ["variable initializer", "const a = () => 42;"],
+  ["assignment", "let a; a = function () { return 42; };"],
+]) {
+  test(`original inferred name is an admission condition for a ${description}`, async () => {
+    const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "inferred-name-"));
+    const entry = path.join(tmp, "entry.mjs");
+    const ops = path.join(tmp, "ops.json");
+    writeFileSync(entry, `${initializer} export { a as get };`);
+    writeFileSync(ops, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "a", to: "readable" }]));
+    const legacy = path.join(tmp, "legacy");
+    const accepted = operations(entry, ops, legacy);
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+    const original = reflect((await import(entry)).get);
+    const emitted = reflect((await import(path.join(legacy, "entry.mjs"))).get);
+    assert.equal(original.name, "a");
+    assert.deepEqual(emitted, { name: "readable", text: original.text });
+    const strict = path.join(tmp, "strict");
+    const refused = operations(entry, ops, strict, ["--require-callable-source"]);
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(JSON.parse(refused.stdout).reason, /entry.mjs .*unit .*callable naming context changed/);
+    assert.equal(existsSync(strict), false);
+  });
+}
+
+test("moved methods, class and nested arrow retain source and names at native call sites", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "method-source-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "ops.json");
+  writeFileSync(
+    entry,
+    [
+      'const prefix = "😀";',
+      "const table = { getter() { return () => this.getter.name; } };",
+      "class Box { get label() { return prefix; } }",
+      "export { table, Box };",
+    ].join("\n")
+  );
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] }]));
+  const out = path.join(tmp, "strict");
+  const accepted = operations(entry, ops, out, ["--placement-only", "--require-callable-source"]);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  function observations({ table, Box }) {
+    const nested = table.getter();
+    return [
+      reflect(Box),
+      reflect(table.getter),
+      reflect(nested),
+      reflect(Object.getOwnPropertyDescriptor(Box.prototype, "label").get),
+      nested(),
+      new Box().label,
+    ];
+  }
+  const original = observations(await import(entry));
+  assert.deepEqual(
+    original.slice(0, 4).map((f) => f.name),
+    ["Box", "getter", "", "get label"]
+  );
+  assert.deepEqual(observations(await import(path.join(out, "entry.mjs"))), original);
 });

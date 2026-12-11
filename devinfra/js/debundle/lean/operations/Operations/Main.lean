@@ -1,3 +1,4 @@
+import Operations.CallableReadback
 import Operations.ScheduleReport
 import Operations.Deployment
 import Operations.Discover
@@ -187,6 +188,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where
   budgetMs : Nat
+  requireCallableSource : Bool
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
@@ -311,9 +313,29 @@ private def orderedReadbackVerified {actual : Except String CoreJS.Program} {bas
     (_ : ∃ source candidate, CoreJS.LinkedInput.installTemplates baseline templates = .ok source ∧
       (actual >>= (CoreJS.LinkedInput.installTemplates · templates)) = .ok candidate ∧ OrderedLinks source candidate) : Bool := true
 
+/-- Check before restoring emitted identifiers. The parser supplies the ranges;
+the staged files supply the bytes, including for verbatim stand-ins. -/
+private def checkCallableSource (layout : OutputLayout) (readback : Readback) : IO (Except String Unit) := do
+  let mut physical : ESTree.Files := {}
+  for (name, file) in readback.files do
+    let text ← IO.FS.readFile (readback.directory / name)
+    physical := physical.insert name { file with sourceText := some text }
+  return do
+    let mut sources : Std.TreeMap String String := {}
+    let mut verbatim := []
+    for part in layout.parts do
+      let [name] := part.programs.keys.filter layout.pinned.contains |
+        throw "expected one original module per output part"
+      sources := sources.insert name part.source
+      if part.verbatim then verbatim := name :: verbatim
+    let input : CallableReadback.Input := ⟨sources, layout.nodes.paths, layout.nodes.nodes⟩
+    let placement := layout.program.modules.map fun m => (m.name, m.body.map Prod.fst)
+    let ⟨_evidence⟩ ← CallableReadback.check input physical placement verbatim
+    pure ()
+
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) (orderedReadback : IO.Ref Bool)
+    (emptyMap : Bool) (guarantees : ReportSink)
     (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String Unit := fun _ _ => .ok ()) :
     IO CoreJS.Program := do
@@ -330,19 +352,21 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     | some "native" => pure true
     | some value => throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_PRINTER '{value}' (expected node or native)")
   let result ← certifyOutput parts out work (nativePrinter := nativePrinter)
-    (collectConstructorOffsets := frameMap.isSome)
+    (collectConstructorOffsets := guarantees.frameMap.isSome)
     fun readback => do
+      let callable ← if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
       let verified : Except String Bool := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
+        callable
         checkReadback _ same
         return layout.ordered.any fun output => orderedReadbackVerified (output.readback same)
       if let .ok ordered := verified then
-        orderedReadback.set ordered
-        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
+        guarantees.orderedReadback.set ordered
+        if let some sink := guarantees.frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure (verified.map fun _ => ())
   if let .error refusal := result then throw (IO.userError refusal)
 
@@ -448,7 +472,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   if let some first := refused.head? then
     refusal.set (some first)
     throw (IO.userError (toString first))
-  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap guarantees.orderedReadback
+  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees
 
 /-- Modules a log operation needs from earlier operations. -/
 private def Operation.requiredModules (op : Operation) : List String :=
@@ -543,7 +567,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         have _evidence := startup.readback (read.trans (congrArg Except.ok same))
       return ()
     let result ← EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap guarantees.orderedReadback
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees
       (checkReadback := verify)
     if let some ⟨_, startup⟩ := checked then guarantees.startup.set (some startup.report)
     return result
@@ -738,7 +762,7 @@ private def usage : String :=
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --require-callable-source, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -749,6 +773,7 @@ private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
 
 /-- Leading flags. -/
 private structure Flags where
+  requireCallableSource : Bool := false
   placementOnly : Bool := false
   frameMap : Bool := false
   reportExchanges : Bool := false
@@ -770,6 +795,7 @@ private structure Flags where
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
+  | "--require-callable-source" :: rest => flags { acc with requireCallableSource := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
@@ -829,7 +855,7 @@ def main (args : List String) : IO UInt32 := do
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
-    { budgetMs := flagged.referenceBudgetMs, report := reported
+    { budgetMs := flagged.referenceBudgetMs, report := reported, requireCallableSource := flagged.requireCallableSource
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, orderedReadback, startup, referenceDeployment }
   let promises := host.given
@@ -916,6 +942,7 @@ def main (args : List String) : IO UInt32 := do
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
+        if flagged.requireCallableSource then throw (IO.userError "--require-callable-source needs an output directory")
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath

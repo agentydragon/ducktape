@@ -2042,6 +2042,7 @@ lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
+        "Operations.CallableReadback",
         "Operations.Graph",
         "Operations.GraphTrace",
         "Operations.Schedule",
@@ -2055,6 +2056,8 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
+        "EsmSplit.Approaches.Operations.CallableReadback.check",
+        "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certified_normal_of_trace",
@@ -2069,6 +2072,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkMoveNaming",
     ],
     deps = [
+        "//devinfra/js/debundle/lean/operations:operations_callable_readback",
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",

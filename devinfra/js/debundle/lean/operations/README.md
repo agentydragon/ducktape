@@ -777,6 +777,27 @@ alone can suppress the catch. The checked layout keeps a proof of the public
 name and cell comparison for every original module.
 [Partial facade fixture](fixtures/import_cycles/partial_facade/)
 
+### Original callable source
+
+Pass `--require-callable-source` before the input path to check the physical
+output before publication. For each original executable unit containing a
+function, arrow, object method, accessor or class, Lean checks its outer
+callable source slices against the emitted slices under the same unit ID.
+The surrounding declaration, assignment and property syntax must also match. Renaming the variable in `const f = () => 1` changes the function's inferred
+name even though its source text stays identical. Nested callables share their
+enclosing source slice. Verbatim modules, including opaque stand-ins, must
+match the complete input text. A refusal identifies the affected unit and
+module. Without this flag, rename operations retain their existing edited-source contract.
+
+The proposition `CallableReadback.Corresponds` uses the parsed ESTree and the
+frontend's UTF-16 ranges as inputs. The source comparison reads the staged
+module before restoring any display names. It compares syntax relevant to
+inferred names, including computed property expressions. The values of
+computed keys, lexical captures, receivers, and module locations depend on
+execution and require their own equivalence evidence. Dynamic imports retain
+their literal spelling when the same request still resolves to the same file.
+A move requiring a new request inside a callable fails this check.
+
 ### Untouched modules as opaque stand-ins
 
 For a dependency that no operation names as its source, the frontend reports its imports, export
