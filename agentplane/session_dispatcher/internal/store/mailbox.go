@@ -127,9 +127,12 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	return &entry, nil
 }
 
-// lockMailbox locks the mailbox row of a Session caller may read. A Session predating mailboxes
-// has none: its ID stays uuid.Nil.
+// lockMailbox locks Session admission before the mailbox row, the same order as notice
+// preparation. A Session predating mailboxes has none: its ID stays uuid.Nil.
 func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Caller) (*Mailbox, error) {
+	if err := sessionLock(ctx, tx, sessionID); err != nil {
+		return nil, err
+	}
 	scope, args := OwnerScope(caller, "", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
 	err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1 AND "+scope,
