@@ -232,7 +232,11 @@ func TestRetireActionsReadyMigration(t *testing.T) {
 
 func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	if err := schema.Up(t.Context(), db); err != nil {
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 12); err != nil {
 		t.Fatal(err)
 	}
 	const set = `{ "spec" : {"argumentSchema":{"enum":["before\u0000after","before\ud800after"]}} }`
@@ -240,26 +244,32 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set); err != nil {
 		t.Fatal(err)
 	}
-	var wire string
-	var compat []byte
-	if err := db.QueryRowContext(t.Context(), `SELECT object, binding_compat_jsonb FROM policy_object WHERE uid=$1`, firstUID).Scan(&wire, &compat); err != nil {
-		t.Fatal(err)
-	}
-	if wire != set || compat != nil {
-		t.Fatalf("policy document = %s, compatibility projection = %s", wire, compat)
-	}
 	const insertBinding = `INSERT INTO policy_object (kind, name, uid, revision, object)
 		VALUES ('PolicyBinding', 'binding', $1, 1, $2)`
-	for _, retired := range []string{"ActionsReady", "EgressReady"} {
-		doc := `{"status":{"conditions":[{"type":"` + retired + `"}]}}`
-		constraintViolation(t, exec(t, db, insertBinding, secondUID, doc), "23514")
-	}
 	if err := exec(t, db, insertBinding, secondUID, `{"spec":{"expiresAt":"2026-12-01T00:00:00Z"}}`); err != nil {
 		t.Fatal(err)
 	}
+	if err := schema.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var wire string
+	if err := db.QueryRowContext(t.Context(), `SELECT object FROM policy_object WHERE uid=$1`, firstUID).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire != set {
+		t.Fatalf("policy document = %s, want %s", wire, set)
+	}
+	const updateBinding = `UPDATE policy_object SET object=$2 WHERE uid=$1`
+	for _, retired := range []string{"ActionsReady", "EgressReady"} {
+		doc := `{"status":{"conditions":[{"type":"` + retired + `"}]}}`
+		constraintViolation(t, exec(t, db, updateBinding, secondUID, doc), "23514")
+	}
+	if err := exec(t, db, updateBinding, secondUID, `{"spec":{"expiresAt":"2026-12-02T00:00:00Z"}}`); err != nil {
+		t.Fatal(err)
+	}
 	var same bool
-	if err := db.QueryRowContext(t.Context(), `SELECT binding_expires_at=(object #>> '{spec,expiresAt}')::timestamptz
+	if err := db.QueryRowContext(t.Context(), `SELECT binding_expires_at='2026-12-02T00:00:00Z'::timestamptz
 		FROM policy_object WHERE uid=$1`, secondUID).Scan(&same); err != nil || !same {
-		t.Fatalf("typed and legacy binding expiry disagree: equal=%t, err=%v", same, err)
+		t.Fatalf("typed binding expiry was not updated: equal=%t, err=%v", same, err)
 	}
 }
