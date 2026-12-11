@@ -165,7 +165,7 @@ first:
     kind: mcp
     description: First mailbox
     presentation_binding_id: mailbox
-    presentation_contracts: {threads_get: gmail.threads_get.v1}
+    presentation_contracts: {threads_get: gmail.threads_get}
 second:
   title: Second
   description: Second mailbox
@@ -173,7 +173,7 @@ second:
     kind: mcp
     description: Second mailbox
     presentation_binding_id: mailbox
-    presentation_contracts: {threads_get: gmail.threads_get.v1}
+    presentation_contracts: {threads_get: gmail.threads_get}
 `)
 	if err == nil || !strings.Contains(err.Error(), "presentation_binding_id already used") {
 		t.Fatalf("expected duplicate binding to be refused, got %v", err)

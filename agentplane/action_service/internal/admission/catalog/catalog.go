@@ -25,7 +25,7 @@ import (
 // keyPattern is what a group or Action key matches: a stable lowercase identifier.
 var (
 	keyPattern                  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	presentationContractPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.v[1-9][0-9]*$`)
+	presentationContractPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 )
 
 const maxKeyLength = 200
@@ -547,7 +547,7 @@ func (s *mcpExecutorSettings) binding() (Binding, error) {
 	}
 	for name, contract := range s.PresentationContracts {
 		if !IsKey(name) || len(contract) > maxKeyLength || !presentationContractPattern.MatchString(contract) {
-			return nil, errors.New("presentation_contracts must map tool keys to versioned contract IDs")
+			return nil, errors.New("presentation_contracts must map tool keys to family.operation contract IDs")
 		}
 	}
 	return MCPBinding{

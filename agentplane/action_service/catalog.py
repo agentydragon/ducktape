@@ -13,9 +13,7 @@ from agentplane.action_service.session_delegation.binding import SessionDelegati
 
 _KEY = r"^[a-z][a-z0-9_-]*$"
 Key = Annotated[str, StringConstraints(pattern=_KEY, min_length=1, max_length=200)]
-PresentationContract = Annotated[
-    str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.v[1-9][0-9]*$", max_length=200)
-]
+PresentationContract = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$", max_length=200)]
 DIRECT_TOOL_SEPARATOR = "__"
 
 
