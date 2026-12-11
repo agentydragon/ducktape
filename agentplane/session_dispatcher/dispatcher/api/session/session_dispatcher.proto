@@ -44,7 +44,7 @@ service SessionDispatcher {
   }
   // Reopens the Session's admission, for the app only. Held commands resume delivery in their
   // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
-  // Session changes nothing.
+  // Session changes nothing. It refuses when the required Environment was deleted.
   rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
   }

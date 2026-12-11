@@ -142,3 +142,22 @@ func TestNoticesWaitWhileTheSessionIsClosedAndResumeOnReopen(t *testing.T) {
 		t.Fatalf("notice after reopen: %+v", notice)
 	}
 }
+
+func TestReopenRefusesDeletedRequiredEnvironment(t *testing.T) {
+	ctx := t.Context()
+	store := closedSessionFixture(t, "session-reopen-deleted")
+	caller := testStoreCaller()
+	if _, err := store.CloseSession(ctx, "session-reopen-deleted", caller); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReopenSession(ctx, "session-reopen-deleted", caller); !errors.Is(err, ErrSandboxDeleted) {
+		t.Fatalf("reopen after deletion: %v", err)
+	}
+	session, err := store.GetSession(ctx, "session-reopen-deleted")
+	if err != nil || session.ClosedAt == nil || session.EnvironmentDeletedAt == nil {
+		t.Fatalf("deleted Session changed: %+v, %v", session, err)
+	}
+}
