@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
@@ -55,6 +56,7 @@ private structure ReferenceState where
   channels : MessageChannels.State := {}
   promises : PromiseSetup.State := {}
   boundFunctions : BoundFunctions.State := {}
+  errorMessages : Array JSString := #[]
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
   pending : List ReferencePending := []
@@ -186,6 +188,9 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
   | .host Function.prototypeBindHandle target args false =>
     referenceBind state (BoundFunctions.start state.boundFunctions target args)
+  | .host Error.identity _ [.prim (.str message)] false =>
+    let (request, errorMessages) := HostErrors.call state.errorMessages message
+    (request, { state with errorMessages })
   | .host "encodeURIComponent" _ [.prim (.str text)] false =>
     (NativePrimitiveCalls.encodeComponent text, state)
   | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
@@ -256,18 +261,21 @@ def referenceWorld (withWindow : Bool := false) : World where
     return (result, { state with channels })
   hostObject := fun name =>
     if name == Array.prototypeAtHandle || BoundFunctions.isIdentity name || referenceCallable name then some { identity := name }
-    else if withWindow then
-      (DetachedCanvasImage.hostObject name).orElse fun _ => MessageChannels.identity? name
-    else none
+    else (HostErrors.identity? name).orElse fun _ =>
+      if withWindow then
+        (DetachedCanvasImage.hostObject name).orElse fun _ => MessageChannels.identity? name
+      else none
   hostTypeof := fun name =>
     if PromiseSetup.isResolver name || BoundFunctions.isIdentity name then some "function"
+    else if (HostErrors.identity? name).isSome then some "object"
     else if withWindow then
       (DetachedCanvasImage.hostTypeof name).orElse fun _ => (MessageChannels.identity? name).map fun _ => "object"
     else none
   hostGetValue := fun owner key state =>
     if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"), state)
     else ((BoundFunctions.read state.boundFunctions owner key).orElse fun _ =>
-      if withWindow then MessageChannels.getHandler state.channels owner key else none).map (·, state)
+      (HostErrors.read state.errorMessages owner key).orElse fun _ =>
+        if withWindow then MessageChannels.getHandler state.channels owner key else none).map (·, state)
   hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then

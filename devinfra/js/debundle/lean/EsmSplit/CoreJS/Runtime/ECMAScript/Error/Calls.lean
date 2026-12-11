@@ -4,14 +4,12 @@ public import EsmSplit.CoreJS.Runtime
 
 public section
 
-/-! The editor startup replay models ordinary calls to the page's intrinsic
-Error with a single string. Each call supplies a fresh identity and an own
-message property. Reading a stack or inspecting another property requires
-additional host semantics. -/
+/-! Calling the intrinsic Error with a string creates a fresh error with its
+own message. Stack traces and other properties require separate observations. -/
 
 open CoreJS
 
-namespace EditorInit.HostErrors
+namespace CoreJS.HostErrors
 
 private def instancePrefix := "Error instance "
 
@@ -32,6 +30,6 @@ def read (messages : Array JSString) (owner key : String) : Option WVal := do
   guard (key == "message")
   return .prim (.str (← messages[(← index? owner)]?))
 
-end EditorInit.HostErrors
+end CoreJS.HostErrors
 
 end

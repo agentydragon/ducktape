@@ -4,7 +4,7 @@ public import EditorInit.PageReads
 public import EditorInit.ReactRoot
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
-public import EditorInit.HostErrors
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
