@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.OpaqueContext
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StableIntrinsicDescriptor
@@ -38,7 +39,7 @@ def refusalJson (ordinal : Nat) (refusal : CoreJS.LinkedBehavior.StructuralRefus
 private def opaqueDefaultExpression (e : ESTree.Expr) : Except String Stmt := do
   if let some why := Lower.outsideModelNode false (.ofExpr e) then
     throw why
-  if FromESTree.needsOpaqueContext (.ofExpr e) (wholeUnit := true) then
+  if OpaqueContext.needsOpaqueContext (.ofExpr e) (wholeUnit := true) then
     throw "opaque unit requires source-module or method context"
   throw s!"unsupported opaque module statement {(ESTree.Node.expr e).type}"
 
