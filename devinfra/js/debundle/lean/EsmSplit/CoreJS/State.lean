@@ -159,24 +159,32 @@ theorem State.rootWriteViolation_sound {s : State W} {o : Obj} {f : Obj → Obj}
 def State.cellAt (s : State W) (a : Addr) : Option Binding :=
   (s.cells[a.region]?).bind (·[a.index]?)
 
-/-- An address that is in use names an object; `model:` marks a state the rules cannot reach. -/
-def getObj (a : Addr) : M W Obj := fun s =>
+def State.proxyOf (s : State W) (v : Val) : Option ProxySlots :=
+  match v with
+  | .obj a => (s.objAt a).bind (·.proxy)
+  | _ => none
+
+def inspectProxy (value : Val) : M W (Option ProxySlots) :=
+  fun s => .ok (s.proxyOf value) s
+
+/-- Read the object for an operation that cannot dispatch Proxy internal methods. -/
+def getNonProxyObj (a : Addr) : M W Obj := fun s =>
   match s.objAt a with
   | some o =>
     if o.proxy.isSome then unknown "unsupported Proxy internal method" s else .ok o s
   | none => .unknown (.model "model: no object at the address") s
 
-theorem getObj_ok {a : Addr} {s t : State W} {o : Obj}
-    (h : getObj a s = .ok o t) : s.objAt a = some o ∧ o.proxy = none ∧ t = s := by
+theorem getNonProxyObj_ok {a : Addr} {s t : State W} {o : Obj}
+    (h : getNonProxyObj a s = .ok o t) : s.objAt a = some o ∧ o.proxy = none ∧ t = s := by
   cases hobj : s.objAt a with
-  | none => simp [getObj, hobj] at h
+  | none => simp [getNonProxyObj, hobj] at h
   | some actual =>
     cases hproxy : actual.proxy with
     | none =>
-      simp [getObj, hobj, hproxy] at h
+      simp [getNonProxyObj, hobj, hproxy] at h
       obtain ⟨rfl, rfl⟩ := h
       exact ⟨rfl, hproxy, rfl⟩
-    | some proxy => simp [getObj, hobj, hproxy, unknown] at h
+    | some proxy => simp [getNonProxyObj, hobj, hproxy, unknown] at h
 
 def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with

@@ -44,7 +44,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
     obj hp noProxy ha ordinary noView ext
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, getObj, obj, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, noView, put]
+    setProp, toKey_literal decodes, getNonProxyObj, obj, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, noView, put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
@@ -83,7 +83,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -143,7 +143,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>

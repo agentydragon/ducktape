@@ -33,7 +33,10 @@ private def checkResults : IO Unit := do
   let readThis := Func.mk (.fixed "") .normal true [] [.ret .this]
   let targetWithGetter := Expr.obj [.getter (.str "self") readThis]
   let withoutTrap := Expr.var "withoutTrap"
+  let isArray (v : Expr) := Expr.callMethod (.prim (.globalRef "Array") []) (.str "isArray") [v]
   let program := withProxy [
+    expect "proxy around array" (isArray (.new constructor [.arr [], handler])) (.bool true),
+    expect "proxy around function" (isArray wrapper) (.bool false),
     expect "proxy has a fresh identity" (.binary .strictEq wrapper target) (.bool false),
     expect "proxy preserves callable brand" (.unary .typeof wrapper) (.str "function"),
     expect "proxy property read" (.get wrapper (.str "answer")) (.num 42),

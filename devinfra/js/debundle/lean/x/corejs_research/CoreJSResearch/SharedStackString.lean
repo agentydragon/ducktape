@@ -89,7 +89,7 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
     exact hr site state
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
-    stringKey, registry, lift, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState, State.objectCount, findProp, propertyAt, State.objAt, getObj, defineOwn,
+    stringKey, registry, lift, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState, State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn,
     ownIndexWrite, applyDesc, writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
     initial, final, Except.pure]
 

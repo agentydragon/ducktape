@@ -17,7 +17,7 @@ def ordinaryInstance (call : Call W) (value ctor : Val) : M W Val := do
   | .obj a =>
     let proto ← getProp call ctor (.str "prototype")
     let target ← requireObj "constructor prototype" proto
-    let o ← getObj a
+    let o ← getNonProxyObj a
     return .bool (← chainContains target o.proto)
   | .error .. | .host _ =>
     unknown "instanceof on an unmodeled object"

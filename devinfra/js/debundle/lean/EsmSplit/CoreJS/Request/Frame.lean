@@ -339,23 +339,53 @@ theorem reachFrame_writeCell {r R cells A} (away : Away r R A) (a : Addr) (ha : 
         · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
         · exact hset.accessible s hs hr
 
-theorem reachFrame_getObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
-    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getObj a : M W Obj) := by
+theorem ProxySlots.safe {s : State W} {a : Addr} {o : Obj} {p : ProxySlots}
+    (hs : Access cells A s) (ha : A (.obj a)) (found : s.objAt a = some o) (slot : o.proxy = some p) :
+    A (.obj p.target) ∧ A (.obj p.handler) := by
+  constructor <;>
+    exact hs.closed _ _ ha (.obj found (by simp [Obj.nodes, slot, ProxySlots.nodes]))
+
+theorem reachFrame_proxyOf {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A
+      (fun result => ∀ p : ProxySlots, result = some p → A (.obj p.target) ∧ A (.obj p.handler))
+      (inspectProxy v : M W (Option ProxySlots)) := by
+  unfold inspectProxy
+  cases v
+  case obj a =>
+    have ha := safeVal_obj.1 safe
+    constructor
+    · intro s H C _ _
+      change Res.ok ((s.put r H C).proxyOf (.obj a)) (s.put r H C) =
+        Res.ok (s.proxyOf (.obj a)) (s.put r H C)
+      have excluded : a.region ≠ r := away.region _ ha
+      simp [State.proxyOf, State.objAt_put, excluded]
+    · intro s _ _
+      exact Preserves.refl r R s
+    · intro s hs _
+      refine ⟨fun p hp => ?_, hs⟩
+      unfold State.proxyOf at hp
+      cases found : s.objAt a with
+      | none => simp [found] at hp
+      | some o => exact ProxySlots.safe hs ha found (by simpa [found] using hp)
+  all_goals exact reachFrame_pure r R cells A none (by simp)
+
+theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
+    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getNonProxyObj a : M W Obj) := by
   constructor
   · intro s H C _ _
     have har : a.region ≠ r := away.region _ ha
     have same : (s.put r H C).objAt a = s.objAt a := by rw [State.objAt_put, ite_eq_right har]
-    simp only [getObj, same]
+    simp only [getNonProxyObj, same]
     cases s.objAt a with
     | none => rfl
     | some o => cases h : o.proxy <;> simp [h, unknown, Res.put]
   · intro s _ _
-    simp only [getObj]
+    simp only [getNonProxyObj]
     cases s.objAt a with
     | none => exact Preserves.refl r R s
     | some o => cases h : o.proxy <;> simpa [h, unknown, Res.Preserves] using Preserves.refl r R s
   · intro s hs _
-    simp only [getObj]
+    simp only [getNonProxyObj]
     cases ho : s.objAt a with
     | none => exact hs
     | some o =>
@@ -515,7 +545,7 @@ theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : Saf
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    exact (reachFrame_getObj away (safeVal_obj.1 hv)).bind fun o _ =>
+    exact (reachFrame_getNonProxyObj away (safeVal_obj.1 hv)).bind fun o _ =>
       reachFrame_pure r R cells A o.orderedOwnKeys trivial
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/

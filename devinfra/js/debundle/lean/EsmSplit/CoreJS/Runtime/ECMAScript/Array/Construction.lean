@@ -38,11 +38,13 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+/-- IsArray follows the target of a modeled Proxy. constructProxy accepts only
+non-Proxy targets. An opaque object may be a Proxy
 whose target and revocation state belong to the host. -/
 def arrayIsArray : Val → M W Val
   | .obj a => do
-    return .bool (← getObj a).array
+    let proxy ← inspectProxy (.obj a)
+    return .bool (← getNonProxyObj (proxy.map (·.target) |>.getD a)).array
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 

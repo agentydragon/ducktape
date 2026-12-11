@@ -23,7 +23,7 @@ def canonicalCollectionKey : Primitive → Primitive
 
 def readPrimitiveSet : Val → M W (List Primitive)
   | .obj address => do
-    let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
+    let some entries := (← getNonProxyObj address).setData | throwErr .type "incompatible Set receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
@@ -54,7 +54,7 @@ def setSize (receiver : Val) : M W Val := do
 
 def readMap : Val → M W (List (Primitive × Val))
   | .obj address => do
-    let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
+    let some entries := (← getNonProxyObj address).mapData | throwErr .type "incompatible Map receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
@@ -81,7 +81,7 @@ def iteratorResult (value : Val) (done : Bool) : M W Val := do
 The model represents the iterator's suspended execution with a cursor. -/
 def mapIteratorNext (receiver : Val) : M W Val := do
   let .obj a := receiver | throwErr .type "incompatible Map iterator receiver"
-  let obj ← getObj a
+  let obj ← getNonProxyObj a
   let some cursor := obj.mapValueCursor | throwErr .type "incompatible Map iterator receiver"
   let some source := cursor.source | iteratorResult .undef true
   let entries ← readMap (.obj source)
@@ -123,7 +123,7 @@ def mapSet (receiver key value : Val) : M W Val :=
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
     (empty : α) (read : M W α) : M W α := do
   if isNullish iterable then return empty
-  let prototype ← getObj (collectionProto kind)
+  let prototype ← getNonProxyObj (collectionProto kind)
   let expected := s!"{kind.global}.prototype.{method}"
   let intrinsic := match prototype.props.lookup (.str method) with
     | some (.data (.host name) ..) => name == expected

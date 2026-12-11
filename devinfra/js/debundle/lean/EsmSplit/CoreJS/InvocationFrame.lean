@@ -299,7 +299,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   case host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
   case obj a =>
     simp only [runLocalCall]
-    apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hc)).bind
     intro obj safe
     cases kind : obj.code with
     | none => exact reachFrame_typeError "not a function"
@@ -350,7 +350,7 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
     · exact yes
     · exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    apply (reachFrame_getObj away (safeVal_obj.1 hv)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hv)).bind
     intro o _
     cases h : o.code with
     | none => exact no
@@ -424,7 +424,7 @@ private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r 
   unfold guardCollectionInput
   split
   · exact reachFrame_pure r R cells A _ emptySafe
-  · apply (reachFrame_getObj away root).bind
+  · apply (reachFrame_getNonProxyObj away root).bind
     intro prototype _
     split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
     split <;> first | exact framed | exact reachFrame_unknown r R cells A _ _
@@ -526,9 +526,9 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
       | cons value rest => exact safe value (by simp)
     have ht : A (.obj target) := safeVal_obj.1 (targetEq ▸ head)
     have hh : A (.obj handler) := safeVal_obj.1 (handlerEq ▸ arg 1)
-    apply (reachFrame_getObj away ht).bind
+    apply (reachFrame_getNonProxyObj away ht).bind
     intro object _
-    apply (reachFrame_getObj away hh).bind
+    apply (reachFrame_getNonProxyObj away hh).bind
     intro _ _
     apply (allocate (proxyObject target handler object.code.isSome) ?_).bind
     · intro addr h
@@ -635,7 +635,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         safeArgs
   case obj a =>
     simp only [constructTarget]
-    apply (reachFrame_getObj away (safeVal_obj.1 safeCallee)).bind
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safeCallee)).bind
     intro o safe
     cases hc : o.code with
     | none => exact reachFrame_typeError "not a constructor"
@@ -655,7 +655,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           cases test
           · exact reachFrame_typeError "superclass is not a constructor"
           · exact smaller target (.obj p) vs safeTarget parent hvs
-      have active := reachFrame_getObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
+      have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
       | derived =>
@@ -697,7 +697,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
                 · exact evalArgsFrame env no he
                 · exact evalArgsFrame env yes he
             | forward =>
-              apply (reachFrame_getObj away iteratorRoot).bind
+              apply (reachFrame_getNonProxyObj away iteratorRoot).bind
               intro proto _
               split <;>
                 first

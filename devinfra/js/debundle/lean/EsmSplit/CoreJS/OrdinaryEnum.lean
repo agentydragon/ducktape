@@ -269,7 +269,7 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
           runLocalCall (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
         simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-          M.bind_apply, getObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
         rfl
       rw [dispatch]
       change ((enterFunction f closed .undef [.obj a] >>= fun inner =>

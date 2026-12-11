@@ -60,7 +60,7 @@ private theorem own_exports {W : World} {s t : State W} {moduleObj exportsObj : 
     (empty : s.objAt moduleObj = some emptyObject)
     (write : createData moduleObj (.str "exports") (.obj exportsObj) s = .ok () t) :
     t.objAt moduleObj = some (moduleObject exportsObj) := by
-  have read : getObj moduleObj s = .ok emptyObject s := by simp [getObj, empty, emptyObject]
+  have read : getNonProxyObj moduleObj s = .ok emptyObject s := by simp [getNonProxyObj, empty, emptyObject]
   unfold createData defineOwn at write
   rw [bind_of_ok read] at write
   change
@@ -152,7 +152,7 @@ theorem call_from_object {W : World} (fuel : Nat) (s : State W) (addr : Addr)
     (args : List Val) :
     callFn (fuel + 1) (.obj addr) this args s =
       runLocalCall (execStmts fuel) (loader callback cache) closed this args s := by
-  have read : getObj addr s = .ok o s := by simp [getObj, ho, ordinary]
+  have read : getNonProxyObj addr s = .ok o s := by simp [getNonProxyObj, ho, ordinary]
   simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf,
     M.bind_apply, pure, ho, Option.bind_some, ordinary, read, code]
   rfl

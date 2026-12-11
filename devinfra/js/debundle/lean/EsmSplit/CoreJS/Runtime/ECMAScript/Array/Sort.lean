@@ -28,7 +28,7 @@ non-object values can run code or change the sort inputs. -/
 def arraySortKey (array : Obj) (property : String) (index : Nat) : M W JSString := do
   match array.props.lookup (.str (toString index)) with
   | some (.data (.obj address) ..) =>
-    let obj ← getObj address
+    let obj ← getNonProxyObj address
     if obj.proxy.isSome then unknown "Array.sort requires ordinary records"
     else
       match obj.props.lookup (.str property) with
@@ -60,11 +60,11 @@ def replayArraySort (property : String) (observedKeys : List (List Nat)) (order 
     (receiver comparator : Val) : M W Val := do
   let .obj target := receiver | unknown "Array.sort requires a modeled array receiver"
   let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
-  let key ← lift (sortComparatorKey (← getObj compareFn))
+  let key ← lift (sortComparatorKey (← getNonProxyObj compareFn))
   if key != property then
     unknown "Array.sort property differs from the host observation"
   else
-    let snapshot ← getObj target
+    let snapshot ← getNonProxyObj target
     let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
       "Array.sort requires an ordinary array length" snapshot)
     let keys ← indices.mapM (arraySortKey snapshot key)
@@ -86,8 +86,8 @@ witness compute an ascending order without executing observable comparisons. -/
 def sortDistinctStringRecords (receiver comparator : Val) : M W Val := do
   let .obj target := receiver | unknown "Array.sort requires a modeled array"
   let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
-  let key ← lift (sortComparatorKey (← getObj compareFn))
-  let snapshot ← getObj target
+  let key ← lift (sortComparatorKey (← getNonProxyObj compareFn))
+  let snapshot ← getNonProxyObj target
   let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
     "Array.sort requires an ordinary array length" snapshot)
   let keys ← indices.mapM (arraySortKey snapshot key)
@@ -109,7 +109,7 @@ def numericTupleComparator (obj : Obj) : Except Abort String := do
 def arrayNumericSortKey (array : Obj) (property : String) (index : Nat) : M W Float := do
   match array.props.lookup (.str (toString index)) with
   | some (.data (.obj address) ..) =>
-    let entry ← getObj address
+    let entry ← getNonProxyObj address
     if entry.proxy.isSome then unknown "Array.sort requires ordinary tuples"
     else
       match entry.props.lookup (.str property) with
@@ -122,8 +122,8 @@ def arrayNumericSortKey (array : Obj) (property : String) (index : Nat) : M W Fl
 def sortNumericTuples (receiver comparator : Val) : M W Val := do
   let .obj target := receiver | unknown "Array.sort requires a modeled array"
   let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
-  let key ← lift (numericTupleComparator (← getObj compareFn))
-  let snapshot ← getObj target
+  let key ← lift (numericTupleComparator (← getNonProxyObj compareFn))
+  let snapshot ← getNonProxyObj target
   let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
     "Array.sort requires an ordinary array length" snapshot)
   let keys ← indices.mapM (arrayNumericSortKey snapshot key)

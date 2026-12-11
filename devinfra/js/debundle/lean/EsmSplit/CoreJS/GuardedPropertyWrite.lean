@@ -54,7 +54,7 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       | some p =>
         simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
           findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
-  have get : getObj receiver s = .ok o s := by simp [getObj, present, plain]
+  have get : getNonProxyObj receiver s = .ok o s := by simp [getNonProxyObj, present, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, get, noView]
   simp only [setFrom, setOnReceiver, M.bind_apply, lookup, get, own, defineOwn, extensible,
     ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,

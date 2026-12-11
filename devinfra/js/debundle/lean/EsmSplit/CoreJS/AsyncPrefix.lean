@@ -25,7 +25,7 @@ def allocate (prototype : Addr) : M W Addr :=
 /-- Internal settlement operates only on a fresh pending promise from this
 boundary. It never changes the object's ordinary properties or prototype. -/
 def settle (promise : Addr) (result : PromiseSlot) : M W Val := do
-  let obj ← getObj promise
+  let obj ← getNonProxyObj promise
   match obj.promise, result with
   | some .pending, .fulfilled _ | some .pending, .rejected _ =>
     modifyObj promise fun o => { o with promise := some result }

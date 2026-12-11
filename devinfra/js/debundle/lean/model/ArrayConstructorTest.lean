@@ -57,20 +57,20 @@ private def rangeError (m : M World.probe Val) : M World.probe Bool := do
 
 private def scenario : M World.probe (List Bool) := do
   let .obj sparse ← construct 30 ctor [.num 3] | throwErr .type "Array constructor failed"
-  let first ← getObj sparse
+  let first ← getNonProxyObj sparse
   setProp (callFn 30) (.obj sparse) (.str "1") .undef
-  let filled ← getObj sparse
+  let filled ← getNonProxyObj sparse
   defineOwn sparse (.str "length") { writable := some false }
   setProp (callFn 30) (.obj sparse) (.str "2") (.str "last")
-  let frozenLength ← getObj sparse
+  let frozenLength ← getNonProxyObj sparse
   let .obj denseOne ← callFn 30 ctor .undef [.undef] | throwErr .type "Array call failed"
-  let one ← getObj denseOne
+  let one ← getNonProxyObj denseOne
   let .obj denseTwo ← construct 30 ctor [.num 1, .num 2] |
     throwErr .type "dense Array constructor failed"
-  let two ← getObj denseTwo
+  let two ← getNonProxyObj denseTwo
   let .obj maximum ← construct 30 ctor [.num 4294967295] |
     throwErr .type "maximum Array length failed"
-  let max ← getObj maximum
+  let max ← getNonProxyObj maximum
   let setter ← alloc
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "set") .method false ["v"] [.ret .undef])
@@ -79,7 +79,7 @@ private def scenario : M World.probe (List Bool) := do
     { get := some .undef, set := some (.obj setter), configurable := some true }
   let .obj inherited ← construct 30 ctor [.num 3] | throwErr .type "setter Array failed"
   setProp (callFn 30) (.obj inherited) (.str "0") (.num 7)
-  let afterSetter ← getObj inherited
+  let afterSetter ← getNonProxyObj inherited
   pure
     [lengthIs first 3, (first.props.lookup (.str "0")).isNone,
       (first.props.lookup (.str "1")).isNone, ownData filled "1" .undef,
@@ -112,7 +112,7 @@ private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (
   let current ← getProp call reread (.str "at")
   let currentInherited ← getProp call xs (.str "at")
   let result ← call currentInherited xs [.num 0]
-  let methodDescriptor := (← getObj a).props.lookup (.str "at")
+  let methodDescriptor := (← getNonProxyObj a).props.lookup (.str "at")
   setProp call proto (.str "4294967295") (.num 1)
   let named ← getProp call proto (.str "4294967295")
   let protoLength ← getProp call proto (.str "length")

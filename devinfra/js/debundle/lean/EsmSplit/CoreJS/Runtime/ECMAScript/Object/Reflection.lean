@@ -37,7 +37,7 @@ primitives, of which only strings have own keys. -/
 def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
   match target with
   | .obj a => do
-    let o ← getObj a
+    let o ← getNonProxyObj a
     constructArray (kind.values o)
   | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
