@@ -116,14 +116,17 @@ func decodeMap(raw []byte) (map[string]any, error) {
 	return value, nil
 }
 
-func decodePendingIntent(raw []byte) (*PendingIntent, error) {
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+// pendingIntentColumns decodes the nullable ID/kind pair used by conversation readers.
+type pendingIntentColumns struct {
+	id   sql.NullString
+	kind sql.NullString
+}
+
+func (cols pendingIntentColumns) value() (*PendingIntent, error) {
+	if !cols.id.Valid && !cols.kind.Valid {
 		return nil, nil
 	}
-	var pending PendingIntent
-	if err := json.Unmarshal(raw, &pending); err != nil {
-		return nil, err
-	}
+	pending := PendingIntent{ID: cols.id.String, Kind: PendingIntentKind(cols.kind.String)}
 	if err := pending.Validate(); err != nil {
 		return nil, err
 	}
@@ -183,7 +186,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 	var (
 		conversation      Conversation
 		owner             sql.NullString
-		pending           []byte
+		pending           pendingIntentColumns
 		executor          sql.NullString
 		transcriptID      sql.NullString
 		activeID          sql.NullString
@@ -194,7 +197,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		shell             sql.NullString
 		environment       []byte
 	)
-	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending,
+	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending.id, &pending.kind,
 		&conversation.Stopped, &executor, &transcriptID, &activeID, &transcriptControl, &activeControl, &instructions, &contextTokens, &shell, &environment, &conversation.API); err != nil {
 		return nil, err
 	}
@@ -221,7 +224,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		conversation.ContextTokens = &value
 	}
 	var err error
-	if conversation.Pending, err = decodePendingIntent(pending); err != nil {
+	if conversation.Pending, err = pending.value(); err != nil {
 		return nil, err
 	}
 	conversation.transcriptContextID = transcriptID.String
@@ -231,7 +234,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 	return &conversation, nil
 }
 
-const conversationColumns = `id::text, generation, owner::text, pending, stopped,
+const conversationColumns = `id::text, generation, owner::text, pending_intent_id::text, pending_intent_kind, stopped,
 	executor_session, transcript_context_id, active_context_id, transcript_control, active_control, instructions, context_tokens, executor_shell, environment_context, api`
 
 func lockOwner(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
@@ -266,11 +269,11 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 	var (
 		conversation Conversation
 		currentOwner sql.NullString
-		pending      []byte
+		pending      pendingIntentColumns
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id::text,generation,owner::text,pending
+	err := tx.QueryRowContext(ctx, `SELECT id::text,generation,owner::text,pending_intent_id::text,pending_intent_kind
 		FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID).Scan(
-		&conversation.ID, &conversation.Generation, &currentOwner, &pending,
+		&conversation.ID, &conversation.Generation, &currentOwner, &pending.id, &pending.kind,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
@@ -284,7 +287,7 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 	if currentOwner.Valid {
 		conversation.Owner = &currentOwner.String
 	}
-	if conversation.Pending, err = decodePendingIntent(pending); err != nil {
+	if conversation.Pending, err = pending.value(); err != nil {
 		return nil, err
 	}
 	return &conversation, nil

@@ -72,7 +72,7 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 				}
 			}
 			if scenario == "pending" {
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET pending='{"id":"00000000-0000-4000-8000-000000000002","kind":"sampling"}' WHERE id=$1`, session.ConversationID); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id='00000000-0000-4000-8000-000000000002', pending_intent_kind='sampling' WHERE id=$1`, session.ConversationID); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -30,6 +30,8 @@ go_library(
         "schema/0038_validate_effect_control.sql",
         "schema/0039_drop_effect_jsonb.sql",
         "schema/0040_drop_environment_context_jsonb.sql",
+        "schema/0041_expand_pending_intent.sql",
+        "schema/0042_use_typed_pending_intent.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
