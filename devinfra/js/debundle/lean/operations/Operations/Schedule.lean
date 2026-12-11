@@ -64,11 +64,11 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
       have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
       have rootFor : before.ready.region = 0 := root
       rw [run_after_link fuel before, run_after_link fuel after]
+      change runUnits fuel a before.ready = runUnits fuel b after.ready
       rcases order with same | runs
-      · simpa only [DirectCallSchedule.run_callFn] using
+      · simpa only [a, b, before, after, DirectCallSchedule.run_callFn] using
           HoistedFunctionLink.ordered_direct_calls pair ready root empty same w display callFn fuel
       rw [← readyFor]
-      change runUnits fuel a before.ready = runUnits fuel b before.ready
       cases fuel with
       | zero => rw [runUnits_zero, runUnits_zero, empty]
       | succ fuel =>
