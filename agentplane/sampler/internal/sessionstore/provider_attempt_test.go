@@ -1276,3 +1276,22 @@ func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wire = `{ "status" : "unknown\u0000status", "provider_retry_suppressed": "unknown" }`
+	if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(wire), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
+		WHERE id=$1 AND result_json::text=$2 AND provider_has_result_status
+		  AND provider_result_status IS NULL AND NOT provider_has_retry_suppression`, intentID, wire); got != 1 {
+		t.Fatal("unknown status lost its presence bit or changed the retained result")
+	}
+}
