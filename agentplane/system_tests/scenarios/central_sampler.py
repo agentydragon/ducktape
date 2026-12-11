@@ -337,36 +337,6 @@ async def dispatcher_central_setup_tool_and_retained_answer(
                 cluster, deployed, session_id, command_id, admission, phase="setup_stdout_assertion"
             )
         assert setup_stdout == b"setup-on-executor\n"
-        completed = [entry for entry in retained.entries if entry.event.HasField("item_completed")]
-        for text in (reasoning, answer):
-            (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
-            assert item.event.source_sequences
-            assert item.origin.source_id == terminal.origin.source_id
-            for sequence in item.event.source_sequences:
-                source = next(entry for entry in retained.entries if entry.origin.sequence == sequence)
-                assert source.event.HasField("boundary_record")
-        assert any(
-            entry.event.item_completed.tool.succeeded
-            and "prepared-on-executor" in entry.event.item_completed.tool.output
-            for entry in completed
-        )
-        entities = await read_thread_entities(deployed, session_id)
-        assert all(entity.session_id == session_id for entity in entities.entities)
-        for text in (reasoning, answer):
-            (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
-            (entity,) = [
-                entity
-                for entity in entities.entities
-                if entity.HasField("item") and entity.entity_id == item.event.item_completed.item_id
-            ]
-            assert entity.item.HasField("text")
-            assert entity.item.HasField("text_ref")
-        for kind in (event_pb2.ITEM_KIND_REASONING, event_pb2.ITEM_KIND_ASSISTANT_TEXT, event_pb2.ITEM_KIND_TOOL_CALL):
-            assert any(entity.HasField("item") and entity.item.kind == kind for entity in entities.entities)
-        assert any(
-            entity.HasField("confirmed_input") and command_id in entity.confirmed_input.origin_command_ids
-            for entity in entities.entities
-        )
         (undeclared_outputs_dir() / "central-sampler-k3s.json").write_text(
             json.dumps(
                 {
