@@ -12,7 +12,7 @@ namespace CoreJS
 def chromiumErrorConstructorObjectFor (functionPrototype chromiumErrorPrototype : Addr) : Obj :=
   let ctor := errorConstructorFor functionPrototype chromiumErrorPrototype
   { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace"] ++
-    [intrinsicLink "isError" (.member "Error" "isError"),
+    [intrinsicLink "isError" ⟨Error.isErrorHandle⟩,
       (PropertyKey.str "stackTraceLimit", Property.data (.num 10) true true true)] }
 
 end CoreJS
