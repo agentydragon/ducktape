@@ -28,21 +28,38 @@ private theorem getOrdinaryFrom_projects (h : ∀ f r args, TurnM.Projects (call
         | exact .pure _
         | exact h _ _ _
 
+private theorem getFromWithFuel_projects
+    (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args)) (fuel : Nat)
+    (a : Addr) (base : Val) (key : PropertyKey) :
+    TurnM.Projects (getFromWithFuel fuel TurnM.lift call a base key)
+      (getFromWithFuel fuel (fun x => x) legacy a base key) := by
+  induction fuel generalizing a base key with
+  | zero =>
+    unfold getFromWithFuel
+    apply (TurnM.Projects.lift _).bind
+    intro result
+    cases result with
+    | none => exact getOrdinaryFrom_projects h _ _ _
+    | some _ => exact .lift _
+  | succ fuel ih =>
+    unfold getFromWithFuel
+    apply (TurnM.Projects.lift _).bind
+    intro result
+    cases result with
+    | none => exact getOrdinaryFrom_projects h _ _ _
+    | some proxy =>
+      apply (ih proxy.handler (.obj proxy.handler) (.str "get")).bind
+      intro trap
+      cases trap <;> first
+        | exact ih proxy.target base key
+        | exact (h _ _ _).bind (fun result => .lift (proxyCheckGet proxy.target key result))
+
 theorem getFrom_projects
     (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args))
     (a : Addr) (base : Val) (key : PropertyKey) :
     TurnM.Projects (getFromWith TurnM.lift call a base key) (getFrom legacy a base key) := by
   unfold getFrom getFromWith
-  apply (TurnM.Projects.lift _).bind
-  intro result
-  cases result with
-  | none => exact getOrdinaryFrom_projects h _ _ _
-  | some proxy =>
-    apply (getOrdinaryFrom_projects h proxy.handler (.obj proxy.handler) (.str "get")).bind
-    intro trap
-    cases trap <;> first
-      | exact getOrdinaryFrom_projects h _ _ _
-      | exact (h _ _ _).bind (fun result => .lift (proxyCheckGet proxy.target key result))
+  exact getFromWithFuel_projects h proxyGetDispatchLimit a base key
 
 theorem protoProp_projects
     (h : ∀ f r args, TurnM.Projects (call f r args) (legacy f r args)) (owner : String)

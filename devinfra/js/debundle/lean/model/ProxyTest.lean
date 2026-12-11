@@ -92,10 +92,60 @@ private def checkTargetDescriptors : IO Unit := do
     | .throw (.error .type _) _ => pure ()
     | _ => throw (IO.userError s!"expected TypeError for {key}")
 
+private def checkForwardedGetReachesProxyPrototype : IO Unit := do
+  let protoTrap := Expr.func (.mk (.fixed "") .normal true ["target", "key", "receiver"] [
+    .ret (.var "receiver")])
+  let program : List Stmt := [
+    .decl .const "proto" (.new constructor [.obj [], .obj [.init (.str "get") protoTrap]]),
+    .decl .const "target" (.callMethod (.prim (.globalRef "Object") []) (.str "create") [
+      .var "proto"]),
+    .decl .const "wrapper" (.new constructor [.var "target", .obj []]),
+    expect "forwarded get reaches proxy in target prototype"
+      (.binary .strictEq (.get (.var "wrapper") (.str "answer")) (.var "wrapper")) (.bool true)]
+  match runProgram world [] 1000 (.single program) with
+  | .ok .. => pure ()
+  | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
+  | .unknown reason _ => throw (IO.userError s!"Proxy prototype read stopped: {reason}")
+  | _ => throw (IO.userError "Proxy prototype read did not complete")
+
+private def checkHandlerGetReachesProxyPrototype : IO Unit := do
+  let getMethod := Expr.func (.mk (.fixed "") .normal true ["target", "key", "receiver"] [
+    .ret (.var "receiver")])
+  let inheritedGet := Expr.func (.mk (.fixed "") .normal true ["target", "key", "receiver"] [
+    .ret getMethod])
+  let program : List Stmt := [
+    .decl .const "proto" (.new constructor [.obj [], .obj [.init (.str "get") inheritedGet]]),
+    .decl .const "handler" (.callMethod (.prim (.globalRef "Object") []) (.str "create") [
+      .var "proto"]),
+    .decl .const "target" (.obj []),
+    .decl .const "wrapper" (.new constructor [.var "target", .var "handler"]),
+    expect "handler get lookup reaches inherited proxy"
+      (.binary .strictEq (.get (.var "wrapper") (.str "answer")) (.var "wrapper")) (.bool true)]
+  match runProgram world [] 1000 (.single program) with
+  | .ok .. => pure ()
+  | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
+  | .unknown reason _ => throw (IO.userError s!"Proxy handler lookup stopped: {reason}")
+  | _ => throw (IO.userError "Proxy handler lookup did not complete")
+
+private def nestedProxy : Nat → Expr
+  | 0 => .obj []
+  | n + 1 => .new constructor [
+      .callMethod (.prim (.globalRef "Object") []) (.str "create") [nestedProxy n], .obj []]
+
+private def checkProxyGetDispatchLimit : IO Unit := do
+  let program : List Stmt := [.expr (.get (nestedProxy (proxyGetDispatchLimit + 1)) (.str "answer"))]
+  match runProgram world [] 1000 (.single program) with
+  | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
+  | _ => throw (IO.userError "Proxy get did not report the nested dispatch limit")
+
 def main : IO Unit := do
   checkResults
   checkUnsupported
   checkGetInvariant
   checkTargetDescriptors
+
+  checkForwardedGetReachesProxyPrototype
+  checkHandlerGetReachesProxyPrototype
+  checkProxyGetDispatchLimit
 
 end

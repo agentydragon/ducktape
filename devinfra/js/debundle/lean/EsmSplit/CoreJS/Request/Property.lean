@@ -528,35 +528,57 @@ private theorem reachFrame_proxyCheckGet {r R cells A} (away : Away r R A)
     · exact reachFrame_pure r R cells A result safe
     · exact reachFrame_typeError _
 
+private theorem reachFrame_getFromWithFuel {r R cells A} (away : Away r R A) (call : Call W)
+    (framed : ∀ fn this args, SafeVal A fn → SafeVal A this → (∀ v ∈ args, SafeVal A v) →
+      ReachFrame G r R cells A (SafeVal A) (call fn this args)) (fuel : Nat) :
+    ∀ {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey),
+      ReachFrame G r R cells A (SafeVal A)
+        (getFromWithFuel fuel (fun x => x) call a base key : M W Val) := by
+  induction fuel with
+  | zero =>
+    intro a ha base hb key
+    unfold getFromWithFuel
+    apply (reachFrame_proxyLookup away ha key).bind
+    intro found safe
+    have read {a : Addr} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :=
+      reachFrame_getOrdinaryFrom away call (fun f b hf h => framed f b [] hf h (by simp)) ha base hb key
+    cases found with
+    | none => exact read ha base hb key
+    | some _ => exact reachFrame_unknown r R cells A (SafeVal A) "Proxy get dispatch limit exceeded"
+  | succ fuel ih =>
+    intro a ha base hb key
+    unfold getFromWithFuel
+    apply (reachFrame_proxyLookup away ha key).bind
+    intro found safe
+    have read {a : Addr} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :=
+      reachFrame_getOrdinaryFrom away call (fun f b hf h => framed f b [] hf h (by simp)) ha base hb key
+    cases found with
+    | none => exact read ha base hb key
+    | some proxy =>
+      obtain ⟨target, handler⟩ := safe proxy rfl
+      apply (ih (safeVal_obj.2 handler) (.obj proxy.handler) (safeVal_obj.2 handler) (.str "get")).bind
+      intro trap ht
+      have forward := ih (safeVal_obj.2 target) base hb key
+      have keySafe : SafeVal A key.val := by cases key <;> simp [PropertyKey.val, SafeVal, Val.nodes]
+      have argsSafe : ∀ v ∈ [.obj proxy.target, key.val, base], SafeVal A v := by
+        intro value mem
+        simp at mem
+        rcases mem with eq | eq | eq
+        · rw [eq]; exact safeVal_obj.2 target
+        · rw [eq]; exact keySafe
+        · rw [eq]; exact hb
+      have invoke := framed trap (.obj proxy.handler) [.obj proxy.target, key.val, base] ht
+        (safeVal_obj.2 handler) argsSafe
+      have trapped := invoke.bind (fun result h => reachFrame_proxyCheckGet away target key result h)
+      cases trap <;> first | exact forward | exact trapped
+
 theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed : ∀ fn this args, SafeVal A fn → SafeVal A this → (∀ v ∈ args, SafeVal A v) →
       ReachFrame G r R cells A (SafeVal A) (call fn this args))
     {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :
     ReachFrame G r R cells A (SafeVal A) (getFrom call a base key) := by
-  unfold getFrom getFromWith
-  apply (reachFrame_proxyLookup away ha key).bind
-  intro found safe
-  have read {a : Addr} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :=
-    reachFrame_getOrdinaryFrom away call (fun f b hf h => framed f b [] hf h (by simp)) ha base hb key
-  cases found with
-  | none => exact read ha base hb key
-  | some proxy =>
-    obtain ⟨target, handler⟩ := safe proxy rfl
-    apply (read handler (.obj proxy.handler) (safeVal_obj.2 handler) (.str "get")).bind
-    intro trap ht
-    have forward := read target base hb key
-    have keySafe : SafeVal A key.val := by cases key <;> simp [PropertyKey.val, SafeVal, Val.nodes]
-    have argsSafe : ∀ v ∈ [.obj proxy.target, key.val, base], SafeVal A v := by
-      intro value mem
-      simp at mem
-      rcases mem with eq | eq | eq
-      · rw [eq]; exact safeVal_obj.2 target
-      · rw [eq]; exact keySafe
-      · rw [eq]; exact hb
-    have invoke := framed trap (.obj proxy.handler) [.obj proxy.target, key.val, base] ht
-      (safeVal_obj.2 handler) argsSafe
-    have trapped := invoke.bind (fun result h => reachFrame_proxyCheckGet away target key result h)
-    cases trap <;> first | exact forward | exact trapped
+  simpa [getFrom, getFromWith] using
+    reachFrame_getFromWithFuel away call framed proxyGetDispatchLimit ha base hb key
 
 private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
