@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
@@ -46,11 +47,13 @@ private inductive ReferencePending where
   | arrayCallbacks (pending : ArrayCallbacks.Pending)
   | regexTest (pending : RegExpTest.Pending)
   | ownEnumeration (pending : OwnEnumeration.Pending)
+  | promise (pending : PromiseSetup.Pending)
 
 private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
   canvasImage : DetachedCanvasImage.State := {}
   events : EventTarget.State := {}
+  promises : PromiseSetup.State := {}
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
   pending : List ReferencePending := []
@@ -76,13 +79,19 @@ private def referenceContinue (state : ReferenceState) (wrap : α → ReferenceP
   | (request, some pending) => referenceRequest state request (wrap pending)
   | (request, none) => (request, state)
 
+private def referencePromise (state : ReferenceState) (next : PromiseSetup.Next) :
+    Request × ReferenceState :=
+  let (request, pending, promises) := next
+  referenceContinue { state with promises } .promise (request, pending)
+
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
   name == "Array.prototype.concat" || name == "Array.prototype.flat" ||
   name == "Array.prototype.includes" || name == "Array.prototype.push" ||
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
-    name == RegExpTest.identity ||
+    name == RegExpTest.identity || PromiseSetup.isResolver name ||
+    [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name ||
     (OwnEnumeration.kindFor name).isSome ||
     (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
@@ -149,6 +158,12 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     let state := { state with pending := rest }
     match reply with
     | .value value => referenceContinue state .arrayPush (ArrayPush.resume pending value)
+    | _ => (forwarded, state)
+  | .promise pending :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value value => referencePromise state (PromiseSetup.resume pending value state.promises)
+    | .threw value => referencePromise state (PromiseSetup.threw pending value state.promises)
     | _ => (forwarded, state)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
@@ -233,7 +248,8 @@ def referenceWorld (withWindow : Bool := false) : World where
     if name == Array.prototypeAtHandle || referenceCallable name then some { identity := name }
     else if withWindow then DetachedCanvasImage.hostObject name else none
   hostTypeof := fun name =>
-    if withWindow then DetachedCanvasImage.hostTypeof name else none
+    if PromiseSetup.isResolver name then some "function"
+    else if withWindow then DetachedCanvasImage.hostTypeof name else none
   hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then
@@ -244,11 +260,17 @@ def referenceWorld (withWindow : Bool := false) : World where
     (result.getD (.unknown s!"host function {fn}"), state)
   globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   talk := fun message state =>
-    if withWindow then
-      match DetachedCanvasImage.talk message state.canvasImage with
-      | some (request, canvasImage) => (request, { state with canvasImage })
-      | none => referenceTalk withWindow message state
-    else referenceTalk withWindow message state
+    let promise := match message with
+      | .host fn receiver args construct => PromiseSetup.start fn receiver args construct state.promises
+      | _ => none
+    match promise with
+    | some next => referencePromise state next
+    | none =>
+      if withWindow then
+        match DetachedCanvasImage.talk message state.canvasImage with
+        | some (request, canvasImage) => (request, { state with canvasImage })
+        | none => referenceTalk withWindow message state
+      else referenceTalk withWindow message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
