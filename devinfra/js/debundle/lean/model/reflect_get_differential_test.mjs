@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import vm from "node:vm";
+import { dump } from "../frontend/parser.mjs";
+
+const source = `"use strict";
+  const inherited = Object.create({ get self() { return this; } });
+  const receiver = { tag: 1 };
+  const proxyPrototype = new Proxy({}, { get(target, key, receiver) { return receiver; } });
+  const targetWithProxyPrototype = Object.create(proxyPrototype);
+  const shadowingProxy = new Proxy({}, { get() { return 42; } });
+  const shadowingTarget = { __proto__: shadowingProxy, answer: 7 };
+  const sentinel = "Reflect.get getter sentinel";
+  const throwingTarget = { get fail() { throw sentinel; } };
+  let getterThrowPropagated = false;
+  try { Reflect.get(throwingTarget, "fail"); }
+  catch (error) { getterThrowPropagated = error === sentinel; }
+  let keyCoercions = 0;
+  const key = { toString() { keyCoercions++; throw "key converted"; } };
+  let targetIsTypeError = false;
+  try { Reflect.get(1, key); }
+  catch (error) { targetIsTypeError = typeof error === "object"; }
+  console.log(
+    Reflect.get(inherited, "self") === inherited,
+    Reflect.get(inherited, "self", receiver) === receiver,
+    Reflect.get(inherited, "self", undefined) === undefined,
+    Reflect.get(targetWithProxyPrototype, "missing", receiver) === receiver,
+    Reflect.get(shadowingTarget, "answer") === 7,
+    getterThrowPropagated,
+    targetIsTypeError && keyCoercions === 0,
+  );`;
+
+const node = [];
+vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
+const model = JSON.parse(
+  execFileSync(process.env.REFLECT_GET_TEST, {
+    input: JSON.stringify(dump(source, { includeOpaqueCaptures: true })) + "\n",
+    encoding: "utf8",
+  })
+);
+assert.deepEqual(model, { out: node });
+assert.deepEqual(node, ["true true true true true true true"]);

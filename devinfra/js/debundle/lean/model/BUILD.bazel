@@ -69,6 +69,29 @@ test_runner(
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
+test_runner(
+    name = "reflect_get_test_runner",
+    src = "ReflectGetTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "reflect_get_differential_test",
+    data = [
+        ":reflect_get_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "reflect_get_differential_test.mjs",
+    env = {"REFLECT_GET_TEST": "$(rootpath :reflect_get_test_runner)"},
+)
+
 js_test(
     name = "array_constructor_differential_test",
     data = [":array_constructor_test_runner"],

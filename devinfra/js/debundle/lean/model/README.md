@@ -70,6 +70,26 @@ units accepted alone and units surviving dependency/unknown-code filtering.
 Those counts measure admission; use the required family executions above for
 runtime coverage.
 
+## `Reflect.get`
+
+[`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
+inherited getters, an explicit receiver, an omitted receiver versus explicit
+`undefined`, a proxy in the prototype chain, an own property shadowing that
+proxy, a getter's thrown sentinel, and target validation before key conversion.
+
+The implementation follows the [ECMA-262 `Reflect.get` algorithm](https://tc39.es/ecma262/#sec-reflect.get):
+it rejects a non-object target before converting the key, converts supported
+primitive keys, uses the target as receiver only when the third argument is
+absent, then performs `[[Get]]`. That read runs inherited getters with the
+receiver and uses a proxy `get` trap at the first proxy in the target's
+prototype walk, including its target invariant check.
+
+The supported domain is modeled heap objects and their modeled prototypes,
+with property keys that convert without running JavaScript. Object keys that
+need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
+Proxy internal methods used by `Reflect.ownKeys` and the Object descriptor
+reflection methods remain separate unsupported operations.
+
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
 output and completion. `done` and `throw` are exercised exits. `keys` has a separate
