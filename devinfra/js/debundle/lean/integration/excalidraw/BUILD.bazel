@@ -270,6 +270,8 @@ js_test(
         "typeof-undefined:define",
         "--host-promise",
         "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
+        "--host-promise",
+        "typeof-undefined:setImmediate",
     ],
     data = [
         "chunk_paths.mjs",

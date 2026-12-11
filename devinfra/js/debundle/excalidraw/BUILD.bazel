@@ -153,6 +153,7 @@ _OPERATIONS_HOST_PROMISES = [
     "typeof-undefined:global",
     "typeof-undefined:define",
     "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
+    "typeof-undefined:setImmediate",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])

@@ -1,7 +1,65 @@
 {
   "version": 1,
   "profile": "window",
+  "origin": "http://localhost",
+  "devicePixelRatio": 1,
+  "navigator": {
+    "platform": "Linux x86_64",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36"
+  },
   "features": {
-    "workerType": "function"
-  }
+    "workerType": "function",
+    "topLevel": true,
+    "windowPresence": {
+      "netscape": false,
+      "ResizeObserver": true,
+      "showOpenFilePicker": true,
+      "CompositionEvent": true,
+      "TextEvent": true
+    },
+    "clipboard": {
+      "available": true,
+      "readText": true,
+      "writeText": true,
+      "write": true,
+      "item": true,
+      "toBlob": true
+    },
+    "outsideEvent": true
+  },
+  "dom": {
+    "windowInterfaces": ["Element", "AnimationEvent", "TransitionEvent"],
+    "documentPresence": {
+      "oninput": true,
+      "ontouchend": false,
+      "documentMode": false
+    },
+    "inlineStylePresence": {
+      "animation": true,
+      "transition": true,
+      "WebkitAnimation": true,
+      "WebkitTransition": true,
+      "MozAnimation": false,
+      "MozTransition": false
+    },
+    "nativeReplaceChildren": true,
+    "expandos": {
+      "document": ["_reactListeningxc3xlq08uta"],
+      "elements": {
+        "root": ["__reactContainer$kuttb7qumdn", "_reactListeningxc3xlq08uta"]
+      }
+    }
+  },
+  "random": [
+    {
+      "bits": "3fe289f9c17ecb09",
+      "radix36": "0.kuttb7qumdn"
+    },
+    {
+      "bits": "3feda1e03646ddb1",
+      "radix36": "0.xc3xlq08uta"
+    }
+  ],
+  "documentElementIds": ["root"],
+  "now": [1796948906545]
 }
