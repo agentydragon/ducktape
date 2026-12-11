@@ -81,19 +81,35 @@ theorem Same.retained {before after : List Site} (paired : Same before after)
       · obtain ⟨target', found, facts⟩ := ih rest later
         exact ⟨target', List.mem_cons_of_mem _ found, facts⟩
 
-private def compareSites : (left right : List Site) → Except String (PLift (Same left right))
+private def refuse {α β : Type} (reasons : List String) (rest : Except (List String) α) :
+    Except (List String) β :=
+  .error (reasons ++ match rest with | .ok _ => [] | .error later => later)
+
+/-- Both inventories are ordered by original unit ID. A gap on one side does
+not prevent checking the next pair with a common ID. -/
+private def compareSites : (left right : List Site) → Except (List String) (PLift (Same left right))
   | [], [] => .ok ⟨trivial⟩
-  | [], b :: _ => .error s!"{b.path}: unexpected callable in unit {b.id}"
-  | a :: _, [] => .error s!"{a.path}: missing callable in unit {a.id}"
+  | [], bs => .error (bs.map fun b => s!"{b.path}: unexpected callable in unit {b.id}")
+  | as, [] => .error (as.map fun a => s!"{a.path}: missing callable in unit {a.id}")
   | a :: as, b :: bs => do
     if id : a.id = b.id then
+      let rest := compareSites as bs
+      let loc := s!"{a.path} (unit {a.id} in {b.path})"
+      let naming := s!"{loc}: callable naming context changed"
+      let source := s!"{loc}: callable source text changed"
       if bytes : a.unit.texts = b.unit.texts then
         if context : (a.unit.context == b.unit.context) = true then
-          let ⟨rest⟩ ← compareSites as bs
-          return ⟨id, bytes, context, rest⟩
-        throw s!"{a.path} (unit {a.id} in {b.path}): callable naming context changed; preserve the original declaration, assignment, or property spelling"
-      throw s!"{a.path} (unit {a.id} in {b.path}): callable source text changed; preserve the original body spelling and module requests"
-    throw s!"{a.path}: expected callable unit {a.id}, found {b.id} in {b.path}"
+          let ⟨paired⟩ ← rest
+          return ⟨id, bytes, context, paired⟩
+        else
+          refuse [naming] rest
+      else
+        refuse (if a.unit.context == b.unit.context then [source] else [source, naming]) rest
+    else if a.id < b.id then
+      refuse [s!"{a.path}: missing callable in unit {a.id}"] (compareSites as (b :: bs))
+    else
+      refuse [s!"{b.path}: unexpected callable in unit {b.id}"] (compareSites (a :: as) bs)
+termination_by left right => left.length + right.length
 
 def Verbatim (input : Input) (files : Files) (names : List String) : Prop :=
   ∀ name ∈ names, ∃ text, input.sources.get? name = some text ∧
@@ -138,7 +154,7 @@ def check (input : Input) (files : Files) (placement : Placement) (verbatim : Li
   let ⟨unchanged⟩ ← checkVerbatim input files verbatim
   match hs : originalSites input verbatim, ht : rereadSites files placement verbatim with
   | .ok before, .ok after =>
-    let ⟨compared⟩ ← compareSites before after
+    let ⟨compared⟩ ← (compareSites before after).mapError (String.intercalate "\n")
     return ⟨unchanged, before, after, hs, ht, compared⟩
   | .error why, _ | _, .error why => throw why
 

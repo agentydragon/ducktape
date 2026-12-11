@@ -103,3 +103,19 @@ test("strict readback checks callable naming after the emitted binding resolves"
   assert.match(strict.verdict.reason, /entry.mjs.*unit 2 in state.mjs.*callable naming context changed/);
   assert.equal(existsSync(strict.out), false);
 });
+
+test("strict readback reports independent callable changes across units", () => {
+  const rename = (binding, to) => ({ op: "rename", module: "state.mjs", binding, to });
+  const strict = split(
+    "entry.mjs",
+    ["--linked-physical-context"],
+    [rename("register", "attach"), rename("read", "inspect"), rename("state", "data")]
+  );
+  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  const reasons = strict.verdict.reason.split("\n");
+  const has = (unit, message) => reasons.some((line) => line.includes(`unit ${unit} in state.mjs): ${message}`));
+  assert.ok(has(0, "callable source text changed"), strict.verdict.reason);
+  assert.ok(has(2, "callable source text changed"), strict.verdict.reason);
+  assert.ok(has(2, "callable naming context changed"), strict.verdict.reason);
+  assert.equal(existsSync(strict.out), false);
+});
