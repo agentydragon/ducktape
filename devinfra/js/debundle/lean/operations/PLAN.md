@@ -158,8 +158,15 @@ named obligation is a real behavior change.
        [#23444](https://github.com/agentydragon/ducktape/pull/23444) showed a
        referrer-scoped loader can tell apart.
 5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes
-       proof publishes (`agreement: "equal-runs"`). The rest need 3b: prove
-       the exchange against an arbitrary handler under a frame condition.
+       proof publishes (`agreement: "equal-runs"`). For the rest,
+       [`OpenExchange.pivot_ahead`](../EsmSplit/CoreJS/OpenExchange.lean)
+       states the target: a pivot that completes by replacing its region
+       moves ahead of steps of any semantics that satisfy the frame law for
+       that region. Next: derive its premises from the pivot check
+       ([`LinkedPivotCheck.lean`](../EsmSplit/CoreJS/LinkedPivotCheck.lean):
+       a region-relative result that does not depend on the state, and no
+       reference into the region from a crossed unit or the handed heap),
+       then publish such a layout as `agreement: "frame-exchange"`.
 6. [ ] **Excalidraw.** Main chunk, then editor, then lazy modules and the
        worker. Then item 4 of the obligations above.
 

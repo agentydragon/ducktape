@@ -802,6 +802,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_open_exchange",
+    srcs = ["EsmSplit/CoreJS/OpenExchange.lean"],
+    module_system = True,
+    deps = [":corejs_opaque_frame"],
+)
+
+lean_library(
     name = "corejs_stable_intrinsic_descriptor",
     srcs = ["EsmSplit/CoreJS/StableIntrinsicDescriptor.lean"],
     module_system = True,
@@ -2145,6 +2152,16 @@ lean_proof_test(
         "CoreJS.CommutingMoveSplit.checkedMoveSplit_sound",
     ],
     deps = [":corejs_commuting_move_split"],
+)
+
+lean_proof_test(
+    name = "corejs_open_exchange_axioms_test",
+    modules = ["EsmSplit.CoreJS.OpenExchange"],
+    required_theorems = [
+        "CoreJS.OpenExchange.pivot_ahead",
+        "CoreJS.OpenExchange.pivot_ahead_normal",
+    ],
+    deps = [":corejs_open_exchange"],
 )
 
 lean_proof_test(
