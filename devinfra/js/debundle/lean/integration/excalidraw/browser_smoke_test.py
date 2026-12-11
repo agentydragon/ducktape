@@ -14,7 +14,7 @@ import httpx
 import pytest
 import pytest_bazel
 import yaml
-from playwright.async_api import ConsoleMessage, Error, Playwright, Request as BrowserRequest, Response, expect
+from playwright.async_api import ConsoleMessage, Error, Page, Playwright, Request as BrowserRequest, Response, expect
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -154,6 +154,48 @@ def editor_providers(runfiles: Runfiles, editor_source: Path) -> list[str]:
         for dependency in outputs[output]["imports"]
         if dependency["kind"] == "import-statement" and not dependency.get("external")
     ]
+
+
+async def subset_in_worker(page: Page, route: str) -> list[str]:
+    """Use the published module's own URL and send two jobs to its native worker."""
+    async with asyncio.timeout(30), page.expect_worker() as started:
+        results = await page.evaluate(
+            """async route => {
+                const {WorkerUrl} = await import(route);
+                if (WorkerUrl.href !== new URL(route, location.href).href)
+                    throw new Error("unexpected exported worker URL: " + WorkerUrl);
+                const response = await fetch("/fonts/Assistant/Assistant-Regular.woff2");
+                if (!response.ok) throw new Error("font request failed: " + response.status);
+                const font = await response.arrayBuffer();
+                const worker = new Worker(WorkerUrl, {type: "module"});
+                try {
+                    const digests = [];
+                    for (const codePoints of [[65, 66], [90]]) {
+                        const input = font.slice(0);
+                        const result = await new Promise((resolve, reject) => {
+                            worker.onerror = event => reject(new Error(event.message));
+                            worker.onmessageerror = () => reject(new Error("invalid worker reply"));
+                            worker.onmessage = event => resolve(event.data);
+                            worker.postMessage({command: "SUBSET", arrayBuffer: input, codePoints}, [input]);
+                        });
+                        if (input.byteLength || !(result instanceof ArrayBuffer) ||
+                            result.byteLength >= font.byteLength ||
+                            new TextDecoder().decode(result.slice(0, 4)) !== "wOF2")
+                            throw new Error("expected a transferred font and a WOFF2 subset reply");
+                        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", result));
+                        digests.push(Array.from(digest, n => n.toString(16).padStart(2, "0")).join(""));
+                    }
+                    return digests;
+                } finally {
+                    worker.terminate();
+                }
+            }""",
+            route,
+        )
+    assert (await started.value).url == page.url.rstrip("/") + route
+    assert len(results) == 2
+    assert results[0] != results[1], results
+    return results
 
 
 async def smoke(
@@ -589,6 +631,9 @@ async def smoke(
         await expect(canvas).not_to_have_css("cursor", "grabbing")
         assert errors == []
 
+        (worker_entry,) = source.parent.glob("subset-worker.chunk-*.js")
+        subsets = await subset_in_worker(page, f"/{worker_entry.name}")
+
         # A paste reaches App's own bare import, separate from the Mermaid dialog.
         async with page.expect_event("pageerror", timeout=5000) as rejection:
             await page.evaluate(
@@ -603,7 +648,13 @@ async def smoke(
         assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
         assert errors == [str(error)]
         assert [url for url, response in responses.items() if response.status >= 400] == []
-        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
+        return {
+            "startup": startup,
+            "namespace": namespace,
+            "probe": probe,
+            "workerSubsets": subsets,
+            "fetched": sorted(responses),
+        }
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -1112,6 +1163,7 @@ async def test_operations_split_editor(
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
+    assert split["workerSubsets"] == original["workerSubsets"]
     save_startup_observations(original["startup"], split["startup"])
     startup = original_startup
     array_sorts = startup["arraySorts"]
