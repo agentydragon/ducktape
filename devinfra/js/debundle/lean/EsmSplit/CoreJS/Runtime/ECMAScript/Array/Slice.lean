@@ -38,7 +38,7 @@ def start (fn : String) (source : WVal) (args : List WVal) : Option Next := do
 
 def bound (length default : Nat) : WVal → Option Nat
   | .prim .undef => some default
-  | .prim p => (relativeSliceIndex length p).toOption
+  | .prim p => (relativeIndex length p).toOption
   | _ => none
 
 def key (state : Slice) : WVal := .prim (.str (toString state.index))

@@ -37,8 +37,7 @@ private def wrap (tag : α → Pending) (next : Request × Option α) : Next :=
   (next.1, next.2.map tag)
 
 def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next :=
-  if fn == includesIdentity then some <| (ArrayIncludes.start receiver args).map (wrap .includes)
-    |>.getD (.unknown "unsupported Array.prototype.includes arguments", none)
+  if fn == includesIdentity then some (wrap .includes (ArrayIncludes.start receiver args))
   else if let some next := ArrayCallbacks.start fn receiver args then some (wrap .callbacks next)
   else if let some next := ArrayConcat.start fn receiver args then some (wrap .concat next)
   else if let some next := ArrayPush.start fn receiver args then some (wrap .push next)

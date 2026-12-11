@@ -37,8 +37,14 @@ def toNumber : Val → Except Abort Float
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
-/-- Clamp a slice bound against the length after primitive ToIntegerOrInfinity. -/
-def relativeSliceIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
+/-- ToLength for primitive inputs. Clamp ToIntegerOrInfinity to the array-like length range. -/
+def toLength (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  let maxLength := 9007199254740991
+  return if n >= Float.ofNat maxLength then maxLength else (Num.truncInt n).toNat
+
+/-- Clamp a relative index against the length after primitive ToIntegerOrInfinity. -/
+def relativeIndex (length : Nat) (arg : Primitive) : Except Abort Nat := do
   let n ← toNumber arg.val
   if n.isInf then return if n < 0 then 0 else length
   let index := Num.truncInt n
