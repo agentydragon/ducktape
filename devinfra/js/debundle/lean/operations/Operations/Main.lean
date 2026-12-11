@@ -298,14 +298,21 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     if chain.length ≤ limit then pure ()
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
-/-- `pinned` names the original modules, which keep their paths and may hold
-units that use `import()` or `import.meta`. `restore` maps the spellings of a reread module back to binding identities
-(`restoreProgram`) before its CoreJS is compared with `program`. -/
-private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
-    (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
-    (maxImportDepth : Option Nat) (pinned : List String) (standIns : List CoreJS.Module) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) :
-    IO Unit := do
+/-- The program to print and the original source data required for readback. -/
+private structure OutputLayout where
+  program : CoreJS.Program
+  parts : List OutputPart
+  nodes : CoreJS.LinkedInput.OriginalUnits
+  /-- Restore the original binding identities in a reread module. -/
+  restore : String → ESTree.Program → ESTree.Program
+  /-- Original paths, where location-dependent units can stay. -/
+  pinned : List String
+  standIns : List CoreJS.Module := []
+
+private def publish (layout : OutputLayout) (out work : System.FilePath)
+    (maxImportDepth : Option Nat) (absentKeys : List String)
+    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) : IO CoreJS.Program := do
+  let { program, parts, nodes, restore, pinned, standIns } := layout
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
     | none => useNativeFrontend
@@ -327,11 +334,11 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
       pure verified
   if let .error refusal := result then throw (IO.userError refusal)
 
-/-- Publish a checked graph to `out`. -/
-private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
-    (absentKeys : List String) (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+  return program
+
+private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
     (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
-    IO CoreJS.Program := do
+    IO OutputLayout := do
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -364,10 +371,38 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
       restoreProgram part.renames.restore
         (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
     | none => p
-  publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore maxImportDepth
-    (graph.parts.map (·.file.name))
-    (graph.parts.filterMap fun part => if part.standIn then some part.original else none) absentKeys emptyMap frameMap
-  return graph.program
+  return {
+    program := graph.program
+    parts := parts.toList
+    nodes := { nodes := graph.nodes, paths }
+    restore
+    pinned := graph.parts.map (·.file.name)
+    standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
+
+private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
+    (absentKeys : List String) (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+    (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
+    IO CoreJS.Program := do
+  publish (← graphOutput graph work parsed) out work maxImportDepth absentKeys emptyMap frameMap
+
+private def standaloneOutput (entry : GraphModule) (input work : System.FilePath)
+    (program : CoreJS.Program) (renames : Renames) : IO OutputLayout := do
+  let name := entry.name
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
+  let worker (module : String) := module != name && (program.find module).isSome
+  return {
+    program
+    parts := [{
+      programs
+      source := entry.source
+      sourceNodes := entry.nodes
+      constructorOffsets := entry.constructorOffsets
+      input
+      work
+      renames }]
+    nodes := .single name entry.nodes
+    restore := restoreProgram renames.restore worker
+    pinned := [name] }
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
@@ -385,30 +420,20 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
-  if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap) then
-      let ((program, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-      record refused
-      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
-      let worker (module : String) := module != name && (program.find module).isSome
-      publish [
-        { programs := programs
-          source := source
-          sourceNodes := entry.nodes
-          constructorOffsets := parsed.constructorOffsets
-          input := input
-          work := work
-          renames := renames }
-      ] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
-      return program
-  IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
-  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
+  let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+  let check : IO (IO OutputLayout × List LogRefusal) := do
+    if deps.isEmpty then
+      if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap) then
+        let ((program, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
+        return (standaloneOutput entry input work program renames, refused)
+    IO.ofExcept (validateModulePaths [name])
+    let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
+      absentKeys emptyMap guarantees.frameMap.isSome
+    let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
+    return (graphOutput graph work, refused)
+  let (prepare, refused) ← check
   record refused
-  publishGraph graph out work maxImportDepth
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
+  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
