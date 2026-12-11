@@ -244,7 +244,7 @@ private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
   · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Val)
+theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Val)
     (safe : SafeVal A argument) :
     ReachFrame G r R cells A (SafeVal A) (arrayIsArray argument : M W Val) := by
   cases argument <;> simp only [arrayIsArray]

@@ -73,9 +73,7 @@ private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (c
     apply (reachFrame_getProp away call hf root arrayRoot intrinsic _ _ safe).bind
     intro hook _
     split
-    · apply (reachFrame_getNonProxyObj away (safe _ (by simp [Val.nodes]))).bind
-      intro object _
-      exact boolean object.array
+    · exact reachFrame_arrayIsArray away (.obj a) safe
     · exact
         (reachFrame_lift (P := fun _ => True) (toBoolean hook W.hostObject) (fun _ _ => trivial)).bind
           fun flag _ => boolean flag
