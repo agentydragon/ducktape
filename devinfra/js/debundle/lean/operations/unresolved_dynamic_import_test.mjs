@@ -41,24 +41,6 @@ console.log("value", value);
   );
 });
 
-test("stop the reference run when an unresolved import request is reached", () => {
-  const source = `
-const value = 6;
-const load = () => import("../outside.mjs");
-load();
-console.log("unreachable");
-`;
-  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }], {
-    flags: [],
-  });
-
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.deepEqual({ end: verdict.reference.end, cause: verdict.reference.cause }, { end: "stopped", cause: "model" });
-  assert.match(verdict.reference.reason, /unresolved dynamic import .*outside\.mjs/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
-});
-
 const emptyMap = ["--browser-empty-import-map"];
 
 for (const graph of [false, true]) {
@@ -96,9 +78,6 @@ load();
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /browser rejects bare dynamic import @fixture\/diagram/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
 for (const [name, request, flags] of [

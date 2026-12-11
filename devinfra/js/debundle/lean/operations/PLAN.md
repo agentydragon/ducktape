@@ -22,7 +22,7 @@
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - The exact schedule checker can exchange a closure initializer with an alias
   of an already initialized mutable binding. It checks that the closure's region
-  differs from the alias input's region. The [startup tests](certified_startup_test.mjs)
+  differs from the alias input's region. The [literal exchange tests](literal_exchange_test.mjs)
   exercise both orders and the refusal to exchange an alias with its source initializer.
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
 - Extend [constructor-site replay](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
@@ -101,16 +101,14 @@ obligations below remain for the checker behind it.
 ### Red after the single-mode switch
 
 Local `node --test` of the 68 Operations test files against a Lake build of
-the CLI: about 110 cases that passed before the switch now fail. Burn these
-down; do not quarantine them.
+the CLI: about 100 cases that passed before the switch now fail. Owner
+decision (2026-12-11): they stay red as the backlog until their proofs land.
 
-| Cases | Cause                                                                                      | Resolution                                                |
-| ----: | ------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-|    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit; owner decides the cases' fate |
-|     7 | A unit with `import()` or `import.meta` moves                                              | Milestone 4                                               |
-|   ~12 | `certified_startup_test.mjs` cases for the removed startup gate                            | Delete with the gate; keep its exchange cases             |
-|     4 | `physical module roster differs` with tagged templates; `ambiguous original module path`   | Diagnose: readback does not see the template provider     |
-|    ~3 | Asserts a removed verdict field (`capture_group`, `opaque_var_blocks`, `reporter_parser`)  | Fix                                                       |
+| Cases | Cause                                                                                      | Resolution                                            |
+| ----: | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+|    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit                            |
+|     8 | A unit with `import()` or `import.meta` moves                                              | Milestone 4                                           |
+|     4 | `physical module roster differs` with tagged templates; `ambiguous original module path`   | Diagnose: readback does not see the template provider |
 
 The 86 are a wanted capability with too weak a proof. `prologue(); const x =
 Math.PI` against `const x = Math.PI; prologue()` stops at the host call in
@@ -342,7 +340,7 @@ Handling ideas below are untested sketches, not decisions.
       are never written.
 - The exact schedule checker can exchange a closure initializer with a dense
   array of primitive literals, including negative numeric literals. The proof
-  holds at every fuel bound. The [startup tests](certified_startup_test.mjs)
+  holds at every fuel bound. The [literal exchange tests](literal_exchange_test.mjs)
   exercise both orders and an array that reads the crossed binding.
 - The linked prefix can retain literal record fields across a direct factory
   call that stores callbacks capturing the record. The checker requires a

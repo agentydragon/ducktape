@@ -40,8 +40,6 @@ for (const name of process.env.FIXTURES.split(",")) {
       JSON.stringify({
         original: expected,
         emitted: actual,
-        reference: verdict.reference,
-        guarantees: verdict.guarantees,
       })
     );
     assert.deepEqual(actual, expected, "published split changed the exported result");
