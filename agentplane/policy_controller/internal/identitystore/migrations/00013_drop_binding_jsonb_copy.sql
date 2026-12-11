@@ -3,18 +3,19 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE policy_object IN ACCESS EXCLUSIVE MODE;
 DROP TRIGGER policy_binding_compat ON policy_object;
 DROP FUNCTION policy_binding_compat();
+-- Preserve the prior JSONPath checks exactly. Only bindings need the cast.
 ALTER TABLE policy_object
     DROP CONSTRAINT policy_binding_egress_ready_retired,
     DROP CONSTRAINT policy_binding_actions_ready_retired,
     DROP COLUMN binding_compat_jsonb,
     ADD CONSTRAINT policy_binding_egress_ready_retired CHECK (
         CASE WHEN kind = 'PolicyBinding' THEN
-            NOT jsonb_path_exists((object->'status')::jsonb, '$.conditions[*] ? (@.type == "EgressReady")')
+            NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "EgressReady")')
         ELSE TRUE END
     ) NOT VALID,
     ADD CONSTRAINT policy_binding_actions_ready_retired CHECK (
         CASE WHEN kind = 'PolicyBinding' THEN
-            NOT jsonb_path_exists((object->'status')::jsonb, '$.conditions[*] ? (@.type == "ActionsReady")')
+            NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "ActionsReady")')
         ELSE TRUE END
     ) NOT VALID;
 
