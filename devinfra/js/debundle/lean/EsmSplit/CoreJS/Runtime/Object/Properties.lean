@@ -361,6 +361,16 @@ def getFromWithFuel {m : Type → Type} [Monad m] (fuel : Nat)
         let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
         sync (proxyCheckGet proxy.target key result)
 
+@[simp] theorem getFromWithFuel_eq_getOrdinaryFromWith_of_noProxy (fuel : Nat) (call : Call W)
+    (a : Addr) (receiver : Val) (key : PropertyKey) (s : State W)
+    (noProxy : proxyLookup s a key = none) :
+    getFromWithFuel fuel (fun x => x) call a receiver key s =
+      getOrdinaryFromWith (fun x => x) call a receiver key s := by
+  conv =>
+    lhs
+    unfold getFromWithFuel
+  simp only [M.bind_apply, inspectProxyLookup, noProxy]
+
 /-- `Proxy.[[Get]]` preserves the original receiver when no trap handles the
 read. The explicit limit makes deeper recursive Proxy dispatch unknown rather
 than accepting a value that depends on a truncated property walk. -/

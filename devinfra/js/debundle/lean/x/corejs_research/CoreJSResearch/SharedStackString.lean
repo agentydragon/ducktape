@@ -101,9 +101,9 @@ theorem mutantLookup (stack : String) :
         .ok (.num 2) (final W stack (.num 2)) ∧
       (Val.num 1 : Val) ≠ .num 2 := by
   refine ⟨?_, ?_, ?_⟩
-  · simp [getProp, getPropWith, getFromWith, proxyGetDispatchLimit, getFromWithFuel, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
-  · simp [getProp, getPropWith, getFromWith, proxyGetDispatchLimit, getFromWithFuel, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+  · simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, final]
   · decide
 

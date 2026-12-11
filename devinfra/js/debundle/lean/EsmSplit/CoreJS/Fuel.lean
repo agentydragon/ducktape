@@ -84,28 +84,44 @@ macro_rules
       | with_reducible refine M.le_discard ?_
       | split)
 
+private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (base : Val) (k : PropertyKey) :
+    getOrdinaryFromWith (fun x => x) call a base k ⊑ getOrdinaryFromWith (fun x => x) call' a base k := by
+  unfold getOrdinaryFromWith
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
+
 private theorem getFromWithFuel_le {fuel : Nat} {call call' : Call W} (h : Call.le call call')
     (a : Addr) (base : Val) (k : PropertyKey) :
     getFromWithFuel fuel (fun x => x) call a base k ⊑ getFromWithFuel fuel (fun x => x) call' a base k := by
   induction fuel generalizing a base k with
   | zero =>
     unfold getFromWithFuel
-    repeat'
-      first
-      | exact h _ _ _
-      | mono_step
+    apply M.le_bind (M.le_refl _)
+    intro found
+    cases found with
+    | none => exact getOrdinaryFromWith_le h _ _ _
+    | some _ => exact M.le_refl _
   | succ fuel ih =>
     unfold getFromWithFuel
-    repeat'
-      first
-      | exact h _ _ _
-      | exact ih _ _ _
-      | mono_step
+    apply M.le_bind (M.le_refl _)
+    intro found
+    cases found with
+    | none => exact getOrdinaryFromWith_le h _ _ _
+    | some proxy =>
+      apply M.le_bind (ih proxy.handler (.obj proxy.handler) (.str "get"))
+      intro trap
+      cases trap <;> first
+        | exact ih proxy.target base k
+        | exact M.le_bind (h _ _ _) (fun _ => M.le_refl _)
 
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  simpa [getFrom, getFromWith] using
-    getFromWithFuel_le h (fuel := proxyGetDispatchLimit) a base k
+  change getFromWithFuel proxyGetDispatchLimit (fun x => x) call a base k ⊑
+    getFromWithFuel proxyGetDispatchLimit (fun x => x) call' a base k
+  exact getFromWithFuel_le h a base k
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
