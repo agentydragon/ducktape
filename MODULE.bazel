@@ -31,14 +31,6 @@ http_archive(
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
 )
 
-http_archive(
-    name = "test262",
-    build_file_content = """exports_files(glob(["test/built-ins/Proxy/get/*.js"]))""",
-    sha256 = "fee9b564c9079619cef71b69363201c89f10c2d555f0c8b250ab7a9462c6c3ba",
-    strip_prefix = "test262-a0d14da652463c0e3f2c8503d0f164a39ba6787d",
-    urls = ["https://github.com/tc39/test262/archive/a0d14da652463c0e3f2c8503d0f164a39ba6787d.tar.gz"],
-)
-
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.

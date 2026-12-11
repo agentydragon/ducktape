@@ -66,6 +66,15 @@ artifact_pins.archive(
     urls = ["https://get.helm.sh/helm-v3.20.2-linux-amd64.tar.gz"],
 )
 
+# Unmodified Test262 cases for Debundle’s CoreJS property-read tests.
+http_archive(
+    name = "test262",
+    build_file_content = """exports_files(glob(["test/built-ins/Proxy/get/*.js"]))""",
+    sha256 = "fee9b564c9079619cef71b69363201c89f10c2d555f0c8b250ab7a9462c6c3ba",
+    strip_prefix = "test262-a0d14da652463c0e3f2c8503d0f164a39ba6787d",
+    urls = ["https://github.com/tc39/test262/archive/a0d14da652463c0e3f2c8503d0f164a39ba6787d.tar.gz"],
+)
+
 # Exact runtime for Debundle's version-scoped Bun host-timing regressions.
 # Baseline x64 runs on RBE workers without requiring AVX2.
 http_archive(
