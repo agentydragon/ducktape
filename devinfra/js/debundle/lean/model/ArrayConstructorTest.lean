@@ -169,7 +169,7 @@ private def baseConstructorScenario : M constructorSemanticsWorld (List Bool) :=
     throwErr .type "primitive constructor prototype was not an object"
   let .obj primitiveResult ← constructTarget 30 primitiveCtor primitiveCtor [] |
     throwErr .type "primitive-returning constructor failed"
-  let primitiveObject ← getObj primitiveResult
+  let primitiveObject ← getNonProxyObj primitiveResult
   let replacement ← alloc { proto := some objectProto, props := [] }
   let objectCtor ← makeFunc env
     (.mk (.fixed "ObjectCtor") .normal false ["replacement"] [.ret (.var "replacement")])
@@ -193,7 +193,7 @@ private def opaqueBaseConstructorScenario (completion : WVal) :
     match completion with
     | .prim _ =>
       match result with
-      | .obj receiver => pure ((← getObj receiver).proto == some proto)
+      | .obj receiver => pure ((← getNonProxyObj receiver).proto == some proto)
       | _ => pure false
     | .host name => pure (result == .host name)
     | .error kind message => pure (result == .error kind message)
