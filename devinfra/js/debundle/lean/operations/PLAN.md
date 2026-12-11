@@ -152,20 +152,11 @@ named obligation is a real behavior change.
        decide whether the bare-request premise is acceptable given that
        [#23444](https://github.com/agentydragon/ducktape/pull/23444) showed a
        referrer-scoped loader can tell the two layouts apart.
-5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes
-       proof publishes (`agreement: "equal-runs"`). For the rest,
-       [`OpenExchange.pivot_ahead`](../EsmSplit/CoreJS/OpenExchange.lean)
-       states the target: a pivot that completes by replacing its region
-       moves ahead of steps of any semantics that keep the pivot's view and
-       satisfy the frame law for that region. Next:
-       a. Instantiate `V` and `completes` from `Local` for a checked pivot
-       ([`MoveLocal.lean`](../EsmSplit/CoreJS/MoveLocal.lean)).
-       b. Generalize `runUnits_pivot`, `runUnits_pivot_throw` and the
-       certificate in
-       [`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
-       from `unitStep n u` to an arbitrary step for each crossed unit.
-       c. Publish such a layout as `agreement: "frame-exchange"`, with the
-       frame law for crossed units stated as the premise.
+5. [ ] **Reorderings: same outcome in every world, no model stop.** Owner
+       decision 2026-12-11; contract in [SPEC](../SPEC.md). The pivot check
+       already proves the outcome part for every world, across host calls
+       (`Strength.stops`). What is missing is that the evaluator can still
+       stop for a `model` reason. See [Model stops](#model-stops).
 6. [ ] **Excalidraw.** `:operations_split` is refused and `manual`: the
        spec asks for reorderings. Owner decision 2026-12-11: no generated
        `__startup/phase_N.mjs` modules. A source-order variant of the spec
@@ -173,7 +164,42 @@ named obligation is a real behavior change.
        published with `agreement: "ordered-links"` on the pinned bundle
        (CI on `472f5e15`), but put 833 units into 249 generated phase files.
        Open:
-       a. Reorderings need milestone 5. First measure how many startup units
-       run before the first one that asks the world something no promise
-       fixes: later units are out of reach of the replay proof.
+       a. Reorderings need milestone 5. The old reference run stopped at
+       unit 431 of 3,531 on `host value window is inspected`; the old pivot
+       check refused 71,476 of 164,512 exchanges. Both lists order the work.
        b. Lazy modules and the worker. Then item 4 of the obligations above.
+
+### Model stops
+
+`Res.unknown` carries an `UnknownReason`. A `world` stop is one world
+declining to answer; every statement about all worlds already covers it. A
+`model` stop is CoreJS giving up. The goal is that no `model` stop exists, so
+`Strength.stops` for a reordering says: same ending in every world, with the
+same final state, thrown value or visible effects. Then the publication gate
+accepts it. Until then a reordering is refused.
+
+Inventory on 2026-12-11 (`unknown "…"` and `.error (.unknown …)` in
+non-test `EsmSplit/CoreJS`): 224 sites.
+
+| Kind                                                                                        | Sites | Treatment                                                             |
+| ------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------------------- |
+| Operation on a host-owned value, call of an unlisted host function, ambient binding reached | 83    | A world request: the host owns the value, so the world answers        |
+| Internal invariant (`model: …`)                                                             | 16    | Prove unreachable, or give its own result kind                        |
+| `Array.prototype.sort`                                                                      | 18    | Implement                                                             |
+| Iteration and spread                                                                        | 13    | Implement                                                             |
+| Classes, `super`, private elements                                                          | 11    | Implement, or refuse the syntax when the program is loaded            |
+| Typed arrays, Proxy, Promise thenables, symbols                                             | 20    | Implement, or a world request that hands over every reachable operand |
+| Other                                                                                       | 63    | Classify                                                              |
+
+Order: the sites Excalidraw's startup reaches first, starting with
+`host value … is inspected` (about 20 sites share that message). A world
+request is sound only when the world is handed everything the operation can
+touch; argue that at each site.
+
+- [ ] Split the 63 unclassified sites.
+- [ ] A world request for an operation on a host-owned value, and its frame
+      lemma for the pivot check.
+- [ ] Convert the `host value … is inspected` sites.
+- [ ] Rerun Excalidraw's startup model to find the next site.
+- [ ] When no `model` site is left: delete `UnknownReason.model`, let the
+      gate accept `Strength.stops`, and name the agreement in the verdict.

@@ -120,6 +120,19 @@ cannot evaluate should be refused with every such site named, and an
 unanswered host operation should be a request with an arbitrary reply and a
 continuation. [Publication gates](operations/PLAN.md#publication-gates)
 
+Owner decision (2026-12-11): the contract for a layout that changes statement
+order is the same outcome in every promised world. A run that completes ends
+in the same final state. A run that throws ends with the same thrown value,
+output, host effects and host-reachable heap. The complete states cannot be
+equal there: one order has already allocated the moved statement's objects,
+which nothing can reach. Host behavior is not a gap: the world supplies it,
+and the contract holds for every world, across host calls. A stop for a
+`model` reason, where CoreJS itself gives up, must not be possible. The pivot
+check proves the outcome part (`Strength.stops`); reorderings stay refused
+until no `model` stop is left. No proof that requires the code before a
+reordering to avoid the host is part of the plan.
+[Model stops](operations/PLAN.md#model-stops)
+
 **Runs that stop.** A run ends `unknown` (stops) where CoreJS defines no behavior, and may run out of fuel (diverge). `Preserves` says nothing about such runs, and `StopEquivalent` relates them demonically: both stop with the same output, host effects and heap reachable from handed objects. These relations grade checks inside the checker only. Realistic programs stop early in every browser-like world ([guarantee audit](debug/guarantee_audit/README.md)), which is why publication rests on the evaluator-independent certificate.
 
 **Stand-in premise, reading (i)** (owner decision, 2026-12-05). A world that stands for a browser runs each [stand-in](operations/README.md#untouched-modules-as-opaque-stand-ins) as its JavaScript, so it calls back the lowered functions the stand-in is handed, and those callbacks run in CoreJS. A guarantee covers a real run only up to the first stop such a faithful world reaches, including stops inside callbacks. A world that reproduces a stand-in's visible behavior without calling back does not count toward coverage.
