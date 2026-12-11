@@ -55,7 +55,7 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 			SELECT 1 FROM sampler_conversation c
 			JOIN sampler_intent i ON i.conversation_id=c.id AND i.generation=c.generation
 			WHERE c.id=$1 AND c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp()
-				AND c.pending->>'id'=i.id::text AND c.pending->>'kind'=i.effect_kind
+				AND c.pending_intent_id=i.id AND c.pending_intent_kind=i.effect_kind
 				AND i.id=$4 AND i.result_json IS NULL AND i.provider_attempt_lease_until>clock_timestamp()
 		)`, owner.ConversationID, owner.Token, owner.Generation, id).Scan(&ready)
 		if err != nil {
