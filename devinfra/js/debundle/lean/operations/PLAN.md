@@ -152,20 +152,33 @@ named obligation is a real behavior change.
        decide whether the bare-request premise is acceptable given that
        [#23444](https://github.com/agentydragon/ducktape/pull/23444) showed a
        referrer-scoped loader can tell the two layouts apart.
-5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes
-       proof publishes (`agreement: "equal-runs"`). For the rest,
-       [`OpenExchange.pivot_ahead`](../EsmSplit/CoreJS/OpenExchange.lean)
-       states the target: a pivot that completes by replacing its region
-       moves ahead of steps of any semantics that keep the pivot's view and
-       satisfy the frame law for that region. Next:
-       a. Instantiate `V` and `completes` from `Local` for a checked pivot
-       ([`MoveLocal.lean`](../EsmSplit/CoreJS/MoveLocal.lean)).
-       b. Generalize `runUnits_pivot`, `runUnits_pivot_throw` and the
-       certificate in
-       [`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
-       from `unitStep n u` to an arbitrary step for each crossed unit.
-       c. Publish such a layout as `agreement: "frame-exchange"`, with the
-       frame law for crossed units stated as the premise.
+5. [ ] **Reorderings with no model stop.** Owner decision 2026-12-11: a
+       reordering publishes only with a proof that no run stops for a
+       `model` reason (`UnknownReason.model`) from program start through
+       the last reordered unit, in any promised world. No reachability
+       premise for unmodelled code. A `world` stop or a throw there is
+       fine: the pivot check already relates those.
+       a. [x] Prefix of closed initializers that all complete
+       (`checkCompletePrefix`,
+       [`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)):
+       runs are equal at every bound, published as `equal-runs`.
+       [`complete_prefix_test.mjs`](complete_prefix_test.mjs). Measured on
+       the 27 red Operations tests (Lake build): 170 CLI runs reach the
+       check, none qualifies. Prefix units that fail: 171 expression
+       statements (mostly host calls), 118 declarations that read earlier
+       bindings or are not total, 55 function declarations, 12 opaque
+       statements.
+       b. Function declarations: inert at run time (`inert_idle`); admit them.
+       c. Declarations that read earlier prefix bindings: completion with
+       reads initialized by the prefix
+       ([`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)).
+       d. Host calls and other world-dependent statements: these need not
+       complete, so (a) cannot cover them. Needed: a proof over the
+       evaluator that a statement fragment never returns
+       `.unknown (.model _)`, by the same mutual induction as
+       [`Fuel.lean`](../EsmSplit/CoreJS/Fuel.lean), and a certificate that
+       pairs the pivot check (`Strength.stops`) with it. This is the bulk
+       of the red backlog.
 6. [ ] **Excalidraw.** `:operations_split` is refused and `manual`: the
        spec asks for reorderings. Owner decision 2026-12-11: no generated
        `__startup/phase_N.mjs` modules. A source-order variant of the spec

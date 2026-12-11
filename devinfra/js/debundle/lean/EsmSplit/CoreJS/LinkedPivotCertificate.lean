@@ -1126,6 +1126,77 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
       (fun r => ∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view)
       (by simp) minimum fun n enough => stopped w hw display n enough ⟨out, world, view⟩
 
+/-- Two schedules that differ in a prefix and share the rest run equally at every bound, when
+the prefixes complete to the same state at every bound where either completes and one of them
+completes at some bound. Below that bound both prefixes exhaust the fuel. -/
+theorem runUnits_complete_prefix {W : World} {s : State W} {a b rest rest' : List LinkedUnit}
+    (same : ∀ n, (runUnits n rest : M W Unit) = runUnits n rest')
+    (normal : ∀ n t, runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
+    {N : Nat} {done : State W} (completes : runUnits N a s = .ok () done) (n : Nat) :
+    runUnits n (a ++ rest) s = runUnits n (b ++ rest') s := by
+  have settled : ∀ x : List LinkedUnit, runUnits N x s = .ok () done →
+      runUnits n x s = .fuel ∨ runUnits n x s = .ok () done := by
+    intro x hx
+    rcases Nat.le_total n N with h | h
+    · rcases runUnits_le h x s with fuel | eq
+      · exact .inl fuel
+      · exact .inr (eq.trans hx)
+    · rcases runUnits_le h x s with fuel | eq
+      · rw [hx] at fuel; cases fuel
+      · exact .inr (eq.symm.trans hx)
+  have completesB := (normal N done).1 completes
+  rw [runUnits_append, runUnits_append]
+  simp only [M.bind_apply]
+  rcases settled a completes with ha | ha
+  · rcases settled b completesB with hb | hb
+    · rw [ha, hb]
+    · have back := (normal n done).2 hb
+      rw [ha] at back
+      cases back
+  · rw [ha, (normal n done).1 ha, same n]
+
+private def allLocal? (promises : List HostPromise) :
+    (us : List LinkedUnit) → Option (PLift (∀ u ∈ us, PivotLocalFor promises u))
+  | [] => some ⟨fun _ h => nomatch h⟩
+  | u :: us => do
+    let ⟨head⟩ ← checkedLocal? promises u
+    let ⟨tail⟩ ← allLocal? promises us
+    return ⟨fun v hv => by
+      rcases List.mem_cons.mp hv with rfl | hv
+      · exact head
+      · exact tail v hv⟩
+
+/-- The schedules differ only in a prefix whose units are closed initializers that complete in
+every promised world. Then no run stops before the shared remainder starts, and the remainder
+starts from the same state in both, so the runs are equal at every bound. -/
+private def checkCompletePrefix (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (source candidate : List LinkedUnit) :
+    Option (Nat × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n,
+      runUnits n source (linkState w display ready) = runUnits n candidate (linkState w display ready))) := do
+  guard (source.length == candidate.length)
+  let shared := ((source.reverse.zip candidate.reverse).takeWhile fun (u, v) => u.id == v.id).length
+  let k := source.length - shared
+  let ⟨same⟩ ← sameUnits? (source.drop k) (candidate.drop k)
+  let ⟨region0⟩ ← if h : ready.region = 0 then some (PLift.up h) else none
+  let ⟨nodup⟩ ← if h : ((source.take k).map (·.id)).Nodup then some (PLift.up h) else none
+  let ⟨completed⟩ ←
+    if h : ((source.take k).all fun u => completionChecked promises ready [] u) = true then
+      some (PLift.up (List.all_eq_true.mp h))
+    else none
+  let ⟨allLocal⟩ ← allLocal? promises (source.take k)
+  let .ok ⟨count, _, ⟨agrees⟩⟩ := checkRuns promises ready incoming (source.take k) (candidate.take k) | none
+  return (count, ⟨by
+    intro w hw display n
+    obtain ⟨bound, completes⟩ := completesAll (source.take k) completed
+    have localFor : ∀ u ∈ source.take k, PivotLocal w bound u := fun u hu => allLocal u hu w hw bound
+    obtain ⟨done, ran⟩ :=
+      runUnits_local_completes (ready := linkState w display ready) (source.take k) nodup localFor
+        (fun u hu => completes w hw display bound (Nat.le_refl _) u hu) (linkState w display ready) region0
+        (fun _ _ => ⟨rfl, rfl⟩)
+    have joined := runUnits_complete_prefix (rest := source.drop k) (rest' := candidate.drop k)
+      (fun n => runUnits_same n same) (fun n t => agrees.1.1 w hw display n t) ran n
+    rwa [List.take_append_drop, List.take_append_drop] at joined⟩)
+
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
@@ -1180,6 +1251,18 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       return ⟨.allOutcomes, true, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent,
           fun _ => stopEquivalent_of_runs equivalent⟩⟩
+  if let some (count, ⟨runs⟩) := checkCompletePrefix promises before.ready incoming sourceUnits candidateUnits then
+    have equivalent :
+        ScheduleEquivalent .allOutcomes (HostPromise.Worlds promises) source candidate := by
+      intro w hw display n
+      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
+      change runUnits n sourceUnits (linkState w display before.ready) =
+        runUnits n candidateUnits (linkState w display after.ready)
+      rw [← congrArg (linkState w display) initial]
+      exact runs w hw display n
+    return ⟨.allOutcomes, true, if count == 1 then .singlePivot else .multiplePivots,
+      ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent,
+        fun _ => stopEquivalent_of_runs equivalent⟩⟩
   match checkRuns promises before.ready incoming sourceUnits candidateUnits with
   | .ok ⟨count, stops, ⟨middle⟩⟩ =>
     return finishProjected before after initial sameExports sourceUnits candidateUnits 0

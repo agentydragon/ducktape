@@ -3246,6 +3246,7 @@ lean_proof_test(
         "CoreJS.runUnits_reachFrame_pivot",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.runUnits_pivot_normal",
+        "CoreJS.LinkedBehavior.runUnits_complete_prefix",
         "CoreJS.LinkedBehavior.localPivotOk_sound",
         "CoreJS.LinkedBehavior.replayPremised_hoisted",
         "CoreJS.LinkedBehavior.replayPremised",
