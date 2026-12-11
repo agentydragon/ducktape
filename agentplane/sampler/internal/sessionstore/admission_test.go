@@ -105,7 +105,7 @@ func TestCommandAdmissionMetadataMigrationPreservesPackedLegacyRows(t *testing.T
 		DROP COLUMN admission_origin_source_id,
 		DROP COLUMN admission_event_at_seconds,
 		DROP COLUMN admission_event_at_nanos`)
-	restoreLegacyEffectSchema(t, store.DB())
+	restoreLegacyPayloadSchema(t, store.DB())
 	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=24 AND is_applied`)
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatal(err)

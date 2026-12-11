@@ -20,7 +20,7 @@ func TestDropLegacyEffectColumnsKeepsRawEvidence(t *testing.T) {
 	// Restore the legacy shape and replay the contraction against retained
 	// opaque evidence. The legacy fixture has its compatibility marker but
 	// the opaque payload can only be read from the surviving columns.
-	restoreLegacyEffectSchema(t, db)
+	restoreLegacyPayloadSchema(t, db)
 	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=30`)
 	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json=NULL WHERE id=$1`, intentID)
 	if err := migrations.Up(t.Context(), db); err == nil {
