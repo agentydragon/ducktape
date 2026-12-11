@@ -98,7 +98,7 @@ theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
   cases ref with
   | name x => exact reachFrame_writeVar away env x v safe hv
   | frozen _ => exact reachFrame_typeError "assignment to constant variable"
-  | prop o k => exact reachFrame_setProp away call framed.setter o k v hr.1 hv
+  | prop o k => exact reachFrame_setProp away call framed o k v hr.1 hv
   | superProp home parent receiver k =>
     apply (reachFrame_getNonProxyObj away hr.1).bind
     intro obj _

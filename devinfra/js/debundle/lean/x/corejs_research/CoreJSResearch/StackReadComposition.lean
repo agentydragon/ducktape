@@ -126,7 +126,8 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putMarked (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (marked W) =
       .ok () (written W stack value) := by
-    simp [setProp, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel, proxySetDispatchLimit,
+      inspectProxyLookup, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject, bind, pure, lift,
@@ -134,7 +135,8 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putInitial (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (initial W) =
       .ok () (writtenBeforeMark W stack value) := by
-    simp [setProp, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel, proxySetDispatchLimit,
+      inspectProxyLookup, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       writtenBeforeMark, SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject,
@@ -151,13 +153,13 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have lookupOne :
     getProp noCall (.obj registry) (.str stack) (written W stack (.num 1)) =
       .ok (.num 1) (written W stack (.num 1)) := by
-    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, written, marked, initial,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject]
   have lookupTwo :
     getProp noCall (.obj registry) (.str stack) (written W stack (.num 2)) =
       .ok (.num 2) (written W stack (.num 2)) := by
-    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, getState,
+    simp [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, registry, bind, pure, written, marked, initial,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject]
   refine ⟨originalRun, movedRun (.num 1), movedRun (.num 2), lookupOne, lookupTwo, ?_⟩

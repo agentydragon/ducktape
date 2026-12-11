@@ -43,8 +43,27 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
     obj hp noProxy ha ordinary noView ext
+  have directProxy : inspectProxy (.obj a) s = .ok none s := by
+    simp [inspectProxy, State.proxyOf, obj, noProxy]
+  have noProxyLookup : proxyLookup s a (.str name) = none := by
+    cases count : s.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, obj, hp, ha, noProxy, noView]
+  have inspectLookup : inspectProxyLookup a (.str name) s = .ok none s := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have get : getNonProxyObj a s = .ok o s := by
+    simp [getNonProxyObj, obj, noProxy]
+  have dispatch :
+      setFromWith (callFn (n + 2)) a (.obj a) (.str name) (.str value) s =
+        setFrom (callFn (n + 2)) a (.obj a) (.str name) (.str value) s := by
+    change setFromWithFuel proxySetDispatchLimit (callFn (n + 2)) a (.obj a) (.str name) (.str value) s = _
+    rw [setFromWithFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, directProxy]
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, getNonProxyObj, obj, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, noView, put]
+    setProp, toKey_literal decodes, directProxy, get, noView]
+  rw [dispatch]
+  simp only [put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
