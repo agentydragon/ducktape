@@ -28,6 +28,7 @@ const (
 	EgressRuleType       = "egress"
 	GitSmartHTTPRuleType = "gitSmartHttp"
 	GitHubAPIRuleType    = "githubApi"
+	PostgresRuleType     = "postgres"
 	// PlaceholderPrefix starts every placeholder; see Placeholder.
 	PlaceholderPrefix = "agentplane-credential-"
 
@@ -35,6 +36,12 @@ const (
 	maxHostLength   = 256
 	maxFieldLength  = 256
 )
+
+// EgressRuleTypes is the complete set of PolicySet rule types parsed by egress enforcement and
+// PolicyService diagnostics. It returns a fresh slice so callers cannot change the shared catalog.
+func EgressRuleTypes() []string {
+	return []string{EgressRuleType, GitSmartHTTPRuleType, GitHubAPIRuleType, PostgresRuleType}
+}
 
 // Placeholder is what a sandbox sends where the credential goes. It is derived and never
 // authored, so one placeholder means one credential without anything having to check that two
@@ -69,12 +76,20 @@ type BasicWhole struct{ Header string }
 // JSONField is an exact string value in one top-level JSON object field; no paths or templates.
 type JSONField struct{ Field string }
 
-func (WholeValue) isTarget()    {}
-func (SchemeToken) isTarget()   {}
-func (BasicUsername) isTarget() {}
-func (BasicPassword) isTarget() {}
-func (BasicWhole) isTarget()    {}
-func (JSONField) isTarget()     {}
+// PostgresPassword is a placeholder password used in a PostgreSQL authentication exchange.
+type PostgresPassword struct{}
+
+func (WholeValue) isTarget()       {}
+func (SchemeToken) isTarget()      {}
+func (BasicUsername) isTarget()    {}
+func (BasicPassword) isTarget()    {}
+func (BasicWhole) isTarget()       {}
+func (JSONField) isTarget()        {}
+func (PostgresPassword) isTarget() {}
+
+func (PostgresPassword) ToAPI() egressapi.Target {
+	return egressapi.Target{Method: egressapi.PostgresPassword}
+}
 
 func (t WholeValue) ToAPI() egressapi.Target {
 	return egressapi.Target{Method: egressapi.WholeValue, Header: t.Header}
@@ -212,6 +227,12 @@ func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
 }
 
 func targetFromAPI(target egressapi.Target) (Target, error) {
+	if target.Method == egressapi.PostgresPassword {
+		if target.Header != "" || target.Field != "" || target.Scheme != "" {
+			return nil, errors.New("postgresPassword takes no arguments")
+		}
+		return PostgresPassword{}, nil
+	}
 	if target.Method == egressapi.JSONField {
 		if target.Header != "" || target.Scheme != "" {
 			return nil, errors.New("jsonField takes only a field")
@@ -267,6 +288,7 @@ type Rule struct {
 	GitSmartHTTP      *gitsmarthttp.SmartHTTPPolicy
 	GitHubAPI         *githubapi.PullRequestPolicy
 	GitHubGraphQLPath string
+	Postgres          *policyapi.PostgresRule
 }
 
 // PathGlob is a path pattern compiled once.
@@ -309,6 +331,32 @@ func (g PathGlob) Matches(path string) bool {
 
 // ParseRule validates one egress rule of a PolicySet.
 func ParseRule(rule policyapi.Rule) (Rule, error) {
+	if rule.Type == PostgresRuleType {
+		cfg := rule.Postgres
+		if cfg == nil || rule.CredentialRef == nil || rule.CredentialRef.Name == "" ||
+			rule.GitSmartHTTP != nil || rule.GitHubAPI != nil || rule.Hosts != nil ||
+			rule.Methods != nil || rule.Paths != nil || rule.ClusterInternal || rule.Role != nil ||
+			rule.Namespaces != nil || rule.ClusterRole != "" || rule.Policy != nil ||
+			rule.Operations != nil || rule.Targets != nil || rule.Environments != nil ||
+			cfg.Host == "" || len(cfg.Host) > maxHostLength || len(validation.IsDNS1123Subdomain(cfg.Host)) != 0 ||
+			cfg.Port < 1 || cfg.Port > 65535 || !validPostgresName(cfg.Username) || len(cfg.Databases) == 0 {
+			return Rule{}, errors.New("invalid postgres rule")
+		}
+		seenDatabases := make(map[string]struct{}, len(cfg.Databases))
+		for _, database := range cfg.Databases {
+			if !validPostgresName(database) {
+				return Rule{}, errors.New("postgres database must be 1 to 63 bytes and contain no NUL")
+			}
+			if _, duplicate := seenDatabases[database]; duplicate {
+				return Rule{}, fmt.Errorf("postgres database %q is repeated", database)
+			}
+			seenDatabases[database] = struct{}{}
+		}
+		return Rule{CredentialRef: &rule.CredentialRef.Name, Postgres: cfg}, nil
+	}
+	if rule.Postgres != nil {
+		return Rule{}, errors.New("postgres settings must match the rule type")
+	}
 	if rule.Type == GitSmartHTTPRuleType || rule.Type == GitHubAPIRuleType {
 		return parseProtocolRule(rule)
 	}
@@ -339,6 +387,12 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		parsed.CredentialRef = &rule.CredentialRef.Name
 	}
 	return parsed, nil
+}
+
+// PostgreSQL role and database identifiers have a 63-byte limit with the default
+// NAMEDATALEN, and protocol startup fields are NUL-terminated.
+func validPostgresName(value string) bool {
+	return len(value) > 0 && len(value) <= 63 && !strings.ContainsRune(value, '\x00')
 }
 
 func parseProtocolRule(raw policyapi.Rule) (Rule, error) {

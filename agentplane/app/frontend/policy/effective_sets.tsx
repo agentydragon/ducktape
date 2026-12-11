@@ -4,6 +4,7 @@ import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
 import { useNow } from "../ui/time_ago";
+import { hasVisibleEgressResolution } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
 
@@ -114,7 +115,7 @@ export function EffectivePolicySets({
               : resolution.kind === "resolved" && resolution.ruleIndices.includes(index)
                 ? "resolves for egress"
                 : "does not grant egress";
-          const diagnostic = policySet.spec?.rules.some((rule) => rule.type === "egress")
+          const diagnostic = policySet.spec?.rules.some((rule) => hasVisibleEgressResolution(rule.type))
             ? resolution.kind === "invalid"
               ? `${resolutionSummary(resolution)} ${resolution.reason}`
               : resolutionSummary(resolution)

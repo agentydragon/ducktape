@@ -66,6 +66,33 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Decision
 
+### PostgreSQL
+
+- PostgreSQL egress is enabled only when the central proxy has a complete `postgres` settings
+  block and the Sandbox relay has a PostgreSQL listener. The listener carries a reserved CONNECT
+  over the relay's workload SVID; it never dials that CONNECT authority.
+- Client TLS must name the upstream host with SNI. The proxy authenticates the client using the
+  declared credential's placeholder, and independently authenticates upstream using the Secret
+  password. It accepts PostgreSQL protocol 3.0 and preserves the requested database, user and
+  ordinary startup parameters; replication startup is refused. The client verifies the interception certificate and the proxy verifies the
+  upstream certificate against its configured roots.
+- A `postgres` rule grants one exact hostname, upstream port and login role, and a set of database
+  names. The credential must be Secret-backed and declare `postgresPassword`. HTTP rules cannot
+  grant PostgreSQL. If matching rules disagree about the port, credential or private-address
+  permission, admission fails. The proxy resolves and pins the authorized destination and records
+  its redacted admission before dialing. SQL operations are governed by the upstream role; the
+  proxy does not inspect queries or log their contents.
+- Each session owns one upstream connection. Revoking its Identity or matching grant, or changing
+  the substituted credential, closes the session under the existing live-policy watch semantics.
+  Separate cancellation connections use identity-bound random handles, never the upstream key.
+  An encrypted database notification routes cancellation to the owning replica, which checks
+  the live grant again and sends the actual key only over verified TLS to the pinned upstream.
+  Cancellation is best-effort during a notification listener outage or while replicas use
+  different interception CA keys. A cancel notification expires after its original budget,
+  including time queued on the receiving replica. No cancellation key or credential is persisted
+  in history. Drain gives PostgreSQL sessions a separate grace period before closing them, even
+  if a query is still active.
+
 - Exact configured first-party TLS authorities use opaque CONNECT after hop authentication.
   Each destination terminates TLS, resolves the workload SVID and applies its own authorization.
   Central cannot read these calls or assert their caller. Other destinations retain normal rules

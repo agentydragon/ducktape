@@ -9,6 +9,109 @@ one decision is in <../docs/egress_composition.md>. Transport choices and reject
 The CLI bundles the [egress guide](docs/agents/llms.txt) and its credential and refusal guide.
 Run `agentplane egress guide` or `agentplane egress guide credentials` inside a Sandbox.
 
+## PostgreSQL
+
+The proxy can authenticate a PostgreSQL connection without giving its password to the Sandbox.
+An Identity needs a `postgres` policy rule for the exact upstream hostname, port, database and
+login role. The rule references an `EgressCredential` whose Secret source contains the real
+password and whose target is `postgresPassword`. For example, the PolicyService object specs are:
+
+```yaml
+# EgressCredential prod-db-reader
+description: Application database read-only login
+source:
+  secretRef: { name: prod-db-reader, key: password }
+targets:
+  - method: postgresPassword
+---
+# PolicySet app-db-read
+rules:
+  - type: postgres
+    credentialRef: { name: prod-db-reader }
+    postgres:
+      host: db.example.com
+      port: 5432
+      databases: [app]
+      username: app_reader
+```
+
+Bind the PolicySet to the Identity with a PolicyBinding. The database must already accept the
+role and password; PostgreSQL enforces its SQL privileges. Internal hosts additionally require
+`clusterInternal: true` in the `postgres` block. Conflicting grants for one hostname, database
+and role fail closed.
+
+After the central proxy enables `postgres` and the Sandbox relay enables its PostgreSQL listener,
+the Sandbox can connect using its trusted interception CA:
+
+```sh
+PGPASSWORD=agentplane-credential-prod-db-reader \
+psql "host=db.example.com hostaddr=127.0.0.1 port=15432 dbname=app user=app_reader \
+sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
+```
+
+`hostaddr` is the relay address, while `host` supplies TLS SNI and certificate verification.
+KubeVirt guests use `10.0.2.1` and Firecracker guests use `192.0.2.1` instead of `127.0.0.1`.
+The proxy verifies TLS on
+both legs and authenticates each independently. The agent can execute everything the database
+role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.
+
+Enable central PostgreSQL egress with a complete `postgres` settings block:
+
+```yaml
+postgres:
+  cancel_capacity: 2000
+  cancel_workers: 8
+  cancel_timeout_seconds: 10
+  setup_timeout_seconds: 30
+  drain_grace_seconds: 3
+```
+
+`cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
+maximum number of upstream cancellations processed concurrently (1 to 32, and no greater than
+`cancel_capacity`). The relay's `postgres_listen_address` selects its local listener. Roll out
+binaries accepting these settings before adding them to deployment configuration. Query cancellation
+is routed to the owning proxy through encrypted notifications on the decision-history database; it
+is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
+the proxy. `cancel_timeout_seconds` includes notification delivery, queue time, and the upstream
+send. `setup_timeout_seconds` bounds connection setup and cancellation-listener startup.
+During a roll, PostgreSQL sessions get up to `drain_grace_seconds` to finish before they are
+closed. Closing a session can interrupt an active query.
+See [SPEC.md](SPEC.md) for admission and revocation semantics.
+
+For comparison, an HTTPS bearer credential and its rule use the same Secret and PolicySet model:
+
+```yaml
+# EgressCredential reports-api
+description: Reports API bearer token
+source:
+  secretRef: { name: reports-api, key: token }
+targets:
+  - { method: schemeToken, header: Authorization, scheme: Bearer }
+---
+# PolicySet reports-read
+rules:
+  - type: egress
+    hosts: [api.example.com]
+    methods: [GET]
+    paths: [/v1/reports]
+    credentialRef: { name: reports-api }
+```
+
+With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:
+
+```sh
+curl https://api.example.com/v1/reports \
+  -H 'Authorization: Bearer agentplane-credential-reports-api'
+```
+
+For example, a PolicyBinding named `my-agent-access` grants both PolicySets to an Identity:
+
+```yaml
+subject:
+  identity: { name: my-agent }
+policySets: [app-db-read, reports-read]
+```
+
 ```sh
 bbr test //agentplane/egress/...
 ```

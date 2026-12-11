@@ -127,3 +127,17 @@ go_test(
         "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )
+
+go_test(
+    name = "egress_diagnostics_test",
+    srcs = ["egress_diagnostics_test.go"],
+    embed = [":rpc"],
+    deps = [
+        "//agentplane/egress/resources",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy_controller/internal/identitystore",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+    ],
+)

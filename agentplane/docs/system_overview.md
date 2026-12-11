@@ -107,6 +107,7 @@ flowchart LR
     sdk_services[[Instrumented Agentplane services]]
     responses[Responses API providers]
     anthropic[Anthropic Messages API]
+    externalPostgres[(External PostgreSQL)]
 
     liveTests -->|HTTPS: operator OIDC ID token only| app
     browser -->|HTTPS, one origin| httpsGateway
@@ -171,9 +172,12 @@ flowchart LR
     guest -->|starts| guest_agent
     vmexec --> relay
     runner -->|local HTTP CONNECT| sidecar
+    agent -.->|optional PostgreSQL TLS :15432| sidecar
     sidecar -->|mTLS Runtime SVID :8888| egress
     guest -->|HTTP CONNECT through launcher relay| relay
+    guest_agent -.->|optional PostgreSQL TLS :15432| relay
     relay -->|mTLS Runtime SVID :8888| egress
+    egress -.->|verified TLS and substituted database login| externalPostgres
     agent -.->|local Rules gRPC :3130| sidecar
     sidecar -.->|service SVID TLS through CONNECT| egress
     guest_agent -.->|local Rules gRPC :3130| relay
@@ -762,6 +766,7 @@ flowchart LR
     llm[LLM ingress]
     litellm[LiteLLM]
     other((Other endpoints))
+    externalPostgres[(External PostgreSQL)]
     mcp_servers((MCP servers))
 
     mcp_client -->|MCP over OAuth| edge
@@ -774,6 +779,9 @@ flowchart LR
     workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
     guest --> relay -->|mTLS Runtime SVID :8888| egress
+    runner -.->|optional PostgreSQL TLS :15432| sidecar
+    guest -.->|optional PostgreSQL TLS :15432| relay
+    egress -.->|verified TLS and substituted database login| externalPostgres
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress

@@ -40,6 +40,24 @@ class FeatureGates(BaseModel):
     github_api: bool = False
 
 
+class PostgresSettings(BaseModel):
+    """Enable PostgreSQL egress with bounded sessions, cancellation workers and setup."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cancel_capacity: int = Field(strict=True, ge=1, le=100000)
+    cancel_workers: int = Field(strict=True, ge=1, le=32)
+    cancel_timeout_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
+    setup_timeout_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
+    drain_grace_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
+
+    @model_validator(mode="after")
+    def check_capacity(self) -> PostgresSettings:
+        if self.cancel_workers > self.cancel_capacity:
+            raise ValueError("PostgreSQL cancel workers must not exceed cancellation capacity")
+        return self
+
+
 class Settings(BaseModel):
     """Static deployment settings rendered into a required YAML file."""
 
@@ -69,6 +87,7 @@ class Settings(BaseModel):
         description="Exact service authorities carried as opaque TLS; each destination verifies its caller.",
     )
     feature_gates: FeatureGates | None = Field(default=None, exclude_if=lambda value: value is None)
+    postgres: PostgresSettings | None = Field(default=None, exclude_if=lambda value: value is None)
     github_author_timeout_seconds: int | None = Field(
         default=None, strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS, exclude_if=lambda value: value is None
     )

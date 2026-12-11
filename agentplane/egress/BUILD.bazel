@@ -64,6 +64,7 @@ py_test(
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//testing:postgres",
+        "//testing:postgres_fixtures",
         "//util:net",
         "@pypi//aiohttp",
         "@pypi//cryptography",

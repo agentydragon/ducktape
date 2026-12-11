@@ -4,8 +4,8 @@ import type { JSX } from "react";
 
 import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
-import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import { mount } from "../testing/mount";
+import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import "@mantine/core/styles.css";
 
 const credentials: ReadonlyMap<string, Credential> = new Map([
@@ -23,6 +23,14 @@ const credentials: ReadonlyMap<string, Credential> = new Map([
       name: "test-git-credential",
       description: "Test-only Git credential metadata; no secret value.",
       targets: [{ method: "METHOD_BASIC_PASSWORD", header: "Authorization" }],
+    }),
+  ],
+  [
+    "test-postgres-credential",
+    fromJson(CredentialSchema, {
+      name: "test-postgres-credential",
+      description: "Read-only login for the Agentplane test database; no secret value.",
+      targets: [{ method: "METHOD_POSTGRES_PASSWORD" }],
     }),
   ],
 ]);
@@ -47,7 +55,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Egress with wildcard host and no credential",
-        egressResolution: "resolves for egress",
+        egressResolution: "does not grant egress",
         rule: fromJson(RuleSchema, { type: "egress", hosts: ["*"] }),
       },
       {
@@ -214,6 +222,26 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           type: "githubApi",
           credentialRef: { name: "test-git-credential" },
           githubApi: { repository: "test-owner/test-read-only", pullRequests: { read: true } },
+        }),
+      },
+    ],
+  },
+  {
+    name: "PostgreSQL rules",
+    rules: [
+      {
+        title: "Database login with an internal endpoint",
+        egressResolution: "resolves for egress",
+        rule: fromJson(RuleSchema, {
+          type: "postgres",
+          credentialRef: { name: "test-postgres-credential" },
+          postgres: {
+            host: "postgres.test.example",
+            port: 5432,
+            username: "app_reader",
+            databases: ["agentplane", "analytics"],
+            clusterInternal: true,
+          },
         }),
       },
     ],

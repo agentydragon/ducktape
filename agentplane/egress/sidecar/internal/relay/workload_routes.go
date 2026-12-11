@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
@@ -140,9 +141,9 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 		return
 	}
 	// When upstream finishes, close the workload connection to release its other pump.
-	if err := pipeDuplex(client, buffered.Reader, upstream, upstream, func(conn net.Conn) {
-		_ = conn.Close()
-	}); err != nil {
+	if err := duplex.Copy(s.workloadContext, duplex.Endpoint{
+		Conn: client, Reader: buffered.Reader, CloseAfterWrite: true,
+	}, duplex.Endpoint{Conn: upstream}); err != nil {
 		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
 	}
 }

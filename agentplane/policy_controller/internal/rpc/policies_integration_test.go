@@ -388,13 +388,21 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		{Type: "kubernetes_cluster_role_binding", ClusterRole: "view"},
 		{Type: "egress", Hosts: []string{"allowed.example.org"}},
 	}})
+	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
+		{
+			Type: "postgres", CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"},
+			Postgres: &resourcepb.PostgresRule{
+				Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
+			},
+		},
+	}})
 	createSet("bad", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
 		{Type: "egress", Hosts: []string{"not-allowed.example.org"}},
 		{Type: "egress", Hosts: []string{strings.Repeat("x", 257)}},
 	}})
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"good", "bad", "absent"},
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"good", "postgres", "bad", "absent"},
 		},
 	})
 	if err != nil {
@@ -431,9 +439,11 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("missing/invalid set diagnostics = %v", details)
 	}
 	resolved := details.GetResolvedSets()
-	if len(resolved) != 1 || !proto.Equal(resolved[0].GetIdentity(), good.GetIdentity()) ||
-		resolved[0].GetGeneration() != good.GetGeneration() || !slices.Equal(resolved[0].GetRuleIndices(), []uint32{1}) {
-		t.Fatalf("exact surviving rule = %v", resolved)
+	if len(resolved) != 2 || !proto.Equal(resolved[0].GetIdentity(), good.GetIdentity()) ||
+		resolved[0].GetGeneration() != good.GetGeneration() || !slices.Equal(resolved[0].GetRuleIndices(), []uint32{1}) ||
+		!proto.Equal(resolved[1].GetIdentity(), postgres.GetIdentity()) ||
+		resolved[1].GetGeneration() != postgres.GetGeneration() || !slices.Equal(resolved[1].GetRuleIndices(), []uint32{0}) {
+		t.Fatalf("exact resolved rules, including PostgreSQL = %v", resolved)
 	}
 	if frame, err := operator.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
 		t.Fatalf("diagnostics snapshot marker = %v, %v", frame, err)
@@ -447,7 +457,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	details = after.GetEgressDiagnostics()
 	if !proto.Equal(before.GetIdentity(), after.GetIdentity()) || before.GetGeneration() != after.GetGeneration() ||
 		before.GetResourceVersion() != after.GetResourceVersion() ||
-		details == nil || len(details.GetMissingSets()) != 0 || len(details.GetResolvedSets()) != 2 {
+		details == nil || len(details.GetMissingSets()) != 0 || len(details.GetResolvedSets()) != 3 {
 		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
 	}
 }

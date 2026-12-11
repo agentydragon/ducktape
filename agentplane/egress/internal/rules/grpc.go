@@ -76,6 +76,12 @@ func policiesOf(policies []policy.EffectivePolicy) ([]*egressrulespb.Policy, err
 
 func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 	rule := &egressrulespb.Rule{Hosts: effective.Rule.Hosts, Methods: stringListOf(effective.Rule.Methods)}
+	if pg := effective.Rule.Postgres; pg != nil {
+		rule.Postgres = &egressrulespb.PostgresRule{
+			Host: pg.Host, Port: uint32(pg.Port), Databases: pg.Databases, Username: pg.Username,
+			ClusterInternal: pg.ClusterInternal,
+		}
+	}
 	if effective.Rule.Paths != nil {
 		patterns := make([]string, len(effective.Rule.Paths))
 		for i, glob := range effective.Rule.Paths {
@@ -150,6 +156,8 @@ func targetMethodOf(method egressapi.TargetMethod) (egressrulespb.Target_Method,
 		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
 	case egressapi.JSONField:
 		return egressrulespb.Target_METHOD_JSON_FIELD, nil
+	case egressapi.PostgresPassword:
+		return egressrulespb.Target_METHOD_POSTGRES_PASSWORD, nil
 	}
 	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)
 }

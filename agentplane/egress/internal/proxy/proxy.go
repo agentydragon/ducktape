@@ -57,15 +57,21 @@ type Options struct {
 	RecordDenial func(decision.Record)
 	// CommitAdmission must acknowledge a durable admission record before a request or tunnel proceeds.
 	CommitAdmission func(context.Context, decision.Record) error
+	// PostgresCancels routes query cancellations to the replica owning a PostgreSQL session.
+	PostgresCancels      PostgresCancellation
+	PostgresSetupTimeout time.Duration
+	PostgresDrainGrace   time.Duration
 }
 
 // Proxy serves egress requests until Drain.
 type Proxy struct {
-	options  Options
-	leaves   *leafIssuer
-	producer uuid.UUID
-	flights  *flights
-	tunnels  tunnels
+	options         Options
+	leaves          *leafIssuer
+	producer        uuid.UUID
+	flights         *flights
+	tunnels         tunnels
+	postgresTunnels tunnels
+	postgresFlights *flights
 	// upstreams pools upstream connections by the pin they were dialed for.
 	upstreams *upstreams
 	server    *http.Server
@@ -81,6 +87,10 @@ func New(options Options) (*Proxy, error) {
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
 	}
+	if (options.PostgresCancels == nil) != (options.PostgresSetupTimeout == 0) || options.PostgresSetupTimeout < 0 ||
+		(options.PostgresCancels == nil) != (options.PostgresDrainGrace == 0) || options.PostgresDrainGrace < 0 {
+		return nil, errors.New("PostgreSQL cancellation, setup timeout, and drain grace must be configured together")
+	}
 	if err := validatePassthroughTargets(options.TLSPassthroughTargets); err != nil {
 		return nil, err
 	}
@@ -89,7 +99,7 @@ func New(options Options) (*Proxy, error) {
 		return nil, err
 	}
 	p := &Proxy{
-		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(),
+		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(), postgresFlights: newFlights(),
 		upstreams: newUpstreams(options.UpstreamRoots),
 	}
 	p.server = &http.Server{
@@ -112,13 +122,23 @@ func (p *Proxy) Serve(listener net.Listener) error { return p.server.Serve(liste
 
 // Drain stops the proxy admitting anything new and lets the requests in flight finish and their
 // responses reach the client. It returns once they have, or ctx ends, and either way closes every
-// tunnel before it returns: a tunnel with nothing in flight does not delay it.
+// tunnel before it returns. Opaque PostgreSQL sessions get a separate grace
+// window because the proxy cannot distinguish an idle session from a live query.
 func (p *Proxy) Drain(ctx context.Context) error {
 	p.options.Policy.Health.MarkDraining()
+	postgresDrained := make(chan struct{})
+	go func() {
+		defer close(postgresDrained)
+		grace, cancel := context.WithTimeout(ctx, p.options.PostgresDrainGrace)
+		defer cancel()
+		_ = p.postgresFlights.wait(grace)
+		p.postgresTunnels.closeAll()
+	}()
 	// Shutdown closes the listeners first; requests inside tunnels are invisible to it, so they are
 	// waited for separately, and then each tunnel is shut down to let what they answered be written.
 	err := errors.Join(p.server.Shutdown(ctx), p.flights.wait(ctx), p.tunnels.shutdown(ctx))
 	p.tunnels.closeAll()
+	<-postgresDrained
 	p.upstreams.closeIdle()
 	return errors.Join(err, p.server.Close())
 }
@@ -174,6 +194,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := newConnection(r)
+	if r.Host == postgresTunnelAuthority {
+		p.connectPostgres(w, r, client)
+		return
+	}
 	if slices.Contains(p.options.TLSPassthroughTargets, r.Host) {
 		p.connectPassthrough(w, r, client, host, int(portNumber))
 		return

@@ -168,18 +168,17 @@ func (h *Hub) channel(name string) (*channelSubscribers, error) {
 // Listen opens the LISTEN connection to dsn and returns once it listens to every channel, or fails when ctx
 // ends first. It reconnects by itself after that; Close ends it.
 func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
-	return ListenWithReconnect(ctx, dsn, time.Second, 30*time.Second, channels...)
-}
-
-// ListenWithReconnect is Listen with explicit lib/pq reconnect bounds.
-func ListenWithReconnect(ctx context.Context, dsn string, reconnectMin, reconnectMax time.Duration, channels ...string) (*Hub, error) {
-	if reconnectMin <= 0 || reconnectMax < reconnectMin {
-		return nil, fmt.Errorf("PostgreSQL listener reconnect bounds must be positive and ordered")
-	}
 	hub := newHub(channels...)
 	hub.listenerDialer = newListenerDialer()
-	hub.listener = pq.NewDialListener(hub.listenerDialer, postgres.DriverURL(dsn), reconnectMin, reconnectMax, func(event pq.ListenerEventType, err error) {
+	connected := make(chan struct{}, 1)
+	hub.listener = pq.NewDialListener(hub.listenerDialer, postgres.DriverURL(dsn), time.Second, 30*time.Second, func(event pq.ListenerEventType, err error) {
 		hub.observeConnectionEvent(event)
+		if hub.Connected() {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		}
 		if err != nil {
 			// The error text can carry the connection string; the type and SQLSTATE name the failure.
 			slog.Warn("PostgreSQL listener event failed", "event", event, "error_type", fmt.Sprintf("%T", err), "sqlstate", sqlState(err))
@@ -207,6 +206,15 @@ func ListenWithReconnect(ctx context.Context, dsn string, reconnectMin, reconnec
 		return nil, ctx.Err()
 	}
 	go hub.fanOut()
+	// lib/pq may let Listen finish before emitting the connection event.
+	for !hub.Connected() {
+		select {
+		case <-connected:
+		case <-ctx.Done():
+			_ = hub.Close()
+			return nil, ctx.Err()
+		}
+	}
 	return hub, nil
 }
 

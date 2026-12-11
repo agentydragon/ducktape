@@ -28,6 +28,7 @@ class SidecarProcess:
     """Addresses of a running sidecar's listeners; they stay readable after it stops."""
 
     proxy_listener: Listener
+    postgres_listener: Listener
     readiness_listener: Listener
     platform_route_listener: Listener
 
@@ -42,12 +43,14 @@ async def sidecar_process(
     proxy: Proxy,
     workload_routes: Mapping[str, WorkloadRoute] = MappingProxyType({}),
     platform_routes: PlatformRoutes | None = None,
+    postgres_listener_host: str = "127.0.0.1",
     extra_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> AsyncIterator[SidecarProcess]:
     routes = platform_routes or PlatformRoutes(listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS)
     with ExitStack() as listeners, TemporaryDirectory(prefix="egress-sidecar-") as directory:
         sidecar = SidecarProcess(
             proxy_listener=listeners.enter_context(listen_tcp()),
+            postgres_listener=listeners.enter_context(listen_tcp(postgres_listener_host)),
             readiness_listener=listeners.enter_context(listen_tcp()),
             platform_route_listener=listeners.enter_context(listen_tcp()),
         )
@@ -60,6 +63,7 @@ async def sidecar_process(
                 listen_address=_fd_address(sidecar.platform_route_listener), routes=routes.routes
             ),
             listen_address=_fd_address(sidecar.proxy_listener),
+            postgres_listen_address=_fd_address(sidecar.postgres_listener),
             readiness_listen_address=_fd_address(sidecar.readiness_listener),
         )
         settings_path = Path(directory) / "settings.yaml"
@@ -75,7 +79,12 @@ async def sidecar_process(
             grace_s=_GRACE_SECONDS,
             pass_fds=[
                 listener.socket.fileno()
-                for listener in (sidecar.proxy_listener, sidecar.readiness_listener, sidecar.platform_route_listener)
+                for listener in (
+                    sidecar.proxy_listener,
+                    sidecar.postgres_listener,
+                    sidecar.readiness_listener,
+                    sidecar.platform_route_listener,
+                )
             ],
         ):
             # The child owns the inherited descriptors. Release the parent's copies so the

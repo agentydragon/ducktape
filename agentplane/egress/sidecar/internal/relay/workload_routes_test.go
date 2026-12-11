@@ -317,7 +317,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- sidecar.serve(ctx, listener, readiness, nil) }()
+	go func() { done <- sidecar.serve(ctx, listener, readiness, nil, nil) }()
 	t.Cleanup(func() {
 		cancel()
 		sidecar.closeWorkloadRoutes()

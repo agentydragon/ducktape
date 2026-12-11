@@ -6,6 +6,7 @@ go_library(
         "codec.go",
         "config.go",
         "platform_routes.go",
+        "postgres.go",
         "relay.go",
         "runtime.go",
         "tls_route.go",
@@ -16,6 +17,7 @@ go_library(
     deps = [
         "//agentplane/configfile",
         "//agentplane/egress/diagnostics",
+        "//agentplane/egress/internal/duplex",
         "//agentplane/egress/internal/identity",
         "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth/listener",
@@ -40,6 +42,7 @@ go_test(
     srcs = [
         "config_test.go",
         "platform_routes_test.go",
+        "postgres_test.go",
         "relay_test.go",
         "workload_routes_test.go",
     ],

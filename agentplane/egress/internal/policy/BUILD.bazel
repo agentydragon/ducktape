@@ -6,6 +6,7 @@ go_library(
         "effective.go",
         "evaluate.go",
         "index.go",
+        "postgres.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/policy",
     visibility = ["//agentplane/egress:__subpackages__"],
@@ -25,6 +26,7 @@ go_test(
     srcs = [
         "effective_test.go",
         "evaluate_test.go",
+        "postgres_test.go",
     ],
     embed = [":policy"],
     deps = [

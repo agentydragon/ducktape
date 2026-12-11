@@ -18,10 +18,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	historymigrations "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgcancel"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
@@ -278,7 +280,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	db, err := history.Open(c.DatabaseURL)
+	db, err := database.Open(c.DatabaseURL, "agentplane-egress-decision-history")
 	if err != nil {
 		return err
 	}
@@ -294,6 +296,17 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	defer decisions.Close()
+	var postgresCancels *pgcancel.Bus
+	if c.Postgres != nil {
+		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, time.Duration(c.Postgres.SetupTimeoutSeconds)*time.Second)
+		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.DatabaseURL, ca.PrivateKey, c.Postgres.CancelCapacity, c.Postgres.CancelWorkers,
+			time.Duration(c.Postgres.CancelTimeoutSeconds)*time.Second)
+		cancelListenerStartup()
+		if err != nil {
+			return err
+		}
+		defer postgresCancels.Close()
+	}
 	changes, err := history.NewChanges(c.DatabaseURL, changesHeartbeat)
 	if err != nil {
 		return err
@@ -303,7 +316,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	if err != nil {
 		return err
 	}
-	egress, err := proxy.New(proxy.Options{
+	proxyOptions := proxy.Options{
 		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
 		Upstream: upstream.NewResolver(c.ExemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
 		TLSPassthroughTargets: c.TLSPassthroughTargets,
@@ -311,7 +324,13 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		GitHubAuthorTimeout:   time.Duration(c.GitHubAuthorTimeoutSeconds) * time.Second,
 		IdleTimeout:           time.Duration(c.IdleTimeoutSeconds) * time.Second,
 		ReadHeaderTimeout:     time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
-	})
+	}
+	if c.Postgres != nil {
+		proxyOptions.PostgresCancels = postgresCancels
+		proxyOptions.PostgresSetupTimeout = time.Duration(c.Postgres.SetupTimeoutSeconds) * time.Second
+		proxyOptions.PostgresDrainGrace = time.Duration(c.Postgres.DrainGraceSeconds) * time.Second
+	}
+	egress, err := proxy.New(proxyOptions)
 	if err != nil {
 		return err
 	}

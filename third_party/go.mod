@@ -70,6 +70,13 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 )
 
+// Direct dependencies for the Agentplane PostgreSQL egress wire core.
+require (
+	github.com/jackc/pgx/v5 v5.7.5
+	github.com/xdg-go/scram v1.4.0
+	github.com/xdg-go/stringprep v1.0.4 // indirect
+)
+
 // Direct dependencies for Agentplane service configuration
 require (
 	github.com/go-viper/mapstructure/v2 v2.5.0

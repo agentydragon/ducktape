@@ -36,22 +36,23 @@ type CredentialSource struct {
 }
 
 // TargetMethod is how a target's value is parsed.
-// +kubebuilder:validation:Enum=wholeValue;schemeToken;basicUsername;basicPassword;basicWhole;jsonField
+// +kubebuilder:validation:Enum=wholeValue;schemeToken;basicUsername;basicPassword;basicWhole;jsonField;postgresPassword
 type TargetMethod string
 
 const (
-	WholeValue    TargetMethod = "wholeValue"
-	SchemeToken   TargetMethod = "schemeToken"
-	BasicUsername TargetMethod = "basicUsername"
-	BasicPassword TargetMethod = "basicPassword"
-	BasicWhole    TargetMethod = "basicWhole"
-	JSONField     TargetMethod = "jsonField"
+	WholeValue       TargetMethod = "wholeValue"
+	SchemeToken      TargetMethod = "schemeToken"
+	BasicUsername    TargetMethod = "basicUsername"
+	BasicPassword    TargetMethod = "basicPassword"
+	BasicWhole       TargetMethod = "basicWhole"
+	JSONField        TargetMethod = "jsonField"
+	PostgresPassword TargetMethod = "postgresPassword"
 )
 
 // Target is one exact location a credential may be presented in. A target fires only where a
 // request presents the placeholder in that position, so declaring one does not make it apply to
 // traffic that does not use it.
-// +kubebuilder:validation:XValidation:rule="self.method == 'schemeToken' ? (has(self.header) && has(self.scheme) && !has(self.field)) : self.method == 'jsonField' ? (has(self.field) && !has(self.header) && !has(self.scheme)) : has(self.header) && !has(self.field) && !has(self.scheme)",message="header, field, and scheme must match method"
+// +kubebuilder:validation:XValidation:rule="self.method == 'schemeToken' ? (has(self.header) && has(self.scheme) && !has(self.field)) : self.method == 'jsonField' ? (has(self.field) && !has(self.header) && !has(self.scheme)) : self.method == 'postgresPassword' ? (!has(self.header) && !has(self.field) && !has(self.scheme)) : has(self.header) && !has(self.field) && !has(self.scheme)",message="header, field, and scheme must match method"
 type Target struct {
 	// How the header value is parsed, and which whole component the placeholder must equal.
 	// wholeValue uses the value itself; schemeToken uses `<scheme> <credential>`; basicUsername and

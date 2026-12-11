@@ -22,10 +22,10 @@ const policySet = create(PolicySetSchema, {
   spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
 });
 
-function binding(name: string, egressDiagnostics: EgressBindingDiagnostics) {
+function binding(name: string, egressDiagnostics: EgressBindingDiagnostics, policySetName = "shared-policy") {
   return create(PolicyBindingSchema, {
     identity: { name, uid: `uid-${name}` },
-    spec: { policySets: ["shared-policy"] },
+    spec: { policySets: [policySetName] },
     egressDiagnostics,
   });
 }
@@ -73,6 +73,65 @@ it("opens configured rules and withholds aggregate egress claims when active bin
 
     await render(resolved, resolved);
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () => {
+  const postgresPolicySet = create(PolicySetSchema, {
+    identity: { name: "postgres-only", uid: "postgres-uid" },
+    generation: 7n,
+    spec: {
+      rules: [
+        {
+          type: "postgres",
+          credentialRef: { name: "db-reader" },
+          postgres: { host: "db.example.org", port: 5432, username: "app_reader", databases: ["app"] },
+        },
+      ],
+    },
+  });
+  const resolved = create(EgressBindingDiagnosticsSchema, {
+    resolvedSets: [{ identity: postgresPolicySet.identity, generation: 7n, ruleIndices: [0] }],
+  });
+  const refused = create(EgressBindingDiagnosticsSchema, {
+    invalidSets: [{ identity: postgresPolicySet.identity, generation: 7n, reason: "rules[0]: invalid postgres rule" }],
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  async function render(diagnostics: EgressBindingDiagnostics): Promise<void> {
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <MemoryRouter>
+            <EffectivePolicySets
+              identityName="tester"
+              bindings={[binding("db-grant", diagnostics, "postgres-only")]}
+              sets={[postgresPolicySet]}
+            />
+          </MemoryRouter>
+        </MantineProvider>
+      );
+    });
+  }
+  try {
+    await render(resolved);
+    const policySetButton = container.querySelector("li button");
+    if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing PostgreSQL PolicySet details button");
+    await act(async () => policySetButton.click());
+    let details = document.body.querySelector('[role="dialog"]');
+    expect(details?.textContent).toContain("1 egress rule resolve");
+    expect(details?.textContent).toContain("rules[0] · PostgreSQL · resolves for egress");
+    expect(details?.textContent).toContain("db.example.org");
+
+    await render(refused);
+    details = document.body.querySelector('[role="dialog"]');
+    expect(details?.textContent).toContain("Egress rules are invalid for the active bindings that reference this set.");
+    expect(details?.textContent).toContain("rules[0]: invalid postgres rule");
+    expect(details?.textContent).toContain("rules[0] · PostgreSQL · does not grant egress");
   } finally {
     await act(async () => root.unmount());
     container.remove();

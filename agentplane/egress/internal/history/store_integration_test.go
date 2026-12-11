@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -14,7 +15,7 @@ import (
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := Open(integrationDatabase.URL)
+	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history")
 	if err != nil {
 		t.Fatal(err)
 	}

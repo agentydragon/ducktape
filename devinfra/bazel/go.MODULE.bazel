@@ -22,6 +22,24 @@ go_deps = use_extension(
 )
 go_deps.from_file(go_mod = "//third_party:go.mod")
 
+# pgx's generated pgconn BUILD file references these transitive modules
+# directly, so expose their repositories alongside the pgx module.
+go_deps.module(
+    path = "github.com/jackc/pgpassfile",
+    sum = "h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=",
+    version = "v1.0.0",
+)
+go_deps.module(
+    path = "github.com/jackc/pgservicefile",
+    sum = "h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=",
+    version = "v0.0.0-20240606120523-5a60cdf6a761",
+)
+go_deps.module(
+    path = "github.com/xdg-go/stringprep",
+    sum = "h1:XLI/Ng3O1Atzq0oBs3TWm+5ZVgkq2aqdlvP9JtoZ6c8=",
+    version = "v1.0.4",
+)
+
 # go-gh's generated api BUILD file imports these runtime modules directly.
 go_deps.module(
     path = "github.com/cli/shurcooL-graphql",
@@ -587,6 +605,9 @@ use_repo(
     "com_github_goretk_redress",
     "com_github_henvic_httpretty",
     "com_github_invopop_jsonschema",
+    "com_github_jackc_pgpassfile",
+    "com_github_jackc_pgservicefile",
+    "com_github_jackc_pgx_v5",
     "com_github_josharian_intern",
     "com_github_k8snetworkplumbingwg_network_attachment_definition_client",
     "com_github_klauspost_compress",
@@ -629,6 +650,8 @@ use_repo(
     "com_github_thlib_go_timezone_local",
     "com_github_tinylib_msgp",
     "com_github_vishvananda_netlink",
+    "com_github_xdg_go_scram",
+    "com_github_xdg_go_stringprep",
     "com_github_yosida95_uritemplate_v3",
     "com_github_zitadel_oidc_v3",
     "dev_dny_code_ssrf",

@@ -154,6 +154,7 @@ def add_sidecar_settings(
     proxy_transport: sidecar_config.TLSProxyTransport,
     workload_routes: Mapping[str, sidecar_config.WorkloadRoute] | None = None,
     listen_address: str | None = None,
+    postgres_listen_address: str | None = None,
 ) -> SettingsFile:
     """The ConfigMap `name` holding the settings of the egress sidecar of one Pod template, which
     `pod_spec` mounts. Every Pod of a template gets the same file; nothing in it is per Pod."""
@@ -166,6 +167,7 @@ def add_sidecar_settings(
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
+        postgres_listen_address=postgres_listen_address,
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
         workload_routes=dict(workload_routes) if workload_routes is not None else {},

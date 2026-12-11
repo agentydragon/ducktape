@@ -41,6 +41,7 @@ type config struct {
 	Forward                         listener.Config    `mapstructure:"forward"`
 	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
 	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
+	Postgres                        *postgresConfig    `mapstructure:"postgres"`
 	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
 	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
 	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
@@ -67,6 +68,15 @@ type apiServerConfig struct {
 	Host      string `mapstructure:"host"`
 	Port      int    `mapstructure:"port"`
 	TokenFile string `mapstructure:"token_file"`
+}
+
+// postgresConfig enables PostgreSQL egress with explicit setup and cancellation limits.
+type postgresConfig struct {
+	CancelCapacity       int   `mapstructure:"cancel_capacity"`
+	CancelWorkers        int   `mapstructure:"cancel_workers"`
+	CancelTimeoutSeconds int64 `mapstructure:"cancel_timeout_seconds"`
+	SetupTimeoutSeconds  int64 `mapstructure:"setup_timeout_seconds"`
+	DrainGraceSeconds    int64 `mapstructure:"drain_grace_seconds"`
 }
 
 func defaultConfig() config {
@@ -105,6 +115,29 @@ func loadConfig() (config, error) {
 		}
 		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
 			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
+		}
+	}
+	if _, present := settings["postgres"]; present && c.Postgres == nil {
+		return config{}, errors.New("postgres must be an object when set")
+	}
+	if c.Postgres != nil {
+		value, ok := settings["postgres"].(map[string]any)
+		if !ok {
+			return config{}, errors.New("postgres must be an object")
+		}
+		for _, key := range []string{"cancel_capacity", "cancel_workers", "cancel_timeout_seconds", "setup_timeout_seconds", "drain_grace_seconds"} {
+			switch value[key].(type) {
+			case int, int64:
+			default:
+				return config{}, fmt.Errorf("postgres.%s is required and must be an integer", key)
+			}
+		}
+		if c.Postgres.CancelCapacity < 1 || c.Postgres.CancelCapacity > 100000 ||
+			c.Postgres.CancelWorkers < 1 || c.Postgres.CancelWorkers > 32 || c.Postgres.CancelWorkers > c.Postgres.CancelCapacity ||
+			c.Postgres.CancelTimeoutSeconds < 1 || c.Postgres.CancelTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.SetupTimeoutSeconds < 1 || c.Postgres.SetupTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.DrainGraceSeconds < 1 || c.Postgres.DrainGraceSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("postgres capacity or timeout out of range")
 		}
 	}
 	if v, present := settings["github_author_timeout_seconds"]; present {

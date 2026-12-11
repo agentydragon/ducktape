@@ -83,6 +83,7 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     proxy = urlsplit(harness["HTTP_PROXY"])
     assert proxy.hostname == environment_firecracker.GATEWAY
     assert relay_settings["listen_address"] == f"[::]:{proxy.port}"
+    assert "postgres_listen_address" not in relay_settings
     platform = relay_settings["platform_routes"]
     assert {"environments", "history"} <= platform["routes"].keys()
     assert "/agentplane.llm_ingress.v1.ModelConfigService/" in platform["routes"]["model-config"]["service_prefixes"]

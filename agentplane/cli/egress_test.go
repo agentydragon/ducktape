@@ -87,6 +87,27 @@ func TestRulesTextNamesAnIdentityCaller(t *testing.T) {
 	}
 }
 
+func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testing.T) {
+	rules := &egressrulespb.GetRulesResponse{
+		Caller: &egressrulespb.GetRulesResponse_Subject{Subject: &identitypb.ServiceAccount{Namespace: "test-ns", Name: "db-reader"}},
+		Policies: []*egressrulespb.Policy{{Name: "database", Rules: []*egressrulespb.Rule{{
+			Postgres: &egressrulespb.PostgresRule{
+				Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
+				Username: "app-reader", ClusterInternal: true,
+			},
+			Credential: &egressrulespb.Credential{
+				Name: "db-reader", Placeholder: "agentplane-credential-db-reader", Description: "read-only database login",
+				Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_POSTGRES_PASSWORD}},
+			},
+		}}}},
+	}
+	stdout, err := rulesText(rules)
+	want := "subject test-ns/db-reader\ndatabase  postgres postgres.example.test:6432  databases \"application\",\"analytics\"  username \"app-reader\"  cluster-internal  credential db-reader: send PostgreSQL password agentplane-credential-db-reader  read-only database login"
+	if err != nil || strings.TrimSpace(stdout) != want {
+		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
+	}
+}
+
 // egressFake records the actual gRPC metadata received from the CLI.
 type egressFake struct {
 	egressrulespb.UnimplementedEgressRulesServer

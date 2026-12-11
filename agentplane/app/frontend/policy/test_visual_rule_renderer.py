@@ -18,13 +18,14 @@ async def test_policy_rule_renderer_gallery(view: VisualPage, viewport: Viewport
     page = view.page
     await expect(page.get_by_role("heading", name="PolicySet rule renderer gallery")).to_be_visible()
     groups = page.locator("[data-policy-rule-group]")
-    await expect(groups).to_have_count(5)
+    await expect(groups).to_have_count(6)
     group_cases = (
-        ("Compact rule previews", 17, "policy_rule_compact_previews"),
+        ("Compact rule previews", 18, "policy_rule_compact_previews"),
         ("Egress and Action rules", 8, "policy_rule_egress_actions"),
         ("Session inbox and environment rules", 4, "policy_rule_sessions_environments"),
         ("Kubernetes rules", 2, "policy_rule_kubernetes"),
         ("Git rules", 3, "policy_rule_git"),
+        ("PostgreSQL rules", 1, "policy_rule_postgres"),
     )
     for index, (heading, count, screenshot) in enumerate(group_cases):
         group = groups.nth(index)

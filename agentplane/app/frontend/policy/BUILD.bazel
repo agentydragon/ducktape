@@ -91,6 +91,7 @@ ts_library(
     srcs = ["rule_renderer.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -124,6 +125,7 @@ ts_library(
     srcs = ["rule_renderer_visual.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         ":rule_renderer",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -211,6 +213,7 @@ ts_library(
     srcs = ["effective_sets.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         ":set_badge",
         ":state",
         "//:node_modules/@bufbuild/protobuf",
@@ -244,6 +247,7 @@ ts_library(
     srcs = ["set_badge.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         ":rule_renderer",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

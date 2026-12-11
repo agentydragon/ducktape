@@ -1,5 +1,10 @@
 # Agentplane TODOs
 
+- [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
+      `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
+      Kubernetes declarations and PolicyService clients together, including unknown future variants.
+      Today the CRD validates the string while generated clients expose only `string`.
+
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
       rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
