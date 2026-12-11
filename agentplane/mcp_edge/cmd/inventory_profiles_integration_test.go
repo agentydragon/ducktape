@@ -162,7 +162,8 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	}
 
 	id = submit(serviceProfile)
-	pending := callToolJSON(t, session, "get_action_result", map[string]any{"request_id": id})
+	pendingResult := callToolResult(t, session, "get_action_result", map[string]any{"request_id": id})
+	pending, _ := pendingResult.StructuredContent.(map[string]any)
 	if pending["state"] != "decision_pending" || len(pending) != 2 || pending["request_id"] != id {
 		t.Fatalf("service inventory was exposed before approval: %v", pending)
 	}

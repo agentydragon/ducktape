@@ -184,7 +184,6 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 func connectExternal(t *testing.T, ca *transporttesting.CA, edgeURL, rpcAddress string, upstream *oidcUpstream, identity auth.Identity) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
 	t.Helper()
 	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
-	defer appConn.Close()
 	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
 	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
 	if err != nil {
@@ -768,7 +767,12 @@ func callToolResult(t *testing.T, session *mcp.ClientSession, name string, argum
 		t.Fatalf("MCP tool %s: %v", name, err)
 	}
 	if result.IsError {
-		t.Fatalf("MCP tool %s returned an error: %v", name, result.Content)
+		for _, item := range result.Content {
+			if message, ok := item.(*mcp.TextContent); ok {
+				t.Log(message.Text)
+			}
+		}
+		t.Fatalf("MCP tool %s returned an error", name)
 	}
 	return result
 }

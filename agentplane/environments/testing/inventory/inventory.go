@@ -61,7 +61,11 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := service.Methods(nil).WithServiceDelegation(
+	methods, err := service.WithServiceCallers(service.Methods(nil), []string{peertls.ActionsURI}, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceDelegation(
 		[]string{environmentpb.EnvironmentService_ListEnvironments_FullMethodName},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
 	)
