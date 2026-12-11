@@ -31,7 +31,7 @@ from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
-from agentplane.native.codex.testing.responses_sse import CustomToolCall, Message, response_stream
+from agentplane.native.codex.testing.responses_sse import CustomToolCall, Message, Reasoning, response_stream
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
@@ -296,11 +296,19 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                     Image.frombytes("RGB", (640, 640), os.urandom(640 * 640 * 3)).save(noise, format="PNG")
                     assert noise.tell() > 1024 * 1024
                     noise_url = "data:application/octet-stream;base64," + base64.b64encode(noise.getvalue()).decode()
+                    reasoning = "I will patch the artifact prepared by the setup script."
+                    answer = "Patched artifact: after"
                     async with await endpoint.next() as exchange:
                         assert (tmp_path / "workspace" / "artifact.txt").read_text() == "before"
                         (tmp_path / "workspace" / "noise.png").write_bytes(noise.getvalue())
                         await exchange.send(
-                            *response_stream([CustomToolCall("shell-patch", "exec", code)], model="test-model").events
+                            *response_stream(
+                                [
+                                    Reasoning(reasoning, "opaque-shell-patch-reasoning"),
+                                    CustomToolCall("shell-patch", "exec", code),
+                                ],
+                                model="test-model",
+                            ).events
                         )
                     async with await endpoint.next_after_cold_tool() as exchange:
                         outputs = [
@@ -312,9 +320,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                             str(len(noise_url)),
                             noise_url[-64:],
                         ]
-                        await exchange.send(
-                            *response_stream([Message("Patched artifact: after")], model="test-model").events
-                        )
+                        await exchange.send(*response_stream([Message(answer)], model="test-model").events)
                     assert (
                         await turn_completed(stub, session_id, "shell-and-patch", timeout_s=20)
                     ).status == event_pb2.TURN_STATUS_COMPLETED
@@ -471,15 +477,50 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                         b"".join(event.setup_output.stderr for event in setup_events if event.HasField("setup_output"))
                         == b"gateway setup stderr\n"
                     )
-                    answers = [
+                    (shell_terminal,) = [
                         entry
                         for entry in page.entries
-                        if entry.event.HasField("item_completed")
-                        and entry.event.item_completed.text == "Patched artifact: after"
+                        if entry.event.HasField("turn_completed")
+                        and entry.event.turn_completed.turn_id == shell.command_id
                     ]
-                    assert len(answers) == 1
-                    assert answers[0].event.source_sequences
-                    await history.folded(UUID(session_id), session.cursor)
+                    completed = [entry for entry in page.entries if entry.event.HasField("item_completed")]
+                    for text in (reasoning, answer):
+                        (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
+                        assert item.event.source_sequences
+                        assert item.origin.source_id == shell_terminal.origin.source_id
+                        for sequence in item.event.source_sequences:
+                            source = next(entry for entry in page.entries if entry.origin.sequence == sequence)
+                            assert source.event.HasField("boundary_record")
+                    assert any(
+                        entry.event.item_completed.tool.succeeded and "after" in entry.event.item_completed.tool.output
+                        for entry in completed
+                    )
+                    entities = await history.reader.read_thread_entities(
+                        history_service_pb2.ReadThreadEntitiesRequest(
+                            session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
+                        )
+                    )
+                    assert all(entity.session_id == session_id for entity in entities.entities)
+                    for text in (reasoning, answer):
+                        (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
+                        (entity,) = [
+                            entity
+                            for entity in entities.entities
+                            if entity.HasField("item") and entity.entity_id == item.event.item_completed.item_id
+                        ]
+                        assert entity.item.HasField("text")
+                        assert entity.item.HasField("text_ref")
+                    for kind in (
+                        event_pb2.ITEM_KIND_REASONING,
+                        event_pb2.ITEM_KIND_ASSISTANT_TEXT,
+                        event_pb2.ITEM_KIND_TOOL_CALL,
+                    ):
+                        assert any(entity.HasField("item") and entity.item.kind == kind for entity in entities.entities)
+                    assert any(
+                        entity.HasField("confirmed_input")
+                        and shell.command_id in entity.confirmed_input.origin_command_ids
+                        for entity in entities.entities
+                    )
                     summary = await history.reader.get_session_summary(session_id)
                     assert summary.sandbox.uid == sandbox.uid
 
