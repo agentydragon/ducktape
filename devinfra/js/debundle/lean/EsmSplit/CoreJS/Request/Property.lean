@@ -517,16 +517,16 @@ private theorem reachFrame_proxyCheckGet {r R cells A} (away : Away r R A)
   unfold proxyCheckGet
   apply (reachFrame_readOwnProperty away ht key).bind
   intro found _
-  cases found
-  · exact reachFrame_pure r R cells A result safe
-  rename_i desc
-  apply (reachFrame_descriptorDisplay desc).bind
-  intro shown _
-  apply (reachFrame_lift (P := fun _ => True) _ (by simp)).bind
-  intro value _
-  split
-  · exact reachFrame_pure r R cells A result safe
-  · exact reachFrame_typeError _
+  cases found with
+  | none => exact reachFrame_pure r R cells A result safe
+  | some desc =>
+    apply (reachFrame_descriptorDisplay desc).bind
+    intro shown _
+    apply (reachFrame_lift (P := fun _ => True) _ (by simp)).bind
+    intro value _
+    split
+    · exact reachFrame_pure r R cells A result safe
+    · exact reachFrame_typeError _
 
 theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed : ∀ fn this args, SafeVal A fn → SafeVal A this → (∀ v ∈ args, SafeVal A v) →
