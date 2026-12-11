@@ -8,6 +8,8 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -192,5 +194,67 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	case <-changes:
 	case <-time.After(30 * time.Second):
 		t.Fatal("a new registration did not wake the provisioner")
+	}
+}
+
+func TestWorkloadRegistrationSubjectMigrationKeepsDeletionGuardDuringRoll(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	subject, err := store.Create(ctx, "agent", "live Identity", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const otherUID = "00000000-0000-4000-8000-000000000003"
+	const pinnedUID = "00000000-0000-4000-8000-000000000004"
+	const insertLegacy = `INSERT INTO workload_registration (namespace,name,uid,object)
+		VALUES ('workloads',$1,$2,$3::jsonb)`
+	const followsName = `{"spec":{"subject":{"identity":{"name":"agent"}}}}`
+	const oldPin = `{"spec":{"subject":{"identity":{"name":"agent","uid":"00000000-0000-4000-8000-000000000003"}}}}`
+	postgres.Exec(t, db, insertLegacy, "following", firstUID, followsName)
+	postgres.Exec(t, db, insertLegacy, "stale-pin", secondUID, oldPin)
+
+	if _, err := provider.UpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM workload_registration
+		WHERE uid=$1 AND subject_identity_name='agent' AND subject_identity_uid IS NULL
+		AND object_json::text=object::text`, firstUID); count != 1 {
+		t.Fatal("backfill did not preserve the name-following subject and its document")
+	}
+
+	checkGuard := func(want ...string) {
+		t.Helper()
+		_, err := store.Delete(ctx, subject.Name, subject.UID, true)
+		var refs *WorkloadRegistrationReferencesError
+		if !errors.As(err, &refs) || !reflect.DeepEqual(refs.Names, want) {
+			t.Fatalf("Identity deletion guard refs = %v, want %v", err, want)
+		}
+	}
+	checkGuard("workloads/following")
+	// Simulate an old writer: only object is set on insert and update.
+	postgres.Exec(t, db, `INSERT INTO workload_registration (namespace,name,uid,object)
+		VALUES ('workloads','pinned',$1,
+			jsonb_build_object('spec',jsonb_build_object('subject',
+				jsonb_build_object('identity',jsonb_build_object('name','agent','uid',$2::text)))))`,
+		pinnedUID, subject.UID)
+	checkGuard("workloads/following", "workloads/pinned")
+	postgres.Exec(t, db, `UPDATE workload_registration SET object=$2::jsonb WHERE uid=$1`, firstUID, oldPin)
+	checkGuard("workloads/pinned")
+	if count := postgres.Count(t, db, `SELECT count(*) FROM workload_registration
+		WHERE uid=$1 AND subject_identity_uid=$2 AND object_json::text=object::text`,
+		firstUID, uuid.MustParse(otherUID)); count != 1 {
+		t.Fatal("legacy update left a stale projection")
+	}
+	postgres.Exec(t, db, `UPDATE workload_registration SET revoked=true WHERE uid=$1`, pinnedUID)
+	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
+		t.Fatalf("revoked registration or old pin blocked deletion: %v", err)
 	}
 }
