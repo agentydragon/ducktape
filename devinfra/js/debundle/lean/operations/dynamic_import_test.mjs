@@ -39,7 +39,7 @@ function observe(tree) {
 }
 
 function split(operations, out) {
-  return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
+  return spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
   });
 }
@@ -142,7 +142,7 @@ test("a same-directory move keeps literal spelling; a necessary rebase changes c
     writeFileSync(ops, JSON.stringify([...moves, { source: "entry.mjs", target, units: [4, 5] }]));
     const run = spawnSync(
       process.env.OPERATIONS,
-      ["--placement-only", ...(strict ? ["--require-callable-source"] : []), entry, ops, out],
+      [...(strict ? ["--require-callable-source"] : []), entry, ops, out],
       { encoding: "utf8" }
     );
     if (label === "refused") {
@@ -183,7 +183,7 @@ test("same-directory literal import keeps callable source but moves the physical
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2, 3] }]));
   const preview = path.join(root, "preview");
   const run = (flags, out) => spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
-  const shown = run(["--placement-only", "--require-callable-source"], preview);
+  const shown = run(["--require-callable-source"], preview);
   assert.equal(shown.status, 0, shown.stdout + shown.stderr);
   copyFileSync(path.join(root, "lazy.mjs"), path.join(preview, "lazy.mjs"));
   const before = (await import(entry)).load;
@@ -191,7 +191,7 @@ test("same-directory literal import keeps callable source but moves the physical
   assert.equal(Function.prototype.toString.call(before), Function.prototype.toString.call(after));
   assert.equal((await before()).value, (await after()).value);
   const output = path.join(root, "structural");
-  const checked = run(["--linked-physical-context"], output);
+  const checked = run([], output);
   assert.equal(checked.status, 1, checked.stdout + checked.stderr);
   assert.match(JSON.parse(checked.stdout).reason, /entry.mjs.*unit 2 in worker.mjs.*location context differs/);
   assert.equal(existsSync(output), false);

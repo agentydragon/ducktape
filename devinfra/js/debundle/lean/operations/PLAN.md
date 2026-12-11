@@ -68,9 +68,10 @@ need before switching defaults.
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
 The target is a checked transformation from the captured input to the reread
-output for every host interaction admitted by the CoreJS contract. The
-current publication gate also requires a normal startup witness in one world.
-Replace that gate once the following obligations hold.
+output for every host interaction admitted by the CoreJS contract. The CLI
+now has one gate, the ordered-link certificate, and evaluates nothing
+([SPEC § What success must mean](../SPEC.md#what-success-must-mean)). The
+obligations below remain for the checker behind it.
 
 1. For an order-preserving split, retain evidence from both links for the
    post-hoist state, executable units, lexical cells, and public exports.
@@ -97,9 +98,34 @@ Replace that gate once the following obligations hold.
    modules, frame map and browser staging before retiring the old gate.
    Keep concrete browser replay available for integration tests.
 
+### Red after the single-mode switch
+
+Local `node --test` of the 68 Operations test files against a Lake build of
+the CLI: about 155 cases that passed before now fail. Burn these down; do not
+quarantine them.
+
+| Cases | Cause                                                           | Resolution                                                     |
+| ----: | --------------------------------------------------------------- | -------------------------------------------------------------- |
+|   125 | Layout needs a reordering, so it has no ordered link            | Milestone 5; delete the cases that only earned `up-to-stop`    |
+|     6 | A unit with `import()` or `import.meta` moves                   | Milestone 4                                                    |
+|   ~20 | Asserts a removed verdict field (`mode`, `guarantee`, `reference`, `certificateStartup`) or other | Fix or delete case by case, mostly `certified_startup_test.mjs` |
+|     4 | Other refusals (`tagged_templates`, `static_graph`, `template_provider_first`) | Diagnose                                                       |
+
+Before the switch, 214 of the 316 accepted CLI runs in these tests exited 0
+after the reference run stopped, threw or timed out.
+
+Not yet converted: the Excalidraw integration scripts
+([`browser_smoke_test.py`](../integration/excalidraw/browser_smoke_test.py),
+[`operations_resolved.mjs`](../integration/excalidraw/operations_resolved.mjs),
+`editor_init_runner_certificate_test.mjs`) still pass `--deployment`, and
+`//devinfra/js/debundle/excalidraw:operations_split` is expected to be
+refused until milestones 4 and 5. Dead after the switch and due for removal:
+the stand-in path in `discover` (always called with `false`), `Strength`
+labels, `ScheduleReport`, and `Reference.lean` once `GraphTrace` stops using it.
+
 ### Milestones toward the replay-free Excalidraw certificate
 
-`--linked-physical-context` is the replay-free gate. Each step lands with a
+Each step lands with a
 fixture or theorem before the next. Excalidraw is the last step, and a refusal
 there can be a correct verdict on the authored spec: patch the spec when the
 named obligation is a real behavior change.

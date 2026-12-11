@@ -9,7 +9,7 @@ const fixture = path.join(import.meta.dirname, "fixtures/module_url");
 const tmp = process.env.TEST_TMPDIR;
 
 function split(operations, out) {
-  return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
+  return spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
   });
 }

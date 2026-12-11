@@ -31,7 +31,7 @@ test("exchange a closed var initializer with var, let and const initializers", (
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
   const ordered = path.join(process.env.TEST_TMPDIR, "var-exchange-ordered");
-  const refused = checkMove("consumer.mjs", "operations.json", ordered, 1, ["--linked-physical-context"]);
+  const refused = checkMove("consumer.mjs", "operations.json", ordered, 1, []);
   assert.deepEqual(refused.physicalSyntaxReadback, verdict.physicalSyntaxReadback);
   assert.match(refused.reason, /requires an ordered actual-link witness/);
   assert.equal(existsSync(ordered), false);

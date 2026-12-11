@@ -33,9 +33,9 @@ const observe = (file) =>
   );
 
 test("a batch publishes the same modules as its moves one at a time", () => {
-  const batch = split("batch", [{ op: "batch", moves }], entry, ["--placement-only"]);
+  const batch = split("batch", [{ op: "batch", moves }], entry, []);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  const sequential = split("sequential", moves, entry, ["--placement-only"]);
+  const sequential = split("sequential", moves, entry, []);
   assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
   assert.deepEqual(tree(batch.out), tree(sequential.out));
   assert.deepEqual(Object.keys(tree(batch.out)).sort(), ["a.mjs", "b.mjs", "entry.mjs"]);
@@ -68,7 +68,7 @@ test("a batch accepts moves whose intermediate layout is refused", () => {
   assert.equal(sequential.status, 1);
   assert.equal(sequential.verdict.refusal.operation, 1);
   // In a batch, `b` declares its imports in the final layout: `a.mjs`, which the next move creates.
-  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }], entry, ["--placement-only"]);
+  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }], entry, []);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
@@ -98,8 +98,7 @@ test("startup phases infer both binding imports and effect-only predecessors", (
     { target: "late.mjs", units: [3] },
   ];
   const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }], entry, [
-    "--placement-only",
-  ]);
+    ]);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(observe(path.join(out, "entry.mjs")), observe(entry));
   assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
@@ -190,9 +189,7 @@ export { here };
   };
   // The reference world stops at the top-level URL read. Node evaluates the real module URLs.
   const { out, status, verdict } = split("retained-interval-output", [plan], input, [
-    "--placement-only",
-    "--lower-all",
-  ]);
+    ]);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.guarantee, "all-outcomes");
   for (const root of [dir, out]) {
@@ -220,7 +217,7 @@ export { here };
     "retained-interval-reversed",
     [{ ...plan, phases: [plan.phases[0], plan.phases[2], plan.phases[1]] }],
     input,
-    ["--lower-all"]
+    []
   );
   assert.equal(reversed.status, 1, JSON.stringify(reversed.verdict));
   assert.match(reversed.verdict.reason, /startup order.*source\.mjs unit 3.*source\.mjs unit 4/);

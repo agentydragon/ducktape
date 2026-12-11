@@ -23,22 +23,22 @@ for (const [kind, statement, flags = []] of [
   [
     "`switch`",
     'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }',
-    ["--placement-only"],
+    [],
   ],
   [
     "labeled block",
     'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");',
-    ["--placement-only"],
+    [],
   ],
   ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }"],
   // Lexical case declarations do not lower concretely; the switch runs as a world request.
   [
     "`switch` with a lexical case declaration",
     "switch (a) { case 2: let q = a + 1; console.log(q); }",
-    ["--placement-only"],
+    [],
   ],
   ["empty and `debugger` statements", "; debugger;"],
-  ["`throw`", "throw new TypeError(String(a));", ["--placement-only"]],
+  ["`throw`", "throw new TypeError(String(a));", []],
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
     const { entry, out, run } = split(`const a = 2; ${statement} export { a };`, [0], flags);

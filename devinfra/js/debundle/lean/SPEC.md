@@ -27,9 +27,9 @@ them. Exit 1 before publishing any part of the requested layout. The claim
 compares the original input with the actual output, including any observable
 effect of a requested rename.
 
-**Current default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
+**Publication gate.** The CLI publishes only with the ordered-link certificate for the reread output (`StockReadback.Certificate`): in every world and display, the original and the candidate link to the same post-hoist state and the same ordered executable statements over the same cells, and each emitted unit equals its original under the authored names. The CLI evaluates no program. A layout without an ordered link, such as a reordering, is refused. File-output mode reparses the emitted tree before publication.
 
-`--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Publication gates](operations/PLAN.md#publication-gates)
+Owner decision (2026-12-11): this is the only CLI mode. The startup-replay gate and placement previews are removed; they could exit 0 after the model stopped. [Milestones](operations/PLAN.md#milestones-toward-the-replay-free-excalidraw-certificate)
 
 ### Why the Excalidraw certificate must be independent of a startup recording
 
@@ -108,15 +108,17 @@ Each accepted operation is checked against the **original** program, never again
 - every executable source unit occurs exactly once, at the owner the operations assign;
 - linking the entry exposes the same public names, resolving to the corresponding live cells;
 - `Preserves` ([`ThrowEquivalent.lean`](EsmSplit/CoreJS/ThrowEquivalent.lean)) in every modeled world that satisfies the selected [host profile](operations/README.md#host-promises): the same normal outcomes, with the full final state including output and host effects, and the same uncaught exceptions, with the same thrown value, output, host effects and host-reachable heap at that point. `Preserves` composes across chained operations.
-- The verdict's `guarantee` states what else the check established (`Strength`). `all-outcomes`: equal runs at every bound, in every outcome and state. `up-to-stop`: also `StopEquivalent`. `endings`: `Preserves` alone.
+- `Strength` (`all-outcomes`, `up-to-stop`, `endings`) grades an operation check inside the checker. The verdict does not report it, and publication does not accept the two weaker grades.
 
-Owner decision (2026-12-11), not met yet: two runs that both end `unknown`
-are not evidence of equivalence. The target checker refuses an input whose
-syntax CoreJS cannot evaluate and names every such site, and treats an
-unanswered host operation as a request with an arbitrary reply and a
+Owner decision (2026-12-11): two runs that both end `unknown` are not
+evidence of equivalence, and no CLI verdict may rest on one. `unknown` remains
+an internal evaluator result. Still open inside the checker: an exchange proof
+must not hold only because both orders stop, an input whose syntax CoreJS
+cannot evaluate should be refused with every such site named, and an
+unanswered host operation should be a request with an arbitrary reply and a
 continuation. [Publication gates](operations/PLAN.md#publication-gates)
 
-**Runs that stop.** A run ends `unknown` (stops) where CoreJS defines no behavior, and may run out of fuel (diverge). `Preserves` says nothing about such runs: in a world where the original stops, the output only has to stop too. `StopEquivalent` relates them demonically: both stop with the same output, host effects and heap reachable from handed objects, and nothing after the stop is claimed. Realistic programs stop early in every browser-like world: an init-time `console.log`, a call of a host method the world does not answer (`Array.prototype.push`, `reduce`), most `Object.*` reads, a host constructor (`new Map()`), and `Symbol.for` in a function body all stop the evaluator whatever the world answers ([guarantee audit](debug/guarantee_audit/README.md)). Behavior after the first such stop has no modeled guarantee. The verdict's `reference` reports where one concrete world's run of the original stops and why, and each accepted move's `coverage` says whether its units run before that stop ([reference run](operations/README.md#reference-run)).
+**Runs that stop.** A run ends `unknown` (stops) where CoreJS defines no behavior, and may run out of fuel (diverge). `Preserves` says nothing about such runs, and `StopEquivalent` relates them demonically: both stop with the same output, host effects and heap reachable from handed objects. These relations grade checks inside the checker only. Realistic programs stop early in every browser-like world ([guarantee audit](debug/guarantee_audit/README.md)), which is why publication rests on the evaluator-independent certificate.
 
 **Stand-in premise, reading (i)** (owner decision, 2026-12-05). A world that stands for a browser runs each [stand-in](operations/README.md#untouched-modules-as-opaque-stand-ins) as its JavaScript, so it calls back the lowered functions the stand-in is handed, and those callbacks run in CoreJS. A guarantee covers a real run only up to the first stop such a faithful world reaches, including stops inside callbacks. A world that reproduces a stand-in's visible behavior without calling back does not count toward coverage.
 

@@ -15,79 +15,17 @@ the current bundle, constructs the target module, infers its imports and
 exports, and checks whether the requested boundary preserves the modeled
 behavior.
 
-## Certified startup
+## Publication
 
-By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+The CLI has one publication gate. It lowers the static dependency graph, checks each requested operation, prints the output and rereads it. It exits 0 and publishes only with the ordered-link certificate for the reread files (`StockReadback.Certificate`): in every world and display, the original and the candidate link to the same post-hoist state and the same ordered executable statements over the same cells, and each emitted unit equals its original under the authored names. See [the certificate](#the-publication-certificate).
 
-The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
-
-When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
-
-Pass `--report-exchanges` to replay the entire adjacent exchange script when the
-layout reached that check and earned a weaker guarantee. In
-`allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
-`refusals` lists unit ID pairs in the order the checker tried them. `units` gives
-those IDs' locations in the original and final schedules. Each step after the
-first refusal assumes the earlier requested exchanges, so a later refusal can
-change when one of those exchanges is repaired. The strict publication gate
-uses only a complete proof.
-
-For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
+The CLI evaluates no program. No verdict depends on how far a model run got, and a statement CoreJS cannot evaluate is the same statement on both sides. A layout that needs a reordering has no ordered link and is refused with `physical syntax readback requires an ordered actual-link witness` ([milestones](PLAN.md#milestones-toward-the-replay-free-excalidraw-certificate)).
 
 ## Window deployment configuration
 
-Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
-
-```sh
-bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json entry.mjs operations.json out
-```
-
-```json
-{
-  "version": 1,
-  "profile": "window",
-  "origin": "https://editor.example",
-  "devicePixelRatio": 1.25,
-  "navigator": {
-    "userAgent": "ExampleBrowser/1.0",
-    "platform": "Linux x86_64"
-  },
-  "features": {
-    "workerType": "undefined",
-    "clipboard": false,
-    "topLevel": true,
-    "openFilePicker": true
-  }
-}
-```
-
-Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
-
-For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
-
-The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn synchronous completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
-
-`features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
-
-Use `features.windowPresence` for additional Window property presence checks,
-for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
-the `in` operator and property reads still use the underlying model. Unknown
-properties that were omitted stay unanswered.
-
-`features.openFilePicker` answers `"showOpenFilePicker" in window`.
-`features.clipboard` accepts a boolean for presence of `navigator.clipboard`, or
-an object with `available` and optional presence observations for `readText`,
-`writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
-`features.outsideEvent` supplies an undefined `window.event` when the entry runs
-outside event dispatch.
-
-The optional `dom` object supplies `windowInterfaces` as an array of interface
-names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
-`nativeReplaceChildren` when the deployment supplies the native
-`Element.prototype.replaceChildren` identity. These observations answer
-startup probes and property reads through the shared DOM model.
-
-The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
+[`Deployment.lean`](Operations/Deployment.lean) parses a versioned Window description for the
+[Excalidraw startup runner](../integration/excalidraw/EditorInit/Runner.lean), which replays a concrete
+browser startup as an integration test. The Operations CLI does not read it.
 
 ## Checked state transitions
 
@@ -176,8 +114,7 @@ requires the exact linked executable order.
 
 Each existing static importer requests the continuation immediately before
 its request for the original module. The continuation calls on the original
-module as a dependency, preserving its URL and earlier requests. Use
-`--lower-all` when the rewritten importers would otherwise be opaque.
+module as a dependency, preserving its URL and earlier requests.
 
 ### Batches
 
@@ -275,7 +212,7 @@ that a request names as a source are lowered rather than read as stand-ins, and
 with a single input file the first operation names the entry. A request-file run
 therefore equals the strict run without its refused operations when that run
 reads the input the same way. For example, the refused operations' sources are
-named by other operations or `--lower-all` is set, and operation 1 was accepted.
+named by other operations, and operation 1 was accepted.
 
 With `--spec-config`, a refused step's owners stay in their chunk, exactly as
 with `--exclude`. Each step is converted after the previous one is checked
@@ -787,10 +724,9 @@ alone can suppress the catch. The checked layout keeps a proof of the public
 name and cell comparison for every original module.
 [Partial facade fixture](fixtures/import_cycles/partial_facade/)
 
-### Linked physical context
+### The publication certificate
 
-`--linked-physical-context` checks a replay-free structural certificate before
-publishing. The native frontend parses and resolves every module in the
+Publication checks a structural certificate without running either program. The native frontend parses and resolves every module in the
 original and staged trees. Both graphs must independently lower to their
 expected CoreJS programs and link with the same installed templates. For every
 executable original unit, the checker compares its physical syntax under the
@@ -814,13 +750,12 @@ observes a renamed binding: a function or class `name` and
 `Function.prototype.toString()` text. Add `--require-callable-source` to
 refuse such a change ([original callable source](#original-callable-source)).
 
-The mode reports `linked-physical-context` and an ordered-link receipt. It
-performs no reference or deployment startup replay. A host call may still
+The verdict carries the ordered-link receipt. A host call may still
 throw, schedule other work or inspect execution locations. Native parser
 scope annotations and the model of linking remain trust boundaries. The
 guarantee describes the original and reread syntax and linked environments.
 It requires complete source modules and refuses direct eval and unrecognized
-syntax. The Bazel rule selects this mode with `linked_physical_context = True`.
+syntax.
 
 ### Executable syntax under an authored display
 
@@ -844,8 +779,7 @@ links. It joins the actual restored-name decode equality and its ordered-link wi
 independent physical readback under the authored display and relative-import policy. The report
 sets `physicalSyntaxReadback.status` to `verified` with the certified counts of executable units,
 emitted modules and authored names. If the check cannot produce that certificate, `unavailable` carries the outstanding obligation. Ordinary startup may still have
-its own reference or deployment evidence. The replay-free physical mode requires the syntax
-receipt under its stricter location policy. Placement previews and
+its own reference or deployment evidence. Placement previews and
 proposals rejected before readback omit the field.
 
 With `ImportPolicy.resolvedTargets`, the checker may also rebase a relative string literal at the
@@ -883,7 +817,7 @@ A move requiring a new request inside a callable fails this check.
 For a dependency that no operation names as its source, the frontend reports its imports, export
 table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
 function declarations, the imports it reads, and its `import()` and
-`import.meta` uses. In placement-only mode Lean defaults to building the module as one opaque unit
+`import.meta` uses. The CLI lowers every module and no longer builds stand-ins; the graph checker can still build the module as one opaque unit
 ([`StandIn.lean`](../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
 for its bindings and opaque function objects for its declarations, and the
 world interprets the whole module body when the unit runs and every call of
@@ -906,7 +840,6 @@ Operations collects typed stand-in summaries in Lean when the source parser is L
 resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
 default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
 `DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
-`--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
@@ -1468,51 +1401,6 @@ would throw one naming `second`.
 Without a completing pivot on either side, initializers keep their order.
 Examples outside the completion fragment include `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
-
-## Reference run
-
-The verdict's `reference` runs the original once, in one concrete world, and
-reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
-module, the unit's ordinal, its `position` in the linked schedule, and a typed
-`cause`:
-
-- `model`: the evaluator reached code CoreJS does not define, after answers
-  like the reference world's. Every world answering alike stops there, a browser
-  among them.
-- `reference-world`: the reference world declined a request. Another world may
-  continue.
-- `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
-  loop's turns and the call depth, so an endless loop or recursion stops here in
-  about 0.1 s.
-
-Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
-takes about 10 s), so the run also has a wall-clock budget,
-`--reference-budget-ms N` (default 20000). A run that exceeds it reports
-`end: budget`, and every move's coverage is `unknown`. Near the budget the
-verdict depends on timing; below it, it does not.
-
-The reference world ([`Reference.lean`](Operations/Reference.lean))
-answers host binding, property and type reads from the selected promises. For
-example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
-Without a matching premise the world declines ambient reads. It runs the
-modeled integer typed arrays with little-endian backing memory and answers
-native requests with an implemented reference model. It declines opaque code, including
-whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
-initializers in a selectively lowered field-helper provider. Running stand-ins
-as JavaScript would need a world that executes their source.
-
-Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
-a faithful world runs a stand-in as its JavaScript and calls back the lowered
-functions it is handed, so it stops no later than the first stop on that path.
-The reference world declines each opaque unit, so it stops at or before the
-faithful world's first stop. The reported prefix is therefore a lower bound on
-the prefix covered by worlds that agree with the reference execution through
-that stop. An `after-stop` unit may be covered in a world that runs further.
-
-Each `guarantees` entry gets a `coverage`: `covered` when the run returns normally,
-`before-stop` when every moved unit completes before it, `after-stop` when none
-does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
-world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
 
 ## Host promises
 

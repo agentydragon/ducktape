@@ -193,7 +193,7 @@ test("moved methods, class and nested arrow retain source and names at native ca
   );
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] }]));
   const out = path.join(tmp, "strict");
-  const accepted = operations(entry, ops, out, ["--placement-only", "--require-callable-source"]);
+  const accepted = operations(entry, ops, out, ["--require-callable-source"]);
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
   function observations({ table, Box }) {
     const nested = table.getter();

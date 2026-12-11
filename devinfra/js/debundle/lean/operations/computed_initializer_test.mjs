@@ -19,7 +19,7 @@ test("move scale and its computed consumer into successive workers", () => {
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
   const verdict = JSON.parse(
-    execFileSync(process.env.OPERATIONS, ["--placement-only", source, path.join(fixture, "operation.json"), out])
+    execFileSync(process.env.OPERATIONS, [source, path.join(fixture, "operation.json"), out])
   );
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);
@@ -84,7 +84,7 @@ function declarationsInEvaluationOrder(entry) {
 function runExchange(source, log, out, expectedStatus) {
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", path.join(exchange, source), path.join(exchange, log), out],
+    [path.join(exchange, source), path.join(exchange, log), out],
     {
       encoding: "utf8",
     }

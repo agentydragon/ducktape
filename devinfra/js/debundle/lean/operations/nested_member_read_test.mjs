@@ -9,7 +9,7 @@ const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read")
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit, flags = ["--placement-only"]) {
+function run(args, expectedExit, flags = []) {
   const result = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);

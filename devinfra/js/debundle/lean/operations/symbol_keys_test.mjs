@@ -12,7 +12,7 @@ function split(operations, entry = path.join(fixture, "entry.mjs"), hostArgs = [
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...hostArgs, entry, log, out], {
+  const run = spawnSync(process.env.OPERATIONS, [...hostArgs, entry, log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

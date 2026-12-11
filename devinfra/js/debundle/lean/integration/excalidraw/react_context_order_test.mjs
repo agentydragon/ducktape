@@ -161,7 +161,7 @@ function split(label, unit, input = entry) {
   );
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", input, operations, out],
+    ["--host-promise", "ecmascript", input, operations, out],
     {
       encoding: "utf8",
     }
@@ -248,7 +248,7 @@ test("startup phases extract the original context initializer after the reducer"
   );
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
+    ["--host-promise", "ecmascript", entry, operations, out],
     {
       encoding: "utf8",
     }
@@ -315,7 +315,7 @@ if (first ${comparison} second || first.Consumer === second.Consumer ||
     );
     const run = spawnSync(
       process.env.OPERATIONS,
-      ["--placement-only", "--host-promise", "ecmascript", input, operations, path.join(tmp, `factory-body-${ending}`)],
+      ["--host-promise", "ecmascript", input, operations, path.join(tmp, `factory-body-${ending}`)],
       { encoding: "utf8" }
     );
     assert.ifError(run.error);

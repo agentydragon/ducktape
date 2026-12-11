@@ -59,8 +59,6 @@ import_order:
       [
         "--deployment",
         deployment,
-        "--placement-only",
-        "--lower-all",
         ...promises.flatMap((id) => ["--host-promise", id]),
         "--spec-config",
         config,

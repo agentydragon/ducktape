@@ -77,7 +77,7 @@ test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
-  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
+  const preview = run(source, { units: [1], flags: [], status: 0 });
   assert.notEqual(preview.guarantee, "all-outcomes");
 });
 
@@ -234,7 +234,7 @@ test("a weaker layout refuses even when the source finishes", () => {
     { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
     { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "worker.mjs", position: 0 } },
   ]);
-  const preview = run(source, { units: [1], flags: [...host, "--placement-only"], status: 0 });
+  const preview = run(source, { units: [1], flags: [...host], status: 0 });
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.allOutcomesFailure, undefined);
@@ -251,7 +251,7 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
   const control = run(source, { units: [2], flags: host, status: 1 });
   assert.equal(control.allOutcomesFailure.exchangeInventory, undefined);
 
-  const verdict = run(source, { units: [2], flags: [...host, "--report-exchanges"], status: 1 });
+  const verdict = run(source, { units: [2], flags: [...host], status: 1 });
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup, undefined);

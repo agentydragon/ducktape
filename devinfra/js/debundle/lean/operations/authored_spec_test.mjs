@@ -15,7 +15,6 @@ function run(name, { flags = [], selectorFlags = [] } = {}) {
   const result = spawnSync(
     process.env.OPERATIONS,
     [
-      "--placement-only",
       ...flags,
       "--spec-config",
       config,
@@ -146,7 +145,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     const result = spawnSync(
       process.env.OPERATIONS,
       [
-        "--placement-only",
         "--spec-config",
         spec,
         "--modules-root",

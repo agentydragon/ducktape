@@ -37,7 +37,7 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
 }
 const output = path.join(process.env.TEST_TMPDIR, "split");
 const args = [
-  ...(publication ? ["--renames=on", "--deployment", deployment] : ["--placement-only", "--keep-going"]),
+  ...(publication ? ["--renames=on", "--deployment", deployment] : ["--keep-going"]),
   ...leading,
   "--spec-config",
   specConfig,

@@ -157,19 +157,7 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
-js_test(
-    name = "deployment_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
-    entry_point = "deployment_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
 
-js_test(
-    name = "reference_stop_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
-    entry_point = "reference_stop_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
 
 js_test(
     name = "batch_move_test",
@@ -1343,16 +1331,13 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     deps = [
         ":operations_callable_readback",
-        ":operations_deployment",
         ":operations_discover",
         ":operations_frame_map",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",
         ":operations_physical_context",
-        ":operations_reference",
         ":operations_resolved",
-        ":operations_schedule_report",
         ":operations_selector_candidates",
         ":operations_selector_output",
         ":operations_selector_spec_tree",

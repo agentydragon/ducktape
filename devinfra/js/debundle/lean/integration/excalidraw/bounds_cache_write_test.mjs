@@ -50,7 +50,7 @@ function split(name, ordinals) {
   );
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
+    ["--host-promise", "ecmascript", entry, operations, out],
     {
       encoding: "utf8",
     }

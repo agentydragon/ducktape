@@ -148,7 +148,7 @@ test("advancing ToolButton's React interop ahead of App changes the first except
   );
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", source, request, out],
+    ["--host-promise", "ecmascript", source, request, out],
     {
       encoding: "utf8",
     }
@@ -187,7 +187,7 @@ test("early interop preserves both factory calls until ToolButton crosses the ne
   const out = path.join(tmp, "five");
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", original, request, out],
+    ["--host-promise", "ecmascript", original, request, out],
     {
       encoding: "utf8",
     }
