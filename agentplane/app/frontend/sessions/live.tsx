@@ -14,7 +14,13 @@ import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
 import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
-import { applySummaryUpdate, THREAD_SUMMARY_FIELDS, type ThreadSummary } from "./summary_fields";
+import {
+  applySummaryUpdate,
+  OPEN_THREAD_ACTIVITY_FIELDS,
+  THREAD_LIST_ACTIVITY_FIELDS,
+  THREAD_SUMMARY_FIELDS,
+  type ThreadSummary,
+} from "./summary_fields";
 
 /** The Thread window. Sandboxes come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
 export type ThreadsSnapshot = {
@@ -43,6 +49,7 @@ interface ThreadListingState {
 
 const ThreadsLiveContext = createContext<Live<ThreadsSnapshot> | null>(null);
 const ThreadListingContext = createContext<ThreadListingState | null>(null);
+const DetailedThreadListingContext = createContext<((detailed: boolean) => void) | null>(null);
 
 /** The Threads stream as one connection over its three watches. A failure that drops several (a network
  * change, a gateway roll) reaches each with the same reason, which the result names once. */
@@ -85,15 +92,19 @@ function threadWatchHealth(connected: boolean, since: number | null): WatchHealt
 }
 
 /** Dispatcher watch owns membership; App metadata and History watches refresh their independent joins. */
-export function useThreadsLive(listing: ThreadListing | null, openThreadId: string | null): Live<ThreadsSnapshot> {
+export function useThreadsLive(
+  listing: ThreadListing | null,
+  openThreadId: string | null,
+  detailedListing = false
+): Live<ThreadsSnapshot> {
   const [state, setState] = useState<Pick<Live<ThreadsSnapshot>, "snapshot" | "health">>({
     snapshot: null,
     health: null,
   });
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const currentListing = useRef({ listing, openThreadId });
-  currentListing.current = { listing, openThreadId };
+  const currentListing = useRef({ listing, openThreadId, detailedListing });
+  currentListing.current = { listing, openThreadId, detailedListing };
   const refreshRef = useRef<() => void>(() => undefined);
   const sandboxUID = listing?.sandboxUID;
   const enabled = listing !== null;
@@ -167,10 +178,16 @@ export function useThreadsLive(listing: ThreadListing | null, openThreadId: stri
 
     function refresh(): void {
       if (closed || !inventoryReady || metadata === null || currentListing.current.listing === null) return;
-      const { listing: selected, openThreadId: open } = currentListing.current;
+      const { listing: selected, openThreadId: open, detailedListing: detailed } = currentListing.current;
       const data = selectThreadWindow(selected!, open, [...sessions.values()], metadata, summaries);
       const ids = data.threads.map((thread) => thread.metadata.threadId).sort();
-      const key = ids.join(",");
+      const groups: { ids: string[]; fields: readonly string[] }[] = [];
+      const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
+      const others = ids.filter((id) => id !== open);
+      for (let start = 0; start < others.length; start += 200)
+        groups.push({ ids: others.slice(start, start + 200), fields: common });
+      if (open && ids.includes(open)) groups.push({ ids: [open], fields: [...common, ...OPEN_THREAD_ACTIVITY_FIELDS] });
+      const key = JSON.stringify(groups);
       if (key !== watchKey) {
         watchKey = key;
         generation++;
@@ -180,16 +197,15 @@ export function useThreadsLive(listing: ThreadListing | null, openThreadId: stri
         summaryConnections = [];
         const staged = new Map(summaries);
         const pending = new Set<number>();
-        for (let start = 0; start < ids.length; start += 200) pending.add(start / 200);
+        groups.forEach((_, index) => pending.add(index));
         snapshotPending = pending.size > 0;
-        if (ids.length === 0) historyConnection = DISABLED_CONNECTION;
-        for (let start = 0; start < ids.length; start += 200) {
-          const group = ids.slice(start, start + 200);
+        if (groups.length === 0) historyConnection = DISABLED_CONNECTION;
+        for (const { ids: group, fields } of groups) {
           const index = summaryConnections.length;
           summaryConnections.push({ phase: "connecting", since: Date.now() });
           const query = new URLSearchParams();
           group.forEach((id) => query.append("selected.session_ids", id));
-          query.set("selected.field_mask", THREAD_SUMMARY_FIELDS.join(","));
+          query.set("selected.field_mask", fields.join(","));
           query.set("selected.field_updates", "true");
           stopSummaries.push(
             followWatch(`/upstream/history/v1/session-summaries:watch?${query}`, {
@@ -335,7 +351,7 @@ export function useThreadsLive(listing: ThreadListing | null, openThreadId: stri
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.
     refreshRef.current();
-  }, [listing, openThreadId]);
+  }, [listing, openThreadId, detailedListing]);
 
   const stalled = refreshError
     ? `thread list refresh failed: ${refreshError}`
@@ -356,6 +372,7 @@ export function ThreadsLiveProvider({
 }): JSX.Element {
   const [listing, setListing] = useState<ThreadListing>({ limit: THREAD_PAGE, search: null, includeArchived: false });
   const [searchInput, setSearchInput] = useState("");
+  const [detailedListing, setDetailedListing] = useState(false);
   useEffect(() => {
     const wanted = searchInput.trim() || null;
     if (wanted === listing.search) return;
@@ -365,12 +382,24 @@ export function ThreadsLiveProvider({
     );
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
-  const live = useThreadsLive(listing, openThreadId);
+  const live = useThreadsLive(listing, openThreadId, detailedListing);
   return (
     <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput }}>
-      <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
+      <DetailedThreadListingContext.Provider value={setDetailedListing}>
+        <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
+      </DetailedThreadListingContext.Provider>
     </ThreadListingContext.Provider>
   );
+}
+
+/** Ask the shared watch for activity timestamps while a detailed Thread list is mounted. */
+export function useDetailedThreadListing(): void {
+  const setDetailed = useContext(DetailedThreadListingContext);
+  if (!setDetailed) throw new Error("A detailed Thread list requires ThreadsLiveProvider");
+  useEffect(() => {
+    setDetailed(true);
+    return () => setDetailed(false);
+  }, [setDetailed]);
 }
 
 /** `ThreadsLiveProvider` for the Thread a `/threads/:threadId` route has open. */

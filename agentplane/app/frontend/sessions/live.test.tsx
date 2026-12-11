@@ -51,7 +51,10 @@ afterEach(async () => {
  * Mounts a probe of `useThreadsLive` over mocked watches, once the inventory, App metadata and selected
  * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
  */
-async function liveThread(read: (live: ReturnType<typeof useThreadsLive>) => string) {
+async function liveThread(
+  read: (live: ReturnType<typeof useThreadsLive>) => string,
+  options: { open?: boolean; detailed?: boolean } = {}
+) {
   let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
   const watches = new Map<string, WatchHandlers>();
   vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
@@ -67,7 +70,9 @@ async function liveThread(read: (live: ReturnType<typeof useThreadsLive>) => str
   vi.mocked(listThreadMetadata).mockResolvedValue(new Map([[value.metadata.threadId, value.metadata]]));
   const listing = { limit: 50, search: null, includeArchived: false };
   function Probe(): JSX.Element {
-    return <span>{read(useThreadsLive(listing, null))}</span>;
+    return (
+      <span>{read(useThreadsLive(listing, options.open ? value.metadata.threadId : null, options.detailed))}</span>
+    );
   }
   const { container } = await mountWithMantine(<Probe />);
   await act(async () => {
@@ -97,10 +102,119 @@ it("updates watched summaries without fetching metadata again", async () => {
   expect(listThreadMetadata).toHaveBeenCalledTimes(1);
 });
 
-it("asks History for a field set, not whole summaries", async () => {
-  const { selectedPath } = await liveThread(() => "");
-  const fields = new URL(selectedPath, "https://app.test").searchParams.get("selected.field_mask");
-  expect(fields?.split(",").length).toBeGreaterThan(0);
+it.each([
+  { options: {}, lastEvent: false, model: false },
+  { options: { detailed: true }, lastEvent: true, model: false },
+  { options: { open: true }, lastEvent: false, model: true },
+])("requests activity fields only for the view that displays them: $options", async ({ options, lastEvent, model }) => {
+  const { selectedPath } = await liveThread(() => "", options);
+  const fields = new URL(selectedPath, "https://app.test").searchParams.get("selected.field_mask")!.split(",");
+  expect(fields).toContain("last_turn_status");
+  expect(fields.includes("last_event_at")).toBe(lastEvent);
+  expect(fields.includes("last_model_activity_at")).toBe(model);
+  expect(fields.includes("idle_since")).toBe(model);
+});
+
+it("watches activity only for the open Thread and switches it when navigation changes", async () => {
+  let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
+  const watches: { path: string; handlers: WatchHandlers; stopped: boolean }[] = [];
+  vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
+    inventory = handlers;
+    return () => {};
+  });
+  vi.mocked(followWatch).mockImplementation((path, handlers) => {
+    const watch = { path: String(path), handlers, stopped: false };
+    watches.push(watch);
+    return () => {
+      watch.stopped = true;
+    };
+  });
+  const first = threadView({ metadata: { threadId: "first" } });
+  const second = threadView({ metadata: { threadId: "second" } });
+  const threads = [first, second];
+  vi.mocked(listThreadMetadata).mockResolvedValue(
+    new Map(threads.map((thread) => [thread.metadata.threadId, thread.metadata]))
+  );
+  const listing = { limit: 50, search: null, includeArchived: false };
+  function Probe({ open }: { open: string | null }): JSX.Element {
+    const live = useThreadsLive(listing, open);
+    return (
+      <span>
+        {live.snapshot?.threads
+          .map((thread) => `${thread.metadata.threadId}:${thread.summary.lastModelActivityAt?.seconds ?? "none"}`)
+          .join(",") ?? "loading"}
+      </span>
+    );
+  }
+  const mounted = await mountWithMantine(<Probe open="first" />);
+  await act(async () => {
+    inventory.onOpen(true);
+    inventory.onConnection({ phase: "live", since: 0 });
+    for (const thread of threads)
+      inventory.onFrame(
+        create(WatchSessionsResponseSchema, {
+          frame: {
+            case: "session",
+            value: create(SessionSchema, {
+              sessionId: thread.metadata.threadId,
+              createdAt: thread.metadata.createdAt,
+            }),
+          },
+        })
+      );
+    inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    watches
+      .find((watch) => watch.path === "/upstream/app/v1/threads:watch")!
+      .handlers.onFrame({ changed: {}, updatesConnected: true });
+  });
+  const active = () => watches.filter((watch) => !watch.stopped && watch.path.includes("selected.session_ids="));
+  const byId = (id: string) =>
+    active().find((watch) =>
+      new URL(watch.path, "https://app.test").searchParams.getAll("selected.session_ids").includes(id)
+    )!;
+  const fields = (id: string) =>
+    new URL(byId(id).path, "https://app.test").searchParams.get("selected.field_mask")!.split(",");
+  expect(active()).toHaveLength(2);
+  expect(fields("first")).toContain("last_model_activity_at");
+  expect(fields("second")).not.toContain("last_model_activity_at");
+  const sendSnapshots = async () =>
+    act(async () => {
+      for (const watch of active()) {
+        const ids = new URL(watch.path, "https://app.test").searchParams.getAll("selected.session_ids");
+        watch.handlers.onFrame(
+          toJson(
+            WatchSessionSummariesResponseSchema,
+            create(WatchSessionSummariesResponseSchema, {
+              observation: {
+                case: "snapshot",
+                value: {
+                  summaries: threads
+                    .filter((thread) => ids.includes(thread.metadata.threadId))
+                    .map((thread) => thread.summary),
+                },
+              },
+            })
+          )
+        );
+      }
+    });
+  await sendSnapshots();
+  expect(mounted.container.textContent).toContain("first");
+  await act(async () => {
+    byId("first").handlers.onFrame({
+      summaryUpdate: {
+        summary: { sessionId: "first", lastModelActivityAt: "2026-01-01T00:00:00Z" },
+        changedFields: ["last_model_activity_at"],
+      },
+    });
+  });
+  expect(mounted.container.textContent).toContain("first:1767225600");
+  await mounted.rerender(<Probe open="second" />);
+  expect(mounted.container.textContent).toContain("first");
+  expect(fields("first")).not.toContain("last_model_activity_at");
+  expect(fields("second")).toContain("last_model_activity_at");
+  await sendSnapshots();
+  expect(mounted.container.textContent).toContain("second");
 });
 
 it("marks Dispatcher activity stale when the inventory watch reconnects", async () => {
