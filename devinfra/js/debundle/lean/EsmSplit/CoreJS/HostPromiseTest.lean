@@ -165,7 +165,7 @@ private def checkDescriptorComparisons : IO Unit := do
   | _ => throw (IO.userError "a configurable accessor update inspected the old getter")
   let fixed := some (Property.data original false false false)
   match applyDesc fixed descriptor with
-  | .error (.unknown _) => pure ()
+  | .error (.declined _) => pure ()
   | _ => throw (IO.userError "updating a fixed value skipped the identity comparison")
   match applyDesc fixed { descriptor with writable := some true } with
   | .ok none => pure ()
