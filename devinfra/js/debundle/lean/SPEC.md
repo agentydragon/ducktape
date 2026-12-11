@@ -54,7 +54,7 @@ into the editor, deliver a queued job, load a lazy module, or send another
 message to the worker. The claim covers the resulting continuations.
 
 The previous Excalidraw route required a successful reference startup as well
-as the layout checks. Its [deployment fixture](../excalidraw/spec/deployment.json)
+as the layout checks. Its [pinned #23384 deployment fixture](https://github.com/agentydragon/ducktape/blob/0ccc8a541eec3ca02c639dac0d76b63740e5aced/devinfra/js/debundle/excalidraw/spec/deployment.json)
 records two particular random draws, their base-36 formatting, a React
 document property derived from a draw, browser feature results, and named
 globals that resolve to `undefined`. That fixture reproduces a particular
@@ -82,8 +82,9 @@ against the same upstream inventory, including generated phases and residual
 units, and measure time and peak memory on the same input. If an exchange or
 rename fails, report the independent obligations and their locations, mark
 dependent checks, leave the destination untouched, and exit 1. The strict
-physical checker currently covers a subset. The stock layout's successful
-reference startup and structural readback of its executable units are milestones. The end-to-end theorem remains open.
+physical checker currently covers a subset. The #23384 candidate published 649 modules with its startup witness and passed
+structural readback of 3,531 executable units. Those counts describe that
+candidate. The end-to-end theorem remains open on the devel-based handoff.
 
 ### Contiguous modules are not a requirement
 
