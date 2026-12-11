@@ -88,6 +88,35 @@ test("the Window document is truthy through the global object", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("declared document elements have distinct stable identities and modeled members", () => {
+  const deployment = { version: 1, profile: "window", documentElementIds: ["root", "second"] };
+  const source = `
+    const marker = 1;
+    const first = document.getElementById("root");
+    const second = document.getElementById("second");
+    if (first === second || first !== document.getElementById("root")) throw 1;
+    if (!first || typeof first !== "object" || first.nodeType !== 1 || second.ownerDocument !== document) throw 2;
+    if (!("nodeType" in second)) throw 3;
+    const listener = () => { throw 4; };
+    first.addEventListener("sample", listener);
+    first.removeEventListener("sample", listener);
+    export { marker };
+  `;
+  const { status, verdict } = split(deployment, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const missing = split(deployment, [], 'const marker = 1; document.getElementById("missing"); export { marker };');
+  assert.equal(missing.status, 1);
+  assert.match(missing.verdict.reference.reason, /queries an undeclared element/);
+  assert.equal(existsSync(missing.out), false);
+
+  const omitted = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(omitted.status, 1);
+  assert.match(omitted.verdict.reference.reason, /Document.prototype.getElementById/);
+});
+
 test("declared DOM observations supply interfaces and presence probes", () => {
   const deployment = {
     version: 1,
@@ -404,6 +433,8 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
     [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
     [{ ...first, features: { openFilePicker: "true" } }, /features\.openFilePicker/],
+    [{ ...first, documentElementIds: "root" }, /deployment\.documentElementIds/],
+    [{ ...first, documentElementIds: [""] }, /deployment\.documentElementIds.*nonempty/],
     [
       { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
       /features\.windowPresence\.showOpenFilePicker/,

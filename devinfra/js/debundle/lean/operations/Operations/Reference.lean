@@ -106,10 +106,10 @@ private def referenceCallable (name : String) : Bool :=
     (OwnEnumeration.kindFor name).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
-private def windowEventTargetKind : String → Option EventTarget.TargetKind
+private def windowEventTargetKind (dom : DOM.Features) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | _ => none
+  | name => if dom.isDocumentElement name then some .other else none
 
 private def referenceEventStep (state : ReferenceState)
     (result : EventTarget.EventStep × EventTarget.State) : Request × ReferenceState :=
@@ -167,7 +167,7 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (withWindow : Bool) (now : Array Nat) (message : Told) (state : ReferenceState) :
+private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (now : Array Nat) (message : Told) (state : ReferenceState) :
     Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
@@ -221,7 +221,7 @@ private def referenceTalk (withWindow : Bool) (now : Array Nat) (message : Told)
     if let some request := BoundFunctions.call? state.boundFunctions fn args then
       referenceRequest state request
     else if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
-      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind (BoundFunctions.identities state.boundFunctions)
+      referenceEventStep state (EventTarget.listenerCall (windowEventTargetKind dom) (BoundFunctions.identities state.boundFunctions)
         (fn == "EventTarget.prototype.removeEventListener") receiver args state.events)
     else if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with
@@ -289,7 +289,7 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
         if withWindow then
           (DOM.readValue state.dom owner key).orElse fun _ => MessageChannels.getHandler state.channels owner key
         else none).map (·, state)
-  hostInObject := fun name => withWindow && DOM.canObserveIn name
+  hostInObject := fun name => withWindow && DOM.canObserveIn name dom
   hostIn := fun receiver key state =>
     if withWindow then
       (DOM.inProperty dom state.dom receiver key).map (·, state)
@@ -314,10 +314,10 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
     | some next => referencePromise state next
     | none =>
       if withWindow then
-        match DOM.talk message state.dom with
+        match DOM.talk message state.dom dom with
         | some (request, next) => (request, { state with dom := next })
-        | none => referenceTalk withWindow now message state
-      else referenceTalk withWindow now message state
+        | none => referenceTalk withWindow dom now message state
+      else referenceTalk withWindow dom now message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

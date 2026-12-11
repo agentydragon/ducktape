@@ -83,6 +83,11 @@ an object with `available` and optional presence observations for `readText`,
 `features.outsideEvent` supplies an undefined `window.event` when the entry runs
 outside event dispatch.
 
+`documentElementIds` lists the nonempty IDs whose `document.getElementById`
+lookups return an existing element. Calls with the same declared ID return
+the same element, including its `nodeType`, `ownerDocument`, and event listener
+methods. A query for an undeclared ID stops startup.
+
 The optional `dom` object supplies `windowInterfaces` as an array of interface
 names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
 `nativeReplaceChildren` when the deployment supplies the native
