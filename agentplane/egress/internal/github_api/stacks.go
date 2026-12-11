@@ -139,7 +139,7 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 		if err != nil {
 			return nil, err
 		}
-		return nil, p.checkStackPRs(req.Context(), root, repoPath, members, lookup, false, parallelism)
+		return nil, p.checkStackPRs(req.Context(), root, repoPath, members, lookup, false, 0, parallelism)
 	case req.Method == http.MethodPost && (list && p.Stacks.Create || appendRoute && p.Stacks.Append):
 		if lookup == nil {
 			return nil, errors.New("stack ownership lookup unavailable")
@@ -153,14 +153,16 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 			return nil, errors.New("invalid stack pull_requests")
 		}
 		toCheck := members
+		existingCount := 0
 		if appendRoute {
 			current, err := loadStackMembers(req.Context(), root, prefix, stackNumber, lookup)
 			if err != nil || len(current)+len(members) > maxStackMembers {
 				return nil, errors.New("could not verify complete stack membership")
 			}
+			existingCount = len(current)
 			toCheck = append(current, members...)
 		}
-		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup, true, parallelism); err != nil {
+		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup, true, existingCount, parallelism); err != nil {
 			return nil, err
 		}
 		return json.Marshal(stackMembers{PullRequests: members})
@@ -225,7 +227,7 @@ func parseStackMembers(fields map[string]any) ([]int64, error) {
 	return numbers, nil
 }
 
-func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON, attaching bool, parallelism int) error {
+func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON, attaching bool, existingCount, parallelism int) error {
 	if parallelism < 1 {
 		return errors.New("stack PR lookup parallelism must be positive")
 	}
@@ -238,7 +240,7 @@ func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repo
 	}
 	group, lookupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(parallelism)
-	for _, id := range members {
+	for i, id := range members {
 		if lookupCtx.Err() != nil {
 			break
 		}
@@ -249,7 +251,7 @@ func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repo
 			}
 			target := root
 			target.Path = repoPath + "/pulls/" + strconv.FormatInt(id, 10)
-			return p.checkStackPR(lookupCtx, target, id, lookup, attaching)
+			return p.checkStackPR(lookupCtx, target, id, lookup, attaching, i < existingCount)
 		})
 	}
 	if err := group.Wait(); err != nil {
@@ -258,13 +260,13 @@ func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repo
 	return ctx.Err()
 }
 
-func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id int64, lookup LookupJSON, attaching bool) error {
+func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id int64, lookup LookupJSON, attaching, existing bool) error {
 	var pr stackPR
 	if err := lookup(ctx, target, &pr); err != nil || pr.Number != id ||
 		pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) {
 		return errors.New("stack member is not a PR owned by the credential in this repository")
 	}
-	if attaching && pr.State != "open" {
+	if attaching && pr.State != "open" && !(existing && pr.State == "closed") {
 		return errors.New("stack member is not open")
 	}
 	if attaching && len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
