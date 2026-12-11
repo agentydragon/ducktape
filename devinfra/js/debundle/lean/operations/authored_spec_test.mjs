@@ -329,6 +329,7 @@ export { readUrl, total };
     path.join(specModules, "dependency/retained.yaml"),
     `source_matches:
   - match: 'const readUrl = () => location();'
+    exact: true
     bindings: [{local: readUrl, name: retainedReader}]
 `
   );
