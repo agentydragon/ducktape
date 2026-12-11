@@ -42,3 +42,7 @@ source_matches:
         base64ToString = (value, isByteString = !1) => isByteString ? window.atob(value) : byteStringToString(window.atob(value)),
         encode = EXPR, decode = AST_CONTAINS_STRING("bstring"), DECLARATORS_AFTER;
     bindings: [base64ToString, decode]
+
+imports:
+  - module: packages/excalidraw/element/index
+  - module: vendor/pako/dist/pako.esm

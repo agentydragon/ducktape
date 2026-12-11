@@ -166,18 +166,17 @@ named obligation is a real behavior change.
        from `unitStep n u` to an arbitrary step for each crossed unit.
        c. Publish such a layout as `agreement: "frame-exchange"`, with the
        frame law for crossed units stated as the premise.
-6. [ ] **Excalidraw.** The source-order spec publishes with
-       `agreement: "ordered-links"`. Local run on a near-copy of the pinned
-       bundle (Lake build, esbuild 0.19.12): 3,531 units read back, 649
-       modules, 391 of 399 authored owners moved with 2,711 units, 2,673
-       authored names. Open:
-       a. 833 units sit in 249 generated `__startup/phase_N.mjs` files, not in
-       upstream homes. Moving them home is a reordering and needs milestone 5.
-       The pre-source-order spec (owner `imports`, `import_order`,
-       `chunk_imports`; removed here, in git history) is refused for that
-       reason.
-       b. The eight `fonts/*/index` owners in `editor` lie in the interval
-       retained at the original URL (units 872–1126, pinned by unit 872).
-       `phaseStep` drops such an owner without a refusal. Report it in the
-       verdict or refuse.
+6. [ ] **Excalidraw.** `:operations_split` is refused and `manual`: the
+       spec asks for reorderings. Owner decision 2026-12-11: no generated
+       `__startup/phase_N.mjs` modules. A source-order variant of the spec
+       (as in #23384: no owner `imports`, `import_order` or `chunk_imports`)
+       published with `agreement: "ordered-links"` on the pinned bundle
+       (CI on `472f5e15`), but put 833 units into 249 generated phase files.
+       Open:
+       a. Reorderings need milestone 5. First measure how many startup units
+       run before the first one that asks the world something no promise
+       fixes: later units are out of reach of the replay proof.
+       b. `phaseStep` drops an authored owner that lies inside a retained
+       original-path interval, without a refusal. Report it in the verdict
+       or refuse.
        c. Lazy modules and the worker. Then item 4 of the obligations above.

@@ -50,3 +50,10 @@ source_matches:
         laserPointerCursorDataURL_darkMode = `data:${MIME_TYPES.svg},${encodeURIComponent(`${svgTag}${backgroundSVG}${iconSVG}</svg>`)}`,
         DECLARATORS_AFTER;
     bindings: [laserPointerCursorDataURL_lightMode, laserPointerCursorDataURL_darkMode]
+
+imports:
+  - module: packages/excalidraw/actions/register
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/element/textelement
+  - module: vendor/open-color/open-color
+  - module: packages/excalidraw/constants

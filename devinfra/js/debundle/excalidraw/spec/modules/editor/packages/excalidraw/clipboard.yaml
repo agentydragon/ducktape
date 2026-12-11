@@ -71,3 +71,12 @@ source_matches:
         probablySupportsClipboardBlob = "clipboard" in navigator && "write" in navigator.clipboard &&
           "ClipboardItem" in window && "toBlob" in HTMLCanvasElement.prototype, DECLARATORS_AFTER;
     bindings: [probablySupportsClipboardReadText, probablySupportsClipboardWriteText, probablySupportsClipboardBlob]
+
+imports:
+  - module: packages/excalidraw/charts
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/mutateelement

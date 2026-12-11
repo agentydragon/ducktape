@@ -34,3 +34,8 @@ source_matches:
   - match: |
       var StoreIncrementEvent = class{constructor(elementsChange,appStateChange){this.elementsChange=elementsChange,this.appStateChange=appStateChange}};
     bindings: [StoreIncrementEvent]
+
+imports:
+  # Enter Emitter through store so the cycle initializes the change classes first.
+  - module: packages/excalidraw/emitter
+  - module: packages/excalidraw/change

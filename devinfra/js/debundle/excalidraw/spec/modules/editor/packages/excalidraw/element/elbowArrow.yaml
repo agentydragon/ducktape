@@ -92,3 +92,19 @@ source_matches:
         getHoveredElement = (point, elementsMap, elements, zoom) => getHoveredElementForBinding(toCoords(point), elements, elementsMap, zoom, !0, !0),
         gridAddressesEqual = (a, b) => a[0] === b[0] && a[1] === b[1], DECLARATORS_AFTER;
     bindings: [neighborIndexToHeading, getGlobalPoint, getBindPointHeading, getHoveredElement, gridAddressesEqual]
+
+imports:
+  - module: packages/utils/withinbounds/overlap
+  - module: packages/excalidraw/renderer/staticscene
+  - module: packages/math/utils
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/heading
+  - module: packages/excalidraw/points
+  - module: packages/excalidraw/binaryheap
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/element/distance
+  - module: packages/excalidraw/shapes
+  - chunk: editor

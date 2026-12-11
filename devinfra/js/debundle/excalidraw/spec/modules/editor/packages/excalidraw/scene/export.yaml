@@ -36,3 +36,18 @@ source_matches:
     bindings: [encodeSvgBase64Payload, getCanvasSize, getExportSize]
 
 # Evaluate the static renderer and its throttle before the export closures.
+imports:
+  - module: packages/excalidraw/renderer/staticscene
+  - chunk: vendor/roughjs_lib
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/appstate
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/element/image
+  - module: packages/excalidraw/fractionalindex
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/data/encode
+  - chunk: editor

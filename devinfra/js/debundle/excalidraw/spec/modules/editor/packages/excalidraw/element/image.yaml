@@ -25,3 +25,9 @@ source_matches:
       - normalizeSVG
 
 # Enter JSON here so it can initialize the SVG renderer and filesystem first.
+imports:
+  - module: packages/excalidraw/data/json
+  - module: packages/excalidraw/data/filesystem
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/element/typechecks

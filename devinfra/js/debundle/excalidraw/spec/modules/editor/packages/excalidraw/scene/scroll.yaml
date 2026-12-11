@@ -25,3 +25,6 @@ source_matches:
         name: centerScrollOn
 
 # Initialize the binding metadata before these scrolling closures.
+imports:
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/utils

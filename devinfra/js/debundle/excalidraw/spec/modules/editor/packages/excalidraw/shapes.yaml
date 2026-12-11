@@ -66,3 +66,13 @@ source_matches:
     bindings: [pointInsideBounds]
 
 # Enter element collision first so the shape lookup evaluates after it and KEYS.
+imports:
+  - module: packages/excalidraw/element/collision
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/utils/geometry/shape
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/element/textelement
+  - chunk: editor

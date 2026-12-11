@@ -79,3 +79,13 @@ source_matches:
   - match: |
       var actionSetEmbeddableAsActiveTool = AST_CONTAINS_STRING("setEmbeddableAsActiveTool");
     bindings: [actionSetEmbeddableAsActiveTool]
+
+imports:
+  - module: packages/excalidraw/store
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textwrapping
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/actions/register
+  - chunk: editor

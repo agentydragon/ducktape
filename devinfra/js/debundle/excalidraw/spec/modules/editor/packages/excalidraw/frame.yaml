@@ -139,3 +139,17 @@ source_matches:
         elementsOverlappingBBox({elements, bounds: frame, type: "overlap"})
           .filter(element => !element.frameId || element.frameId === frame.id);
     bindings: [getElementsOverlappingFrame]
+
+imports:
+  - module: packages/excalidraw/clipboard
+  - module: packages/excalidraw/element/textelement
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/groups
+  - module: packages/utils/bbox
+  - module: packages/utils/withinbounds/overlap
+  - module: packages/excalidraw/scene/selection
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

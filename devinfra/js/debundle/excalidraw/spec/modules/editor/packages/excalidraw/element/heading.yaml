@@ -51,3 +51,11 @@ source_matches:
     bindings: [headingIsHorizontal]
 
 # Preserve the renderer's paths cache construction before the heading arrays.
+imports:
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/element/utils
+  - module: packages/math/angle
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/triangle
+  - module: packages/excalidraw/element/bounds

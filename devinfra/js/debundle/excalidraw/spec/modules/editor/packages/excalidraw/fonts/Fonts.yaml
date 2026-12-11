@@ -13,3 +13,7 @@ source_matches:
     bindings: [getVerticalOffset, getLineHeight]
 
 # Install the Fonts fields before initializing the font measurement helpers.
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/fonts/fontmetadata

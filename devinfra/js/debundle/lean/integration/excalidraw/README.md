@@ -17,14 +17,11 @@ describes the proof obligations for retained module metadata and bare imports.
 ## Active spec and deferred placements
 
 The production Operations build (`//devinfra/js/debundle/excalidraw:operations_split`)
-publishes the complete [active spec](../../../excalidraw/spec) under the
-ordered-link certificate. The spec declares no import order for `editor` and
-`main`; `source_order_chunks` keeps their statements in bundle order and cuts
-them into phases. A run of statements owned by one authored module goes to
-that module. A run that crosses owners or splits a binding group goes to a
-generated `__startup/phase_N.mjs`. An owner whose statements all lie in an
-interval that must keep its original URL is not moved, and the verdict does
-not name it: compare `moves` with the module YAMLs.
+is refused and tagged `manual`. The [active spec](../../../excalidraw/spec)
+asks for reorderings, and publication accepts a reordering only with a proof
+([milestone 5](../../operations/PLAN.md#milestones-toward-the-replay-free-excalidraw-certificate)).
+`operations_publication_test` and the browser smoke need the published tree,
+so they fail until then.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The verdict's

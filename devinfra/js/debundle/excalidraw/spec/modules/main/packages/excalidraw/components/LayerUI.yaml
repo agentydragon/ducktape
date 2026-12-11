@@ -25,3 +25,6 @@ source_matches:
       - areEqual
 
 # LayerUI imports LoadingMessage upstream. Enter through that request before initializing the shared React namespaces.
+imports:
+  - module: packages/excalidraw/components/loadingmessage
+  - chunk: editor

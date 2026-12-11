@@ -11,3 +11,6 @@ source_matches:
       - register
 
 # Initialize the text-container types before the action registry.
+imports:
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/element/textelement

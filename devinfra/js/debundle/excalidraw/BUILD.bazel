@@ -172,13 +172,11 @@ lean_debundle(
     rename_members = True,
     report = "operations_report.json",
     source_aliases = "js-files.txt",
-    # The spec declares no imports for these chunks, so Operations keeps their statement order.
-    source_order_chunks = [
-        "editor",
-        "main",
-    ],
     source_tree = ":bundle",
     spec_config = "config.yaml",
+    # The spec asks for reorderings, which publication refuses until they can be proved
+    # (lean/operations/PLAN.md, milestone 5). Remove when the authored split passes publication.
+    tags = ["manual"],
     visibility = _OPERATIONS_VISIBILITY,
 )
 

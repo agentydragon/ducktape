@@ -4,3 +4,9 @@ source_matches:
     bindings: [LoadingMessage]
 
 # Enter i18n first so InitializeApp can capture its bindings before locale initialization.
+imports:
+  - module: packages/excalidraw/i18n
+  - module: packages/excalidraw/components/spinner
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/loading_components

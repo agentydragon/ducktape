@@ -18,3 +18,7 @@ source_matches:
         name: getNormalizedGridStep
 
 # Match the source order of the scrolling and scene-coordinate closures.
+imports:
+  - module: packages/excalidraw/scene/scroll
+  - module: packages/excalidraw/constants
+  - module: packages/math/utils

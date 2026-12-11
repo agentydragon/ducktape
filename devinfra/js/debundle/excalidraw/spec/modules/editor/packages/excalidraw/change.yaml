@@ -23,3 +23,19 @@ source_matches:
       publicField(_ElementsChange, "createApplier", EXPR),
       publicField(_ElementsChange, "createGetter", EXPR);
     claim_statement: true
+
+imports:
+  - module: packages/excalidraw/fractionalindex
+  - module: packages/excalidraw/random
+  - chunk: build_environment
+  - chunk: package_runtime
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/store
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

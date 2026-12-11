@@ -55,3 +55,14 @@ source_matches:
     bindings: [getArrowheadOptions]
 
 # The option factory captures its providers while their modules are still evaluating.
+imports:
+  - module: generated/interop/loading_components
+  - module: packages/excalidraw/components/app
+  - module: packages/excalidraw/components/toolbutton
+  - module: packages/excalidraw/actions/actiondeleteselected
+  - module: packages/excalidraw/actions/actionzindex
+  - module: packages/excalidraw/actions/actionduplicateselection
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/i18n

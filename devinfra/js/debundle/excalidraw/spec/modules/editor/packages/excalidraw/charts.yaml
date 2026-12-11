@@ -60,3 +60,8 @@ source_matches:
       var DECLARATORS_BEFORE, tryParseSpreadsheet = AST_CONTAINS_STRING("No values"), bgColors = getAllColorsSpecificShade(DEFAULT_CHART_COLOR_INDEX),
         commonProps = AST_CONTAINS_STRING("hachure"), DECLARATORS_AFTER;
     bindings: [bgColors, commonProps]
+
+imports:
+  - module: packages/excalidraw/element/elbowarrow
+  - module: packages/excalidraw/colors
+  - module: packages/excalidraw/constants

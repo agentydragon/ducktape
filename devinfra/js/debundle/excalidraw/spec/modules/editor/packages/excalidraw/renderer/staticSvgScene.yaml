@@ -33,3 +33,20 @@ source_matches:
     bindings: [renderElementToSvg, renderSceneToSvg]
 
 # Preserve the embeddable allowlist initialization before the SVG renderer.
+imports:
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/excalidraw/element/cropelement
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/index
+  - module: packages/excalidraw/fonts/fonts
+  - chunk: editor

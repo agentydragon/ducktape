@@ -50,3 +50,8 @@ source_matches:
     bindings: [getUncroppedWidthAndHeight]
 
 # The shape shortcuts read the key table before the crop phase initializes.
+imports:
+  - module: packages/excalidraw/shapes
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/excalidraw/element/bounds

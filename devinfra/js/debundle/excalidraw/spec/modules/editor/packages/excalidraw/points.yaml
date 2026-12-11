@@ -17,3 +17,6 @@ source_matches:
       - rescalePoints
 
 # Evaluate the size helpers after the renderer's WeakMap initialization.
+imports:
+  - module: packages/excalidraw/scene/comparisons
+  - module: packages/excalidraw/renderer/renderelement

@@ -210,10 +210,6 @@ js_test(
         "--host-promise",
         "import-meta-absent-env",
         "--browser-empty-import-map",
-        "--source-order",
-        "editor",
-        "--source-order",
-        "main",
     ],
     data = [
         "chunk_paths.mjs",
@@ -262,10 +258,6 @@ js_test(
         "--host-promise",
         "import-meta-absent-env",
         "--browser-empty-import-map",
-        "--source-order",
-        "editor",
-        "--source-order",
-        "main",
     ],
     data = [
         "chunk_paths.mjs",

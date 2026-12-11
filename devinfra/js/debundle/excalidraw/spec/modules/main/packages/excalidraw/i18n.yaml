@@ -41,3 +41,20 @@ source_matches:
     bindings: [currentLang, currentLangData, setLanguage, getLanguage, translate, editorLangCodeAtom, useI18n]
 
 # Visit the intervening startup modules before initializing the locale loader and editor store.
+imports:
+  - module: vendor/tunnel_rat/dist/index
+  - module: generated/interop/editor_panels
+  - module: vendor/babel/runtime/helpers/esm/extends
+  - module: generated/interop/radix_tabs
+  - module: vendor/radix_ui/primitive/v1_0_0/src/primitive
+  - module: vendor/radix_ui/react_collection/v1_0_1/src/collection
+  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+  - module: generated/interop/sidebar_and_canvas
+  - module: vendor/_excalidraw/laser_pointer/dist/src/index
+  - module: generated/interop/interactive_canvas
+  - module: packages/excalidraw/editor-jotai
+  - module: generated/locales/loader
+  - chunk: locale_percentages
+  - chunk: locale_en
+  - chunk: build_environment
+  - module: vendor/jotai/esm/vanilla

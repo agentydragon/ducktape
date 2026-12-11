@@ -40,3 +40,9 @@ source_matches:
     bindings: [saveLibraryAsJSON]
 
 # Initialize the embeddable action, SVG renderer, and filesystem before the JSON helpers.
+imports:
+  - module: packages/excalidraw/data/filesystem
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/blob
+  - chunk: editor

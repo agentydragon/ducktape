@@ -103,3 +103,12 @@ source_matches:
         return pathsCache.set(element, path), path;
       }
     bindings: [generateFreeDrawShape]
+
+imports:
+  - module: packages/excalidraw/element/bounds
+  - module: packages/math/ellipse
+  - chunk: editor
+  - module: vendor/perfect-freehand/dist/esm/index
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
