@@ -233,7 +233,7 @@ private def privateDependencies (summaries : Array EsmSplit.Stmt) (publicLocals 
 
 /-- Infer the phase boundaries from the exact executable order and the original
 module's binding and location constraints. The graph checks the resulting plan. -/
-private def phaseStep (chunk file : String) (executable : List Nat)
+private def phaseStep (chunk file : String) (isEntry : Bool) (executable : List Nat)
     (summaries : Array EsmSplit.Stmt) (publicLocals : List String) (pinned : List Nat)
     (ownership : EsmSplit.ResolvedOwnership) (selected : List (String × List Nat))
     (members : Array (List (String × String))) : Except String (Option Step) := do
@@ -256,12 +256,21 @@ private def phaseStep (chunk file : String) (executable : List Nat)
     pinned.head?.map fun first =>
       closeInterval ⟨first, pinned.foldl max first⟩ groupOf readers
     else none
+  let ownerOf := fun unit => ownership.units[unit]?.bind (·.owner)
   let retained := retainedPlan.map (·.1)
+  -- The entry has no static importer that can run a continuation after it.
+  -- Keep an unclaimed tail at its original URL instead of making a phase for it.
+  let retained := if isEntry then
+    retained.map fun span =>
+      let tail := executable.filter (· > span.last)
+      if tail.all (fun unit => (ownerOf unit).isNone && !requested.contains unit) then
+        { span with last := tail.getLast?.getD span.last }
+      else span
+    else retained
   let inRetained := fun unit => retained.any (·.contains unit)
   let moved := if retained.isSome then executable.filter (!inRetained ·)
     else executable.takeWhile movedPrefix.contains
   if moved.isEmpty then throw s!"{context}: the original-path constraints retain the entire executable body"
-  let ownerOf := fun unit => ownership.units[unit]?.bind (·.owner)
   -- A binding group already wholly within one owner uses that owner's fragment.
   let mut mixedGroups : Std.HashSet Nat := {}
   for unit in moved do
@@ -359,7 +368,7 @@ Each target declares an import list (README § Import order): the spec's
   it reads in `import_order`, and the chunk itself last for a binding left there;
 - the chunk imports its original providers, then the steps in order, each as
   its last owner first, so each step's owners evaluate in `import_order`. -/
-def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
+def convert {σ : Type} (entry : String) (input : GraphInput) (chunks : List ChunkPlacement)
     (chunkModules : List ChunkModule) (excluded : List ChunkOwner)
     (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
     StateT σ (Except String) Unit := do
@@ -400,7 +409,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         | .stmt i => some i
         | .name _ => none
     if chunkPlacement.sourceOrder then
-      if let some step ← phaseStep chunk file (orderedRows.map (·.1.toNat)) summaries
+      if let some step ← phaseStep chunk file (file == entry) (orderedRows.map (·.1.toNat)) summaries
           (original.exports.map Prod.snd) (input.originalPathUnits module orderedRows)
           placement.ownership (order.map fun owner => (owner, selectedOf owner)) members then
         let _ ← accept step none
@@ -558,9 +567,9 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
     s!" ({refusal.reason})" }
 
 /-- Every converted step, each as if all earlier ones were applied. -/
-def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
+def steps (entry : String) (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
     (excluded : List ChunkOwner) : Except String (List Step) := do
-  let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
+  let ((), result) ← (convert entry input chunks chunkModules excluded fun step _ => do
     modify (·.push step)
     return none).run #[]
   return result.toList
