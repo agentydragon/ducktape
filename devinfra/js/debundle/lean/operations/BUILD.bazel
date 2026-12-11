@@ -715,11 +715,15 @@ js_test(
         "fixtures/rename_named/consumer.mjs",
         "fixtures/rename_named/entry.mjs",
         "fixtures/rename_named/operations.json",
+        ":operations_graph_trace_test_runner",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "rename_binding_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {
+        "BINDING_PROBE": "$(rootpath :operations_graph_trace_test_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
+    },
 )
 
 js_test(
@@ -1287,6 +1291,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callable_readback",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
@@ -1344,11 +1349,14 @@ executable_test(
     name = "operations_graph_trace_test",
     src = "Operations/GraphTraceTest.lean",
     deps = [
+        ":operations_callable_readback",
         ":operations_deployment",
         ":operations_graph",
         ":operations_graph_trace",
+        ":operations_physical_context",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",

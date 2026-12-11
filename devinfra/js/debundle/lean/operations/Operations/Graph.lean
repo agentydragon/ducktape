@@ -577,7 +577,9 @@ def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput 
     Except String (PLift (∃ input : CallableReadback.Input, PhysicalContext.Published sources emitted
       (fun files program => CoreJS.ConstructedOutput.decodeConstructedOutput files program .openWorldReferences
         (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap)
-      (CoreJS.LinkedInput.installTemplates · ordered.templates) ordered.baseline raw pinned input
+      (CoreJS.LinkedInput.installTemplates · ordered.templates)
+      (fun after => LinkedInput.decodePhysicalNames after raw.entry (raw.modules.map fun m => (m.name, m.body.map Prod.fst)) pinned absentKeys emptyMap)
+      ordered.baseline raw pinned input
       (raw.modules.map fun m => (m.name, m.body.map Prod.fst)))) := do
   let ⟨before, beforeParsed⟩ ← PhysicalContext.parsed sources
   let ⟨after, afterParsed⟩ ← PhysicalContext.parsed emitted
@@ -589,11 +591,10 @@ def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput 
         (sourceNodes := some ⟨input.nodes, input.paths⟩) (pinned := pinned) (absentKeys := absentKeys) (emptyMap := emptyMap)
     let ⟨origin⟩ ← (decode before ordered.baseline).mapError fun why => s!"physical original decode: {why}"
     let placement := raw.modules.map fun m => (m.name, m.body.map Prod.fst)
-    let ⟨callables⟩ ← CallableReadback.check input after placement []
-    let ⟨actual⟩ ← (decode after raw).mapError fun why => s!"physical output decode: {why}"
     match hs : CoreJS.LinkedInput.installTemplates ordered.baseline ordered.templates,
-        ht : CoreJS.LinkedInput.installTemplates raw ordered.templates with
-    | .ok source, .ok candidate =>
+        ht : CoreJS.LinkedInput.installTemplates raw ordered.templates,
+        hp : LinkedInput.decodePhysicalNames after raw.entry placement pinned absentKeys emptyMap with
+    | .ok source, .ok candidate, .ok printed =>
       have links : OrderedLinks source candidate := by
         obtain ⟨s, t, h, h', proof⟩ := ordered.proof
         have es := Except.ok.inj (hs.symm.trans h)
@@ -601,10 +602,14 @@ def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput 
         subst s
         subst t
         exact proof
-      let ⟨context⟩ ← PhysicalContext.check before after ordered.baseline raw source candidate links
-      return ⟨input, ⟨before, after, source, candidate, beforeParsed, afterParsed, units, origin, actual,
-        hs, ht, callables, context⟩⟩
-    | .error why, _ | _, .error why => throw why
+      let rows ← PhysicalContext.checkedSites before after ordered.baseline raw source printed
+      let ⟨bindings⟩ ← rows.checkBindings
+      let ⟨callables⟩ ← CallableReadback.check input after placement []
+      let ⟨actual⟩ ← (decode after raw).mapError fun why => s!"physical output decode: {why}"
+      let ⟨context⟩ ← PhysicalContext.check candidate rows links
+      return ⟨input, ⟨before, after, source, candidate, printed, beforeParsed, afterParsed, units, origin, actual,
+        hs, ht, hp, bindings, callables, context⟩⟩
+    | .error why, _, _ | _, .error why, _ | _, _, .error why => throw why
 
 structure CheckedGraph where
   program : Program

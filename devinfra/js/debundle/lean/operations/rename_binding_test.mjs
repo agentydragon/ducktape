@@ -208,3 +208,66 @@ test("moved methods, class and nested arrow retain source and names at native ca
   );
   assert.deepEqual(observations(await import(path.join(out, "entry.mjs"))), original);
 });
+
+test("each physical import alias resolves to its own live cell before comparing names", async () => {
+  async function stage(label, localName, imported, body, publicBinding = "counter") {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, label));
+    const decl = label === "original" ? "x" : "counter";
+    writeFileSync(
+      path.join(dir, "lib.mjs"),
+      [
+        `let ${decl} = 1;`,
+        "let spare = 1;",
+        `function advance() { ${decl}++; }`,
+        `export { ${decl} as value, spare as other, advance, ${publicBinding === "counter" ? decl : publicBinding} as live };`,
+      ].join("\n")
+    );
+    const entry = path.join(dir, "entry.mjs");
+    writeFileSync(
+      entry,
+      `import { ${imported} as ${localName}, advance } from "./lib.mjs";\n${body}\nexport { advance };`
+    );
+    const ns = await import(entry);
+    const before = ns.read(7);
+    ns.advance();
+    return { dir, observation: [before, ns.read(7), (await import(path.join(dir, "lib.mjs"))).live] };
+  }
+  const original = await stage("original", "short", "value", "export function read(local) { return short; }");
+  assert.deepEqual(original.observation, [1, 2, 2]);
+  for (const [label, imported, body, publicBinding, observation, refusal] of [
+    ["fresh", "value", "export function read(arg) { return descriptive; }", "counter", [1, 2, 2], undefined],
+    [
+      "wrong-import",
+      "other",
+      "export function read(arg) { return descriptive; }",
+      "counter",
+      [1, 1, 2],
+      /resolved binding/,
+    ],
+    [
+      "captured",
+      "value",
+      "export function read(descriptive) { return descriptive; }",
+      "counter",
+      [7, 7, 2],
+      /resolved binding/,
+    ],
+    [
+      "wrong-export",
+      "value",
+      "export function read(arg) { return descriptive; }",
+      "spare",
+      [1, 2, 1],
+      /public exports/,
+    ],
+  ]) {
+    const candidate = await stage(label, "descriptive", imported, body, publicBinding);
+    assert.deepEqual(candidate.observation, observation);
+    const result = spawnSync(process.env.BINDING_PROBE, ["--physical-bindings", original.dir, candidate.dir], {
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, refusal ? 1 : 0, result.stdout + result.stderr);
+    if (refusal) assert.match(result.stderr, refusal);
+  }
+});

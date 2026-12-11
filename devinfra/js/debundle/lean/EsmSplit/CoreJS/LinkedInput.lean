@@ -832,6 +832,26 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
     else m
   return { p with modules := registry :: modules }
 
+/-- Lower and link using only physical names, imports, and exports. The
+proposed placement supplies the original ID of each executable slot; it
+supplies no declaration names, import aliases, export names, or code. -/
+def decodePhysicalNames (files : ESTree.Files) (entry : String) (placement : List (String × List Nat))
+    (pinned absentKeys : List String) (emptyMap : Bool) : Except String Program := do
+  unless files.keys == (placement.map Prod.fst).mergeSort (· ≤ ·) do throw "physical module roster differs"
+  let mut modules := #[]
+  let mut templates := #[]
+  for (name, ids) in placement do
+    let some file := files.get? name | throw s!"missing physical module {name}"
+    let nodes ← ESTreeUnits.nodes file
+    let format := BodyFormat.operations ⟨name, emptyMap⟩ (pinned.contains name) (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    let parsed ← (parse format .openWorldReferences name nodes 0 (some ids.toArray)).mapError fun why => s!"{name}: {why.reason}"
+    let units := parsed.units
+    unless units.length == ids.length do throw s!"{name}: physical executable count differs"
+    let body := ids.zip (units.map fun (_, stmt, _) => stmt)
+    modules := modules.push ⟨name, parsed.imports, body, parsed.exports⟩
+    templates := templates ++ parsed.templates.toArray
+  installTemplates ⟨entry, modules.toList⟩ templates.toList
+
 private def explain : Abort → String
   | .error _ why | .unknown why => why
 

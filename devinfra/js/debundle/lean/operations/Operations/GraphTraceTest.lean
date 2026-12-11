@@ -1,3 +1,6 @@
+import Operations.CallableReadback
+import Operations.PhysicalContext
+import EsmSplit.CoreJS.LinkedInput
 import Operations.Deployment
 import Operations.Graph
 import Operations.GraphTrace
@@ -132,9 +135,29 @@ private def hostApplyTest : IO Unit := do
     world.talk (.host Function.prototypeApplyHandle target [receiver] false) after |
     throw (IO.userError "apply did not recover for the next call")
 
+/-- The native Node test supplies both physical module trees. The placement
+numbers the declaration slots; all names are freshly lowered from each tree. -/
+def physicalBindingProbe (original emitted : System.FilePath) : IO Unit := do
+  let placement : CallableReadback.Placement := [("entry.mjs", [1]), ("lib.mjs", [4, 5, 6])]
+  let read (root : System.FilePath) := do
+    let mut bytes : PhysicalContext.Sources := {}
+    for (name, _) in placement do bytes := bytes.insert name (← IO.FS.readFile (root / name))
+    IO.ofExcept (PhysicalContext.parse bytes)
+  let left ← read original
+  let right ← read emitted
+  let decode files := LinkedInput.decodePhysicalNames files "entry.mjs" placement ["entry.mjs", "lib.mjs"] [] false
+  let a ← IO.ofExcept (decode left)
+  let b ← IO.ofExcept (decode right)
+  let rows ← IO.ofExcept (PhysicalContext.checkedSites left right a b a b)
+  let ⟨_cells⟩ ← IO.ofExcept rows.checkBindings
+  pure ()
+
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if let ["--physical-bindings", before, after] := args then
+    return ← EsmSplit.Approaches.Operations.physicalBindingProbe before after
+
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.orderedReadbackTest

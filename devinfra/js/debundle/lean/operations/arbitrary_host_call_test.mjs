@@ -8,12 +8,12 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "arbitrary_host_call");
 const host = path.join(fixture, "host.mjs");
 
-function split(name, flags = []) {
+function split(name, flags = [], extra = []) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "arbitrary-host-call-"));
   const source = path.join(fixture, name);
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "out");
-  writeFileSync(operations, JSON.stringify([{ source: name, target: "state.mjs", units: [0, 1, 2, 3] }]));
+  writeFileSync(operations, JSON.stringify([{ source: name, target: "state.mjs", units: [0, 1, 2, 3] }, ...extra]));
   const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.ok(run.status === 0 || run.status === 1, run.stdout + run.stderr);
@@ -70,4 +70,29 @@ test("ordinary certified startup currently refuses an arbitrary host call before
   // returned-value use; this is not a checker rejection of mutated output.
   assert.equal(stops[0].ordinal, stops[1].ordinal);
   assert.equal(stops[0].cause, stops[1].cause);
+});
+
+test("strict readback checks callable naming after the emitted binding resolves", async () => {
+  const rename = [{ op: "rename", module: "state.mjs", binding: "read", to: "inspect" }];
+  const shown = split("entry.mjs", ["--placement-only"], rename);
+  assert.equal(shown.status, 0, JSON.stringify(shown.verdict));
+  async function callback(file) {
+    let observation;
+    globalThis.runtimeHost = {
+      register(fn) {
+        observation = [fn.name, Function.prototype.toString.call(fn)];
+        return fn();
+      },
+      finish() {},
+    };
+    await import(file);
+    return observation;
+  }
+  const [originalName, text] = await callback(path.join(fixture, "entry.mjs"));
+  assert.equal(originalName, "read");
+  assert.deepEqual(await callback(path.join(shown.out, "entry.mjs")), ["inspect", text]);
+  const strict = split("entry.mjs", ["--linked-physical-context"], rename);
+  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  assert.match(strict.verdict.reason, /entry.mjs.*unit 2 in state.mjs.*callable naming context changed/);
+  assert.equal(existsSync(strict.out), false);
 });
