@@ -146,13 +146,35 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	return nil
 }
 
+// registrationSubjectColumns maps a name-following registration to a NULL pin.
+func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.NullUUID, error) {
+	if subject.Identity == nil || subject.Identity.Name == "" {
+		return "", uuid.NullUUID{}, errors.New("registration must name an Identity")
+	}
+	name := subject.Identity.Name
+	if subject.Identity.UID == "" {
+		return name, uuid.NullUUID{}, nil
+	}
+	pin, err := uuid.Parse(string(subject.Identity.UID))
+	if err != nil || pin.String() != string(subject.Identity.UID) {
+		return "", uuid.NullUUID{}, errors.New("invalid workload registration subject UID")
+	}
+	return name, uuid.NullUUID{UUID: pin, Valid: true}, nil
+}
+
 func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
 	uid, data, err := encodeRegistration(record)
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO workload_registration (namespace,name,uid,object,revoked)
-		VALUES ($1,$2,$3,$4,false) ON CONFLICT DO NOTHING`, record.Namespace, record.Name, uid, data)
+	subjectName, subjectUID, err := registrationSubjectColumns(record.Spec.Subject)
+	if err != nil {
+		return RegistrationVersion{}, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO workload_registration
+		(namespace,name,uid,object,revoked,subject_identity_name,subject_identity_uid)
+		VALUES ($1,$2,$3,$4,false,$5,$6) ON CONFLICT DO NOTHING`,
+		record.Namespace, record.Name, uid, data, subjectName, subjectUID)
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
@@ -268,8 +290,13 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 		if err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE workload_registration SET object=$3, revision=revision+1
-			WHERE uid=$1 AND revision=$2 AND NOT revoked`, uid, expected.Revision, object)
+		subjectName, subjectUID, err := registrationSubjectColumns(current.Record.Spec.Subject)
+		if err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE workload_registration
+			SET object=$3, subject_identity_name=$4, subject_identity_uid=$5, revision=revision+1
+			WHERE uid=$1 AND revision=$2 AND NOT revoked`, uid, expected.Revision, object, subjectName, subjectUID)
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -364,9 +391,9 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
 	rows, err := tx.QueryContext(ctx, `SELECT namespace || '/' || name FROM workload_registration
-		WHERE NOT revoked AND object #>> '{spec,subject,identity,name}' = $1
-		AND COALESCE(object #>> '{spec,subject,identity,uid}', '') IN ('', $2)
-		ORDER BY namespace, name`, name, uid.String())
+		WHERE NOT revoked AND subject_identity_name = $1
+		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2)
+		ORDER BY namespace, name`, name, uid)
 	if err != nil {
 		return err
 	}

@@ -378,8 +378,8 @@ func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
 	}
 	defer db.Close()
 	hidden, err := db.QueryContext(t.Context(), `UPDATE workload_registration SET revoked = true
-		WHERE NOT revoked AND object #>> '{spec,subject,identity,name}' = $1
-		AND COALESCE(object #>> '{spec,subject,identity,uid}', '') IN ('', $2) RETURNING uid`, identity.Name, uid.String())
+		WHERE NOT revoked AND subject_identity_name = $1
+		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2) RETURNING uid`, identity.Name, uid)
 	if err != nil {
 		t.Fatalf("hide the registrations naming Identity %+v: %v", identity, err)
 	}
