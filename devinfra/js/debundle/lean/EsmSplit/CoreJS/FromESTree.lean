@@ -1127,11 +1127,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .var newTargetName
     if let some location := cx.location then
       if let some specifier := ModuleInput.literalImportSpecifier e then
-        if location.rejects specifier then
-          return .prim (.unresolvedImport none specifier) []
-        match ModuleInput.resolve location.path specifier with
-        | .ok target => return .prim (.dynamicImport target) []
-        | .error _ => return .prim (.unresolvedImport (some location.path) specifier) []
+        return .prim (location.importInstruction specifier) []
     let reason := s!"unsupported linked expression {exprType e}"
     match e with
     | .importCall .. => .error (.caused .unsupportedLinkedExpressionImport reason)

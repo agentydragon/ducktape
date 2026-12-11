@@ -467,6 +467,33 @@ exports_files(
 )
 
 lean_library(
+    name = "corejs_import_execution",
+    srcs = ["EsmSplit/CoreJS/ImportExecution.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_import_surface",
+        ":corejs_runtime",
+    ],
+)
+
+executable_test(
+    name = "corejs_import_execution_test",
+    src = "EsmSplit/CoreJS/ImportExecutionTest.lean",
+    module_system = True,
+    deps = [":corejs_import_execution"],
+)
+
+lean_proof_test(
+    name = "corejs_import_execution_axioms_test",
+    modules = ["EsmSplit.CoreJS.ImportExecution"],
+    required_theorems = [
+        "CoreJS.ImportExecution.sameRequest",
+        "CoreJS.ImportExecution.starts",
+    ],
+    deps = [":corejs_import_execution"],
+)
+
+lean_library(
     name = "corejs_import_surface",
     srcs = ["EsmSplit/CoreJS/ImportSurface.lean"],
     module_system = True,

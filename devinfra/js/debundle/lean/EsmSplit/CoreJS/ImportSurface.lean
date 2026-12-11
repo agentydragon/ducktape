@@ -46,7 +46,7 @@ private partial def imports (path : String) (node : Node) (acc : Array Located) 
     Except String (Array Located) := do
   if let .expr (.importCall (.literal l) none) := node then
     if let .ok request := ESTreeName.stringLiteral l then
-      if let .ok target := ModuleInput.resolve path request then
+      if let .dynamicImport target := (ModuleInput.Location.mk path false).importInstruction request then
         let some span := l.span | throw "missing dynamic import argument range"
         let some raw := l.raw | throw "missing dynamic import argument token"
         return acc.push ⟨span, raw, request, target⟩

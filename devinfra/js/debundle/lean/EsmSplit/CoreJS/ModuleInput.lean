@@ -58,6 +58,14 @@ def literalImportSpecifier : ESTree.Expr → Option String
   | .importCall (.literal l) none => (ESTreeName.stringLiteral l).toOption
   | _ => none
 
+/-- The executable instruction for a decoded literal request. Readback and
+linked ESTree lowering use the same location and URL resolution. -/
+def Location.importInstruction (location : Location) (specifier : String) : Prim :=
+  if location.rejects specifier then .unresolvedImport none specifier
+  else match resolve location.path specifier with
+    | .ok target => .dynamicImport target
+    | .error _ => .unresolvedImport (some location.path) specifier
+
 /-- The module path that a literal `import(request)` without options requests from `importer`, when the request
 resolves. -/
 def literalImportTarget (importer : String) (e : ESTree.Expr) : Option String := do
