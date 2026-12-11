@@ -20,6 +20,12 @@ const source = `"use strict";
   const getterOnly = { get fixed() { return 1; } };
   const rejected = Reflect.set(getterOnly, "fixed", 2);
   const explicitUndefined = Reflect.set({ fixed: 1 }, "fixed", 2, undefined);
+  let proxySetCalls = 0;
+  const rejectingProxy = new Proxy({}, { set() { proxySetCalls++; return false; } });
+  const proxyRejected = Reflect.set(rejectingProxy, "fixed", 2);
+  let strictProxyRejected = false;
+  try { rejectingProxy.fixed = 2; }
+  catch (error) { strictProxyRejected = error instanceof TypeError; }
   const sentinel = "Reflect.set setter sentinel";
   const throwingTarget = { set failure(value) { throw sentinel; } };
   let setterThrowPropagated = false;
@@ -36,6 +42,8 @@ const source = `"use strict";
     setterResult && setterCalled,
     rejected === false,
     explicitUndefined === false,
+    proxyRejected === false && proxySetCalls === 1,
+    strictProxyRejected && proxySetCalls === 2,
     setterThrowPropagated,
     targetIsTypeError && keyCoercions === 0,
   );`;
@@ -60,7 +68,7 @@ try {
   assert.equal(model.left, 0);
   assert.equal(model.hostLeft, 0);
   assert.deepEqual(model.out, node, JSON.stringify(model));
-  assert.deepEqual(node, ["true true true true true true true"]);
+  assert.deepEqual(node, ["true true true true true true true true true"]);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

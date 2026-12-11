@@ -13,8 +13,8 @@ namespace CoreJS
 variable {W : World}
 
 /-- `Reflect.set` validates the target before converting the key, defaults the
-receiver only when it is omitted, and returns the Boolean result of `[[Set]]`.
-This path currently handles modeled ordinary property walks. -/
+receiver only when it is omitted, and returns the Boolean result of `[[Set]]`,
+including modeled Proxy traps. -/
 abbrev reflectedSetWith {m : Type → Type} [Monad m]
     (sync : {α : Type} → M W α → m α) (call : Call W) (args : List Val) : m Val := do
   let target := args.headD .undef
@@ -23,7 +23,7 @@ abbrev reflectedSetWith {m : Type → Type} [Monad m]
     let key ← sync (toKey (args[1]?.getD .undef))
     let receiver := args[3]?.getD target
     let value := args[2]?.getD .undef
-    return .bool (← sync (setFromResult call a receiver key value))
+    return .bool (← sync (setFromWithResult call a receiver key value))
   | .host name => sync (unknown s!"Reflect.set reaches opaque host object {name}")
   | .error _ _ => sync (unknown "Reflect.set reaches an engine error")
   | _ => sync (throwErr .type "Reflect.set target must be an object")

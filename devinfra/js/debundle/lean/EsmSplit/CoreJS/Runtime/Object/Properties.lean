@@ -472,12 +472,12 @@ def proxyCheckSet (target : Addr) (key : PropertyKey) (value : Val) : M W Unit :
 /-- OrdinarySet's receiver step when the receiver is a Proxy. Its default
 `[[GetOwnProperty]]` and `[[DefineOwnProperty]]` forward to the target; custom
 descriptor traps remain outside this model. -/
-def setOnReceiverWith (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
-    M W Unit := do
+def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
+    M W SetOutcome := do
   match receiver with
   | .obj _ =>
     match ← inspectProxy receiver with
-    | none => setOnReceiver receiver key value
+    | none => setOnReceiverOutcome receiver key value
     | some proxy =>
       let ownTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "getOwnPropertyDescriptor")
       match ownTrap with
@@ -488,59 +488,83 @@ def setOnReceiverWith (call : Call W) (receiver : Val) (key : PropertyKey) (valu
           let object ← getNonProxyObj proxy.target
           if object.integerView.isSome && (integerIndex key).isSome then
             unknown "an integer-indexed property is defined through a Proxy receiver"
-          else setOnReceiver (.obj proxy.target) key value
+          else setOnReceiverOutcome (.obj proxy.target) key value
         | _ => unknown "unsupported Proxy defineProperty trap"
       | _ => unknown "unsupported Proxy getOwnPropertyDescriptor trap"
-  | _ => setOnReceiver receiver key value
+  | _ => setOnReceiverOutcome receiver key value
+
+def setOnReceiverWith (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
+    M W Unit := do
+  (← setOnReceiverWithOutcome call receiver key value).requireSuccess
 
 /-- OrdinarySet for a receiver whose own-property operations may dispatch to a
 Proxy. An inherited setter still receives the original receiver. Missing typed-array
 indices keep the existing integer-indexed no-op behavior. -/
-def ordinarySetWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
-    (value : Val) : M W Unit := do
+def ordinarySetWithOutcome (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
+    (value : Val) : M W SetOutcome := do
   match ← lookupProp a key with
   | some (.accessor _ .undef ..) =>
-    throwErr .type s!"cannot set property {key}, which has only a getter"
+    return .rejected s!"cannot set property {key}, which has only a getter"
   | some (.accessor _ setter ..) =>
-    discard (call setter receiver [value])
+    let _ ← call setter receiver [value]
+    return .applied
   | some (.data _ false ..) | some (.named _ false ..) =>
-    throwErr .type s!"cannot assign to read only property {key}"
+    return .rejected s!"cannot assign to read only property {key}"
   | none =>
     match ← inspectMissingIntegerIndex a key with
-    | none => setOnReceiverWith call receiver key value
+    | none => setOnReceiverWithOutcome call receiver key value
     | some owner =>
-      if receiver == .obj owner then discard (lift (toNumber value))
-  | some _ => setOnReceiverWith call receiver key value
+      if receiver == .obj owner then
+        let _ ← lift (toNumber value)
+      return .applied
+  | some _ => setOnReceiverWithOutcome call receiver key value
+
+def ordinarySetWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
+    (value : Val) : M W Unit := do
+  (← ordinarySetWithOutcome call a receiver key value).requireSuccess
 
 /- The bound counts nested Proxy `[[Set]]` dispatches only. Ordinary prototype
 walks retain their heap-sized bound. -/
 def proxySetDispatchLimit : Nat := 32
 
-/-- Dispatch modeled Proxy `[[Set]]` traps. This surface models strict
-assignment, so a falsy trap result becomes the TypeError required by the
-caller. Forwarding preserves the original receiver and recursively dispatches
-through Proxy targets or prototype links. -/
-def setFromWithFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : Val)
-    (key : PropertyKey) (value : Val) : M W Unit := do
+/-- Dispatch modeled Proxy `[[Set]]` traps and preserve their Boolean result.
+Forwarding preserves the original receiver and recursively dispatches through
+Proxy targets or prototype links. Callers choose whether a rejected result is
+returned as `false` or raised as a strict-assignment TypeError. -/
+def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : Val)
+    (key : PropertyKey) (value : Val) : M W SetOutcome := do
   match ← inspectProxyLookup a key with
   | none =>
     match ← inspectProxy receiver with
-    | none => setFrom call a receiver key value
-    | some _ => ordinarySetWith call a receiver key value
+    | none => ordinarySetOutcome call a receiver key value
+    | some _ => ordinarySetWithOutcome call a receiver key value
   | some proxy =>
     match fuel with
     | 0 => unknown "Proxy set dispatch limit exceeded"
     | fuel + 1 =>
       let trap ← getFrom call proxy.handler (.obj proxy.handler) (.str "set")
       match trap with
-      | .null | .undef => setFromWithFuel fuel call proxy.target receiver key value
+      | .null | .undef => setFromWithOutcomeFuel fuel call proxy.target receiver key value
       | _ =>
         let result ← call trap (.obj proxy.handler)
           [.obj proxy.target, key.val, value, receiver]
         if ← lift (toBoolean result W.hostObject) then
           proxyCheckSet proxy.target key value
+          return .applied
         else
-          throwErr .type s!"Proxy set trap returned false for property {key}"
+          return .rejected s!"Proxy set trap returned false for property {key}"
+
+def setFromWithFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : Val)
+    (key : PropertyKey) (value : Val) : M W Unit := do
+  (← setFromWithOutcomeFuel fuel call a receiver key value).requireSuccess
+
+def setFromWithOutcome (call : Call W) (a : Addr) (receiver : Val)
+    (key : PropertyKey) (value : Val) : M W SetOutcome :=
+  setFromWithOutcomeFuel proxySetDispatchLimit call a receiver key value
+
+def setFromWithResult (call : Call W) (a : Addr) (receiver : Val)
+    (key : PropertyKey) (value : Val) : M W Bool := do
+  return (← setFromWithOutcome call a receiver key value).toBool
 
 def setFromWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
     M W Unit :=
