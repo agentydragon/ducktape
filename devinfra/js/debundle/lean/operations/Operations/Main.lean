@@ -594,10 +594,15 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
   IO.FS.writeFile input text
-  let originalParse := if renameMembers then
+  let native ← useNativeFrontend
+  let acornOriginal := if renameMembers && !native then
       some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
     else none
   let parsed ← loadModule input work true (collectConstructorOffsets := guarantees.frameMap.isSome)
+    (identifierSpans := renameMembers)
+  let originalParse := match parsed.resolvedWithSpans with
+    | some resolved => some (text, Task.pure (.ok resolved))
+    | none => acornOriginal
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")

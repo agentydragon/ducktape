@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.ESTree.Decode
 public import EsmSplit.ESTree.Encode
+import EsmSplit.ESTree.Map
 public import EsmSplit.ESTree.OutputCheck
 public import EsmSplit.ESTree.Print
 public import EsmSplit.ESTree.StandInSummary
@@ -73,21 +74,42 @@ structure ParsedModule where
   program : ESTree.Program
   writtenImports : Option (List String) := none
   constructorOffsets : Option (Array Nat) := none
+  /-- Native resolution with identifier spans, suitable for deriving rename edits. -/
+  resolvedWithSpans : Option NativeJs.ResolvedProgram := none
 
-private def readNativeModule (path : System.FilePath) (collectConstructorOffsets : Bool) : IO ParsedModule := do
+/-- The graph uses the span-free identifier representation also produced by
+output readback. Retain the original identifiers separately for rename edits. -/
+private def withoutIdentifierSpans (program : ESTree.Program) : ESTree.Program := Id.run do
+  let hooks : ESTree.Map.Hooks Id := {
+    identifier := fun id => { id with span := none }
+    function := pure
+    taggedQuasi := pure
+  }
+  let body ← program.body.mapM fun top => do
+    let item ← ESTree.Map.moduleItem hooks top.item
+    return { top with item }
+  return { program with body }
+
+private def parsedNative (resolved : NativeJs.ResolvedProgram) (identifierSpans : Bool)
+    (constructorOffsets : Option (Array Nat) := none) : ParsedModule :=
+  { program := if identifierSpans then withoutIdentifierSpans resolved.program else resolved.program
+    writtenImports := some resolved.writtenImports.toList
+    constructorOffsets
+    resolvedWithSpans := if identifierSpans then some resolved else none }
+
+private def readNativeModule (path : System.FilePath) (collectConstructorOffsets : Bool)
+    (identifierSpans := false) : IO ParsedModule := do
   if collectConstructorOffsets then
-    let parsed ← NativeJs.readModuleWithConstructorOffsets path
-    return { program := parsed.resolved.program
-             writtenImports := some parsed.resolved.writtenImports.toList
-             constructorOffsets := some parsed.constructorOffsets }
-  let resolved ← NativeJs.readModule path
-  return { program := resolved.program, writtenImports := some resolved.writtenImports.toList }
+    let parsed ← NativeJs.readModuleWithConstructorOffsets path identifierSpans
+    return parsedNative parsed.resolved identifierSpans (some parsed.constructorOffsets)
+  let resolved ← NativeJs.readModule path identifierSpans
+  return parsedNative resolved identifierSpans
 
 def loadModule (path work : System.FilePath) (validateSnapshot : Bool)
-    (collectConstructorOffsets := false) : IO ParsedModule := do
+    (collectConstructorOffsets := false) (identifierSpans := false) : IO ParsedModule := do
   if path.extension == some "js" || path.extension == some "mjs" then
     if ← useNativeFrontend then
-      return ← readNativeModule path collectConstructorOffsets
+      return ← readNativeModule path collectConstructorOffsets identifierSpans
     let parsed := work / "source.json"
     javascript #["--parse"] #[path, parsed]
     return { program := ← readProgram parsed }
@@ -234,8 +256,8 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   `programs` already spells them; the printer also rewrites them in the
   source text it copies for callables. -/
   renames : List (String × String) := []
-  /-- `ESTree.OutputCheck.parseOriginal` of a source, started early: used for this part when
-  its text is `source`. -/
+  /-- Native resolution with identifier spans, used for rename checking when its text
+  matches this part's source. -/
   parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
