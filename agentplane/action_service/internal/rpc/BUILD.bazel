@@ -5,8 +5,11 @@ package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 go_library(
     name = "rpc",
     srcs = [
+        "calendar_previews.go",
         "catalog.go",
         "errors.go",
+        "github_previews.go",
+        "gmail_previews.go",
         "grocy_previews.go",
         "integration_previews.go",
         "mcp_servers.go",
@@ -15,6 +18,7 @@ go_library(
         "push.go",
         "service.go",
         "submit.go",
+        "tana_previews.go",
         "views.go",
         "watch.go",
     ],

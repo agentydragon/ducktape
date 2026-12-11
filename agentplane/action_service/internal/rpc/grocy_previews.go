@@ -11,6 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 )
 
+type GrocyPreviewProvider interface {
+	GrocyReferenceSummaries(context.Context, []string, map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary
+}
+
 func (s *OperatorService) GetGrocyReferenceSummaries(ctx context.Context, request *operator_action_servicepb.GetGrocyReferenceSummariesRequest) (*operator_action_servicepb.GetGrocyReferenceSummariesResponse, error) {
 	receipt, err := s.previewRequest(ctx, request.GetRequestId())
 	if err != nil {
