@@ -170,6 +170,16 @@ and emitted-source checks also apply. For ordinary imports and calls, the
 original syntax executes in the destination module, with the same lookup,
 receiver and argument order.
 
+A non-entry module can keep part of its body at the original path. Phases
+that precede the remaining body run before it. Phases that follow it run as
+a continuation. The checker infers the boundary from the phase selections and
+requires the exact linked executable order.
+
+Each existing static importer requests the continuation immediately before
+its request for the original module. The continuation calls on the original
+module as a dependency, preserving its URL and earlier requests. Use
+`--lower-all` when the rewritten importers would otherwise be opaque.
+
 ### Batches
 
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
