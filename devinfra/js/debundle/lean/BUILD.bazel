@@ -2160,6 +2160,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.OpenExchange.pivot_ahead",
         "CoreJS.OpenExchange.pivot_ahead_normal",
+        "CoreJS.OpenExchange.pivot_ahead_throw",
     ],
     deps = [":corejs_open_exchange"],
 )

@@ -101,13 +101,12 @@ obligations below remain for the checker behind it.
 ### Red after the single-mode switch
 
 Local `node --test` of the 68 Operations test files against a Lake build of
-the CLI: about 90 cases that passed before the switch now fail. Owner
+the CLI: 86 cases that passed before the switch now fail. Owner
 decision (2026-12-11): they stay red as the backlog until their proofs land.
 
-| Cases | Cause                                                                                      | Resolution                                            |
-| ----: | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-|    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit                            |
-|     4 | `physical module roster differs` with tagged templates; `ambiguous original module path`   | Diagnose: readback does not see the template provider |
+| Cases | Cause                                                                                      | Resolution                 |
+| ----: | ------------------------------------------------------------------------------------------ | -------------------------- |
+|    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit |
 
 The 86 are a wanted capability with too weak a proof. `prologue(); const x =
 Math.PI` against `const x = Math.PI; prologue()` stops at the host call in
@@ -161,12 +160,16 @@ named obligation is a real behavior change.
        proof publishes (`agreement: "equal-runs"`). For the rest,
        [`OpenExchange.pivot_ahead`](../EsmSplit/CoreJS/OpenExchange.lean)
        states the target: a pivot that completes by replacing its region
-       moves ahead of steps of any semantics that satisfy the frame law for
-       that region. Next: derive its premises from the pivot check
-       ([`LinkedPivotCheck.lean`](../EsmSplit/CoreJS/LinkedPivotCheck.lean):
-       a region-relative result that does not depend on the state, and no
-       reference into the region from a crossed unit or the handed heap),
-       then publish such a layout as `agreement: "frame-exchange"`.
+       moves ahead of steps of any semantics that keep the pivot's view and
+       satisfy the frame law for that region. Next:
+       a. Instantiate `V` and `completes` from `Local` for a checked pivot
+       ([`MoveLocal.lean`](../EsmSplit/CoreJS/MoveLocal.lean)).
+       b. Generalize `runUnits_pivot`, `runUnits_pivot_throw` and the
+       certificate in
+       [`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
+       from `unitStep n u` to an arbitrary step for each crossed unit.
+       c. Publish such a layout as `agreement: "frame-exchange"`, with the
+       frame law for crossed units stated as the premise.
 6. [ ] **Excalidraw.** Main chunk, then editor, then lazy modules and the
        worker. Then item 4 of the obligations above.
 
