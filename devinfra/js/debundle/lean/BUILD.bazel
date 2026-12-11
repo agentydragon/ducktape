@@ -3242,6 +3242,7 @@ lean_proof_test(
         "CoreJS.readOnceWorld_initialized",
         "CoreJS.readOnceWorld_caught",
         "CoreJS.ReachFrame.runUnit_access",
+        "CoreJS.ReachFrame.modeled?",
         "CoreJS.ReachFrame.local_commuteOn",
         "CoreJS.runUnits_reachFrame_pivot",
         "CoreJS.LinkedBehavior.link_from_probe",

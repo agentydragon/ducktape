@@ -150,9 +150,12 @@ def main : IO Unit := do
     .ok true _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
   match keyResult, constructorObjectKey state with
-  | .unknown (.model "Map.set requires a represented primitive key") _,
+  -- A call whose modeled case gives up goes to the world; the probe world declines it. Construction
+  -- is not a call of a table intrinsic and still stops in the model.
+  | .unknown (.world "host function Map.prototype.set is called") _,
     .unknown (.model "Map entries require primitive keys") _ => pure ()
-  | _, _ => throw (IO.userError "Map.set and Map construction must refuse unrepresented object keys")
+  | _, _ =>
+    throw (IO.userError "Map.set must hand an unrepresented object key to the world, and Map construction refuse it")
   match accessorPair state with
   | .unknown (.model "Map entry Get requires an effectful accessor call") _ => pure ()
   | _ => throw (IO.userError "Map construction must not succeed after dropping entry getter effects")
@@ -160,7 +163,7 @@ def main : IO Unit := do
   | .unknown (.model "Map entry rejection may invoke the outer iterator's return method") _ => pure ()
   | _ => throw (IO.userError "Map construction must stop when primitive entry closure effects are unmodeled")
   match hasObjectKey state with
-  | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
-  | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
+  | .unknown (.world "host function Map.prototype.has is called") _ => pure ()
+  | _ => throw (IO.userError "Map.has must hand an unrepresented object key to the world")
 
 end

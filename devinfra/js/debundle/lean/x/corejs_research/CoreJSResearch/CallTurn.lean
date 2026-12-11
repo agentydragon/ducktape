@@ -25,7 +25,14 @@ theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M 
   congr 1
   funext state
   split
-  · rfl
+  · split
+    · rfl
+    · simp only [TurnM.lift_bind]
+      congr 1
+      funext answer
+      cases answer with
+      | some value => rfl
+      | none => simp only [TurnM.lift_bind]
   · simp only [TurnM.lift_bind]
 
 theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W Val)

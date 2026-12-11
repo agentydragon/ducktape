@@ -201,6 +201,18 @@ touch; argue that at each site.
       (`unclassifiedHost`, `Abort.declined`), `hostIn`, `hostSet`,
       `hostSetHandle`. Twelve sites. Rule for the rest: a site is a `world`
       stop only if the stop is exactly a `World` field returning no answer.
+- [x] Safety net for table intrinsics: where the modeled answer of an
+      intrinsic in `hostCallRemaining` gives up, `hostInvoke` undoes the call
+      and the world has the conversation it has for an unanswered host call
+      (`modeled?`, `ReachFrame.modeled?`). The intrinsics at the head of
+      `hostCall` (`hostCallExact`) stay exact: initializer lemmas pin their
+      results.
+- [ ] Owner preference 2026-12-11: model built-ins precisely where that is
+      cheap, and leave the rest on the net. Candidates:
+      `Array.prototype.sort`, iteration and spread.
+- [ ] Not on the net: `new` of a host value (`constructHost`), `Prim`
+      operations, property access, the `hostCallExact` intrinsics, and
+      symbols crossing to the world (`toW`).
 - [ ] Split the 63 unclassified sites.
 - [ ] A world request for an operation on a host-owned value, and its frame
       lemma for the pivot check.

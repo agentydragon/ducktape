@@ -65,6 +65,16 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
+/-- The intrinsics `hostCall` answers before its table (`hostCallRemaining`). Their modeled result is the call's
+result in every state; lemmas about initializers depend on that. An unmodeled case of any other intrinsic goes
+to the world (`hostInvoke`). -/
+def hostCallExact (name : String) : Bool :=
+  name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
+    name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
+    name == IntrinsicName.array || name == Array.isArrayHandle ||
+    name == IntrinsicName.regExp || name == Object.createHandle ||
+    name == Object.freezeHandle || (OwnKeyKind.ofIntrinsic? name).isSome
+
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=

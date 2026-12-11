@@ -337,6 +337,17 @@ def writeCell (a : Addr) (v : Val) : M W Unit := do
   | _ =>
     throwErr .reference "cannot access a binding before initialization"
 
+/-- Run a modeled operation. Where the model gives up, undo what it did and answer `none`, so the caller
+can ask the world instead. Every other ending is the operation's own. -/
+def modeled? {α : Type} (m : M W α) : M W (Option α) := fun s =>
+  match m s with
+  | .ok a s' => .ok (some a) s'
+  | .unknown (.model _) _ => .ok none s
+  | .unknown why s' => .unknown why s'
+  | .throw v s' => .throw v s'
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
 /-- Run `m` and give back whether it threw. -/
 def attempt {α : Type} (m : M W α) : M W (Except Val α) := fun s =>
   match m s with
