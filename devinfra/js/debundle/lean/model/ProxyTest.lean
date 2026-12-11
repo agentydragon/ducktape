@@ -133,7 +133,7 @@ private def nestedProxy : Nat → Expr
       .callMethod (.prim (.globalRef "Object") []) (.str "create") [nestedProxy n], .obj []]
 
 private def checkProxyGetDispatchLimit : IO Unit := do
-  let program : List Stmt := [.expr (.get (nestedProxy proxyGetDispatchLimit) (.str "answer"))]
+  let program : List Stmt := [.expr (.get (nestedProxy (proxyGetDispatchLimit + 1)) (.str "answer"))]
   match runProgram world [] 1000 (.single program) with
   | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
   | _ => throw (IO.userError "Proxy get did not report the nested dispatch limit")
