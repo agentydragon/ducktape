@@ -7,10 +7,14 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "var_exchange");
 
-function checkMove(entry, operations, out, expectedStatus) {
-  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, entry), path.join(fixture, operations), out], {
-    encoding: "utf8",
-  });
+function checkMove(entry, operations, out, expectedStatus, flags = []) {
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [...flags, path.join(fixture, entry), path.join(fixture, operations), out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -24,6 +28,10 @@ test("exchange a closed var initializer with var, let and const initializers", (
   assert.equal(verdict.orderedLinkedReadback, undefined);
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
+  const ordered = path.join(process.env.TEST_TMPDIR, "var-exchange-ordered");
+  const refused = checkMove("consumer.mjs", "operations.json", ordered, 1, ["--linked-physical-context"]);
+  assert.match(refused.reason, /requires an ordered actual-link witness/);
+  assert.equal(existsSync(ordered), false);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {
     output: "",

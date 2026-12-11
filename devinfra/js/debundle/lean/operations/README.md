@@ -777,6 +777,29 @@ alone can suppress the catch. The checked layout keeps a proof of the public
 name and cell comparison for every original module.
 [Partial facade fixture](fixtures/import_cycles/partial_facade/)
 
+### Linked physical context
+
+`--linked-physical-context` checks a replay-free structural certificate before
+publishing. The native frontend parses and resolves every module in the
+original and staged trees. Both graphs must independently lower to their
+expected CoreJS programs and link with the same installed templates. For every
+executable original unit, the checker compares its physical syntax, original
+callable source and naming syntax, and each identifier occurrence. A binding
+declared in one module may become an import if the actual links resolve both
+to the same cell. Nested bindings must induce the same partition within their
+unit. Globals retain their spelling. Receiver and home fields of the linked
+environment must agree. A unit with a dynamic import or `import.meta` must
+keep its module path. The gate requires the ordered-link proof even for an
+exchange that has an independent behavioral proof.
+
+The mode reports `linked-physical-context` and an ordered-link receipt. It
+performs no reference or deployment startup replay. A host call may still
+throw, schedule other work or inspect execution locations. Native parser
+scope annotations and the model of linking remain trust boundaries. The
+guarantee describes the original and reread syntax and linked environments.
+It requires complete source modules and refuses direct eval and unrecognized
+syntax. The Bazel rule selects this mode with `linked_physical_context = True`.
+
 ### Original callable source
 
 Pass `--require-callable-source` before the input path to check the physical

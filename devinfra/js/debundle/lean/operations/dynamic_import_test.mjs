@@ -162,3 +162,37 @@ test("a same-directory move keeps literal spelling; a necessary rebase changes c
     assert.equal((await reread()).view().counter, (await original()).view().counter);
   }
 });
+
+test("same-directory literal import keeps callable source but moves the physical loader context", async () => {
+  const root = mkdtempSync(path.join(tmp, "physical-location-"));
+  const entry = path.join(root, "entry.mjs");
+  const ops = path.join(root, "ops.json");
+  writeFileSync(
+    entry,
+    [
+      "function register(fn) { return physicalHost.register(fn); }",
+      "const state = { request: true };",
+      'const loader = () => state.request && import("./lazy.mjs");',
+      "const answer = register(loader);",
+      "state.request = true;",
+      "export const load = answer;",
+    ].join("\n")
+  );
+  globalThis.physicalHost = { register: (fn) => fn };
+  writeFileSync(path.join(root, "lazy.mjs"), "export const value = 19;\n");
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2, 3] }]));
+  const preview = path.join(root, "preview");
+  const run = (flags, out) => spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
+  const shown = run(["--placement-only", "--require-callable-source"], preview);
+  assert.equal(shown.status, 0, shown.stdout + shown.stderr);
+  copyFileSync(path.join(root, "lazy.mjs"), path.join(preview, "lazy.mjs"));
+  const before = (await import(entry)).load;
+  const after = (await import(path.join(preview, "entry.mjs"))).load;
+  assert.equal(Function.prototype.toString.call(before), Function.prototype.toString.call(after));
+  assert.equal((await before()).value, (await after()).value);
+  const output = path.join(root, "structural");
+  const checked = run(["--linked-physical-context"], output);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.match(JSON.parse(checked.stdout).reason, /entry.mjs.*unit 2 in worker.mjs.*location context differs/);
+  assert.equal(existsSync(output), false);
+});

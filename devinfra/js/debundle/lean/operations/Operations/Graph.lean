@@ -1,3 +1,5 @@
+import Operations.PhysicalContext
+import EsmSplit.CoreJS.ConstructedOutput
 import Operations.ScheduleReport
 import Operations.Move
 import Operations.Rename
@@ -567,6 +569,42 @@ theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
       (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧ OrderedLinks source candidate := by
   rw [read]
   exact output.proof
+
+/-- Both native parses, both decodes, source identity, physical contexts and
+the actual ordered links are premises of this replay-free admission result. -/
+def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput raw)
+    (sources emitted : PhysicalContext.Sources) (pinned absentKeys : List String) (emptyMap : Bool) :
+    Except String (PLift (∃ input : CallableReadback.Input, PhysicalContext.Published sources emitted
+      (fun files program => CoreJS.ConstructedOutput.decodeConstructedOutput files program .openWorldReferences
+        (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap)
+      (CoreJS.LinkedInput.installTemplates · ordered.templates) ordered.baseline raw pinned input
+      (raw.modules.map fun m => (m.name, m.body.map Prod.fst)))) := do
+  let ⟨before, beforeParsed⟩ ← PhysicalContext.parsed sources
+  let ⟨after, afterParsed⟩ ← PhysicalContext.parsed emitted
+  match units : PhysicalContext.sourceUnits sources before pinned with
+  | .error why => throw why
+  | .ok input =>
+    let decode (files : ESTree.Files) (program : CoreJS.Program) :=
+      CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+        (sourceNodes := some ⟨input.nodes, input.paths⟩) (pinned := pinned) (absentKeys := absentKeys) (emptyMap := emptyMap)
+    let ⟨origin⟩ ← (decode before ordered.baseline).mapError fun why => s!"physical original decode: {why}"
+    let placement := raw.modules.map fun m => (m.name, m.body.map Prod.fst)
+    let ⟨callables⟩ ← CallableReadback.check input after placement []
+    let ⟨actual⟩ ← (decode after raw).mapError fun why => s!"physical output decode: {why}"
+    match hs : CoreJS.LinkedInput.installTemplates ordered.baseline ordered.templates,
+        ht : CoreJS.LinkedInput.installTemplates raw ordered.templates with
+    | .ok source, .ok candidate =>
+      have links : OrderedLinks source candidate := by
+        obtain ⟨s, t, h, h', proof⟩ := ordered.proof
+        have es := Except.ok.inj (hs.symm.trans h)
+        have et := Except.ok.inj (ht.symm.trans h')
+        subst s
+        subst t
+        exact proof
+      let ⟨context⟩ ← PhysicalContext.check before after ordered.baseline raw source candidate links
+      return ⟨input, ⟨before, after, source, candidate, beforeParsed, afterParsed, units, origin, actual,
+        hs, ht, callables, context⟩⟩
+    | .error why, _ | _, .error why => throw why
 
 structure CheckedGraph where
   program : Program
