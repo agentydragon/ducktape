@@ -265,7 +265,8 @@ describe("action notification formatting", () => {
 
     for (const [name, actionTitle] of cases) {
       const request = actionRequest({
-        action: { group: "grocy_sf", name },
+        action: { group: "renamed-mount", name },
+        presentationContract: `grocy.${name}.v1`,
         arguments: {},
         title: "Check the pantry service",
         description: "Read-only Grocy request.",
@@ -280,7 +281,8 @@ describe("action notification formatting", () => {
 
   it("adds Gmail's draft description through the shared notification title combiner", () => {
     const request = actionRequest({
-      action: { group: "gmail", name: "drafts_create" },
+      action: { group: "mail-alias", name: "drafts_create" },
+      presentationContract: "gmail.drafts_create.v1",
       arguments: { to: ["reader@example.com"], subject: "Release notes", body: "Ready to review." },
       title: "Prepare the release email",
       description: "Check the recipients and body before approving.",
@@ -294,7 +296,8 @@ describe("action notification formatting", () => {
 
   it("uses Gmail's thread-search description without duplicating a matching caller title", () => {
     const request = actionRequest({
-      action: { group: "gmail", name: "threads_list" },
+      action: { group: "mail-alias", name: "threads_list" },
+      presentationContract: "gmail.threads_list.v1",
       arguments: { q: "from:alerts@example.com" },
       title: "Gmail: Search threads",
       description: null,
@@ -324,7 +327,8 @@ describe("action notification formatting", () => {
     ["threads_get", "Read Gmail thread"],
   ])("formats the Gmail notification for %s using caller-approved copy", (name, title) => {
     const request = actionRequest({
-      action: { group: "gmail", name },
+      action: { group: "renamed-mount", name },
+      presentationContract: `gmail.${name}.v1`,
       arguments: { to: ["test-address@example.com"], subject: "Private example subject" },
       title: "Review Gmail access",
       description: null,

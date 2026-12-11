@@ -449,6 +449,8 @@ message ActionRequest {
   // The effective profile selected at admission, including a non-secret snapshot used to explain the request and
   // preserve its execution context if configuration changes while it is pending. Absent for unprofiled Actions.
   ExecutionProfile execution_profile = 20;
+  // The reviewed presentation contract recorded at admission. Empty uses the generic presentation.
+  string presentation_contract = 21;
 }
 
 // The authenticated component that submitted a delegated Action request.

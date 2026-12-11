@@ -388,7 +388,14 @@ _GOOGLE_MCP_MOUNT = BearerMcpMount(
 
 
 def _static_bearer_group(
-    mount: BearerMcpMount, *, title: str, description: str, executor_description: str, url: str
+    mount: BearerMcpMount,
+    *,
+    title: str,
+    description: str,
+    executor_description: str,
+    url: str,
+    presentation_binding_id: str | None = None,
+    presentation_contracts: dict[str, str] | None = None,
 ) -> ActionGroup:
     return ActionGroup(
         title=title,
@@ -397,8 +404,88 @@ def _static_bearer_group(
             kind="mcp",
             description=executor_description,
             config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
+            presentation_binding_id=presentation_binding_id,
+            presentation_contracts=presentation_contracts,
         ),
     )
+
+
+# Tool names are the upstream wire names; contract IDs stay stable across mount renames.
+# Reuse the tool profile on another compatible mount, but give it a distinct binding ID.
+def _presentation_contracts(family: str, tools: tuple[str, ...]) -> dict[str, str]:
+    return {tool: f"{family}.{tool}.v1" for tool in tools}
+
+
+_GMAIL_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "gmail",
+    (
+        "drafts_create",
+        "drafts_delete",
+        "drafts_get",
+        "drafts_list",
+        "drafts_update",
+        "filters_create",
+        "filters_delete",
+        "filters_get",
+        "filters_list",
+        "labels_create",
+        "labels_delete",
+        "labels_get",
+        "labels_list",
+        "labels_patch",
+        "messages_get",
+        "threads_get",
+        "threads_list",
+        "threads_modify_labels",
+    ),
+)
+_GROCY_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "grocy",
+    (
+        "entities_create",
+        "entities_get",
+        "entities_list",
+        "entity_delete",
+        "entity_update",
+        "file_get",
+        "file_upload",
+        "get_below_minimum_stock",
+        "get_current_user",
+        "get_db_changed_time",
+        "get_expired_stock",
+        "get_expiring_stock",
+        "get_product_stock",
+        "get_system_info",
+        "list_volatile_stock",
+        "locations_create",
+        "locations_list",
+        "open_product_stock",
+        "product_delete",
+        "product_groups_create",
+        "product_groups_list",
+        "products_create",
+        "products_edit",
+        "products_list",
+        "products_merge",
+        "quantity_units_create",
+        "quantity_units_list",
+        "shopping_list_clear",
+        "shopping_list_get",
+        "shopping_list_item_edit",
+        "shopping_list_items_add",
+        "shopping_list_items_remove",
+        "shopping_lists_create",
+        "shopping_lists_list",
+        "stock_add",
+        "stock_consume",
+        "stock_entries_list",
+        "stock_entry_edit",
+        "stock_get",
+        "stock_set",
+        "stock_transfer",
+        "transaction_undo",
+    ),
+)
 
 
 _ACTION_GROUPS = {
@@ -445,6 +532,8 @@ _ACTION_GROUPS = {
             kind="mcp",
             description="Grocy SF MCP executed with the linked operator Grocy account.",
             config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
+            presentation_binding_id="staging-grocy-sf",
+            presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
     ),
     actions.SANDBOX_GROUP: ActionGroup(
@@ -491,6 +580,8 @@ _ACTION_GROUPS = {
         description="Gmail read/write tools; every Action remains subject to operator approval.",
         executor_description="Gmail MCP backend (google-mcp), on a write-scoped Google credential.",
         url=f"{_GOOGLE_MCP_ORIGIN}/gmail/mcp",
+        presentation_binding_id="staging-gmail",
+        presentation_contracts=_GMAIL_PRESENTATION_CONTRACTS,
     ),
     "google_calendar": _static_bearer_group(
         _GOOGLE_MCP_MOUNT,

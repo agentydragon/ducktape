@@ -234,7 +234,8 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
     {
       request: {
         ...request(ActionState.DECISION_PENDING, 7),
-        action: create(ActionIdentitySchema, { group: "gmail", name: "threads_list" }),
+        action: create(ActionIdentitySchema, { group: "mail-alias", name: "threads_list" }),
+        presentationContract: "gmail.threads_list.v1",
         arguments: { q: "from:deployments@example.com", maxResults: 5 },
         title: "search deployment mail",
       },
@@ -373,7 +374,8 @@ it("offers draft creation decisions while keeping the full message one expansion
   await send(
     drafts.map((draft, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
-      action: create(ActionIdentitySchema, { group: "gmail", name: "drafts_create" }),
+      action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
+      presentationContract: "gmail.drafts_create.v1",
       arguments: draft,
     }))
   );
@@ -510,6 +512,12 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
     (argumentsValue, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
       action,
+      presentationContract:
+        example.group === "gmail"
+          ? `gmail.${example.name}.v1`
+          : example.group === "grocy_sf"
+            ? `grocy.${example.name}.v1`
+            : "",
       arguments: argumentsValue,
     })
   );
@@ -627,6 +635,12 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
   const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) => ({
     ...request(ActionState.DECISION_PENDING, index + 1),
     action,
+    presentationContract:
+      example.group === "gmail"
+        ? `gmail.${example.name}.v1`
+        : example.group === "grocy_sf"
+          ? `grocy.${example.name}.v1`
+          : "",
     arguments: argumentsValue,
   }));
   let completeLookup!: (value: unknown) => void;

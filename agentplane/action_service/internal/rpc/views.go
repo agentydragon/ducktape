@@ -100,6 +100,7 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 		State: request.State, Version: request.Version,
 		CreatedAt: timestamppb.New(request.CreatedAt), UpdatedAt: timestamppb.New(request.UpdatedAt),
 		Decision: decision, Execution: execution, ExecutionProfile: request.ExecutionProfile.Proto(),
+		PresentationContract: request.PresentationContract,
 	}
 	if attribution := request.Attribution; attribution != nil {
 		view.DelegatingActor = &attribution.Actor

@@ -15,13 +15,31 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 )
 
-type gmailPreviewProvider interface {
+type GmailPreviewProvider interface {
 	GmailThreadSummaries(context.Context, []string) []*operator_action_servicepb.GmailThreadSummary
 	GmailDraftSubjects(context.Context, []string) []*operator_action_servicepb.GmailResourceTitle
 	GmailMessageSubjects(context.Context, []string) []*operator_action_servicepb.GmailResourceTitle
 	GmailLabelNames(context.Context, []string) []*operator_action_servicepb.GmailResourceTitle
 	GmailMailLabelNames(ctx context.Context, id string, thread bool, labelIDs []string) []*operator_action_servicepb.GmailResourceTitle
 	GmailFilters(context.Context, []string) []*operator_action_servicepb.GmailFilterSummary
+}
+
+type GrocyPreviewProvider interface {
+	GrocyReferenceSummaries(context.Context, []string, map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary
+}
+
+// presentationOperation selects an operation by its reviewed contract, independent of
+// the configured group and the upstream tool name.
+func presentationOperation(contract, family string) string {
+	operation, ok := strings.CutPrefix(contract, family+".")
+	if !ok {
+		return ""
+	}
+	operation, ok = strings.CutSuffix(operation, ".v1")
+	if !ok {
+		return ""
+	}
+	return operation
 }
 
 // IntegrationPreviews binds operator lookups to the configured providers.
@@ -34,14 +52,12 @@ type IntegrationPreviews struct {
 		GoogleCalendarEventPreview(context.Context, string, string) *operator_action_servicepb.GoogleCalendarEventPreview
 		GoogleCalendarSummary(context.Context, string) *operator_action_servicepb.GoogleCalendarSummary
 	}
-	Gmail gmailPreviewProvider
+	Gmail map[string]GmailPreviewProvider
 	Tana  interface {
 		TanaNodeSummaries(context.Context, []string) []*operator_action_servicepb.TanaNodeSummary
 		TanaWorkspaceSummary(context.Context, string) *operator_action_servicepb.TanaWorkspaceSummary
 	}
-	Grocy interface {
-		GrocyReferenceSummaries(context.Context, []string, map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary
-	}
+	Grocy map[string]GrocyPreviewProvider
 }
 
 func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *operator_action_servicepb.GetGmailThreadSummariesRequest) (*operator_action_servicepb.GetGmailThreadSummariesResponse, error) {
@@ -49,11 +65,12 @@ func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Action.Group != "gmail" {
+	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	if operation == "" {
 		return nil, invalidRequest("request has no matching integration preview")
 	}
 	var ids []string
-	switch receipt.Action.Name {
+	switch operation {
 	case "threads_modify_labels", "drafts_create", "drafts_update", "threads_get":
 		var args struct {
 			ThreadIDs []string `json:"thread_ids"`
@@ -63,7 +80,7 @@ func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *
 		if json.Unmarshal(receipt.Arguments, &args) != nil {
 			return nil, invalidRequest("invalid Gmail preview arguments")
 		}
-		switch receipt.Action.Name {
+		switch operation {
 		case "drafts_create", "drafts_update":
 			ids = []string{args.ThreadID}
 		case "threads_get":
@@ -84,8 +101,8 @@ func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *
 		return nil, invalidRequest("request has no matching integration preview")
 	}
 	response := &operator_action_servicepb.GetGmailThreadSummariesResponse{}
-	if s.previews.Gmail != nil {
-		response.Threads = s.previews.Gmail.GmailThreadSummaries(ctx, previewIDs(ids))
+	if provider := s.previews.Gmail[receipt.PresentationBindingID]; provider != nil {
+		response.Threads = provider.GmailThreadSummaries(ctx, previewIDs(ids))
 	}
 	return response, nil
 }
@@ -95,7 +112,8 @@ func (s *OperatorService) GetGmailResourceSummaries(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Action.Group != "gmail" {
+	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	if operation == "" {
 		return nil, invalidRequest("request has no matching Gmail preview")
 	}
 	var args struct {
@@ -113,12 +131,12 @@ func (s *OperatorService) GetGmailResourceSummaries(ctx context.Context, request
 		return nil, invalidRequest("invalid Gmail preview arguments")
 	}
 	response := &operator_action_servicepb.GetGmailResourceSummariesResponse{}
-	provider := s.previews.Gmail
+	provider := s.previews.Gmail[receipt.PresentationBindingID]
 	if provider == nil {
 		return response, nil
 	}
 	pending := receipt.State == action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING
-	switch receipt.Action.Name {
+	switch operation {
 	case "drafts_get":
 		response.Drafts = provider.GmailDraftSubjects(ctx, previewIDs([]string{args.ID}))
 	case "drafts_update", "drafts_delete":
@@ -137,7 +155,7 @@ func (s *OperatorService) GetGmailResourceSummaries(ctx context.Context, request
 			response.Drafts = provider.GmailDraftSubjects(ctx, previewIDs(ids))
 		}
 	case "messages_get", "threads_get":
-		thread := receipt.Action.Name == "threads_get"
+		thread := operation == "threads_get"
 		ids := gmailReadLabelIDs(receipt, args.ID, thread)
 		if len(ids) != 0 {
 			response.Labels = provider.GmailMailLabelNames(ctx, args.ID, thread, ids)

@@ -507,3 +507,19 @@ still becomes terminal; removed Actions and incompatible schemas are not treated
 Execution pins one connection generation and never automatically replays an ambiguous call.
 A tool's own error output is one of its two valid answers and completes the Action; the caller receives it flagged as an error. Either answer is kept whole: every content block the tool returned, including images, audio and resources, and its structured content. Only unreachable backends and unknown outcomes fail an execution. Draining stops new claims and reconnects while keeping
 in-flight execution leases and connections through bounded result persistence.
+
+### MCP presentation contracts
+
+A reviewed MCP binding can set `presentation_contracts`, a mapping from advertised
+tool names to stable IDs of the form `family.operation.vN`, and a unique
+`presentation_binding_id`. The catalog applies this mapping to offered tools;
+neither tool discovery metadata nor the caller chooses a presentation contract.
+Requests snapshot the contract at admission. Unmapped tools and older requests
+without a recorded contract use the ordinary presentation fallback.
+
+Gmail and Grocy select their specialized UI, notification copy, and applicable
+live lookups by contract. The UI still validates the recorded arguments and result.
+Live lookups use the recorded binding ID to find the provider; they return no live
+data if that binding is no longer configured. A mount rename can keep the binding
+ID; a different account or backend must get a different ID. A contract ID can be
+shared across bindings. These fields do not change execution or policy routing.

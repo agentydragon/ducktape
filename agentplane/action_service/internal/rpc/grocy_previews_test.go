@@ -19,16 +19,16 @@ func (f grocySummariesFunc) GrocyReferenceSummaries(ctx context.Context, refs []
 
 func TestGrocyPreviewsUseOnlyPendingRecordedReferences(t *testing.T) {
 	calls := 0
-	previews := IntegrationPreviews{Grocy: grocySummariesFunc(func(_ context.Context, refs []string, _ map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary {
+	previews := IntegrationPreviews{Grocy: map[string]GrocyPreviewProvider{"test-inventory": grocySummariesFunc(func(_ context.Context, refs []string, _ map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary {
 		calls++
 		if !slices.Equal(refs, []string{"products/11", "products/22"}) {
 			t.Errorf("looked up %v", refs)
 		}
 		return []*operator_action_servicepb.GrocyReferenceSummary{{Key: "products/11", Name: "Coffee"}}
-	})}
+	})}}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
-	request := s.submitAction(t, "grocy_sf", "products_merge", `{"productIdToKeep":11,"productIdToRemove":22,"product":33}`)
+	request := s.submitPresentedAction(t, "inventory-alias", "products_merge", `{"productIdToKeep":11,"productIdToRemove":22,"product":33}`, "grocy.products_merge.v1", "test-inventory")
 	input := &operator_action_servicepb.GetGrocyReferenceSummariesRequest{RequestId: request.ID.String()}
 	_, err := s.operators.GetGrocyReferenceSummaries(as(t, callerCertificate), input)
 	wantCode(t, "workload cannot read Grocy summaries", err, codes.Unauthenticated)

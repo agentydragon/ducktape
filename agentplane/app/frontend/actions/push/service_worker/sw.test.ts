@@ -168,7 +168,8 @@ describe("service worker notifications", () => {
 
   it("keeps Gmail subjects out of notifications until the browser opts in", async () => {
     const pending = actionRequest({
-      action: { group: "gmail", name: "threads_modify_labels" },
+      action: { group: "mail-alias", name: "threads_modify_labels" },
+      presentationContract: "gmail.threads_modify_labels.v1",
       title: "Mark deployment review as read",
       arguments: { thread_ids: ["thread-1", "thread-2"], add: ["Reviewed"] },
     });
@@ -222,7 +223,8 @@ describe("service worker notifications", () => {
     const worker = loadWorker({ previews: true, lookup });
     worker.setPending([
       actionRequest({
-        action: { group: "gmail", name: "threads_modify_labels" },
+        action: { group: "mail-alias", name: "threads_modify_labels" },
+        presentationContract: "gmail.threads_modify_labels.v1",
         title: "Relabel archived thread",
         arguments: { thread_ids: ["stale"] },
       }),

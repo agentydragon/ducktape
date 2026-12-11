@@ -15,7 +15,7 @@ import (
 )
 
 func (e *Executor) GrocyReferenceSummaries(ctx context.Context, keys []string, changedFields map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary {
-	if e == nil || e.key != "grocy_sf" || len(keys) == 0 {
+	if e == nil || len(keys) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
