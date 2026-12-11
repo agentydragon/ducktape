@@ -27,7 +27,13 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 def _presentation_contract(group: str, name: str) -> str:
-    family = {"gmail": "gmail", "grocy_sf": "grocy"}.get(group)
+    family = {
+        "gmail": "gmail",
+        "grocy_sf": "grocy",
+        "github": "github",
+        "tana": "tana",
+        "google_calendar": "google_calendar",
+    }.get(group)
     return f"{family}.{name}" if family else ""
 
 
@@ -722,6 +728,7 @@ async def test_compact_pr_with_description_offers_card_decisions(view: VisualPag
             "Second paragraph explains the rollout and its verification.\n"
             "Final paragraph lists the remaining review questions.",
         },
+        presentation_contract="github.create_pull_request",
     )
     await app.mount_thread(IDLE_THREAD)
     section = view.page.locator(".agentplane-actions-sidebar")
@@ -758,6 +765,7 @@ async def test_compact_pull_request_search_offers_card_decisions(view: VisualPag
             "order": "desc",
             "fields": ["number", "title", "state", "html_url"],
         },
+        presentation_contract="github.search_pull_requests",
     )
     await app.mount_thread(IDLE_THREAD)
     section = view.page.locator(".agentplane-actions-sidebar")
