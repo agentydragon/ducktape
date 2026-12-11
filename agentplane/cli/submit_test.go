@@ -110,7 +110,7 @@ func TestRepeatedKeyExitsConflictWithoutALookup(t *testing.T) {
 		return nil, status.Error(codes.AlreadyExists, "key is already used")
 	}
 	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitConflict || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 || !strings.Contains(stderr, "actions get --key test-key") {
+	if code != invocation.ExitConflict || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 {
 		t.Errorf("exit %d, calls %+v, stderr %q; want conflict with no lookup", code, fake.callLog(), stderr)
 	}
 }
@@ -126,63 +126,26 @@ func TestSubmitRefusalIsFinalAndDoesNotLookUpTheKey(t *testing.T) {
 	}
 }
 
-func TestLostSubmitResponseLooksUpTheSameKeyOnce(t *testing.T) {
+func TestSubmitReportsRPCFailureWithoutLookingUpTheKey(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.submit = func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
-		return nil, status.Error(codes.Unavailable, "connection ended after admission")
+		return nil, status.Error(codes.Unavailable, "failed to do connect handshake: service diagnostic")
 	}
-	fake.listRequests = func(_ context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-		created := testActionRequest("test-submitted-request", action_servicepb.ActionState_ACTION_STATE_RUNNING)
-		created.IdempotencyKey = request.GetIdempotencyKey()
-		return &action_servicepb.ListActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{created}}, nil
-	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
-	if got := decodeObject(t, stdout); code != 0 || got["id"] != "test-submitted-request" || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 1 {
-		t.Errorf("exit %d, stdout %q, calls %+v; want one submission and one lookup", code, stdout, fake.callLog())
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
+	got := errorOf(t, stderr)
+	if code != invocation.ExitTransient || stdout != "" || got.Message != "failed to do connect handshake: service diagnostic" || got.Source != "grpc" || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 {
+		t.Fatalf("exit %d, stdout %q, error %+v, calls %+v", code, stdout, got, fake.callLog())
 	}
 }
 
-func TestSubmitThatCannotConfirmItsOutcomeDoesNotClaimTheKeyWasUnused(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.submit = func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
-		return nil, status.Error(codes.Unavailable, "submission outcome unknown")
-	}
-	fake.listRequests = func(context.Context, *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-		return nil, status.Error(codes.Unavailable, "lookup unavailable")
-	}
-	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitTransient || !strings.Contains(stderr, "outcome is unknown") || strings.Contains(stderr, "found no request") {
-		t.Errorf("exit %d, stderr %q; want a transient unverified outcome", code, stderr)
-	}
-}
-
-func TestSubmitWithAnAmbiguousResponseAndSuccessfulEmptyLookupExitsLost(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.submit = func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
-		return nil, status.Error(codes.Unavailable, "submission response lost")
-	}
-	fake.listRequests = func(context.Context, *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-		return &action_servicepb.ListActionRequestsResponse{}, nil
-	}
-	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitSubmitLost || !strings.Contains(stderr, "lookup by the key found no request") || fake.count("ListActionRequests") != 1 {
-		t.Errorf("exit %d, stderr %q, calls %+v; want exit 15 after one successful empty lookup", code, stderr, fake.callLog())
-	}
-}
-
-func TestSubmitWithAnUnreadableAnswerLooksUpTheKeyOnce(t *testing.T) {
+func TestSubmitReportsUnreadableResponseWithoutLookingUpTheKey(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.submit = func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 		return &action_servicepb.SubmitActionRequestResponse{}, nil
 	}
-	fake.listRequests = func(_ context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-		created := testActionRequest("test-submitted-request", action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-		created.IdempotencyKey = request.GetIdempotencyKey()
-		return &action_servicepb.ListActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{created}}, nil
-	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
-	if got := decodeObject(t, stdout); code != 0 || got["id"] != "test-submitted-request" || fake.count("ListActionRequests") != 1 {
-		t.Errorf("exit %d, stdout %q, calls %+v", code, stdout, fake.callLog())
+	code, _, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
+	if code != invocation.ExitRefused || fake.count("ListActionRequests") != 0 {
+		t.Fatalf("exit %d, calls %+v", code, fake.callLog())
 	}
 }
 
@@ -194,21 +157,21 @@ func TestSubmitThatCannotReachTheServiceIsTransient(t *testing.T) {
 	endpoint := "http://" + listener.Addr().String()
 	_ = listener.Close()
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
-	if code != invocation.ExitTransient || stdout != "" || errorOf(t, stderr).Source != "client" {
+	if code != invocation.ExitTransient || stdout != "" || errorOf(t, stderr).Source != "grpc" {
 		t.Errorf("exit %d, stdout %q, stderr %q; want an uncommitted transient connect failure", code, stdout, stderr)
 	}
 }
 
-func TestSubmitDeadlineAfterTheRPCStartsChecksTheSameKey(t *testing.T) {
+func TestSubmitDeadlineAfterTheRPCStartsReportsTheError(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.submit = func(ctx context.Context, _ *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--timeout", "0.2")
-	if code != invocation.ExitSubmitLost || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 1 ||
-		!strings.Contains(stderr, "found no request") {
-		t.Errorf("exit %d, calls %+v, stderr %q; want one submit and one key lookup after the deadline", code, fake.callLog(), stderr)
+	if code != invocation.ExitTransient || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 ||
+		!strings.Contains(stderr, "DeadlineExceeded") {
+		t.Errorf("exit %d, calls %+v, stderr %q; want one submit, the deadline error and no lookup", code, fake.callLog(), stderr)
 	}
 }
 

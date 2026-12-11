@@ -194,7 +194,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 		CertFile: clientCredentials.CertFile, KeyFile: clientCredentials.KeyFile, ClientURI: transport.CentralSamplerURI,
 	}
 	service := &Service{
-		History: history, Timing: Timing{IdleAck: 10 * time.Second, SilenceLimit: 30 * time.Second},
+		History: history, SilenceLimit: 30 * time.Second,
 		SamplerServiceActor: transport.CentralSamplerURI,
 	}
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
@@ -202,10 +202,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
 	named := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
 	identities := policy.View()
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{testNamespace}, identities)
 	pushRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{transport.CentralSamplerURI})
 	if err != nil {
 		t.Fatal(err)

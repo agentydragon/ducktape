@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	pb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"google.golang.org/grpc/codes"
 )
@@ -13,7 +15,7 @@ import (
 func TestSubscriptionWatchUpdatesWhenExpiryFallsDue(t *testing.T) {
 	s := newServer(t)
 	sub := s.subscribe(t, "expires")
-	s.exec(t, `UPDATE subscription SET expires_at = $2 WHERE id = $1`, sub.GetId(), time.Now().Add(2*time.Second))
+	postgres.Exec(t, s.db, `UPDATE subscription SET expires_at = $2 WHERE id = $1`, sub.GetId(), time.Now().Add(2*time.Second))
 	stream, err := s.client.WatchSubscriptions(bearing(t, operatorCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)
@@ -107,5 +109,36 @@ func TestWorkloadWatchBoundsDispatcherIdentityLookups(t *testing.T) {
 			}
 			requireCode(t, err, codes.Unavailable)
 		})
+	}
+}
+
+// The Session lookup after a quiet revalidation tick is the boundary after which an old server
+// would already have sent a heartbeat. The next frame must be the actual subscription change.
+func TestQuietSubscriptionWatchRevalidatesWithoutSendingAFrame(t *testing.T) {
+	s := newServer(t)
+	sub := s.subscribe(t, "quiet-watch")
+	s.openings.observed = make(chan struct{}, 10)
+	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
+	defer cancel()
+	stream, err := s.client.WatchSubscriptions(context.WithValue(ctx, callerContextKey{}, identityCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, err := stream.Recv(); err != nil || first.GetSnapshot() == nil {
+		t.Fatalf("initial = %v, %v", first, err)
+	}
+	// Consume the admission and initial-read lookups before awaiting the quiet tick.
+	for len(s.openings.observed) > 0 {
+		<-s.openings.observed
+	}
+	select {
+	case <-s.openings.observed:
+	case <-ctx.Done():
+		t.Fatal("quiet watch did not revalidate Session ownership")
+	}
+	postgres.Exec(t, s.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, sub.GetId())
+	frame, err := stream.Recv()
+	if err != nil || len(frame.GetDelta().GetUpserted()) != 1 || !frame.GetDelta().GetUpserted()[0].GetCancelled() {
+		t.Fatalf("next frame = %v, %v; want cancelled subscription delta", frame, err)
 	}
 }

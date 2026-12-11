@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ExportRowsOrder
-import EsmSplit.CoreJS.IndexedConstLink
-import EsmSplit.CoreJS.IndexedInputChecks
+module
+
+public import EsmSplit.CoreJS.ExportRowsOrder
+public import EsmSplit.CoreJS.IndexedConstLink
+public import EsmSplit.CoreJS.IndexedInputChecks
+
+@[expose] public section
 
 /-! A checked original-ID constructor. All checks inspect source and plan; the
 returned CoreJS program is the indexed constructor, not a replayed pair. -/
@@ -24,14 +28,14 @@ instance (B : EsmSplit.Bundle) (S : EsmSplit.Spec) (rows : List EsmSplit.LocalEx
   unfold MetadataSelectorsOnce
   infer_instance
 
-private def isConst : Stmt → Bool
+def isConst : Stmt → Bool
   | .decl .const _ _ => true
   | _ => false
 
-private theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
+theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
     ∃ name init, stmt = .decl .const name init := by
   cases stmt <;> simp [isConst] at accepted ⊢
-  case decl kind name init => cases kind <;> simp [isConst] at accepted ⊢
+  case decl kind name init => cases kind <;> simp at accepted ⊢
 
 theorem places {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
     {sourceProgram : Program} {source : Module} (sourceBody : source.body = body)
@@ -141,18 +145,18 @@ structure Construction (source : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Sp
         plan.find plan.entry = some entry ∧
           row.ordinal ∈ entry.stmts ∧ ∀ stmt, (row.ordinal, stmt) ∉ body
   sameExports : SameExports source program
-  allOutcomes : ∀ w fuel, runProgram w fuel source = runProgram w fuel program
+  allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel program
   behavior : ScheduleEquivalent requested (fun _ => True) source program
 
-private theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w n, runProgram w n source = runProgram w n output) :
+theorem forRequest {source output : Program} (requested : Guarantee)
+    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
-  | allOutcomes => exact fun w _ n => runs w n
+  | allOutcomes => exact fun w _ display n => runs w display n
   | normalCompletion =>
     apply normalEquivalent_of_bounded
-    intro w _ n final
-    rw [runs w n]
+    intro w _ display n final
+    rw [runs w display n]
 
 /-- Construct from source facts and the actual authored plan. -/
 def construct (original : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
@@ -344,3 +348,5 @@ theorem construct_sound {source B S rows requested}
   ⟨built.placement, built.sameExports, built.behavior⟩
 
 end CoreJS.IndexedCheckedSplit
+
+end

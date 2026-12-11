@@ -1,0 +1,9 @@
+source_matches:
+  - match: "const selected = 0;"
+    bindings:
+      - local: selected
+        name: Stable
+  - match: "const selected = 1;"
+    bindings:
+      - local: selected
+        name: Repeated

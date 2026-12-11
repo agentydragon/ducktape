@@ -1,0 +1,10 @@
+# Upstream owner: packages/excalidraw/components/Stats/CanvasGrid.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = EXPR,
+        CanvasGrid = AST_CONTAINS_STRING("Grid step"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: canvasGridSTEP_SIZE

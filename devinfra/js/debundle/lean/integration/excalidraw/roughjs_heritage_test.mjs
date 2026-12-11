@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { acorn, eslintScope } from "../../translation/parser.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../../frontend/annotated_estree.mjs";
+import { acorn, eslintScope } from "../../frontend/parser.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const chunk = "chunk-X4ON7R5K.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -32,24 +33,6 @@ for (const [id, name, parent] of [
   assert.equal(init.superClass?.name, parent);
 }
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
-function placement(count, moved, entry = "entry.mjs") {
-  return {
-    entry,
-    sequential: true,
-    order: ["prefix.mjs"],
-    modules: {
-      "prefix.mjs": moved.map((i) => "#" + i),
-      [entry]: Array.from({ length: count }, (_, i) => i)
-        .filter((i) => !moved.includes(i))
-        .map((i) => "#" + i),
-    },
-  };
-}
-
-// Full, unchanged input. The first nine executed source rows end in unit 10
-// rather than unit 8; only pairs (10, 8) and (10, 9) are inverted.
-const actualSpec = placement(units.length, [0, 1, 2, 3, 4, 5, 6, 7, 10], chunk);
-
 const slice = (i) => code.slice(units[i].start, units[i].end);
 const parent = slice(6);
 const h = slice(8);
@@ -83,47 +66,111 @@ assert.throws(() => node(replaced), { name: "TypeError" });
 // both subclass declarations before T=0, after the original parent allocation.
 node([parent, h, n, "T = 0;", constructorProbe].join("\n"));
 const replacedClasses = [parent, "T = 0;", h, n].join("\n");
-const ast = (text) => dumpParsed(parse(text), { includeOpaqueCaptures: true });
-const requests = [
-  ...[projected, replaced].map((text) => ({
-    kind: "moduleDiagnostic",
-    input: { path: "entry.mjs", ast: ast(text) },
-  })),
-  { kind: "heritagePlan", input: { source: ast(code), spec: actualSpec } },
-  { kind: "heritagePlan", input: { source: ast(replacedClasses), spec: placement(4, [0, 2, 3]) } },
-];
-const model = spawnSync(process.env.LINKED_INPUT_CHECKER, [], {
-  input: JSON.stringify(requests) + "\n",
-  encoding: "utf8",
-  timeout: 90_000,
-});
+const cases = path.join(process.env.TEST_TMPDIR, "roughjs");
+mkdirSync(cases);
+const astFile = path.join(cases, "observations.jsonl");
+writeFileSync(
+  astFile,
+  [projected, replaced]
+    .map((text) => JSON.stringify(dumpParsed(parse(text), { includeOpaqueCaptures: true })) + "\n")
+    .join("")
+);
+const model = spawnSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" });
 assert.ifError(model.error);
 assert.equal(model.status, 0, model.stderr);
-writeFileSync(path.join(artifacts, "heritage.json"), model.stdout);
-const [ok, bad, actual, negative] = JSON.parse(model.stdout);
-assert.deepEqual(ok.output?.module?.output?.isolatedExecution, { status: "ok" }, model.stdout);
-assert.deepEqual(bad.output?.module?.output?.isolatedExecution, { reason: "throw", unit: 2 }, model.stdout);
+const [ok, bad] = model.stdout.trim().split("\n").map(JSON.parse);
+assert.equal(ok.end, "normal", model.stdout);
+assert.equal(bad.end, "throw", model.stdout);
+assert.equal(bad.region, 3, model.stdout);
+
+const worker = "prefix.mjs";
+function move(name, sourcePath, units) {
+  const request = path.join(cases, name + ".json");
+  const out = path.join(cases, name);
+  writeFileSync(request, JSON.stringify([{ source: path.basename(sourcePath), target: worker, units }]));
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", sourcePath, request, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+// The pinned placement puts the independent class #10 before the subclasses #8 and #9.
+const moved = [0, 1, 2, 3, 4, 5, 6, 7, 10];
+const accepted = move("accepted", source, moved);
+const { verdict } = accepted;
+assert.equal(accepted.status, 0, JSON.stringify(verdict));
+assert.equal(verdict.status, "accepted");
+assert.equal(verdict.guarantee, "up-to-stop");
+assert.equal(verdict.reference.end, "normal");
+assert.equal(verdict.reference.units, 72);
+assert.deepEqual(verdict.modules.toSorted(), [chunk, worker]);
+
+const emitted = (module) => topLevelStatements(parse(readFileSync(path.join(accepted.out, module), "utf8")).ast);
+const entryUnits = emitted(chunk);
+const prefixUnits = emitted(worker);
+const imports = (statements) =>
+  statements.filter(({ node }) => node.type === "ImportDeclaration").map(({ node }) => node.source.value);
+assert.deepEqual(imports(entryUnits), ["./prefix.mjs"]);
+assert.deepEqual(imports(prefixUnits), []);
+const executableOrder = (statements) =>
+  statements.flatMap(({ node }) => {
+    if (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration") return [];
+    return [node.declarations?.[0].id.name ?? node.id?.name ?? node.type];
+  });
+assert.equal(units.at(-1).node.type, "ExportNamedDeclaration");
+const originalOrder = executableOrder(units);
+assert.equal(originalOrder.length, units.length - 1);
 assert.deepEqual(
-  actual.output,
-  {
-    inversions: [
-      [10, 8],
-      [10, 9],
-    ],
-    valid: true,
-    footprints: true,
-    ordinaryMoves: false,
-    heritageMoves: true,
-  },
-  JSON.stringify(actual)
+  executableOrder(prefixUnits),
+  moved.map((i) => originalOrder[i])
 );
 assert.deepEqual(
-  negative.output?.inversions,
-  [
-    [2, 1],
-    [3, 1],
-  ],
-  JSON.stringify(negative)
+  executableOrder(entryUnits),
+  originalOrder.filter((_, i) => !moved.includes(i))
 );
-assert.equal(negative.output?.ordinaryMoves, false);
-assert.equal(negative.output?.heritageMoves, false);
+
+const original = await import(pathToFileURL(source).href);
+const split = await import(pathToFileURL(path.join(accepted.out, chunk)).href);
+assert.deepEqual(Object.keys(original), ["a", "b", "c"]);
+assert.deepEqual(Object.keys(split), Object.keys(original));
+function rectangle(api) {
+  const generator = api.c.generator();
+  assert.equal(Object.getPrototypeOf(generator), api.b.prototype);
+  const drawing = generator.rectangle(1, 2, 13, 17, { seed: 123, fill: "#090", fillStyle: "zigzag" });
+  assert(drawing.sets.some(({ type }) => type === "fillSketch"));
+  assert.equal(Object.getPrototypeOf(drawing.options.randomizer), api.a.prototype);
+  return JSON.parse(JSON.stringify(drawing));
+}
+assert.deepEqual(rectangle(split), rectangle(original));
+
+function refuse(name, text, moved, reason) {
+  const input = path.join(cases, name + ".mjs");
+  writeFileSync(input, text);
+  const result = move(name, input, moved);
+  assert.equal(result.status, 1, JSON.stringify(result.verdict));
+  assert.equal(result.verdict.status, "rejected");
+  assert.equal(result.verdict.refusal?.operation, 1, JSON.stringify(result.verdict));
+  assert.match(result.verdict.reason, reason);
+  assert.equal(existsSync(result.out), false);
+  return result.verdict;
+}
+const rejected = refuse(
+  "direct-write",
+  replacedClasses,
+  [0, 2, 3],
+  /unit 1 would introduce an assignment to imported binding T/
+);
+
+// Put the write inside a function that moves with T. The import is legal, but
+// calling the function after class creation would still suppress a TypeError.
+const replaceParent = "function replaceParent() { T = 0; }";
+const indirectWrite = [parent, replaceParent, "replaceParent();", h, n].join("\n");
+assert.throws(() => node(indirectWrite), { name: "TypeError" });
+node([parent, replaceParent, h, n, "replaceParent();", constructorProbe].join("\n"));
+const rejectedOrder = refuse("indirect-write", indirectWrite, [0, 1, 3, 4], /source order|cannot exchange/);
+writeFileSync(
+  path.join(artifacts, "heritage.json"),
+  JSON.stringify({ model: [ok, bad], moved, accepted: verdict, rejected, rejectedOrder }, null, 2) + "\n"
+);

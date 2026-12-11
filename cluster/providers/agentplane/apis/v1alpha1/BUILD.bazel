@@ -7,6 +7,7 @@ go_library(
     name = "inputs",
     srcs = [
         "doc.go",
+        "environment_template_types.go",
         "identity_types.go",
         "kubernetes_intent_types.go",
         "policy_binding_types.go",
@@ -18,6 +19,7 @@ go_library(
     deps = [
         ":egress_api",
         ":policy_api",
+        ":sandbox_api",
         "@agentplane_provider_controller_runtime//pkg/scheme",
         "@agentplane_provider_crossplane_apis//core/v2:core",
         "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -149,9 +151,42 @@ go_library(
 )
 
 genrule(
+    name = "environment_template_crd",
+    srcs = [":crds"],
+    outs = ["environmenttemplates.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_environmenttemplates.yaml $@",
+    visibility = [
+        "//agentplane/sandboxes/api:__pkg__",
+        "//cluster:__subpackages__",
+    ],
+)
+
+genrule(
     name = "egress_credential_crd",
     srcs = [":crds"],
     outs = ["egresscredentials.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_egresscredentials.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+# The provider uses its own Kubernetes and KubeVirt dependency versions, as it does for policy_api.
+go_library(
+    name = "sandbox_api",
+    srcs = ["//agentplane/sandboxes/api:provider_api_sources"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "@agentplane_provider_k8s_api//core/v1:core",
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
+        "@agentplane_provider_kubevirt_api//core/v1:core",
+    ],
+)
+
+genrule(
+    name = "standing_workload_registration_crd",
+    srcs = [":crds"],
+    outs = ["standingworkloadregistrations.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_standingworkloadregistrations.yaml $@",
     visibility = ["//cluster:__subpackages__"],
 )

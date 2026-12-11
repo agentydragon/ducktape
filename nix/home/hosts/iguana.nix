@@ -8,6 +8,7 @@
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
     ../modules/karere.nix
@@ -21,6 +22,8 @@
     enable = true;
     host = "iguana";
   };
+
+  ducktape.atlasInference.machine = "iguana";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/iguana-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/iguana-github.sops.key;

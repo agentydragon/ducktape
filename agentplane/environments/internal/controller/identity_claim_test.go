@@ -10,16 +10,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const claimedSandboxKey = namespace + "/" + sandboxName + "/uid-sandbox"
+const claimedSandboxKey = namespace + "/" + sandboxName + "/" + sandboxUID
 
 // newClaimingReconciler is a reconciler over a running Sandbox naming the fixture's default Identity, whose claims go
 // to a fake PolicyService. The Identity is live in the fake unless unknownToPolicyService.
-func newClaimingReconciler(t *testing.T, unknownToPolicyService bool) (*Reconciler, client.WithWatch, *claimstesting.Fake, auth.Identity) {
+func newClaimingReconciler(t *testing.T, unknownToPolicyService bool, objects ...client.Object) (*Reconciler, client.WithWatch, *claimstesting.Fake, auth.Identity) {
 	t.Helper()
-	r, c := newIdentityReconciler(t, defaultTestIdentity)
+	r, c := newIdentityReconciler(t, defaultTestIdentity, objects...)
 	identity := defaultIdentityOf(t, r)
 	fake := claimstesting.New()
 	if !unknownToPolicyService {
@@ -48,14 +50,12 @@ func TestAReconciledSandboxClaimsItsIdentityBeforeStartingAndReleasesItWhenGone(
 		t.Fatal("the claimed Identity was deletable")
 	}
 
-	if err := c.Delete(context.Background(), getSandbox(t, c)); err != nil {
-		t.Fatal(err)
-	}
+	deleteSandbox(t, r)
 	for range 10 {
 		if _, err := r.Reconcile(context.Background(), request); err != nil {
 			t.Fatal(err)
 		}
-		if getOrNil[sandboxapi.Sandbox](t, c, sandboxKey) == nil {
+		if _, err := r.Rows.Get(context.Background(), sandboxKey); apierrors.IsNotFound(err) {
 			break
 		}
 		if len(fake.Claims()) != 1 {
@@ -74,23 +74,19 @@ func TestAReconciledSandboxClaimsItsIdentityBeforeStartingAndReleasesItWhenGone(
 }
 
 func TestChangingTheIdentityMovesTheClaim(t *testing.T) {
-	r, c, fake, _ := newClaimingReconciler(t, false)
+	r, _, fake, _ := newClaimingReconciler(t, false)
 	second := policyOf(t, r).CreateIdentityAndWait(t, "second-agent")
 	fake.AddIdentity(second)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
-	setIdentity(t, c, "second-agent")
+	setIdentity(t, r, "second-agent")
 	reconcileOnce(t, r)
 	got := fake.Claims()
 	if len(got) != 1 || got[0].Identity != second || got[0].Key != claimedSandboxKey {
 		t.Fatalf("claims after rebind = %+v, want only the second Identity", got)
 	}
 
-	sandbox := getSandbox(t, c)
-	sandbox.Spec.Identity = nil
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity = nil })
 	reconcileOnce(t, r)
 	if got := fake.Claims(); len(got) != 0 {
 		t.Fatalf("claims after the Sandbox names no Identity = %+v, want none", got)
@@ -101,7 +97,7 @@ func TestAUnavailablePolicyServiceStartsNothingNewButStopsNothingRunning(t *test
 	r, c, fake, _ := newClaimingReconciler(t, false)
 	fake.SetUnavailable(true)
 	reconcileOnce(t, r)
-	if reason := runningReason(t, c); reason != reasonIdentityClaimUnavailable {
+	if reason := runningReason(t, r); reason != reasonIdentityClaimUnavailable {
 		t.Fatalf("Running reason = %q, want %q", reason, reasonIdentityClaimUnavailable)
 	}
 	if getPod(t, c) != nil {
@@ -126,7 +122,7 @@ func TestASandboxNamingAnIdentityWithoutALiveIncarnationMakesNoClaim(t *testing.
 	// PolicyService does not know the incarnation the view shows: the claim is refused as gone.
 	r, c, fake, _ := newClaimingReconciler(t, true)
 	reconcileOnce(t, r)
-	if reason := runningReason(t, c); reason != "IdentityMissing" {
+	if reason := runningReason(t, r); reason != "IdentityMissing" {
 		t.Fatalf("Running reason = %q, want IdentityMissing", reason)
 	}
 	if getPod(t, c) != nil || len(fake.Claims()) != 0 {
@@ -152,6 +148,23 @@ func TestSyncDropsAClaimWhoseSandboxWasNeverCommittedAndRestoresALostOne(t *test
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
 		t.Fatal("the Sandbox did not start")
+	}
+}
+
+func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
+	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
+	r, _, fake, _ := newClaimingReconciler(t, false)
+	if err := r.Rows.Create(context.Background(), &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "test-other-sandboxes", Name: sandboxName},
+		Spec:       sandboxapi.SandboxSpec{Template: templateName, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Claims(); len(got) != 1 || got[0].Key != claimedSandboxKey {
+		t.Fatalf("claims after sync = %+v, want only %s", got, claimedSandboxKey)
 	}
 }
 

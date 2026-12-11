@@ -68,7 +68,8 @@ The complete non-secret service settings, including `log_levels`, come from the 
 named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE`. Static settings have no per-setting environment or
 CLI overrides, and unknown keys or additional YAML documents fail startup. The server-held LiteLLM
 virtual key is supplied separately through the Secret-backed `AGENTPLANE_LLM_INGRESS_LITELLM_KEY`
-environment input; it is not part of the settings file or ConfigMap.
+environment input; it is not part of the settings file or ConfigMap. The PolicyService-only settings
+contract rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` keys.
 
 The required `policy_service` block (mutual TLS to the Policy Controller) supplies live Identities through
 `WatchIdentities`, with a read-through `GetIdentity` on a miss. An SVID whose

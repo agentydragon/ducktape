@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 )
@@ -19,7 +21,7 @@ import (
 func (f fixture) submitAt(t *testing.T, owner CallerPrincipal, key string, at time.Time) ActionRequest {
 	t.Helper()
 	request := f.submit(t, owner, key)
-	f.exec(t, `UPDATE action_request SET created_at = $2, updated_at = $2 WHERE id = $1`, request.ID, at)
+	postgres.Exec(t, f.db, `UPDATE action_request SET created_at = $2, updated_at = $2 WHERE id = $1`, request.ID, at)
 	return f.get(t, request.ID)
 }
 
@@ -166,7 +168,7 @@ func TestRequestViewsDoNotDependOnTheReader(t *testing.T) {
 	request := f.decide(t, f.submitInput(t, caller, body, Admission{RequestID: uuid.New()}), VerdictAllow)
 	result := `{"access_token": "test-access-token", "rows": [1, 2]}`
 	failure := `{"kind": "test_failure", "message": "test message", "client_secret": "test-client-secret"}`
-	f.exec(t, `UPDATE action_execution SET state = 'failed', result = $2::jsonb, error = $3::jsonb, completed_at = now()
+	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'failed', result = $2::jsonb, error = $3::jsonb, completed_at = now()
 		WHERE request_id = $1`, request.ID, result, failure)
 
 	want := f.get(t, request.ID)
@@ -220,7 +222,7 @@ func (f fixture) decidedAt(t *testing.T, key string, admission Admission, verdic
 	if request.State == action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING {
 		request = f.decide(t, request, verdict)
 	}
-	f.exec(t, `UPDATE action_request SET history_at = $2 WHERE id = $1`, request.ID, at)
+	postgres.Exec(t, f.db, `UPDATE action_request SET history_at = $2 WHERE id = $1`, request.ID, at)
 	return request
 }
 
@@ -247,7 +249,7 @@ func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) 
 	if _, err := f.Cancel(t.Context(), cancelled.ID, caller); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE action_request SET history_at = $2 WHERE id = $1`, cancelled.ID, base.Add(2*time.Minute))
+	postgres.Exec(t, f.db, `UPDATE action_request SET history_at = $2 WHERE id = $1`, cancelled.ID, base.Add(2*time.Minute))
 	// The two provider Decisions share a time: the ID breaks the tie in the same direction.
 	autoAllowed := f.decidedAt(t, "history-auto-allowed", Admission{RequestID: uuid.New(), Vote: vote(VerdictAllow)}, "", base.Add(3*time.Minute))
 	autoDenied := f.decidedAt(t, "history-auto-denied", Admission{RequestID: uuid.New(), Vote: vote(VerdictDeny)}, "", base.Add(3*time.Minute))
@@ -306,11 +308,11 @@ func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) 
 func TestACancelledAllowedRequestKeepsItsPlaceInHistory(t *testing.T) {
 	f := newFixture(t)
 	allowed := f.allowed(t, caller, "kept")
-	before := f.count(t, `SELECT count(*) FROM action_request WHERE history_at = $1`, allowed.UpdatedAt)
+	before := postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE history_at = $1`, allowed.UpdatedAt)
 	if _, err := f.Cancel(t.Context(), allowed.ID, caller); err != nil {
 		t.Fatal(err)
 	}
-	if after := f.count(t, `SELECT count(*) FROM action_request WHERE history_at = $1`, allowed.UpdatedAt); before != 1 || after != 1 {
+	if after := postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE history_at = $1`, allowed.UpdatedAt); before != 1 || after != 1 {
 		t.Errorf("requests placed at the allow: %d before the cancellation, %d after", before, after)
 	}
 }

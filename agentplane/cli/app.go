@@ -32,7 +32,7 @@ AGENTPLANE_*_CREDENTIAL is configured, the CLI sends it as bearer metadata. A gr
 exit 2 when its URL is missing.
 
 With --json stdout is the service's own JSON, unmodified: one value, or one per line for a list. Text
-is for reading, not parsing. stdout is the answer and stderr the diagnostics; after exit 1-5 or 15
+is for reading, not parsing. stdout is the answer and stderr the diagnostics; after exit 1-5
 stdout is empty. Nothing prompts or depends on a terminal.
 
 Exit status is the platform's answer, never a payload's: an Action that succeeded exits 0 whatever
@@ -47,8 +47,6 @@ its result says (a script's exit code, an MCP isError).
   10      --timeout elapsed before the condition held; the current receipt is on stdout
   11      Action denied          12  failed without a result    13  cancelled
   14      execution_unknown: check the effects, never replay
-  15      submit lost its response and a lookup by its key found nothing: run
-          "actions get --key KEY" later, never resubmit
   16      cancel: too_late, dispatch was already claimed
   17      cancel: already_finished
   128+N   ended by signal N; request outcome may be unknown`

@@ -54,6 +54,40 @@ func TestInitializationHandshakeUsesInitializeTimeout(t *testing.T) {
 	<-stream.Finished
 }
 
+func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T) {
+	journal := &memoryJournal{}
+	journal.onFinish = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	journal.onFrame = func(ctx context.Context, _ NativeFrame) error { <-ctx.Done(); return ctx.Err() }
+	transport, _ := newTestTransport(&executorfake.Client{}, journal, "", transportOptions{effectJournalTimeout: 40 * time.Millisecond})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, call := range map[string]func() error{
+		"outcome": func() error {
+			return transport.finishNested(ctx, "fake-intent", map[string]any{"outcome": "completed"})
+		},
+		"native frame": func() error {
+			return transport.recordNativeFrames(ctx, "fake-intent", "fake-session", MethodProcessRead,
+				[]*executorpb.ExecutionNativeFrame{{Direction: "response", Payload: []byte("frame")}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := call(); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("journal error = %v, want configured deadline exceeded", err)
+			}
+		})
+	}
+}
+
+func TestCloseUsesConfiguredCleanupTimeout(t *testing.T) {
+	transport, _ := newTestTransport(&executorfake.Client{}, nil, "", transportOptions{})
+	transport.cleanupTimeout = 20 * time.Millisecond
+	transport.sessionCancel = func() {}
+	transport.sessionDone = make(chan struct{})
+	if err := transport.Close(); err == nil || err.Error() != "timed out waiting for execution session stream to close" {
+		t.Fatalf("Close error = %v, want stream close timeout", err)
+	}
+}
+
 func TestInitializationTimeoutKeepsUnknownReceiveOutcome(t *testing.T) {
 	client := &executorfake.Client{}
 	stream := &executorfake.GatedStream{Started: make(chan struct{}), Release: make(chan struct{}), Finished: make(chan struct{})}
@@ -576,10 +610,11 @@ func TestFailureEvidencePreservesFullWidthCursorAtJSONBoundary(t *testing.T) {
 }
 
 type transportOptions struct {
-	rpcTimeout        time.Duration
-	initializeTimeout time.Duration
-	reconnectTimeout  time.Duration
-	processChanges    ProcessChangeBroadcaster
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
+	processChanges       ProcessChangeBroadcaster
 }
 
 func newTestTransport(client *executorfake.Client, journal *memoryJournal, initialSessionID string, options transportOptions) (*Transport, *memoryJournal) {
@@ -601,7 +636,8 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 		Client: client, Journal: journal, Bindings: bindings, ProcessChanges: options.processChanges,
 		Scope: &executorpb.ExecutionScope{SessionId: "fake-sampler-session"}, Lifetime: context.Background(),
 		InitialSessionID: initialSessionID, RPCTimeout: options.rpcTimeout,
-		InitializeTimeout: options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
+		EffectJournalTimeout: options.effectJournalTimeout,
+		InitializeTimeout:    options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
 	}), journal
 }
 
@@ -615,6 +651,7 @@ type memoryJournal struct {
 	frameErr  error
 	finishErr error
 	onFrame   func(context.Context, NativeFrame) error
+	onFinish  func(context.Context) error
 }
 
 func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request map[string]any) (string, error) {
@@ -629,7 +666,12 @@ func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request map[strin
 	return id, nil
 }
 
-func (j *memoryJournal) FinishExecutorIntent(_ context.Context, id string, evidence any) error {
+func (j *memoryJournal) FinishExecutorIntent(ctx context.Context, id string, evidence any) error {
+	if j.onFinish != nil {
+		if err := j.onFinish(ctx); err != nil {
+			return err
+		}
+	}
 	if j.finishErr != nil {
 		return j.finishErr
 	}

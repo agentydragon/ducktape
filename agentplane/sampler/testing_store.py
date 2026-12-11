@@ -276,11 +276,18 @@ class Store:
             )
         return bool(found)
 
+    async def unblocked_intents(self, session_id: str) -> list[IntentSnapshot]:
+        """Inspect the intents in a single-Session test after confirming it can continue."""
+        assert not (await self.get_session(session_id)).blocked
+        return await self.intents()
+
     async def intents(self) -> list[IntentSnapshot]:
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
-                    text("SELECT id::text, request::text, result::text FROM sampler_intent ORDER BY id")
+                    text(
+                        "SELECT id::text, request_json::text AS request, result_json::text AS result FROM sampler_intent ORDER BY id"
+                    )
                 )
             ).all()
         parsed: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []

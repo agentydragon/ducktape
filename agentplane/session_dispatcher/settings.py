@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
@@ -81,12 +81,6 @@ class Settings(BaseModel):
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."
     )
-    kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
-    kubernetes_client_qps: float = Field(
-        default=0.0,
-        allow_inf_nan=False,
-        description="Kubernetes client requests per second; zero uses client-go's default, -1 disables its limiter.",
-    )
 
     rpc: Listener = Field(description="The shared TLS gRPC listener and its explicitly enabled auth modes.")
     gateway_tls: ClientTLS = Field(
@@ -97,16 +91,18 @@ class Settings(BaseModel):
         min_length=1,
         description="Stable Environments Service target or template used for each Sandbox Runtime proxy.",
     )
+    environment_service_target: str | None = Field(
+        default=None,
+        min_length=1,
+        exclude_if=lambda value: value is None,
+        description="EnvironmentService target or {namespace} template, dialed with gateway_tls; omitted, the "
+        "Environments Service in sandbox_namespace.",
+    )
     dispatcher_service_delegation: ServiceDelegation | None = Field(default=None, exclude_if=lambda value: not value)
     dispatcher_service_callers: Set[ServiceSPIFFEID] = Field(
         default_factory=frozenset,
         exclude_if=lambda value: not value,
         description="Exact service SVIDs granted Dispatcher component authority.",
-    )
-    wake_service_callers: Set[ServiceSPIFFEID] = Field(
-        default_factory=frozenset,
-        exclude_if=lambda value: not value,
-        description="Exact Dispatcher service SVIDs allowed to request automatic Sandbox wake, subject to wakeOnSend.",
     )
     max_queued_per_session: int = Field(default=1000, ge=1, description="Queued commands per Session.")
     dispatcher_watch_lease_seconds: int = Field(default=300, ge=1, description="Dispatcher watch stream lease.")
@@ -138,9 +134,6 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_service_caller_scopes(self) -> Settings:
-        # The Dispatcher's own SVID attributes its in-process mailbox notices; it is never an RPC caller.
-        if not self.wake_service_callers - {GATEWAY_SESSIONS_URI} <= self.dispatcher_service_callers:
-            raise ValueError("wake_service_callers must be a subset of dispatcher_service_callers")
         if self.dispatcher_service_delegation is not None:
             dispatcher_methods = {
                 "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
@@ -181,13 +174,4 @@ class Settings(BaseModel):
         self.policy_service.tls.validate_caller(None, GATEWAY_SESSIONS_URI)
         return self
 
-    @field_validator("kubernetes_client_qps")
-    @classmethod
-    def validate_kubernetes_client_qps(cls, value: float) -> float:
-        if value < 0 and value != -1:
-            raise ValueError("kubernetes_client_qps must be -1 or nonnegative")
-        return value
-
-    @field_serializer("wake_service_callers", "dispatcher_service_callers")
-    def sorted_service_callers(self, value: Set[str]) -> list[str]:
-        return sorted(value)
+    _sorted_service_callers = field_serializer("dispatcher_service_callers", return_type=list[str])(sorted)

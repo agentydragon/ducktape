@@ -1,0 +1,292 @@
+"""Explicit Debundle stages: analyze one input, then apply one or more specs.
+
+`debundle_analysis` registers projection and source-analysis actions only.
+`debundle_apply` requires that target's typed provider and registers assignment,
+gates, translation validation and emission only. Declare a shared analysis target
+once for variants with the same semantic analysis projection; distinct source or
+analysis premises require a distinct target. Native compatibility checks remain
+mandatory. Full dependency-graph export is an optional apply-stage output group,
+because authored graph options and module ownership belong to that stage.
+"""
+
+load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@bazel_skylib//lib:shell.bzl", "shell")
+load("//devinfra/js/debundle/resolver:placement.bzl", "SPEC_ATTRS", "run_debundler", "shell_execroot_path", "spec_plan")
+
+# Sync: `GATE_REJECTED_EXIT_CODE` in `pipeline.rs`.
+_GATE_REJECTED_EXIT_CODE = 3
+
+DebundleAnalysisInfo = provider(
+    doc = "Saved source facts and their canonical semantic input projection.",
+    fields = {
+        "analysis": "The saved .analysis artifact.",
+        "files": "Projection and saved analysis files.",
+        "apply_projection": "Apply projection from the same authored spec.",
+        "spec_identity": "Exact spec path and declared spec input identity, excluding output root.",
+        "projector": "The executable that projects semantic analysis inputs.",
+    },
+)
+
+def _debundle_apply_impl(ctx):
+    out_dir = ctx.actions.declare_directory(ctx.label.name + ".out")
+    plan = spec_plan(ctx, ctx.attr.package_roots)
+
+    saved = ctx.attr.analysis[DebundleAnalysisInfo]
+    analysis = saved.analysis
+
+    output_groups = {
+        "analysis": saved.files,
+        "runner": depset([ctx.executable.runner]),
+        "projector": depset([saved.projector]),
+        "native_inputs": depset(ctx.files.ownership_subset, transitive = [plan.inputs]),
+    }
+    if plan.spec_identity == saved.spec_identity:
+        projection = saved.apply_projection
+    else:
+        projection = ctx.actions.declare_file(ctx.label.name + ".apply_projection")
+        _run_debundler(
+            ctx,
+            # A different authored spec may still share the saved semantic
+            # analysis. Its apply inputs must be projected independently.
+            inputs = plan.spec_inputs,
+            outputs = [projection],
+            tool = ctx.executable._apply_projector,
+            args = _spec_args(ctx, plan, out_dir.short_path) +
+                   ["--projection-root", "\"${OLDPWD}\"", "--out", shell.quote(projection.short_path)],
+            mnemonic = "DebundleProjectApply",
+            progress = "Projecting debundle apply inputs for %{label}",
+        )
+    output_groups["apply_projection"] = depset([projection])
+    _run_apply(ctx, plan, analysis, out_dir, projection = projection)
+    if ctx.attr.split_dependency_graphs:
+        # Only the output group requests the full graph export.
+        graphs_dir = ctx.actions.declare_directory(ctx.label.name + ".dependency_graphs")
+        _run_apply(ctx, plan, analysis, graphs_dir)
+        output_groups["dependency_graphs"] = depset([graphs_dir])
+    return [DefaultInfo(files = depset([out_dir])), OutputGroupInfo(**output_groups)]
+
+def _debundle_analysis_impl(ctx):
+    if ctx.attr.analysis_threads < 0:
+        fail("analysis_threads must be nonnegative, got {}".format(ctx.attr.analysis_threads))
+    plan = spec_plan(ctx, ctx.attr.package_roots)
+
+    # Analysis is computed by its own action, keyed only by what it reads:
+    # the projection, the sources and the package roots. An edit the
+    # projection does not cover (module assignment, renames, notes,
+    # `commuting_statements`) leaves the projection's bytes unchanged, so the
+    # `DebundleAnalyze` action hits the action cache and only
+    # `DebundleApply` reruns.
+    projection = ctx.actions.declare_file(ctx.label.name + ".analysis_projection")
+    apply_projection = ctx.actions.declare_file(ctx.label.name + ".apply_projection")
+    analysis = ctx.actions.declare_file(ctx.label.name + ".analysis")
+    _run_debundler(
+        ctx,
+        inputs = plan.inputs,
+        outputs = [projection, apply_projection],
+        args = _spec_args(ctx, plan, ctx.label.name + ".analysis_output") + plan.package_args + [
+            "--out",
+            shell.quote(projection.short_path),
+            "--apply-out",
+            shell.quote(apply_projection.short_path),
+            "--projection-root",
+            "\"${OLDPWD}\"",
+        ],
+        mnemonic = "DebundleProjectAnalysis",
+        progress = "Projecting debundle analysis inputs for %{label}",
+        tool = ctx.executable.projector,
+    )
+    _run_debundler(
+        ctx,
+        inputs = depset([projection], transitive = [plan.source_inputs]),
+        outputs = [analysis],
+        args = [
+            "--projection",
+            shell.quote(projection.short_path),
+            "--tree-source-root",
+            plan.source_root,
+        ] + plan.package_args + ["--out", shell.quote(analysis.short_path)],
+        mnemonic = "DebundleAnalyze",
+        progress = "Analyzing debundle input for %{label}",
+        tool = ctx.executable.analyzer,
+        analysis_threads = ctx.attr.analysis_threads,
+    )
+
+    files = depset([projection, analysis])
+    return [
+        DefaultInfo(files = files),
+        DebundleAnalysisInfo(
+            analysis = analysis,
+            files = files,
+            apply_projection = apply_projection,
+            spec_identity = plan.spec_identity,
+            projector = ctx.executable.projector,
+        ),
+        OutputGroupInfo(
+            analysis = files,
+            projection = depset([projection]),
+            apply_projection = depset([apply_projection]),
+        ),
+    ]
+
+def _run_apply(ctx, plan, analysis, out_dir, projection = None):
+    graph_export = projection == None
+    run_flags = _run_flags(ctx, include_full_streams = not graph_export)
+    if ctx.file.ownership_subset:
+        run_flags += ["--ownership-subset", shell_execroot_path(ctx.file.ownership_subset.path)]
+    if graph_export:
+        mnemonic = "DebundleExportGraphs"
+        progress = "Exporting full debundle graphs for %{label}"
+        if not ctx.attr.emit_on_rejection:
+            run_flags.append("--emit-on-rejection")
+        inputs = depset([analysis] + ctx.files.ownership_subset, transitive = [plan.inputs])
+        extra_flags = ["--graphs", "--reports-only", shell.quote(out_dir.short_path)]
+    else:
+        mnemonic = "DebundleApply"
+        progress = "Applying debundle spec for %{label}"
+        inputs = depset([analysis, projection] + ctx.files.ownership_subset, transitive = [plan.source_inputs])
+        extra_flags = ["--apply-projection", shell.quote(projection.short_path), "--projection-root", "\"${OLDPWD}\""]
+    _run_debundler(
+        ctx,
+        inputs = inputs,
+        outputs = [out_dir],
+        tool = ctx.executable.runner,
+        args = run_flags + _spec_args(ctx, plan, out_dir.short_path) + plan.package_args +
+               ["--analysis", shell.quote(analysis.short_path)] + extra_flags,
+        mnemonic = mnemonic,
+        progress = progress,
+        gate_marker = paths.join(out_dir.short_path, "GATE_REJECTED") if ctx.attr.emit_on_rejection or graph_export else None,
+    )
+
+def _run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool, analysis_threads = 0, gate_marker = None):
+    command_suffix = ""
+    if gate_marker:
+        # Reading output must have both the typed status and its marker.
+        command_suffix = " || {{ status=$?; [ \"$status\" -eq {gate} ] && [ -f {marker} ] || exit \"$status\"; }}".format(
+            gate = _GATE_REJECTED_EXIT_CODE,
+            marker = shell.quote(gate_marker),
+        )
+    env = {"RAYON_NUM_THREADS": str(analysis_threads)} if analysis_threads > 0 else {}
+    run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool, env = env, command_suffix = command_suffix)
+
+def _run_flags(ctx, include_full_streams):
+    # Each entry is a fully-rendered shell token (already quoted/escaped).
+    run_flags = []
+    if ctx.attr.fail_fast:
+        run_flags.append("--fail-fast")
+    if ctx.attr.emit_on_rejection:
+        run_flags.append("--emit-on-rejection")
+    if ctx.attr.full_report_chunks and not ctx.attr.full_reports:
+        fail("full_report_chunks requires full_reports")
+    if not include_full_streams:
+        return run_flags
+    for report in ctx.attr.full_reports:
+        run_flags += ["--full-report", shell.quote(report)]
+    for chunk in ctx.attr.full_report_chunks:
+        run_flags += ["--full-report-chunk", shell.quote(chunk)]
+    if ctx.attr.effect_conflicts_jsonl:
+        run_flags.append("--effect-conflicts-jsonl")
+    for chunk in ctx.attr.effect_conflicts_chunks:
+        run_flags.extend(["--effect-conflicts-chunk", shell.quote(chunk)])
+    return run_flags
+
+def _spec_args(ctx, plan, out_root):
+    if ctx.file.spec:
+        return plan.spec_args
+    return plan.spec_args + ["--out-root", shell.quote(out_root)]
+
+# Deviation: the pipeline's Rust tools use `cfg = "target"`, not "exec". The Rust tests
+# already build every Debundle crate in the target configuration; exec tools built them a
+# second time. Target-configuration tools are fastbuild, so `.bazelrc` raises target Rust
+# to `-Copt-level=1`, which keeps tool run time near the exec build's.
+_COMMON_ATTRS = dict(SPEC_ATTRS, **{
+    "package_roots": attr.label_keyed_string_dict(
+        allow_files = True,
+        doc = "Vendor package roots: label of the package's `:dir` filegroup -> package name. The target must provide exactly one directory artifact, passed as `--package-root <name>=<dir>`.",
+    ),
+})
+
+debundle_analysis = rule(
+    implementation = _debundle_analysis_impl,
+    attrs = dict(_COMMON_ATTRS, **{
+        "analyzer": attr.label(
+            executable = True,
+            cfg = "target",
+            default = Label("//devinfra/js/debundle/rust_pipeline:analyzer"),
+            doc = "Analysis-only binary; custom analyzers must share the CLI's compiled analysis identity.",
+        ),
+        "projector": attr.label(
+            executable = True,
+            cfg = "target",
+            default = Label("//devinfra/js/debundle/rust_pipeline:projector"),
+            doc = "Small projection binary; custom projectors must write the canonical pipeline analysis projection.",
+        ),
+        "analysis_threads": attr.int(
+            default = 0,
+            doc = "Rayon worker limit for DebundleAnalyze; 0 omits the override, using inherited RAYON_NUM_THREADS or Rayon's default, and positive values set RAYON_NUM_THREADS for that action only.",
+        ),
+    }),
+    doc = "Project semantic analysis inputs and compute reusable source facts; never applies module ownership or emits JavaScript.",
+)
+
+debundle_apply = rule(
+    implementation = _debundle_apply_impl,
+    attrs = dict(_COMMON_ATTRS, **{
+        "analysis": attr.label(
+            mandatory = True,
+            providers = [DebundleAnalysisInfo],
+            doc = "Explicit debundle_analysis target. Source, engine and semantic projection compatibility are checked before using its saved facts.",
+        ),
+        "_apply_projector": attr.label(
+            executable = True,
+            cfg = "target",
+            default = Label("//devinfra/js/debundle/rust_pipeline:debundle_project_apply"),
+        ),
+        "runner": attr.label(
+            executable = True,
+            cfg = "target",
+            default = Label("//devinfra/js/debundle/rust_pipeline:runner"),
+            doc = "Transform executable used for emission and graph export.",
+        ),
+        "ownership_subset": attr.label(
+            allow_single_file = [".json"],
+            doc = "Optional retained chunk/module list for normal emission and provenance-bound graph export with full spec context. Requires inline_in_entry, per_atomic_group, or coarse_atomic_groups.",
+        ),
+        "emit_on_rejection": attr.bool(
+            default = False,
+            doc = (
+                "Pass --emit-on-rejection and succeed when the realizability gate's " +
+                "rejection is the run's only failure: the output is then a " +
+                "reading-only tree marked by a `GATE_REJECTED` file at its " +
+                "`write_js_tree` root, never a runnable bundle. Name such a target " +
+                "for that (for example, `<name>_readable`)."
+            ),
+        ),
+        "split_dependency_graphs": attr.bool(
+            default = False,
+            doc = (
+                "Expose full graphs as an on-demand dependency_graphs output group " +
+                "(`<name>.dependency_graphs/`, same report paths), using the same " +
+                "Analyze artifact. Default outputs never generate full graphs."
+            ),
+        ),
+        "full_reports": attr.string_list(
+            doc = "Complete diagnostic sinks to export (translation_validation, export_reentry, residual_atomic_groups). Independent of full graphs; only Pipeline inputs change.",
+        ),
+        "full_report_chunks": attr.string_list(
+            doc = "Select only these full-report sinks; checks and bounded summaries still cover every configured chunk. Requires full_reports.",
+        ),
+        "fail_fast": attr.bool(
+            default = False,
+            doc = "Pass --fail-fast to debundle-run for debugging; by default broad pipeline runs aggregate supported diagnostics.",
+        ),
+        "effect_conflicts_jsonl": attr.bool(
+            default = False,
+            doc = "Stream full effect-conflict JSONL into the existing reports tree; disabled by default.",
+        ),
+        "effect_conflicts_chunks": attr.string_list(
+            default = [],
+            doc = "Restrict JSONL sinks to these materialized chunk IDs; requires effect_conflicts_jsonl. Empty selects all chunks. The CLI validates IDs.",
+        ),
+    }),
+    doc = "Apply a spec to explicit saved source facts, checking gates and translation before emitting JavaScript. Never registers an Analyze action.",
+)

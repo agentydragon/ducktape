@@ -3,12 +3,14 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -254,6 +256,55 @@ func TestShutdownDrainTimeoutIsBoundedAndConfigurable(t *testing.T) {
 	}
 }
 
+func TestEffectJournalTimeoutDefaultAndValidation(t *testing.T) {
+	settings := fixtureSettings()
+	if got := settings.EffectJournalTimeout(); got != 5*time.Second {
+		t.Fatalf("default effect journal timeout = %s, want 5s", got)
+	}
+	configured := 30
+	settings.EffectJournalTimeoutSeconds = &configured
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.EffectJournalTimeout(); got != 30*time.Second {
+		t.Fatalf("configured effect journal timeout = %s, want 30s", got)
+	}
+	for _, invalid := range []int{0, -1} {
+		settings.EffectJournalTimeoutSeconds = &invalid
+		if err := settings.Validate(); err == nil {
+			t.Fatalf("accepted effect_journal_timeout_seconds = %d", invalid)
+		}
+	}
+}
+
+func TestOperationTimeoutsDefaultAndValidation(t *testing.T) {
+	s := fixtureSettings()
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{10 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}) {
+		t.Fatalf("default timeouts = %v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"database_operation_timeout_seconds":40,"executor_cleanup_timeout_seconds":6,"interrupt_cleanup_timeout_seconds":20,"history_export_timeout_seconds":25}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{40 * time.Second, 6 * time.Second, 20 * time.Second, 25 * time.Second}) {
+		t.Fatalf("configured timeouts = %v", got)
+	}
+	if got, want := s.ProviderAttemptLease(ModelConfig{}), 840*time.Second; got != want {
+		t.Fatalf("provider attempt lease = %s, want database headroom %s", got, want)
+	}
+	for _, field := range []string{"database_operation_timeout_seconds", "executor_cleanup_timeout_seconds", "interrupt_cleanup_timeout_seconds", "history_export_timeout_seconds"} {
+		invalid := fixtureSettings()
+		if err := json.Unmarshal([]byte(`{"`+field+`":0}`), &invalid); err != nil {
+			t.Fatal(err)
+		}
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("accepted zero %s", field)
+		}
+	}
+}
+
 func TestProviderLeasesCoverConfiguredPhasesAndDatabaseSlack(t *testing.T) {
 	settings := fixtureSettings()
 	if got, want := settings.ProviderAttemptLease(ModelConfig{}), 750*time.Second; got != want {
@@ -269,7 +320,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 	halfMax := int(maxExecutorInitializeTimeoutSeconds / 2)
 	settings.ProviderResponseHeaderTimeoutSeconds = &halfMax
 	settings.ProviderIdleTimeoutSeconds = &halfMax
-	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC journal slack intervals") {
+	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC or database slack intervals") {
 		t.Fatalf("provider lease overflow validation error=%v", err)
 	}
 }
@@ -623,7 +674,7 @@ func TestAutomaticCompactionThresholdBelongsToTheModel(t *testing.T) {
 			t.Fatalf("model %s compaction threshold = %v, want %d", name, got, want)
 		}
 	}
-	if !model.Compatible(s.Models["alias"]) {
+	if !model.Compatible(s.Models["alias"], false) {
 		t.Fatal("compaction threshold should not affect provider continuation compatibility")
 	}
 	model.Responses.Dialect = responses.DialectStandard
@@ -738,22 +789,22 @@ func copyAnthropicMessages(config *anthropic.Config) *anthropic.Config {
 
 func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	responsesModel := fixtureSettings().Models["test-model"]
-	if !responsesModel.Compatible(responsesModel) {
+	if !responsesModel.Compatible(responsesModel, false) {
 		t.Fatal("identical Responses routes should be compatible")
 	}
 	incompatibleResponses := responsesModel
 	incompatibleResponses.Responses.Dialect = responses.DialectStandard
-	if responsesModel.Compatible(incompatibleResponses) {
+	if responsesModel.Compatible(incompatibleResponses, false) {
 		t.Fatal("different Responses dialects should not be compatible")
 	}
 	incompatibleResponses = responsesModel
 	incompatibleResponses.Connection = "other-provider"
-	if responsesModel.Compatible(incompatibleResponses) {
+	if responsesModel.Compatible(incompatibleResponses, false) {
 		t.Fatal("different provider connections should not be compatible")
 	}
 	changedProviderModel := responsesModel
 	changedProviderModel.ProviderModel = "other-model"
-	if responsesModel.Compatible(changedProviderModel) {
+	if responsesModel.Compatible(changedProviderModel, false) {
 		t.Fatal("matching Responses wire semantics do not establish cross-model continuation compatibility")
 	}
 
@@ -761,24 +812,92 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 		Connection: "anthropic", ProviderModel: "claude-test", API: protocol.APIStyleAnthropicMessages, ExecEncoding: protocol.ExecEncodingJSON,
 		AnthropicMessages: &anthropic.Config{MaxTokens: 4096, Thinking: &anthropic.ThinkingConfig{Type: "adaptive"}},
 	}
-	if !anthropic.Compatible(anthropic) {
+	if !anthropic.Compatible(anthropic, false) {
 		t.Fatal("identical Anthropic configurations should be compatible")
 	}
 	incompatibleAnthropic := anthropic
 	incompatibleAnthropic.AnthropicMessages = copyAnthropicMessages(anthropic.AnthropicMessages)
 	incompatibleAnthropic.AnthropicMessages.Thinking.Type = "disabled"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, true) {
 		t.Fatal("different Anthropic thinking modes should not be compatible")
 	}
 	incompatibleAnthropic = anthropic
 	incompatibleAnthropic.ProviderModel = "claude-other"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, false) {
 		t.Fatal("Anthropic routes bound to different provider models should not be compatible")
 	}
 	incompatibleAnthropic = anthropic
 	incompatibleAnthropic.Connection = "other-anthropic"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, false) {
 		t.Fatal("Anthropic routes on different connections should not be compatible")
+	}
+}
+
+func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
+	s := fixtureSettings()
+	source := s.Models["test-model"]
+	s.ContextCompatibilityGroups = map[string][]string{"fixture": {"test-model", "target"}}
+	target := source
+	target.ProviderModel = "other"
+	s.Models["test-model"], s.Models["target"] = source, target
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !source.Compatible(target, true) {
+		t.Fatal("same-shape Responses routes should support group replay")
+	}
+	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions} {
+		target.API = api
+		target.Responses = responses.Config{Dialect: responses.DialectStandard}
+		if api == protocol.APIStyleChatCompletions {
+			target.Responses = responses.Config{}
+			target.ExecEncoding = protocol.ExecEncodingJSON
+		}
+		s.Models["target"] = target
+		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "mixes API shapes") {
+			t.Fatalf("mixed group with %s: got %v", api, err)
+		}
+	}
+}
+
+func TestContextGroupMembership(t *testing.T) {
+	s := fixtureSettings()
+	s.ContextCompatibilityGroups = map[string][]string{"a": {"left", "right"}, "b": {"other"}}
+	if !slices.Equal(s.ContextCompatibleRoutes("right"), []string{"left", "right"}) || len(s.ContextCompatibleRoutes("absent")) != 0 {
+		t.Fatal("expected only routes listed together to share a group")
+	}
+	for _, groups := range []map[string][]string{
+		{"a": {"unknown"}},
+		{"a": {"test-model", "test-model"}},
+		{"a": {"test-model"}, "b": {"test-model"}},
+	} {
+		s.ContextCompatibilityGroups = groups
+		if err := s.Validate(); err == nil {
+			t.Errorf("accepted invalid membership %v", groups)
+		}
+	}
+}
+
+func TestContextCompatibilityGroup(t *testing.T) {
+	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ExecEncoding: protocol.ExecEncodingJSON}
+	next := old
+	next.ProviderModel = "new"
+	if !old.Compatible(next, true) || !next.Compatible(old, true) {
+		t.Fatal("group members should be compatible in both directions")
+	}
+	for name, change := range map[string]func(*ModelConfig){
+		"different connection": func(c *ModelConfig) { c.Connection = "other" },
+		"different encoding":   func(c *ModelConfig) { c.ExecEncoding = protocol.ExecEncodingFreeform },
+		"different API":        func(c *ModelConfig) { c.API = protocol.APIStyleResponses },
+	} {
+		target := next
+		change(&target)
+		if old.Compatible(target, true) {
+			t.Errorf("allowed switch: %s", name)
+		}
+	}
+	if old.Compatible(next, false) {
+		t.Error("ungrouped routes must still require the same provider model")
 	}
 }
 
@@ -869,11 +988,21 @@ func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.TrimSuffix(string(encoded), "}") + `,"unknown":true}`
-	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
-		t.Fatal("accepted unknown setting")
+	// A YAML mapping can carry the same settings as the JSON fixture, plus an
+	// additive field unknown to this reader.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
 	}
-	invalid = strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
+	var yamlDoc strings.Builder
+	for key, value := range fields {
+		fmt.Fprintf(&yamlDoc, "%s: %s\n", key, value)
+	}
+	yamlDoc.WriteString("future_setting: {mode: newer}\n")
+	if _, err := DecodeSettings(strings.NewReader(yamlDoc.String())); err != nil {
+		t.Fatalf("could not decode additive YAML settings: %v", err)
+	}
+	invalid := strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
 	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
 		t.Fatal("accepted invalid credential type")
 	}

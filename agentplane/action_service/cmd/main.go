@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
@@ -45,13 +46,11 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
@@ -59,14 +58,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -111,7 +107,7 @@ func (c config) needsKubernetes() bool {
 	}
 	for _, group := range c.ActionGroups.Groups() {
 		switch group.Executor.(type) {
-		case catalog.PodBinding, catalog.OrchestrationBinding:
+		case catalog.PodBinding:
 			return true
 		}
 	}
@@ -157,7 +153,7 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	if !bound {
 		return nil, false
 	}
-	switch _, _, err := e.catalog.Resolve(action.Group, action.Name); {
+	switch _, _, err := e.catalog.ResolveForExecution(action.Group, action.Name); {
 	case errors.Is(err, catalog.ErrUnavailable):
 		return executor, false
 	case err != nil:
@@ -171,12 +167,11 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
 func sandboxExecutors(
-	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Requester,
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Lifecycle,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	var records client.Reader
 	for key, group := range groups.Groups() {
 		binding, isSandbox := group.Executor.(catalog.PodBinding)
 		if !isSandbox {
@@ -191,23 +186,8 @@ func sandboxExecutors(
 				return nil, err
 			}
 			exec = sandbox.KubernetesExec(kube, kubeClient)
-			if credentials == nil {
-				scheme := runtime.NewScheme()
-				if err := workloadapi.AddToScheme(scheme); err != nil {
-					return nil, err
-				}
-				// A native credential is read from the API server, without a cache.
-				native, err := client.New(kube, client.Options{Scheme: scheme})
-				if err != nil {
-					return nil, err
-				}
-				records = native
-				if credentials, err = requester.New(native, native); err != nil {
-					return nil, err
-				}
-			}
 		}
-		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials, records)
+		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials)
 		if err := inventory.CheckTemplates(ctx); err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -215,7 +195,7 @@ func sandboxExecutors(
 		if err != nil {
 			return nil, err
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -223,12 +203,35 @@ func sandboxExecutors(
 	return byGroup, nil
 }
 
-// offer gives a group the Actions its executor declares, so a direct tool the roster lacks is a typo found at startup.
-func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDefinition) error {
-	group.Actions = actions
+type executionProfileSupport interface {
+	SupportsExecutionProfile(action string, mode executionprofile.Mode) bool
+}
+
+// offer gives a group the Actions its executor declares, checks its profile modes, and catches a direct tool the
+// roster lacks at startup.
+func offer(key string, group *catalog.Group, executor worker.Executor, actions map[string]catalog.ActionDefinition, groups *catalog.Catalog) error {
+	offered, err := catalog.ApplyActionProfileOverrides(group, actions)
+	if err != nil {
+		return fmt.Errorf("ActionGroup %s: %w", key, err)
+	}
+	if len(group.ActionProfileOverrides) > 0 {
+		profiled, supportsProfiles := executor.(executionProfileSupport)
+		if !supportsProfiles {
+			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
+		}
+		for name, action := range offered {
+			for _, id := range action.AllowedProfiles {
+				profile, found := groups.Profile(id)
+				if !found || !profiled.SupportsExecutionProfile(name, profile.Mode) {
+					return fmt.Errorf("ActionGroup %s Action %s does not support execution profile %s", key, name, id)
+				}
+			}
+		}
+	}
+	group.Actions = offered
 	var unoffered []string
 	for tool := range group.DirectTools {
-		if _, offered := actions[tool]; !offered {
+		if _, exists := offered[tool]; !exists {
 			unoffered = append(unoffered, tool)
 		}
 	}
@@ -240,50 +243,31 @@ func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDe
 }
 
 // orchestrationExecutors builds the Executor of each orchestration_v1 group, and gives the group the Actions it
-// offers. They reach the API server through kube, Identities through policy, and call the Session Dispatcher and the
-// History Service.
+// offers. They reach Environments through environment, Identities through policy, and call the Session Dispatcher and
+// the History Service.
 func orchestrationExecutors(
-	groups *catalog.Catalog, kube *rest.Config, policy policypb.PolicyServiceClient,
+	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, callerPeers ...sessiondelegation.Peers,
 ) (map[string]worker.Executor, error) {
+	var caller sessiondelegation.Peers
+	if len(callerPeers) > 0 {
+		caller = callerPeers[0]
+	}
 	byGroup := map[string]worker.Executor{}
-	var configuredGroup string
-	for key, group := range groups.Groups() {
-		if _, isOrchestration := group.Executor.(catalog.OrchestrationBinding); isOrchestration {
-			configuredGroup = key
-			break
-		}
-	}
-	if configuredGroup == "" {
-		return byGroup, nil
-	}
-	if kube == nil {
-		return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", configuredGroup)
-	}
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return nil, err
-		}
-	}
-	kubeClient, err := client.New(kube, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
 	for key, group := range groups.Groups() {
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
 			continue
 		}
-		if kube == nil {
-			return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
-		}
-		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
+			key, binding, policy, environment, dispatcher, history,
+			caller.Environment, caller.Dispatcher, caller.History, directWait, patternBudget,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -291,13 +275,10 @@ func orchestrationExecutors(
 	return byGroup, nil
 }
 
-// sessionDelegationExecutors builds the exact existing-environment Session operations. Unlike orchestration_v1,
-// these groups do not read or write Kubernetes grants; every backend call carries the Action caller's verified UID.
+// sessionDelegationExecutors builds the existing-environment Actions with their delegated and direct peers.
 func sessionDelegationExecutors(
 	groups *catalog.Catalog,
-	environment environmentpb.EnvironmentServiceClient,
-	dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient,
+	delegated, service sessiondelegation.Peers,
 	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
@@ -305,11 +286,11 @@ func sessionDelegationExecutors(
 		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutor(key, environment, dispatcher, history, patternBudget)
+		executor, err := sessiondelegation.NewExecutorWithProfiles(key, delegated, service, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		if err := offer(key, group, executor.Actions()); err != nil {
+		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
 			return nil, err
 		}
 		byGroup[key] = executor
@@ -404,6 +385,8 @@ func actionConnectionDelegation(
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
 		action_servicepb.ActionService_WatchActionGroups_FullMethodName,
 		action_servicepb.ActionService_GetAction_FullMethodName,
+		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
+		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
 		action_servicepb.ActionService_GetActionPolicy_FullMethodName,
 		action_servicepb.ActionService_WatchActionPolicy_FullMethodName,
 	}
@@ -424,6 +407,8 @@ func actionConnectionDelegation(
 func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
 	methods := []string{
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
+		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
+		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
 		action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 		action_servicepb.ActionService_ListActionRequests_FullMethodName,
 		action_servicepb.ActionService_GetActionRequest_FullMethodName,
@@ -485,17 +470,17 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	var workloadWriter requester.Requester
-	if c.PolicyServiceWorkloadWriter {
-		workloadWriter, err = requester.NewPolicyService(policyClient)
-		if err != nil {
-			return err
-		}
-	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), workloadWriter)
+	registrations, err := requester.NewPolicyService(policyClient)
 	if err != nil {
 		return err
 	}
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), registrations)
+	if err != nil {
+		return err
+	}
+	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
+	var orchestrationDispatcher dispatcherpb.SessionDispatcherClient
+	var orchestrationHistory historypb.HistoryServiceClient
 	// Both are set exactly when an orchestration_v1 group is configured.
 	if c.SessionDispatcher != nil {
 		dispatcher, err := dial(*c.SessionDispatcher)
@@ -516,14 +501,36 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policyClient,
-			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
-			c.argumentPatternBudget())
-		if err != nil {
-			return err
-		}
-		maps.Copy(byGroup, orchestrators)
+		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
+		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
+		orchestrationHistory = historypb.NewHistoryServiceClient(history)
 	}
+	profilePeers := sessiondelegation.Peers{Identities: policyClient}
+	if c.serviceProfileRequirements().Environment {
+		conn, err := dial(*c.EnvironmentService)
+		if err != nil {
+			return fmt.Errorf("dial service-principal Environment Service: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+	}
+	if c.SessionServiceDispatcher != nil {
+		conn, err := dial(*c.SessionServiceDispatcher)
+		if err != nil {
+			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+	}
+	if c.SessionServiceHistory != nil {
+		conn, err := dial(*c.SessionServiceHistory)
+		if err != nil {
+			return fmt.Errorf("dial service-principal History Service: %w", err)
+		}
+		defer conn.Close()
+		profilePeers.History = historypb.NewHistoryServiceClient(conn)
+	}
+	var callerPeers sessiondelegation.Peers
 	// The delegated Dispatcher peer also serves EnvironmentService unless its dedicated SVID peer is configured.
 	// Delegation remains attached to each EnvironmentService call, and dispatcher methods keep this connection.
 	if c.SessionDelegationDispatcher != nil {
@@ -560,17 +567,25 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer historyConn.Close()
-		delegated, err := sessionDelegationExecutors(
-			c.ActionGroups,
-			environmentpb.NewEnvironmentServiceClient(environmentConn),
-			dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
-			historypb.NewHistoryServiceClient(historyConn),
-			c.argumentPatternBudget(),
-		)
+		callerPeers = sessiondelegation.Peers{
+			Environment: environmentpb.NewEnvironmentServiceClient(environmentConn),
+			Dispatcher:  dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
+			History:     historypb.NewHistoryServiceClient(historyConn),
+		}
+		delegated, err := sessionDelegationExecutors(c.ActionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
 		maps.Copy(byGroup, delegated)
+	}
+	if c.SessionDispatcher != nil {
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
+			orchestrationEnvironment, orchestrationDispatcher, orchestrationHistory,
+			time.Duration(c.DirectWaitSeconds*float64(time.Second)), c.argumentPatternBudget(), callerPeers)
+		if err != nil {
+			return err
+		}
+		maps.Copy(byGroup, orchestrators)
 	}
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.ActionGroups, linkages, c.argumentPatternBudget())

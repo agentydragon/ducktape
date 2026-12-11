@@ -22,32 +22,6 @@ build --host_per_file_copt=external/protobuf[+]/upb/wire/decode[.]c@-Wno-maybe-u
 build --per_file_copt=external/protobuf[+]/src/google/protobuf/.*[.]cc@-Wno-deprecated-declarations
 build --host_per_file_copt=external/protobuf[+]/src/google/protobuf/.*[.]cc@-Wno-deprecated-declarations
 
-# Suppress noisy warnings from OR-Tools' own sources — upstream code rather
-# than something this repo can fix. Keep this scoped to OR-Tools so repo code
-# still uses the normal warning policy.
-# -Wsign-compare: signed/unsigned comparisons throughout the 9.15 release.
-# -Wrange-loop-construct: `for (const auto [a, b] : container)` over containers
-#   of std::pair/tuple copies the structured binding instead of binding a
-#   reference (ortools/sat/precedences.cc, linear_propagation.cc, diffn_util.cc,
-#   pseudo_costs.cc, etc.).
-# -Wcomment: ASCII-art diagrams in comments (ortools/util/fixed_shape_binary_tree.h)
-#   contain backslashes gcc parses as line-continuations.
-# -Wdeprecated-declarations: generated OR-Tools protobuf sources include protobuf
-#   headers that still call RepeatedPtrField(Arena*), which protobuf deprecated.
-# -Wnarrowing: OR-Tools' integer-resolution queue initializes an int trail level
-#   from its unsigned AssignmentInfo::level field.
-# -Wunused-but-set-variable: `has_all_diffs` is assigned but unused in
-#   ortools/sat/cp_model_expand.cc.
-# -Wparentheses: objective comparisons in ortools/sat/cp_model_presolve.cc
-#   rely on C++ operator precedence that gcc warns about.
-# -Wunused-result: OR-Tools ignores protobuf TextFormat::PrintToString's
-#   boolean result in its debug-string helpers.
-# -Warray-bounds and -Wmaybe-uninitialized: optimizer diagnostics in SVector
-#   and OR-Tools SAT code, including inlined Abseil helpers.
-# -Wstrict-aliasing: OR-Tools Glop's type-punned row/permutation conversions.
-build --per_file_copt=external/or-tools[+]/.*@-Wno-sign-compare,-Wno-range-loop-construct,-Wno-comment,-Wno-deprecated-declarations,-Wno-narrowing,-Wno-unused-but-set-variable,-Wno-parentheses,-Wno-unused-result,-Wno-array-bounds,-Wno-maybe-uninitialized,-Wno-strict-aliasing
-build --host_per_file_copt=external/or-tools[+]/.*@-Wno-sign-compare,-Wno-range-loop-construct,-Wno-comment,-Wno-deprecated-declarations,-Wno-narrowing,-Wno-unused-but-set-variable,-Wno-parentheses,-Wno-unused-result,-Wno-array-bounds,-Wno-maybe-uninitialized,-Wno-strict-aliasing
-
 # Reduce runfiles disk usage (prevents "No space left on device" on CI runners).
 # Each py_test creates a runfiles tree with ~2,458 symlinks for the Python toolchain;
 # with many targets this exhausts the default 20 GB BuildBuddy disk.
@@ -128,6 +102,13 @@ common:quiet --show_progress_rate_limit=30
 # debundle PR. Revisit if a proc-macro or build-script crate misbehaves under metadata-only
 # compiles.
 build --@rules_rust//rust/settings:pipelined_compilation=True
+
+# Debundle's pipeline tools build in the target configuration (devinfra/js/debundle/rust_pipeline/pipeline.bzl),
+# sharing the crates its tests build. At opt-level 0 they ran 2-4x slower (Excalidraw
+# analysis 22 -> 86 s); opt-level 1 restores exec-build run time and also speeds up Rust
+# tests. Measured 2026-12-05 with a js_ast edit: 1149 -> 977 remote actions, Rust compile
+# 6088 -> 4437 worker-s, test runs 2103 -> 1085 worker-s (#22192).
+build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
 
 # Keep the global Go race setting stable across test and build commands so
 # analysis can be reused. Non-pure go_binary roots that publish normal

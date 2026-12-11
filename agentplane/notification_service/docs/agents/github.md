@@ -50,10 +50,12 @@ The existing subscribe command and default filters stay the same. This reads cur
 followed PR head, not complete event or action history; facts no longer represented by GitHub cannot be recovered.
 Branch and fixed-commit CI notifications continue to use receipt-backed webhook facts.
 
-**Subscribe first, then read current GitHub state.** This is live follow from subscription creation,
-not historical webhook replay. Confirm creation before relying on monitoring. After reading current
-state, continue independent work or end your turn; subsequent notices can start another turn while
-the harness remains running.
+**Subscribe first, then read the PR's existing feedback on GitHub.** Confirm creation, then check
+the current PR state, conversation comments, inline review comments, and submitted reviews.
+Ordinary comments posted before subscription creation are not replayed. If a comment turns up
+both in GitHub and in the inbox, match it by ID and handle it once. After reading current state,
+continue independent work or end your turn; subsequent notices can start another turn while the
+harness remains running.
 
 Webhook entries contain `event.github` (`deliveryId`, `repositoryId`, `event`, `action`) and a compact,
 event-specific projection in `payload`. The projection keeps the exact action and repository identity;

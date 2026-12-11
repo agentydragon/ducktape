@@ -29,6 +29,7 @@ go_library(
         "//agentplane/action_service/internal/admission/informer",
         "//agentplane/action_service/internal/admission/policies",
         "//agentplane/action_service/internal/admission/policyview",
+        "//agentplane/action_service/internal/executionprofile",
         "//agentplane/action_service/internal/linkage",
         "//agentplane/action_service/internal/push",
         "//agentplane/action_service/internal/store",

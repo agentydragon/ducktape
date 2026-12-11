@@ -1,4 +1,4 @@
-"""The scroll proposal fragments resolve in the pinned editor's shared context."""
+"""Check the shared selector context and its named ownership projection."""
 
 import hashlib
 import json
@@ -17,31 +17,56 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
 
     canonical_by_chunk = {p["chunk_id"]: p for p in json.loads(resolve("CANONICAL").read_text())["placements"]}
     selected_by_chunk = {p["chunk_id"]: p for p in json.loads(resolve("SELECTED").read_text())["placements"]}
-    assert set(canonical_by_chunk) == set(selected_by_chunk) == {"main", "editor"}
-    canonical = canonical_by_chunk["editor"]
-    selected = selected_by_chunk["editor"]
     (chunks,) = (f for f in os.environ["INPUTS"].split() if f.endswith("/chunks"))
     directory = runfiles.Rlocation(chunks)
     assert directory is not None
-    digest = hashlib.sha256((Path(directory) / "editor.js").read_bytes()).hexdigest()
-    assert selected["source_sha256"] == canonical["source_sha256"] == digest
+    expected = {
+        "editor": {"linesIntersectAt": "packages/math/line", "triangleIncludesPoint": "packages/math/triangle"},
+        "build_environment": {"buildEnvironment": "generated/environment"},
+        "locale_en": {"labels": "packages/excalidraw/locales/en"},
+        "locale_percentages": {"englishPercentage": "packages/excalidraw/locales/percentages"},
+        "package_runtime": {"defineProperty": "generated/package_runtime"},
+        "chunk-BLPUKQJE": {"createObject": "generated/esbuild_runtime"},
+        "vendor/clsx_lib": {"toVal": "clsx"},
+        "vendor/roughjs_lib": {"lineLength": "roughjs/bin/geometry"},
+        "main": {
+            "calculateContrast": "packages/excalidraw/components/colorpicker/colorpickerutils",
+            "getContrastYIQ": "packages/excalidraw/components/colorpicker/colorpickerutils",
+        },
+    }
 
-    # One name already in the shared bounds file, one appended there, and
-    # declarations in both new modules. These names come from Rust's solve.
-    names = {name: unit["owner"] for unit in canonical["units"] for name in unit.get("members", {}).values()}
-    assert names["getVisibleSceneBounds"] == names["getBezierValueForT"] == "packages/excalidraw/element/bounds"
-    assert names["generateRoughOptions"] == "packages/excalidraw/scene/shape"
-    assert names["getCurvePathOps"] == "packages/utils/geometry/shape"
+    assert set(canonical_by_chunk) == set(selected_by_chunk) == set(expected)
+    for chunk, expected_names in expected.items():
+        canonical = canonical_by_chunk[chunk]
+        selected = selected_by_chunk[chunk]
+        digest = hashlib.sha256((Path(directory) / f"{chunk}.js").read_bytes()).hexdigest()
+        assert selected["source_sha256"] == canonical["source_sha256"] == digest
+        for full, retained in zip(canonical["units"], selected["units"], strict=True):
+            assert full["ordinal"] == retained["ordinal"]
+            if retained["owner"] is not None:
+                assert retained["owner"] == full["owner"]
+                assert retained.get("members", {}).items() <= full.get("members", {}).items()
 
-    selected_owners = {name: unit["owner"] for unit in selected["units"] for name in unit.get("members", {}).values()}
-    assert selected_owners["line"] == selected_owners["linesIntersectAt"] == "packages/math/line"
-    assert selected_owners["triangleIncludesPoint"] == "packages/math/triangle"
+        selected_units = [unit for unit in selected["units"] if unit["owner"] is not None]
+        names = {name: unit["owner"] for unit in selected_units for name in unit.get("members", {}).values()}
+        assert names == expected_names
+        assert len(selected_units) == len(expected_names)
 
-    for full, retained in zip(canonical["units"], selected["units"], strict=True):
-        assert full["ordinal"] == retained["ordinal"]
-        if retained["owner"] is not None:
-            assert retained["owner"] == full["owner"]
-            assert retained.get("members", {}).items() <= full.get("members", {}).items()
+    # The projection drops one member from the same multi-binding selector,
+    # and leaves the previously proposed bounds and shape selectors intact.
+    editor_names = {
+        name: unit["owner"]
+        for unit in canonical_by_chunk["editor"]["units"]
+        for name in unit.get("members", {}).values()
+    }
+    assert editor_names["line"] == editor_names["linesIntersectAt"] == "packages/math/line"
+    assert (
+        editor_names["getVisibleSceneBounds"]
+        == editor_names["getBezierValueForT"]
+        == "packages/excalidraw/element/bounds"
+    )
+    assert editor_names["generateRoughOptions"] == "packages/excalidraw/scene/shape"
+    assert editor_names["getCurvePathOps"] == "packages/utils/geometry/shape"
 
 
 if __name__ == "__main__":

@@ -134,7 +134,7 @@ py_library(
     deps = [
         ":namespace",
         "//cluster/cdk8s/agentplane:egress",
-        "//cluster/cdk8s/providers/agentplane:workload_credential",
+        "//cluster/cdk8s/providers/agentplane:standing_workload_registration",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//constructs",

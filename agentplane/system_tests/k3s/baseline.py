@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence, Set
+from collections.abc import Callable, Iterator, Set
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -1148,7 +1148,6 @@ def _baseline_identity(k3s: K3s, pid: int) -> dict[str, str | int]:
 
 def fingerprint(
     binary: Path,
-    crds: Sequence[Path],
     baseline: list[dict[str, Any]],
     images: dict[str, Path],
     *,
@@ -1166,7 +1165,6 @@ def fingerprint(
         ("iptables_rule.py", Path(iptables_rule.__file__)),
         ("release_manifests.py", Path(release_manifests.__file__)),
         *sorted(helpers.items()),
-        *((f"crds/{path.name}", path) for path in crds),
     ]:
         # Names and fixed-size digests frame the inputs, including helper changes that affect the
         # retained baseline. Stream the k3s executable instead of holding another copy in memory.

@@ -10,6 +10,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { createThreadSync, threadSync } from "./sync";
+import { Shape, type ShapeFactory } from "./shape";
+import { EpochWindow } from "./window";
+import { VIEW_STATE } from "./subsets";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
@@ -19,6 +22,7 @@ import {
   ReadThreadEntitiesResponseSchema,
   ThreadCommandOutcome,
   ThreadCommandSchema,
+  ThreadEntitySchema,
   ThreadFeedStatus,
   ThreadItemSchema,
   ThreadPayloadField,
@@ -184,6 +188,7 @@ class FakeSync {
   chunks: Json[] = [];
   /** Settles before a page before the tail answers: with a response to answer instead, or with none. */
   olderPage: (() => Promise<Response | undefined>) | null = null;
+  beforeTailPage: (() => Promise<void>) | null = null;
   /** Whether the shapes are out of reach, as over a dropped network: every read of one fails unanswered. */
   unreachable = false;
   /** Whether the reader's login has expired: every read of a shape is refused 401. */
@@ -252,6 +257,7 @@ class FakeSync {
     const handle = url.searchParams.get("handle") ?? `${syncPath}-1`;
     const successor = this.#rotated.get(handle);
     if (successor !== undefined) return Response.json([], { status: 409, headers: headers(relation, successor) });
+    if (subset !== null && relation === "thread_entity" && subset.where === undefined) await this.beforeTailPage?.();
     const instead = subset?.where === "entity_index < $1" ? await this.olderPage?.() : undefined;
     if (instead !== undefined) return instead;
     if (subset !== null) {
@@ -932,6 +938,343 @@ it("reloads as many rows as it held when Electric retires the shape's log, dropp
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
   expect(itemsShown(container)).toContain("item-10@10");
+});
+
+it("accepts a saved page with a separate command beyond its upper boundary", () => {
+  const sync = stubSync();
+  const scope = create(ReadThreadEntitiesResponseSchema, { projectionEpoch: sync.epoch, throughCursor: 0n });
+  const row = (index: number, command = false): [string, JsonValue] => [
+    `row-${index}`,
+    toJson(
+      ThreadEntitySchema,
+      create(ThreadEntitySchema, {
+        entityIndex: BigInt(index),
+        entity: command ? { case: "command", value: create(ThreadCommandSchema) } : undefined,
+      })
+    ),
+  ];
+  const saved = {
+    rows: [row(10), row(11), row(12), row(50, true)],
+    lowest: "10",
+    highest: "12",
+    exhausted: false,
+    position: { handle: "entities-1", offset: "100_0" as const },
+  };
+  const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, saved);
+  expect(epoch.getState().rows).toHaveLength(4);
+  epoch.close();
+  expect(
+    () => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(12), row(50, true)] })
+  ).toThrow("incomplete page");
+  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(11)] })).toThrow(
+    "incomplete page"
+  );
+});
+
+it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {
+  const sync = stubSync();
+  thread(sync, 130);
+  const messages: Array<Parameters<ShapeFactory>[1]> = [];
+  const makeShape: ShapeFactory = (url, onMessages, onError, onAttempt, from) => {
+    messages.push(onMessages);
+    return new Shape(url, onMessages, onError, onAttempt, from);
+  };
+  const scope = create(ReadThreadEntitiesResponseSchema, {
+    projectionEpoch: sync.epoch,
+    throughCursor: BigInt(sync.through),
+  });
+  const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, null, makeShape);
+  try {
+    const items = () => epoch.getState().rows.filter((row) => row.entity.case === "item");
+    await vi.waitFor(() => expect(items()).toHaveLength(90));
+    epoch.loadOlder();
+    await vi.waitFor(() => expect(items()).toHaveLength(120));
+
+    const tails = () => sync.requests.filter((r) => r.path === "entities" && r.subset && r.subset.where === undefined);
+    const before = tails().length;
+    let release: () => void = () => undefined;
+    sync.beforeTailPage = () => {
+      sync.beforeTailPage = null;
+      return new Promise((resolve) => (release = resolve));
+    };
+    const retired = { headers: { control: "must-refetch" } } as Parameters<Parameters<ShapeFactory>[1]>[0][number];
+    await act(async () => messages[0]!([retired]));
+    await vi.waitFor(() => expect(tails()).toHaveLength(before + 1));
+    await act(async () => messages[0]!([retired]));
+    await act(async () => release());
+    await vi.waitFor(() => expect(tails()).toHaveLength(before + 2));
+    await vi.waitFor(() => expect(items()).toHaveLength(120));
+    expect(items().map((row) => row.entityId)).toContain("item-11");
+  } finally {
+    epoch.close();
+  }
+});
+
+it("invalidates a restored position when its first subset encounters a retired handle", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  const controls: string[] = [];
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    (messages) => {
+      for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
+    },
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  try {
+    await Promise.all([shape.subset(VIEW_STATE), shape.subset(VIEW_STATE), shape.subset(VIEW_STATE)]);
+    await vi.waitFor(() => expect(controls).toContain("must-refetch"));
+    expect(
+      sync.requests.some((request) => request.method === "POST" && request.query.get("handle") === "entities-1")
+    ).toBe(true);
+    expect(
+      sync.requests.some((request) => request.method === "GET" && request.query.get("handle") === "entities-1")
+    ).toBe(true);
+    expect(
+      sync.requests.some((request) => request.method === "POST" && request.query.get("handle") === "entities-2")
+    ).toBe(true);
+  } finally {
+    shape.close();
+  }
+});
+
+it("cancels a subset waiting for its retired stream when the shape closes", async () => {
+  const sync = stubSync();
+  sync.retire("entities-1", "entities-2");
+  let reconnecting = false;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (sync.posted("entities").length > 0) reconnecting = true;
+      return new Promise<Response>((_, reject) => {
+        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }
+    return sync.fetch(input, init);
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  const pending = shape.subset(VIEW_STATE);
+  await vi.waitFor(() => expect(reconnecting).toBe(true));
+  shape.close();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("cancels an in-flight snapshot when the shape closes", async () => {
+  stubSync();
+  let started = false;
+  vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") started = true;
+    return new Promise<Response>((_, reject) => {
+      if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+      else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  const pending = shape.subset(VIEW_STATE);
+  await vi.waitFor(() => expect(started).toBe(true));
+  shape.close();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("does not start retirement recovery after a shape closes during a 409", async () => {
+  const sync = stubSync();
+  sync.retire("entities-1", "entities-2");
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await sync.fetch(input, init);
+    if (init?.method === "POST" && response.status === 409) shape.close();
+    return response;
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  await expect(shape.subset(VIEW_STATE)).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("waits for an in-flight subset before recovering a retired shape", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  let releaseSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let started = 0;
+  let firstAnswered = false;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
+      const number = ++started;
+      if (number === 2) await secondHeld;
+      const response = await sync.fetch(input, init);
+      if (number === 1) firstAnswered = true;
+      return response;
+    }
+    return sync.fetch(input, init);
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  let failure: unknown = null;
+  const first = shape.subset(VIEW_STATE).catch((error: unknown) => {
+    failure = error;
+    throw error;
+  });
+  const second = shape.subset(VIEW_STATE);
+  // Attach a handler immediately so a failure while the second snapshot is held is observed.
+  void first.catch(() => {});
+  try {
+    await vi.waitFor(() => expect(started).toBe(2));
+    await vi.waitFor(() => expect(firstAnswered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(failure).toBeNull();
+    releaseSecond();
+    await Promise.all([first, second]);
+  } finally {
+    releaseSecond();
+    shape.close();
+  }
+});
+
+it("waits for a hidden tab to resume before recovering a retired shape", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  let hidden = true;
+  const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  const read = shape.subset(VIEW_STATE);
+  try {
+    await vi.waitFor(() => expect(sync.posted("entities")).toHaveLength(1));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await read;
+    expect(
+      sync.requests.some((request) => request.method === "GET" && request.query.get("handle") === "entities-1")
+    ).toBe(true);
+  } finally {
+    shape.close();
+    visibility.mockRestore();
+  }
+});
+
+it("resumes retirement recovery when a tab is hidden during the refresh", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  let hidden = false;
+  let held = false;
+  const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
+      held = true;
+      return new Promise<Response>((_, reject) => {
+        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }
+    if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
+      return new Promise<Response>((_, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+      );
+    return sync.fetch(input, init);
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  const read = shape.subset(VIEW_STATE);
+  try {
+    await vi.waitFor(() => expect(held).toBe(true));
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await read;
+  } finally {
+    shape.close();
+    visibility.mockRestore();
+  }
+});
+
+it("keeps recovering if an old aborted read tears down the refresh waiter", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  let reads = 0;
+  let releaseOld!: () => void;
+  let releaseNew!: () => void;
+  const oldHeld = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  const newHeld = new Promise<void>((resolve) => {
+    releaseNew = resolve;
+  });
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
+      await oldHeld;
+      throw new DOMException("aborted", "AbortError");
+    }
+    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld;
+    return sync.fetch(input, init);
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  try {
+    await vi.waitFor(() => expect(reads).toBe(1));
+    const pending = shape.subset(VIEW_STATE);
+    let failure: unknown = null;
+    void pending.catch((error: unknown) => {
+      failure = error;
+    });
+    await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    releaseOld();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(failure).toBeNull();
+    releaseNew();
+    await pending;
+  } finally {
+    releaseOld();
+    releaseNew();
+    shape.close();
+  }
 });
 
 it("loads the bodies in view in one read, as far as each reference spans, and follows appends", async () => {

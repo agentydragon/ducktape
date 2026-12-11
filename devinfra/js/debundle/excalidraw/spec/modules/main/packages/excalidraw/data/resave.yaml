@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        resaveAsImageWithScene = AST_CONTAINS_STRING(
+          "fileHandle should exist and should be of type svg or png when resaving"
+        ),
+        DECLARATORS_AFTER = null;
+    bindings: [resaveAsImageWithScene]

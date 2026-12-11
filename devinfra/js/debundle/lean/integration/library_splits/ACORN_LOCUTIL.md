@@ -1,11 +1,11 @@
 # Acorn's location group in the full bundle
 
-These measurements record historical checker revisions. The [current CLI](../../README.md) checks supplied plans for one inline-declaration source. The current test reruns the Rust layouts, native consumers, and Lean source classification.
+The current test reruns the Rust layouts and native consumers using the pinned Acorn bundle.
 
 All four surviving units of `acorn/src/locutil.js` land together in the Rust
 output for the existing source-files request. A second, two-owner request
 extracts exactly those four units and leaves the rest in entry. Rust and
-strict LowerSplit both refuse that concentrated request. The location
+the historical Lean checker both refuse that concentrated request. The location
 consumer matches on the first output, but the complete entry namespace
 exposes six additional binding names.
 
@@ -104,17 +104,10 @@ source-files artifact. The concentrated request still fails the Rust
 initialization cycle, and the full strict proof still stops at eager
 `RegExp` in #8.
 
-```sh
-p=//devinfra/js/debundle/lean/integration/library_splits
-bbr test "$p:acorn_locutil_test" "$p:source_ownership_unit_test" \
-  "$p:standalone_parser_dump_test" "$p:eslint_test" \
-  --test_output=all --remote_build_event_upload=all
-```
-
 The [recorded replay](https://app.buildbuddy.io/invocation/7a03b1ae-304b-4bc6-9996-949ed34f516d)
-writes `acorn-locutil.json` and `acorn-locutil-spec.json`. If strict emission
-succeeds in a future replay, the test checks the actual files from disk
-before repeating the public location and namespace checks.
+produced `acorn-locutil.json` and `acorn-locutil-spec.json`. The
+[historical harness](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/lean/integration/library_splits/source_ownership_test.mjs)
+contains the exact replay used for these measurements.
 
 ## Observe the first eager constructor on disk
 

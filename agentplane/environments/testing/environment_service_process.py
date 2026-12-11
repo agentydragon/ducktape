@@ -14,11 +14,16 @@ from uuid import uuid4
 import grpc
 from python.runfiles import Runfiles
 
+from agentplane.environments.testing.environment_service_endpoint import (
+    EnvironmentServiceEndpoint,
+    environment_service_endpoint,
+)
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import (
     APP_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     TLS,
     ClientTLS,
@@ -34,9 +39,9 @@ from agentplane.testing.go_process import (
     go_process,
     restartable_go_process,
 )
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.net import listen_tcp
+from util.db_url import render_postgresql_url
 
 
 @dataclass
@@ -45,6 +50,8 @@ class EnvironmentServiceProcess:
 
     target: str
     client_uri: str
+    # Another replica of the same deployment shares it.
+    database_url: str
     ca: CertificateAuthority
     ca_file: Path
     service_certificates: dict[str, tuple[Path, Path]]
@@ -113,17 +120,28 @@ async def run_environment_service(
     policy_controller: PolicyController,
     *,
     caller_uri: str,
+    endpoint: EnvironmentServiceEndpoint | None = None,
     environment_runtime_ca: CertificateAuthority | None = None,
+    sandbox_namespace: str | None = None,
+    runtime_proxy: bool = True,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
 
-    Identities are read through `policy_controller`, whose namespace is the Sandbox namespace.
+    Identities are read through `policy_controller`. It serves the Sandboxes of `sandbox_namespace`, by default the
+    controller's namespace. Sandboxes and templates are the records of the controller's Environments database, which
+    every EnvironmentService of the test shares and the process migrates. It listens on `endpoint`, or on one of its
+    own with `environment_runtime_ca` or a fresh CA.
 
-    The Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
+    With `runtime_proxy`, the Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
     Its method grants are configurable so tests can opt into Controller or Executor operations.
     """
+    if endpoint is not None and environment_runtime_ca is not None:
+        raise ValueError("an endpoint brings its own CA")
+    if policy_controller.sandbox_records is None:
+        raise ValueError(f"Policy Controller {policy_controller.namespace!r} has no Environments database")
+    database_url = policy_controller.sandbox_records.database_url
     runfiles = Runfiles.Create()
     assert runfiles is not None
     binary = runfiles.Rlocation(
@@ -131,16 +149,17 @@ async def run_environment_service(
     )
     assert binary is not None
     async with AsyncExitStack() as stack:
-        work = stack.enter_context(TemporaryDirectory(prefix="environments-test-"))
-        listener = stack.enter_context(listen_tcp())
-        directory = Path(work)
-        ca = environment_runtime_ca or make_ca("EnvironmentService fixture")
-        ca_file, _ = write_ca(ca, directory, "ca")
+        endpoint = endpoint or stack.enter_context(environment_service_endpoint(environment_runtime_ca))
+        listener, ca, ca_file = endpoint.listener, endpoint.ca, endpoint.ca_file
+        directory = Path(stack.enter_context(TemporaryDirectory(prefix="environments-test-")))
         server_dir = directory / "server"
         server_dir.mkdir()
         cert, key = issue_workload_leaf(ca, SANDBOX_CONTROLLER_URI, server_dir, dns_name="localhost")
 
         service_callers = (caller_uri,)
+        # The Session Dispatcher reads its Sandbox inventory here, and the Policy Controller its Sandbox checks, as in
+        # deployment.
+        service_readers = tuple(dict.fromkeys((*service_callers, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI)))
         runtime_proxy_readers = (APP_URI, GATEWAY_SESSIONS_URI)
         runtime_callers = tuple(
             dict.fromkeys(
@@ -166,24 +185,33 @@ async def run_environment_service(
         environment = {
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
-            "ENVIRONMENTS_TEST_NAMESPACE": policy_controller.namespace,
+            "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
+            "ENVIRONMENTS_TEST_DATABASE_URL": render_postgresql_url(
+                database_url, "postgresql", query={"sslmode": "disable"}
+            ),
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
             "ENVIRONMENTS_TEST_POLICY_KEY": str(policy_service.tls.key_file),
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
+            "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
+            # The Session Dispatcher executes automatic wake through WakeEnvironment, as in deployment.
+            "ENVIRONMENTS_TEST_WAKE_EXECUTORS": GATEWAY_SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),
             "ENVIRONMENTS_TEST_KEY": str(key),
             "ENVIRONMENTS_TEST_CA": str(ca_file),
-            "ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT": str(runtime_proxy_cert),
-            "ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY": str(runtime_proxy_key),
-            "ENVIRONMENTS_TEST_RUNTIME_PROXY_CA": str(ca_file),
-            "ENVIRONMENTS_TEST_RUNTIME_READERS": ",".join(runtime_proxy_readers),
-            "ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS": GATEWAY_SESSIONS_URI,
-            "ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS": ",".join(runtime_proxy_controller_callers),
-            "ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS": ",".join(runtime_proxy_executor_callers),
         }
+        if runtime_proxy:
+            environment |= {
+                "ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT": str(runtime_proxy_cert),
+                "ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY": str(runtime_proxy_key),
+                "ENVIRONMENTS_TEST_RUNTIME_PROXY_CA": str(ca_file),
+                "ENVIRONMENTS_TEST_RUNTIME_READERS": ",".join(runtime_proxy_readers),
+                "ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS": GATEWAY_SESSIONS_URI,
+                "ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS": ",".join(runtime_proxy_controller_callers),
+                "ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS": ",".join(runtime_proxy_executor_callers),
+            }
 
         def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
             log_path = undeclared_outputs_dir() / f"environments-{uuid4().hex}-{generation}.log"
@@ -200,6 +228,7 @@ async def run_environment_service(
             yield EnvironmentServiceProcess(
                 target=f"localhost:{listener.port}",
                 client_uri=caller_uri,
+                database_url=database_url,
                 ca=ca,
                 ca_file=ca_file,
                 service_certificates=service_certificates,

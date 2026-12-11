@@ -1,6 +1,6 @@
 # Delegate work to a Session
 
-Use this workflow to run a task in a separate Agentplane Session, then read the Session's result.
+This walkthrough uses caller Identity authority to run a task in a separate Agentplane Session and read its result.
 It works from an authorized workload shell or an external MCP connection. The caller needs an
 eligible **existing** environment; an external MCP caller can have no local environment or parent
 Session of its own. Authorization stays with the authenticated caller and the owning backends; a
@@ -20,6 +20,18 @@ Action idempotency key separate from the Session and command UUIDs. If it return
 or you requested a receipt, follow that same request with `get_action_result`. Do not guess tool names
 or fields.
 
+Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
+for an unprofiled Action; a sole allowed profile is implicit. For a multi-profile Action, inspect
+the allowed IDs with `get_execution_profile` and pass one as `request.execution_profile_id` to
+`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Check the
+corresponding rule in `get_action_policy` or `agentplane actions policy`. With caller Identity
+delegation, the destination checks your Identity even after the Action is approved.
+
+A direct MCP tool with a pinned profile names it in its description. Use that tool for the
+caller-scoped operation. To select another allowed authority, use generic `request_action` with
+the profile ID. For Session provisioning, inspect `orchestration_v1/launch_sandbox`: creating an
+Identity and assigning grants requires the broker. `list_launch_presets` reads static configuration.
+
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
@@ -31,23 +43,56 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 { "limit": 20 }
 ```
 
-The list is filtered to existing environments whose Sandbox is bound to the authenticated Identity,
-at its exact UID. An Identity caller receives resolved `identity_name` rather than the component-owned
-`execution_account`, so do not wait for that field. If the list is empty, stop and ask the operator to
-prepare or identify a suitable environment. There is no create-environment action in this workflow.
+Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
+bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+An empty final page means you have exhausted that view. A known Sandbox may belong to another
+Identity. Identity descriptors return `identity_name` and omit `execution_account`.
+
+For `environments__list`, pass the response's `next_page_token` as `page_token` on the next call.
+At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value
+under `page_token`.
+
+Session Dispatcher lists the Session records your Identity may access. History independently
+filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
+absent or inaccessible target. Each service answers its own Actions, so a
+Dispatcher record and retained History can have different coverage: ask the Dispatcher with
+`sessions__get_session` and History with `history__get_session_summary`. Report which service and
+Identity you queried before concluding that a Session, Environment or turn is missing.
+
+If the task requires a target outside that view, inspect the live catalog for an Action offering
+service authority. Submit a separate request for the narrowest read that answers the question;
+include the target and the reason for wider access in its title or description. Use the identifiers
+its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
+Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+principal; the backend still enforces that principal's grants and the request's target and filters.
+
+For a retained thread whose Session UUID you already have, first inspect
+`agentplane actions show history/read_turns`. If it offers an `action_service` profile with ID
+`action_service`, a scoped request for the first page is:
+
+```sh
+agentplane actions submit history/read_turns --profile action_service \
+  --title 'Read the requested Session history' \
+  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
+```
+
+Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
+returned Action request ID; a pending receipt contains no turns.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
 Check the returned Identity, readiness, workspace, and
-`configurations`. Proceed only with a configured workspace root and offered harness/model; choose a
+`configurations`. Proceed only with a configured workspace root and an offered native harness/model
+or an operator-supplied central model; choose a
 listed reasoning effort when supplied. Use an absolute working directory under that root, with a
 separate directory per Session; a missing directory is created, but repository preparation is
 explicit (`setup_script` or your own commands), never a copy of the parent's checkout. Separate
 directories in a shared target do not isolate Sessions. **Gotcha:** native Runtime rejects a `cwd`
 outside or equal to the workspace root, but the central sampler does not apply that restriction, so
 stay under the root yourself. If workspace or runtime choices are absent or unavailable, ask the
-operator for a suitable target and settings. Do not substitute guessed runtime settings or another
-target's UID.
+operator for a suitable target and settings. Environment discovery lists native runtime choices; to
+use `HARNESS_CENTRAL_SAMPLER`, ask the operator for a configured central model name. Do not substitute
+guessed runtime settings or another target's UID.
 
 If the exact environment is suspended or otherwise not Ready, inspect `resume_eligibility`. Continue
 only when its `state` is `RESUME_ELIGIBILITY_STATE_AVAILABLE`; copy its fresh `resume_token` and
@@ -79,7 +124,8 @@ Refresh the exact target from discovery with `environments__get`:
 
 When that descriptor reports `resume_eligibility.state` as
 `RESUME_ELIGIBILITY_STATE_AVAILABLE`, copy its current `resume_token` and
-request resume on the same exact target:
+request resume on the same exact target. For a service-profile resume, first get the exact target
+using the same service profile to obtain its current eligibility and token:
 
 ```json
 {
@@ -104,7 +150,9 @@ refresh the same target and use only a fresh descriptor's token for another expl
 replay an earlier input or execution request.
 
 `sessions__create` works only on an environment that runs as your own Identity; any other is refused.
-Call `sessions__create` with `harness` and `model` from one returned `configurations` entry, and put a
+For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
+For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
+operator. In either case, put a
 unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
@@ -135,33 +183,45 @@ Call `sessions__submit_input` to start the task explicitly with a separate input
 }
 ```
 
-Call `sessions__observe_input` for that exact command (`wait_seconds` is 0–30):
+History answers whether the turn completed. Call `history__wait_for_turn` (`wait_seconds` is 0–30,
+and the Action also stops when this execution runs low on budget). Pass `after_cursor` from a
+previous History read once earlier turns are known, so an older completion cannot answer for the
+new input:
 
 ```json
 {
   "session_id": "11111111-1111-4111-8111-111111111111",
-  "command_id": "22222222-2222-4222-8222-222222222222",
+  "after_cursor": "<through_cursor from the previous history__read_turns>",
   "wait_seconds": 30
 }
 ```
 
-If observation returns `resume_token`, pass that opaque token on the next observation for the same
-IDs. A timeout ends only the read; `not_observed` does not prove work failed or finished. For the
-independent Dispatcher Session and History summary, call `sessions__get`:
+A wait that ends without a completion still succeeds: it reports `completed: false` with the cursor
+reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; the
+final assistant message comes from the retained turn. Whether the Dispatcher delivered this command
+is its own read, `sessions__get_dispatch`:
+
+```json
+{ "command_id": "22222222-2222-4222-8222-222222222222" }
+```
+
+The Dispatcher Session record and the History summary are two reads of the same Session UUID:
 
 ```json
 { "session_id": "11111111-1111-4111-8111-111111111111" }
 ```
 
-Call `sessions__read_turns` for retained turns; if a result has `next_cursor`, pass it as
-`page_cursor` on the next call:
+Pass that input to `sessions__get_session` and to `history__get_session_summary`. Call
+`history__read_turns` for retained turns; if a result has `next_cursor`, pass it as `page_cursor` on
+the next call:
 
 ```json
 { "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
 ```
 
-For another instruction, submit a new command UUID and observe it. Inputs can share a turn, so
-correlate by command ID. Preserve source states, gaps, and errors when interpreting partial reads.
+For another instruction, submit a new command UUID and wait from the cursor you already read.
+Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
+when interpreting partial reads.
 
 ## CLI equivalent
 
@@ -173,8 +233,9 @@ agentplane actions submit sessions/create --title 'Open a task Session' --argume
 agentplane actions result '<request ID from submit>'
 ```
 
-Put the substituted `sessions__create` input in `create-session.json` first. Then use `sessions/submit_input`,
-`sessions/observe_input`, `sessions/get`, and `sessions/read_turns` with their respective recipe inputs.
+Put the substituted `sessions__create` input in `create-session.json` first. Then use
+`sessions/submit_input`, `history/wait_for_turn`, `sessions/get_dispatch`, `sessions/get_session`,
+`history/get_session_summary`, and `history/read_turns` with their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
 These operations require Action access and follow its approval policy. For direct Dispatcher operations,
 see `agentplane session-dispatcher --help`.
@@ -186,18 +247,20 @@ see `agentplane session-dispatcher --help`.
 - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
   also needs the full target UID and a caller-minted command UUID. The Dispatch reports delivery;
   interruption is not rollback of effects.
-- If creation's reply is uncertain, read `sessions__get` with the same Session UUID. If input's reply
-  is uncertain, call `sessions__observe_input` with the same Session and command UUIDs. Continue
-  read-only reconciliation and inspect any observed effects; never send the uncertain work again
-  under a new ID. `not_observed`, a timeout, or a failed source read leaves the outcome unresolved.
+- If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
+  with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the
+  same command UUID to learn whether delivery started, then `history__read_turns` or
+  `history__wait_for_turn` for the turn itself. Continue read-only reconciliation and inspect any
+  observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
+  wait, or a failed page read leaves the outcome unresolved.
 
 ## Read the outcome at the right level
 
 An Action receipt describes the Action request's decision and execution lifecycle. A succeeded Action
-means its executor returned; its `execution.result` is the Session Action's Dispatcher/observation
-result. A Dispatch result may only establish that input was stored or queued. `turn_completed` and a
-final assistant message are evidence of a completed model turn, not independent proof that the task
-was correct or complete. Inspect the retained turn, its status/error, and the actual requested
+means its executor returned; its `execution.result` is one service's reply: the Dispatcher's
+receipt and Session record, or History's summary, turns, and completion. A Dispatch result may only
+establish that input was stored or queued. A completed turn status and a final assistant message are
+evidence of a completed model turn, not independent proof that the task was correct or complete. Inspect the retained turn, its status/error, and the actual requested
 artifacts before reporting success.
 
 Direct MCP tools normally return the Action's structured result after their bounded wait. If the

@@ -1,0 +1,31 @@
+# Original home: packages/excalidraw/element/distance.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var distanceToRectanguloidElement = (element, point) => {
+        let center = EXPR(element.x + element.width / 2, element.y + element.height / 2),
+          rotatedPoint = EXPR(point, center, -element.angle),
+          [sides, corners] = deconstructRectanguloidElement(element);
+        return Math.min(...sides.map(EXPR), ...corners.map(EXPR).filter(EXPR));
+      };
+    bindings:
+      - distanceToRectanguloidElement
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        distanceToDiamondElement = (arg0, arg1) => { STMT_LIST; return EXPR.min(ARGS); STMT_LIST; },
+        distanceToEllipseElement = EXPR,
+        shouldEnableBindingForPointerEvent = EXPR,
+        isBindingEnabled = (arg0) => EXPR.isBindingEnabled,
+        DECLARATORS_AFTER;
+    bindings: [distanceToEllipseElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        distanceToBindableElement = (element, point) => { switch (element.type) {
+          case "rectangle": case "image": case "text": case "iframe": case "embeddable": case "frame": case "magicframe":
+            return distanceToRectanguloidElement(element, point);
+          case "diamond": return distanceToDiamondElement(element, point);
+          case "ellipse": return distanceToEllipseElement(element, point);
+        } },
+        distanceToRectanguloidElement = EXPR, distanceToDiamondElement = EXPR, DECLARATORS_AFTER;
+    bindings: [distanceToBindableElement, distanceToDiamondElement]

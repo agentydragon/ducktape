@@ -1,6 +1,6 @@
 # Checking two splits in one module graph
 
-[The Lean primitive](../EsmSplit/CoreJS/JointStatic.lean) checks a closed
+[The Lean primitive](../x/corejs_research/CoreJSResearch/JointStatic.lean) checks a closed
 pair of static modules. Supply a plan, the original annotated ESTree and the
 output ESTrees for each. Both plans use the same deployment root. The checker
 resolves relative requests from the real declaring and importing filenames,
@@ -20,15 +20,6 @@ the whole graph. Its result is equality of normal final CoreJS states in
 every world, plus the same public names bound to the same live cells at both
 original paths. Checking the provider namespace uses the app's linker
 witness; it does not reroot evaluation at the provider.
-
-[The executable fixture](../approaches/ordered_plan/linked/joint_static_test.mjs) uses
-two source-hashed resolved placements and the production planner. For the
-positive case it emits and disk-checks both splits, assembles their files,
-reparses them, runs the joint checker, and exercises the live exports in Node.
-Two separately certified splits that claim the same private URL instead
-share one cell in the overlay. A second negative uses distinct URLs: in a
-cycle the provider-root run hides an early read that changes when the app is
-the root. The checker refuses the app-root move.
 
 ## Boundary for main and editor
 
@@ -56,6 +47,3 @@ The [historical Excalidraw deployment replay](../integration/excalidraw/joint.md
    Recheck the assembled disk artifacts before reporting a certificate. Two
    individual verdicts and two successful browser runs do not discharge
    these obligations.
-
-The fixture is runnable with
-`bbr test //devinfra/js/debundle/lean/approaches/ordered_plan/linked:joint_static_test`.

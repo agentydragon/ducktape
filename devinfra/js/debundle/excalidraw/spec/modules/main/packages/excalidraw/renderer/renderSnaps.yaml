@@ -1,0 +1,73 @@
+# Upstream: packages/excalidraw/renderer/renderSnaps.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var SNAP_COLOR_LIGHT = "#ff6b6b";
+    bindings: [SNAP_COLOR_LIGHT]
+  - match: |
+      var SNAP_COLOR_DARK = "#ff0000";
+    bindings: [SNAP_COLOR_DARK]
+  - match: |
+      var SNAP_WIDTH = 1;
+    bindings:
+      - local: SNAP_WIDTH
+        name: SNAP_WIDTH
+
+  - match: |
+      var SNAP_CROSS_SIZE = 2;
+    bindings:
+      - local: SNAP_CROSS_SIZE
+        name: SNAP_CROSS_SIZE
+
+  - match: |
+      var renderSnaps = (context, appState) => {
+        if (!appState.snapLines.length) return;
+        STMT_LIST;
+        for (let snapLine of appState.snapLines) STMT;
+        context.restore();
+      };
+    bindings: [renderSnaps]
+
+  - match: |
+      var drawPointsSnapLine = (snapLine, context, appState) => {
+        if (!appState.zenModeEnabled) STMT;
+        for (let point of snapLine.points) drawCross(point, appState, context);
+      };
+    bindings: [drawPointsSnapLine]
+
+  - match: |
+      var drawPointerSnapLine = (snapLine, context, appState) => {
+        drawCross(snapLine.points[0], appState, context),
+          appState.zenModeEnabled || drawLine(snapLine.points[0], snapLine.points[1], context);
+      };
+    bindings: [drawPointerSnapLine]
+
+  - match: |
+      var drawCross = ([x, y], appState, context) => {
+        context.save();
+        let radius = (appState.zenModeEnabled ? crossSize * 1.5 : crossSize) / appState.zoom.value;
+        context.beginPath(),
+          context.moveTo(x - radius, y - radius),
+          context.lineTo(x + radius, y + radius),
+          context.moveTo(x + radius, y - radius),
+          context.lineTo(x - radius, y + radius),
+          context.stroke(),
+          context.restore();
+      };
+    bindings: [drawCross]
+
+  - match: |
+      var drawLine = (start, end, context) => {
+        context.beginPath(),
+          context.lineTo(start[0], start[1]),
+          context.lineTo(end[0], end[1]),
+          context.stroke();
+      };
+    bindings: [drawLine]
+
+  - match: |
+      var drawGapLine = (start, end, direction, appState, context) => {
+        let gap = 8 / appState.zoom.value, halfGap = gap / 2, quarterGap = gap / 4;
+        if (direction === "horizontal") STMT;
+        else STMT;
+      };
+    bindings: [drawGapLine]

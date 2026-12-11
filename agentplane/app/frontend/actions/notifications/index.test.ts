@@ -115,12 +115,16 @@ describe("action notification formatting", () => {
     ["environments", "get", "Inspect environment review-box"],
     ["environments", "resume", "Resume environment review-box"],
     ["sessions", "create", "Create Session"],
-    ["sessions", "get", "Inspect Session"],
+    ["sessions", "get_session", "Read Dispatcher Session"],
+    ["sessions", "list_sessions", "List Sessions"],
+    ["sessions", "get_dispatch", "Read input delivery"],
     ["sessions", "submit_input", "Submit Session input"],
-    ["sessions", "observe_input", "Observe Session input"],
     ["sessions", "cancel_input", "Cancel Session input"],
     ["sessions", "interrupt_turn", "Interrupt Session turn"],
-    ["sessions", "read_turns", "Read Session turns"],
+    ["history", "get_session_summary", "Read Session summary"],
+    ["history", "read_session_events", "Read Session events"],
+    ["history", "read_turns", "Read Session turns"],
+    ["history", "wait_for_turn", "Wait for a Session turn"],
   ])("formats %s / %s", (group, name, title) => {
     expect(
       formatActionNotification(

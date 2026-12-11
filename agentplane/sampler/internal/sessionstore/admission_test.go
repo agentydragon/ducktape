@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -36,8 +38,8 @@ func TestCommandAdmissionRowServesCurrentResponseWithoutJournal(t *testing.T) {
 
 	// Make any accidental journal lookup fail. The command row still has the stable response
 	// metadata and the latest outcome/failure state.
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_event RENAME TO sampler_event_unavailable`)
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_event_block RENAME TO sampler_event_block_unavailable`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_event RENAME TO sampler_event_unavailable`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_event_block RENAME TO sampler_event_block_unavailable`)
 
 	got, err := store.GetCommand(t.Context(), session.ID, command.GetCommandId())
 	if err != nil || !proto.Equal(got.GetAdmission(), wantAdmission) {
@@ -95,15 +97,16 @@ func TestCommandAdmissionMetadataMigrationPreservesPackedLegacyRows(t *testing.T
 	// Recreate the pre-0024/0025 schema while keeping the already-packed journal and command row.
 	// Reapply both migrations to verify 0024 preserves packed data and 0025 leaves legacy rows
 	// without sampling projections.
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_session ADD COLUMN journal_compacted_through INTEGER NOT NULL DEFAULT 0`)
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session ADD COLUMN journal_compacted_through INTEGER NOT NULL DEFAULT 0`)
 	removeBlockMetadata(t, store.DB())
 	removeSamplingRecoveryProjection(t, store.DB())
-	migrationExec(t, store.DB(), `ALTER TABLE sampler_command
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_command
 		DROP CONSTRAINT sampler_command_admission_metadata_check,
 		DROP COLUMN admission_origin_source_id,
 		DROP COLUMN admission_event_at_seconds,
 		DROP COLUMN admission_event_at_nanos`)
-	migrationExec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=24 AND is_applied`)
+	restoreLegacyEffectSchema(t, store.DB())
+	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=24 AND is_applied`)
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatal(err)
 	}

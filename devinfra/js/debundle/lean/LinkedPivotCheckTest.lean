@@ -1,0 +1,52 @@
+import EsmSplit.CoreJS.LinkedPivotCheck
+
+open CoreJS CoreJS.LinkedBehavior
+
+private def preparedUnit (id region : Nat) : PreparedUnit :=
+  PreparedUnit.ofUnit
+    (id, .decl .const "value" (.num 0), { vars := [], this := .obj ⟨region, 0⟩ })
+
+private def reachingPivot := preparedUnit 17 3
+private def unrelated := preparedUnit 18 1
+
+private def sameStmt : Stmt := .decl .const "value" (.var "dependency")
+private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name × Addr) := [])
+    (this : Val := .undef) (home : Option Addr := none) : LinkedUnit :=
+  (id, stmt, { vars, this, home })
+
+#guard firstLinkedScheduleDifference [linkedUnit 4, linkedUnit 5] [linkedUnit 5, linkedUnit 4] ==
+  some (.unitOrder 0 4 5)
+
+#guard firstLinkedScheduleDifference [linkedUnit 4, linkedUnit 5] [linkedUnit 4] ==
+  some (.unitCount 2 1)
+
+#guard firstLinkedScheduleDifference [linkedUnit 4] [linkedUnit 4 (.decl .const "value" (.num 1))] ==
+  some (.statement 0 4)
+
+#guard firstLinkedScheduleDifference [linkedUnit 4] [linkedUnit 4 sameStmt [] (.obj ⟨0, 0⟩)] ==
+  some (.receiver 0 4)
+
+#guard firstLinkedScheduleDifference [linkedUnit 4] [linkedUnit 4 sameStmt [] .undef (some ⟨0, 1⟩)] ==
+  some (.homeObject 0 4)
+
+#guard firstLinkedScheduleDifference
+    [linkedUnit 4 sameStmt [("dependency", ⟨0, 0⟩)]]
+    [linkedUnit 4 sameStmt [("dependency", ⟨0, 1⟩)]] ==
+  some (.scopeBinding 0 4 "dependency")
+
+#guard (StructuralRefusal.reason (.linkedSchedule (.scopeBinding 2 7 "captured") "diagnostic")) ==
+  "diagnostic"
+
+#guard firstMovedRegionAccess? 3 [reachingPivot] [unrelated] ==
+  some (⟨17, .alreadyEvaluated⟩, .captures (.obj ⟨3, 0⟩) (some (.receiver ⟨3, 0⟩)))
+
+#guard firstMovedRegionAccess? 3 [] [reachingPivot] ==
+  some (⟨17, .wouldBeCrossed⟩, .captures (.obj ⟨3, 0⟩) (some (.receiver ⟨3, 0⟩)))
+
+#guard movedRegionAccessReason 2 (some ⟨17, .alreadyEvaluated⟩) ==
+  "unit 17 has access to the moved region of unit 2; unit 17 is already evaluated in the candidate prefix before unit 2"
+
+#guard movedRegionAccessReason 2 (some ⟨17, .wouldBeCrossed⟩) ==
+  "unit 17 has access to the moved region of unit 2; unit 2 would move ahead of unit 17"
+
+def main : IO Unit := pure ()

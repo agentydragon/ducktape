@@ -9,7 +9,7 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_TAGS", "k3s_pki_image_manifest")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_TAGS", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "k3s_pki_image_manifest")
 
 package(
     default_testonly = True,
@@ -101,20 +101,38 @@ pkg_tar(
 # process-lifecycle fixtures, plus curl and git (the `trixie_e2e` package set) for scripted commands;
 # the Nix-built production image supplies the full toolset. As in production, the runner is not in it:
 # the Pod runs it from the volume of the production runner disk image.
-# Both harnesses, for scenarios that run a turn.
+_ENVIRONMENT_TOOLS_TARS = [
+    "//third_party/debian_slim:cacerts",
+    "@trixie_e2e//:flat",
+    ":runner_cli_link",
+]
+
+_CODEX_HARNESS_TARS = [
+    ":runner_codex_harness",
+    ":runner_codex_link",
+]
+
+oci_image(
+    name = "environment_tools_no_harness_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
+oci_image(
+    name = "environment_tools_codex_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + _CODEX_HARNESS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
 oci_image(
     name = "environment_tools_harnesses_image",
     base = "@debian_trixie_slim_linux_amd64",
-    tars = [
-        "//third_party/debian_slim:cacerts",
-        "@trixie_e2e//:flat",
-        ":runner_cli_link",
+    tars = _ENVIRONMENT_TOOLS_TARS + [
         ":runner_claude_harness",
         ":runner_claude_link",
-        ":runner_codex_harness",
-        ":runner_codex_link",
-        ":runner_kubectl",
-    ],
+    ] + _CODEX_HARNESS_TARS + [":runner_kubectl"],
     user = "1000:1000",
 )
 
@@ -130,6 +148,7 @@ py_test(
         "//agentplane/system_tests/suites:mcp_services_manifests.json",
         "//agentplane/system_tests/suites:pod_manifests.json",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "//agentplane/system_tests/suites:pod_platform_manifests.json",
         "//agentplane/system_tests/suites:probe_manifests.json",
         "//agentplane/system_tests/suites:recovery_manifests.json",
         "//agentplane/system_tests/suites:vm_manifests.json",
@@ -146,6 +165,7 @@ py_test(
         "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
         "K3S_POD_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
         "K3S_MCP_SERVICES_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_services_manifests.json)",
+        "K3S_POD_PLATFORM_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_platform_manifests.json)",
         "K3S_POD_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
         "K3S_VM_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_manifests.json)",
         "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_host_root_manifests.json)",
@@ -222,7 +242,10 @@ py_library(
         ":rendered_fixture",
         ":virtualization",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:environment_records",
+        "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:policy_service",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:baseline",
@@ -232,7 +255,6 @@ py_library(
         "//cluster/cdk8s/agentplane:namespaces",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -259,6 +281,7 @@ py_library(
         "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller:settings",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
@@ -342,6 +365,7 @@ py_library(
         ":mcp_fixture_servers",
         ":mcp_servers",
         ":rendered_fixture",
+        "//agentplane/action_service:catalog",
         "//agentplane/mcp_edge:oauth_settings",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s/agentplane:actions",
@@ -527,20 +551,15 @@ py_test(
     name = "test_pki_lifecycle",
     size = "medium",
     srcs = ["test_pki_lifecycle.py"],
-    data = [
+    data = PKI_INSTALL_DATA + [
         ":pki_lifecycle_images",
-        "//agentplane/crds",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:probe_manifests.json",
         K3S_BINARY,
-        "@cert_manager_v1_21_3_release//file",
     ],
-    env = {
+    env = PKI_INSTALL_ENV | {
         "K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pki_lifecycle_images)",
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
     },
     exec_properties = K3S_EXEC_PROPERTIES,
     requires_docker = True,

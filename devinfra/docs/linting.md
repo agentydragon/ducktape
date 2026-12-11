@@ -54,14 +54,16 @@ intended, such as the [lockfile workflows](lockfiles.md).
 
 ## CI boundaries
 
-[pre-commit.yml](../../.github/workflows/pre-commit.yml) checks changed files on
-PRs and all files on pushes/manual runs.
+[Lint and syntax checks](../../.github/workflows/pre-commit.yml) checks changed files on
+PRs and all files on pushes/manual runs. The same required job installs pinned
+Ansible and Galaxy roles for Ansible changes, pushes, and manual runs, then
+checks the top-level playbooks.
 [bazel-ci.yml](../../.github/workflows/bazel-ci.yml) selects test/build targets;
 builds use the default lint aspects. Full ansible-lint runs separately in
 [ansible-lint.yml](../../.github/workflows/ansible-lint.yml), which installs
 ansible-lint and the Galaxy roles and collections, then runs
 [run-ansible-lint.sh](../../.github/scripts/run-ansible-lint.sh) (usable locally
-after the same installs). The fast syntax check remains a pre-commit hook.
+after the same installs).
 
 Terraform validation/linting also runs through `rules_tf`'s `tf_module` test
 targets. Cluster structural validation is the `//cluster/validation:test_*`

@@ -1,0 +1,64 @@
+# Published module: @floating-ui/core/dist/floating-ui.core.mjs.
+source_matches:
+  - match: |
+      function computeCoordsFromPlacement(_ref, placement, rtl) {
+        STMT_LIST;
+      }
+      async function detectOverflow(state, options) {
+        var _await$platform$isEle;
+        STMT_LIST;
+      }
+      var MAX_RESET_COUNT = 50,
+        computePosition = AST_CONTAINS_STRING("bottom"),
+        arrow = AST_CONTAINS_STRING("arrow");
+      var flip = AST_CONTAINS_STRING("flip");
+      function getSideOffsets(overflow, rect) {
+        return {
+          top: overflow.top - rect.height,
+          right: overflow.right - rect.width,
+          bottom: overflow.bottom - rect.height,
+          left: overflow.left - rect.width,
+        };
+      }
+      function isAnySideFullyClipped(overflow) {
+        return sides.some((side) => overflow[side] >= 0);
+      }
+    bindings:
+      - computeCoordsFromPlacement
+      - detectOverflow
+      - MAX_RESET_COUNT
+      - computePosition
+      - local: arrow
+        name: floatingCoreArrow
+      - local: flip
+        name: floatingCoreFlip
+      - getSideOffsets
+      - isAnySideFullyClipped
+
+  - match: |
+      var hide = AST_CONTAINS_STRING("hide");
+    bindings:
+      - local: hide
+        name: floatingCoreHide
+
+  - match: |
+      var originSides = new Set(["left","top"]);
+      async function convertValueToCoords(state,options){ STMT_LIST; }
+    bindings:
+      - originSides
+      - convertValueToCoords
+
+  - match: |
+      var offset = AST_CONTAINS_STRING("offset"),
+        shift = AST_CONTAINS_STRING("shift"),
+        limitShift = AST_CONTAINS_STRING("number"),
+        size = AST_CONTAINS_STRING("size");
+    bindings:
+      - local: offset
+        name: floatingCoreOffset
+      - local: shift
+        name: floatingCoreShift
+      - local: limitShift
+        name: floatingCoreLimitShift
+      - local: size
+        name: floatingCoreSize

@@ -37,6 +37,7 @@ class Flag(StrEnum):
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
     DISPATCH_WATCH_UNAVAILABLE = "dispatchWatchUnavailable"
     PENDING_ACTIONS = "pendingActions"
+    PROFILED_ACTION = "profiledAction"
     # Two opted-in reads ahead of PENDING_ACTIONS: a queue that overflows the attention strip even
     # after one decision.
     PENDING_ACTION_OVERFLOW = "pendingActionOverflow"
@@ -117,6 +118,9 @@ class AgentplaneFixture:
 
     async def set_running_sandbox_conditions(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.setRunningSandboxConditions(name)", name)
+
+    async def add_realistic_policy_grants(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.addRealisticPolicyGrants()")
 
     async def set_sandbox_preset(self, sandbox: str, preset: str) -> None:
         await self.page.evaluate(

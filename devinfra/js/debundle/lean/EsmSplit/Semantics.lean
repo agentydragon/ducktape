@@ -106,14 +106,6 @@ theorem Bundle.step_comm (B : Bundle) (M : Meaning V W) {i j : Nat} (h : B.confl
     congr 1
     exact env_comm _ _ _
 
-theorem Bundle.exec_cons (B : Bundle) (M : Meaning V W) (s : St V W) (j : Nat) (ord : List Nat) :
-    B.exec M s (j :: ord) = B.exec M (B.step M j s) ord :=
-  rfl
-
-theorem Bundle.exec_append (B : Bundle) (M : Meaning V W) (s : St V W) (l l' : List Nat) :
-    B.exec M s (l ++ l') = B.exec M (B.exec M s l) l' :=
-  List.foldl_append
-
 /-- A step that conflicts with nothing in `q` can be taken after `q` instead of before it. Here a step is any
 function `f j` of a state, and the states are folded through the steps in order. -/
 theorem foldl_move_past {α : Type} (f : Nat → α → α) (conflict : Nat → Nat → Bool)

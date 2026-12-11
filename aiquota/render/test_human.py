@@ -49,10 +49,9 @@ def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separ
 ) -> None:
     rendered = human.render(quota_fixture("platform_credits_with_subscription_resets"), now=_NOW, tz=UTC)
 
-    assert rendered.startswith("Subscriptions\n\nClaude\n  Balance: $26")
+    assert rendered.startswith("Subscriptions\n\nClaude\n  5h:")
     assert "5h:  45% used  ↻ 2h" in rendered
-    assert "Codex\n  Banked resets: 3 · next known expiry Jan 29, 12:00" in rendered
-    assert "Banked resets: 3 · next known expiry Jan 29, 12:00 · 1 expiry unknown" in rendered
+    assert "Banked resets: 3 · expiry: next known Jan 29, 12:00, 1 unknown" in rendered
     assert "\n\nAPI balances\n\nOpenAI API\n  Balance: $60" in rendered
     assert "Grant: $60 remaining · expires Jun 1" in rendered
     assert "Anthropic API · Shared org\n  Balance: $75" in rendered
@@ -61,8 +60,10 @@ def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separ
     window_rows = [line for line in rendered.splitlines() if "% used" in line]
     assert len({line.index("% used") for line in window_rows}) == 1
     assert len({line.index("↻") for line in window_rows}) == 1
-    forecast_rows = [line for line in window_rows if "leaves" in line]
-    assert len({line.index("leaves") for line in forecast_rows}) == 1
+    forecast_rows = [line for line in window_rows if "with ~" in line]
+    assert forecast_rows
+    assert len({line.index("with ~") for line in forecast_rows}) == 1
+    assert "↻ 2h  with ~25% unused" in rendered
 
 
 def test_details_show_grant_originals_full_deadlines_pace_and_peak_schedule(
@@ -126,7 +127,7 @@ def test_paid_mode_keeps_each_window_without_repeating_visible_status(
 
     assert "Included quota exhausted" not in rendered
     assert "paid credits available" not in rendered
-    assert rendered.index("2,746 credits") < rendered.index("5h: 100% used")
+    assert rendered.index("5h: 100% used") < rendered.index("2,746 credits")
     assert "5h: 100% used  ↻ 1h 30m" in rendered
     assert "7d:  38% used  ↻ 3d 14h" in rendered
 
@@ -176,13 +177,13 @@ def test_stale_observation_is_marked_without_showing_pace_or_forecast(
     assert "leaves" not in rendered
 
 
-def test_warnings_and_spend_precede_readings_and_windows(quota_fixture: Callable[[str], AllQuotas]) -> None:
+def test_warnings_precede_windows_and_secondary_readings(quota_fixture: Callable[[str], AllQuotas]) -> None:
     fallback = human.render(quota_fixture("stale_fallback"), now=_NOW, tz=UTC)
-    assert fallback.index("Stale data") < fallback.index("Balance") < fallback.index("% used")
+    assert fallback.index("Stale data") < fallback.index("% used") < fallback.index("Balance")
     assert fallback.index("Refresh failed") < fallback.index("Balance")
 
     spend = human.render(quota_fixture("extra_enabled_not_burning"), now=_NOW, tz=UTC)
-    assert spend.index("Extra spend this month") < spend.index("% used")
+    assert spend.index("% used") < spend.index("Extra spend this month")
 
 
 def test_expired_reset_waits_for_new_usage_and_suppresses_forecast(quota_fixture: Callable[[str], AllQuotas]) -> None:
@@ -244,10 +245,17 @@ def test_reset_credit_summary_is_compact_by_default_and_lists_all_expiries_in_de
     expiries = [datetime(2026, 1, 20, 9, 0, tzinfo=UTC), datetime(2026, 2, 2, 12, 34, tzinfo=UTC)]
 
     assert format_reset_credit_summary(3, expiries, False, _NOW, UTC) == (
-        "3 · next known expiry Jan 20, 09:00 · 1 expiry unknown"
+        "3 · expiry: next known Jan 20, 09:00, 1 unknown"
+    )
+    assert format_reset_credit_summary(4, expiries, False, _NOW, UTC) == (
+        "4 · expiry: next known Jan 20, 09:00, 2 unknown"
     )
     assert format_reset_credit_summary(3, expiries, False, _NOW, UTC, details=True) == (
         "3 · known expiries 2026-01-20 09:00 UTC, 2026-02-02 12:34 UTC · 1 expiry unknown"
+    )
+    assert format_reset_credit_summary(2, expiries, False, _NOW, UTC) == "2 · next expiry Jan 20, 09:00"
+    assert format_reset_credit_summary(2, expiries, True, _NOW, UTC) == (
+        "2 · next known expiry Jan 20, 09:00 · expiry lookup failed"
     )
     assert format_reset_credit_summary(2, [], True, _NOW, UTC) == "2 · expiry lookup failed"
     assert format_reset_credit_summary(0, expiries, False, _NOW, UTC) == "0"
@@ -361,4 +369,4 @@ def test_reset_expiry_time_uses_viewer_timezone() -> None:
     pacific = timezone(timedelta(hours=-8))
     expiry = datetime(2026, 1, 29, 5, 0, tzinfo=UTC)
 
-    assert format_reset_credit_summary(1, [expiry], False, _NOW, pacific) == ("1 · next known expiry Jan 28, 21:00")
+    assert format_reset_credit_summary(1, [expiry], False, _NOW, pacific) == ("1 · next expiry Jan 28, 21:00")

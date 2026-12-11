@@ -334,13 +334,16 @@ py_library(
     deps = [
         ":cleanup_diagnostics",
         ":cluster",
+        ":environment_transport",
         ":identity",
         ":native_auth",
+        ":native_platform",
+        ":sandbox",
         ":sandbox_cleanup",
-        ":sandbox_object",
         ":sandbox_ownership",
         ":tls",
         ":tracing",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
         "//agentplane/proto:identity_pb2",
@@ -384,6 +387,8 @@ py_library(
     data = [":runner_data_archive_bin"],
     deps = [
         ":cluster",
+        ":environment_records",
+        ":fixture_database",
         ":host_command",
         ":sandbox",
         ":tracing",
@@ -453,11 +458,11 @@ py_test(
     deps = [
         ":central_sampler",
         ":cluster",
+        ":environment_transport",
         ":sandbox_cleanup",
         "//:conftest",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
-        "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -624,6 +629,7 @@ py_library(
     srcs = ["identity.py"],
     deps = [
         ":cluster",
+        ":native_platform",
         ":policy_service",
         "//agentplane:crd_group",
         "//agentplane/environments/v1:environment_service_pb2",
@@ -734,12 +740,14 @@ py_library(
     deps = [
         ":cleanup_diagnostics",
         ":cluster",
+        ":environment_records",
         ":identity",
         ":runtime_kind",
         ":sandbox",
         ":sandbox_ownership",
         ":tracing",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
@@ -845,10 +853,10 @@ py_library(
     name = "sandbox_cleanup",
     srcs = ["sandbox_cleanup.py"],
     deps = [
-        ":cluster",
+        ":environment_transport",
         ":tracing",
-        "//agentplane:crd_group",
-        "@pypi//kubernetes_asyncio",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
     ],
 )
 
@@ -960,15 +968,6 @@ py_test(
 )
 
 py_library(
-    name = "sandbox_object",
-    srcs = ["sandbox_object.py"],
-    deps = [
-        ":cluster",
-        "//agentplane:sandbox_resource",
-    ],
-)
-
-py_library(
     name = "scripted_turn",
     srcs = ["scripted_turn.py"],
     deps = [
@@ -1019,10 +1018,35 @@ py_library(
     deps = [
         ":cluster",
         ":dispatcher_transport",
+        ":native_auth",
         ":tls",
         "//agentplane/grpc:calls",
         "//agentplane/policy_controller/testing:policy_client",
         "@pypi//grpcio",
         "@pypi//protobuf",
     ],
+)
+
+py_library(
+    name = "workload_registrations",
+    srcs = ["workload_registrations.py"],
+    deps = [
+        ":cluster",
+        ":fixture_database",
+    ],
+)
+
+py_library(
+    name = "environment_records",
+    srcs = ["environment_records.py"],
+    deps = [
+        ":cluster",
+        ":fixture_database",
+    ],
+)
+
+py_library(
+    name = "fixture_database",
+    srcs = ["fixture_database.py"],
+    deps = [":cluster"],
 )

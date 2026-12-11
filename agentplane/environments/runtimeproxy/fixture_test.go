@@ -2,11 +2,14 @@ package runtimeproxy
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -59,12 +62,14 @@ func useAPIServer(server *kubeapiserver.Server) error {
 }
 
 // sandboxFixture is a Running Sandbox whose runtime Pod is Ready, in a namespace of the test's own, with
-// valid legacy tokens used to verify that bearer callers are rejected.
+// valid legacy tokens used to verify that bearer callers are rejected. The Sandbox is a row of rows, which db holds.
 type sandboxFixture struct {
 	namespace                                              string
 	sandbox                                                *sandboxapi.Sandbox
 	pod                                                    *corev1.Pod
 	objects                                                client.WithWatch
+	rows                                                   *recordstore.Store
+	db                                                     *sql.DB
 	runtimeToken, appToken, executorToken, controllerToken string
 	dispatcherToken, unboundDispatcherToken                string
 	ca                                                     *tlstest.CA
@@ -82,24 +87,23 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	if _, err := api.ServiceAccount(ctx, auth.Account{Namespace: f.namespace, Name: "default"}); err != nil {
 		t.Fatal(err)
 	}
+	f.rows, f.db = recordstoretesting.Listening(t)
 	f.sandbox = &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: testSandbox, Namespace: f.namespace},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
 	}
-	if err := f.objects.Create(ctx, f.sandbox); err != nil {
+	if err := f.rows.Create(ctx, f.sandbox); err != nil {
 		t.Fatal(err)
 	}
-	controller := true
 	automount := false
 	pods := api.Clientset.CoreV1().Pods(f.namespace)
 	f.pod, err = pods.Create(ctx, &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: testPod, Namespace: f.namespace,
-			Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential"},
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: testSandbox,
-				UID: f.sandbox.UID, Controller: &controller,
-			}},
+			Labels: map[string]string{
+				sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
+				sandboxapi.SandboxLabel:                            testSandbox, sandboxapi.SandboxUIDLabel: string(f.sandbox.UID),
+			},
 		},
 		Spec: corev1.PodSpec{
 			ServiceAccountName:           "default",
@@ -123,7 +127,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 			Type: sandboxapi.ConditionRunning, Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now(),
 		}},
 	}
-	if err := f.objects.Status().Update(ctx, f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(ctx, f.sandbox); err != nil {
 		t.Fatal(err)
 	}
 	if f.runtimeToken, err = api.PodToken(ctx, f.pod, testAudience); err != nil {
@@ -154,12 +158,18 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	return f
 }
 
-// newServer is a Server replica serving the fixture's namespace. It reads the API server directly.
+// newServer is a Server replica serving the fixture's namespace. It reads the Sandbox's row and the API server
+// directly.
 func (f *sandboxFixture) newServer(t *testing.T, executorCallers ...string) *Server {
 	t.Helper()
 	health := watchhealth.New()
 	health.MarkSynced()
-	return f.newServerReading(t, f.objects, health, executorCallers...)
+	return f.newServerReading(t, f.reader(f.objects), health, executorCallers...)
+}
+
+// reader reads the Sandbox's row, and every other kind from objects.
+func (f *sandboxFixture) reader(objects client.Reader) client.Reader {
+	return recordstore.Reader{Store: f.rows, Objects: objects}
 }
 
 func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health, executorCallers ...string) *Server {

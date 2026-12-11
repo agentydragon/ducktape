@@ -5,6 +5,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -17,7 +18,7 @@ import (
 func NewTunneledConnection(target, proxyAddress string, security credentials.TransportCredentials) (*grpc.ClientConn, error) {
 	return grpc.NewClient(
 		"passthrough:///"+target,
-		observability.GRPCClientOption(), grpc.WithNoProxy(),
+		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithNoProxy(),
 		grpc.WithTransportCredentials(security),
 		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
 			connection, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", proxyAddress)

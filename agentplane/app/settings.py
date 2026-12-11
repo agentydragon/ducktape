@@ -147,7 +147,6 @@ class Settings(BaseModel):
     )
 
     egress_admin_tls: ClientTLS | None = None
-    runner_gateway_tls: ClientTLS | None = None
     session_dispatcher_tls: ClientTLS | None = None
     sampler_stats: SamplerStatsPeer | None = Field(default=None, exclude_if=lambda value: value is None)
     history_service_tls: ClientTLS | None = None
@@ -160,10 +159,6 @@ class Settings(BaseModel):
     sandbox_namespace: str = Field(
         min_length=1,
         description="Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.",
-    )
-    runner_gateway_target: str = Field(
-        min_length=1,
-        description="Environments gRPC host:port for the health-status probe; the retained name predates the two-binary split.",
     )
     session_dispatcher_target: str = Field(
         min_length=1, description="Session Dispatcher gRPC host:port for commands and app-brokered resume requests."
@@ -183,9 +178,6 @@ class Settings(BaseModel):
         default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
     notifications_request_timeout_s: float = Field(default=5, gt=0, allow_inf_nan=False)
-    runner_gateway_token_file: Path | None = Field(
-        default=None, description="Bearer token file for this peer; omission selects the configured service SVID."
-    )
     session_dispatcher_token_file: Path | None = Field(
         default=None,
         description="Bearer token file for the Session Dispatcher audience; omission selects the service SVID.",
@@ -233,12 +225,6 @@ class Settings(BaseModel):
                 self.session_dispatcher_tls,
                 self.session_dispatcher_token_file,
                 (SESSION_DISPATCHER_URI,),
-            ),
-            (
-                "runner_gateway",
-                self.runner_gateway_tls,
-                self.runner_gateway_token_file,
-                (SESSION_DISPATCHER_URI, SANDBOX_CONTROLLER_URI),
             ),
             ("history_service", self.history_service_tls, self.history_service_token_file, (HISTORY_SERVICE_URI,)),
             ("policy_service", self.policy_service_tls, self.policy_service_token_file, (POLICY_CONTROLLER_URI,)),

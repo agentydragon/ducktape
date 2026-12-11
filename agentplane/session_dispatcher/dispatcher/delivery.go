@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -52,11 +52,10 @@ type SandboxCatalog interface {
 // SandboxKey addresses one incarnation; an empty key is reserved for a full resync.
 type SandboxKey struct{ Name, UID string }
 
-// WakeRequester shares the lifecycle owner's live authorization, guarded mutation and budget
-// path with explicit resume. Dispatcher supplies only the retained effective sender: the
-// ServiceAccount or Identity a row is attributed to.
+// WakeRequester asks Environments to wake a Sandbox at the generation a delivery observed, for the requester the
+// row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
 type WakeRequester interface {
-	RequestWake(context.Context, *lifecycle.Target, lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error)
+	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error)
 }
 
 type SessionDelivery interface {
@@ -111,13 +110,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[SandboxKey]())
 	var workers sync.WaitGroup
 	defer func() { cancel(); w.queue.ShutDown(); reconciles.ShutDown(); workers.Wait() }()
-	generation := w.Hub.Generation()
-	changed, unsubscribe, err := w.Hub.Subscribe(store.NotifyChannel)
-	if err != nil {
-		return err
-	}
-	defer unsubscribe()
-	stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
+	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
 		if id == "" {
 			// Pre-keyed replicas still send empty invalidations during a rolling deploy.
 			reconciles.Add(SandboxKey{})
@@ -180,13 +173,9 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
-			if current := w.Hub.Generation(); current != generation {
-				// Loss invalidates the generation; reconnect establishes LISTEN
-				// before its nil wakeup requests the recovery snapshot.
-				if w.Hub.Connected() {
-					generation = current
-					reconciles.Add(SandboxKey{})
-				}
+			// LISTEN is re-established before lib/pq signals the recovery snapshot.
+			if w.Hub.Connected() {
+				reconciles.Add(SandboxKey{})
 			}
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	refusedHeader                = "x-agentplane-egress-sidecar"
+	refusedHeader                = diagnostics.Header
 	untrustedWorkloadTokenHeader = identity.UntrustedWorkloadTokenHeader
 	readinessPath                = "/readyz"
 	maxHeadBytes                 = 64 * 1024
@@ -359,8 +360,7 @@ func rewriteRequest(request *http.Request) {
 }
 
 func refuse(writer http.ResponseWriter, status int, reason string) {
-	writer.Header().Set(refusedHeader, "reason="+reason)
-	writer.WriteHeader(status)
+	diagnostics.WriteRefusal(writer, status, diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: reason})
 }
 
 func (s *sidecar) track(conn net.Conn, add bool) {

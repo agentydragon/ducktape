@@ -5,6 +5,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -192,7 +194,7 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 		if err := convert(current.Spec, actual); err != nil {
 			return false, err
 		}
-		if (len(current.OwnerReferences) != 0 || len(current.IdentityOwners()) != 0) && !proto.Equal(actual.GetSubject(), request.GetSpec().GetSubject()) {
+		if (len(current.OwnerReferences) != 0 || current.Labels[policyapi.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), request.GetSpec().GetSubject()) {
 			return false, status.Error(codes.FailedPrecondition, "an owned grant cannot change its subject")
 		}
 		current.Spec = desired.Spec
@@ -365,11 +367,14 @@ func validateRules(rules []policyapi.Rule) error {
 			valid = rule.Role != nil && rule.Role.Name != "" && (rule.Role.Kind == "Role" || rule.Role.Kind == "ClusterRole") && len(rule.Namespaces) != 0 && !slices.Contains(rule.Namespaces, "")
 		case "kubernetes_cluster_role_binding":
 			valid = rule.ClusterRole != ""
+		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType:
+			_, err := resources.ParseRule(rule)
+			valid = err == nil
 		case "egress":
 			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
 				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
-		case "action_auto_approve":
-			valid = rule.Policy != nil && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
+		case policyapi.ActionAutoApproveRuleType:
+			valid = rule.Policy != nil && rule.Policy.ValidExecutionProfileID() && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
 		case "session_inbox_access":
 			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
 				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
@@ -387,6 +392,10 @@ func validateRules(rules []policyapi.Rule) error {
 					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
 			}
+		}
+		if rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
+			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType {
+			valid = false
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "invalid %q policy rule", rule.Type)

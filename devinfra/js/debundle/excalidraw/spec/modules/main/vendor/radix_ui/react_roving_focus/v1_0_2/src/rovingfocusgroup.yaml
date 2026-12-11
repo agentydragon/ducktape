@@ -1,0 +1,80 @@
+# Source: @radix-ui/react-roving-focus/dist/packages/react/roving-focus/src/RovingFocusGroup.tsx (1.0.2).
+source_matches:
+  - match: |
+      var ENTRY_FOCUS = "rovingFocusGroup.onEntryFocus",
+        EVENT_OPTIONS = { bubbles: !1, cancelable: !0 },
+        GROUP_NAME = "RovingFocusGroup",
+        [Collection, useCollection, createCollectionScope] = externalCreateCollection(GROUP_NAME),
+        [createRovingFocusGroupContext, createRovingFocusGroupScope] = externalCreateContextScope(GROUP_NAME, [
+          createCollectionScope,
+        ]),
+        [RovingFocusProvider, useRovingFocusContext] = createRovingFocusGroupContext(GROUP_NAME),
+        RovingFocusGroup = EXPR,
+        RovingFocusGroupImpl = EXPR,
+        ITEM_NAME = "RovingFocusGroupItem",
+        RovingFocusGroupItem = EXPR,
+        MAP_KEY_TO_FOCUS_INTENT = {
+          ArrowLeft: "prev",
+          ArrowUp: "prev",
+          ArrowRight: "next",
+          ArrowDown: "next",
+          PageUp: "first",
+          Home: "first",
+          PageDown: "last",
+          End: "last",
+        };
+      function getDirectionAwareKey(key, dir) {
+        return dir !== "rtl"
+          ? key
+          : key === "ArrowLeft"
+            ? "ArrowRight"
+            : key === "ArrowRight"
+              ? "ArrowLeft"
+              : key;
+      }
+    bindings:
+      - ENTRY_FOCUS
+      - local: EVENT_OPTIONS
+        name: radixReactRovingFocusV1_0_2EVENT_OPTIONS
+      - GROUP_NAME
+      - ITEM_NAME
+      - getDirectionAwareKey
+      - Collection
+      - useCollection
+      - createCollectionScope
+      - createRovingFocusGroupContext
+      - createRovingFocusGroupScope
+      - RovingFocusProvider
+      - useRovingFocusContext
+      - RovingFocusGroup
+      - RovingFocusGroupImpl
+      - RovingFocusGroupItem
+      - MAP_KEY_TO_FOCUS_INTENT
+
+  - match: |
+      function focusFirst(candidates) {
+        let PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
+        STMT_LIST;
+      }
+      function wrapArray(array, startIndex) {
+        return array.map((_, index) => array[(startIndex + index) % array.length]);
+      }
+    bindings:
+      - local: focusFirst
+        name: radixReactRovingFocusV1_0_2FocusFirst
+      - wrapArray
+
+  - match: |
+      function getFocusIntent(event, orientation, dir) {
+        let key = getDirectionAwareKey(event.key, dir);
+        STMT_LIST;
+      }
+    bindings: [getFocusIntent]
+
+  - match: |
+      var Root = RovingFocusGroup,
+        Item = RovingFocusGroupItem;
+    bindings:
+      - local: Root
+        name: rovingFocusRoot
+      - Item

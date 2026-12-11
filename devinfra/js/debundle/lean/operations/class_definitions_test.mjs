@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../TestSupport/observe_module.mjs";
+
+function split(source, units) {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-definition-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "split");
+  writeFileSync(entry, source);
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  return { entry, out, run };
+}
+
+// Units 0-3: `log`, `note`, `Base`, `pick`. `note` and `pick` log when called.
+const prologue =
+  "const log = []; function note(v) { log.push(v); return v; } " +
+  'class Base { m() { return "base"; } static s() { return "s"; } } ' +
+  'function pick() { note("heritage"); return Base; }';
+
+// `SELF` is the name the class body sees: the declared name, or a class expression's own name.
+const shapes = [
+  { name: "plain class", crossesEffects: true, heritage: "", body: '{ m() { return note("m"); } }' },
+  {
+    name: "self-referencing class",
+    crossesEffects: true,
+    heritage: "",
+    body: "{ static make() { return new SELF(); } }",
+  },
+  {
+    name: "subclass using super",
+    crossesEffects: false,
+    heritage: "extends Base",
+    body: '{ m() { return super.m() + "!"; } static t() { return super.s() + SELF.name; } }',
+  },
+  {
+    name: "class with static fields and a static block",
+    crossesEffects: false,
+    heritage: "",
+    body: '{ static f = note("field"); static { note("block"); this.g = SELF.f; } }',
+  },
+  { name: "subclass of a heritage call", crossesEffects: false, heritage: "extends pick()", body: "{}" },
+  { name: "class with a computed key", crossesEffects: false, heritage: "", body: '{ [note("key")]() { return 1; } }' },
+];
+
+// `X` is the module binding; a named class expression's own name `Inner` is visible only in its body.
+const forms = [
+  { name: "class declaration", define: (h, b) => `class X ${h} ${b.replaceAll("SELF", "X")}` },
+  {
+    name: "anonymous `const` class expression",
+    define: (h, b) => `const X = class ${h} ${b.replaceAll("SELF", "X")};`,
+  },
+  {
+    name: "named `let` class expression",
+    define: (h, b) => `let X = class Inner ${h} ${b.replaceAll("SELF", "Inner")};`,
+  },
+  { name: "anonymous `var` class expression", define: (h, b) => `var X = class ${h} ${b.replaceAll("SELF", "X")};` },
+];
+
+const observe =
+  "console.log(log.join(), X.name, typeof Inner, new X() instanceof Base, X.make?.() instanceof X, X.t?.(), X.g); " +
+  'const x = new X(); console.log(typeof x.m === "function" ? x.m() : x.key?.()); export { X };';
+
+for (const form of forms) {
+  for (const shape of shapes) {
+    const definition = form.define(shape.heritage, shape.body);
+
+    test(`move a ${shape.name} as a ${form.name} with the units it reads`, () => {
+      const source = `${prologue} ${definition} ${observe}`;
+      const { entry, out, run } = split(source, [0, 1, 2, 3, 4]);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+      assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+    });
+
+    // An effect between the prologue and the class stays behind. Only a class
+    // whose definition allocates, without a heritage, runs ahead of it.
+    const source = `${prologue} log.push("effect"); ${definition} ${observe}`;
+    if (!shape.crossesEffects) {
+      test(`refuse moving a ${shape.name} as a ${form.name} ahead of an effect`, () => {
+        const { out, run } = split(source, [0, 1, 2, 3, 5]);
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        assert.match(JSON.parse(run.stdout).reason, /cannot exchange units 4 and 5/);
+        assert.equal(existsSync(out), false);
+      });
+    } else {
+      test(`move a ${shape.name} as a ${form.name} ahead of an effect`, () => {
+        const { entry, out, run } = split(source, [0, 1, 2, 3, 5]);
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+      });
+    }
+  }
+}
+
+test("a `const` class whose static initializer reads its own binding throws in both programs", () => {
+  const source = "const X = class { static f = X; }; export { X };";
+  const { entry, out, run } = split(source, [0]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", error: "ReferenceError" });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});

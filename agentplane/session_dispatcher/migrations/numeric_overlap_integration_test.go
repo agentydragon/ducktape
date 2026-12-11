@@ -3,11 +3,10 @@ package migrations
 import (
 	"bytes"
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 // A nonempty database upgrades through an expansion image and the operator's
@@ -39,29 +38,14 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.ExecContext(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	expectConflict := func(query string) {
-		t.Helper()
-		_, err := db.ExecContext(ctx, query)
-		var pgErr *pq.Error
-		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
-			t.Fatalf("want check violation from %s, got %v", query, err)
-		}
-	}
-
 	const uid = "00000000-0000-4000-8000-000000000032"
 	const oldInsert = `INSERT INTO dispatch
 		(command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,created_at,updated_at)
 		VALUES ($1,'mixed-session','mixed-environment',$2,$3,decode('0801','hex'),$4,now(),now())`
-	exec(oldInsert, "known-legacy", uid, "submit_input", "UNKNOWN")
-	exec(oldInsert, "unknown-legacy", uid, "stop_runner_session", "older-state")
-	exec(oldInsert, "before-expansion-delete", uid, "interrupt_turn", "FAILED")
-	exec("DELETE FROM dispatch WHERE command_id='before-expansion-delete'")
+	postgres.Exec(t, db, oldInsert, "known-legacy", uid, "submit_input", "UNKNOWN")
+	postgres.Exec(t, db, oldInsert, "unknown-legacy", uid, "stop_runner_session", "older-state")
+	postgres.Exec(t, db, oldInsert, "before-expansion-delete", uid, "interrupt_turn", "FAILED")
+	postgres.Exec(t, db, "DELETE FROM dispatch WHERE command_id='before-expansion-delete'")
 	insertRetainedEvidence(t, db)
 
 	if _, err := provider.UpTo(ctx, 31); err != nil {
@@ -100,9 +84,9 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	getReceipt("before-expansion-delete", true, receipt{"interrupt_turn", "FAILED", number(5), number(6)})
 	unmapped := receipt{"stop_runner_session", "older-state", sql.NullInt32{}, sql.NullInt32{}}
 	getReceipt("unknown-legacy", false, unmapped)
-	exec("UPDATE dispatch SET reason='metadata-only' WHERE command_id='unknown-legacy'")
+	postgres.Exec(t, db, "UPDATE dispatch SET reason='metadata-only' WHERE command_id='unknown-legacy'")
 	unmappedVersion := getReceipt("unknown-legacy", false, unmapped)
-	exec("DELETE FROM dispatch WHERE command_id='unknown-legacy'")
+	postgres.Exec(t, db, "DELETE FROM dispatch WHERE command_id='unknown-legacy'")
 	if got := getReceipt("unknown-legacy", true, unmapped); got <= unmappedVersion {
 		t.Fatalf("unmapped deletion receipt version = %d, prior = %d", got, unmappedVersion)
 	}
@@ -110,19 +94,19 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	const numericInsert = `INSERT INTO dispatch
 		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,created_at,updated_at)
 		VALUES ('numeric-writer','mixed-session','mixed-environment',$1,5,decode('0801','hex'),1,now(),now())`
-	exec(numericInsert, uid)
+	postgres.Exec(t, db, numericInsert, uid)
 	queued := receipt{"interrupt_turn", "QUEUED_IN_DISPATCHER", number(5), number(1)}
 	before := getReceipt("numeric-writer", false, queued)
 
-	expectConflict(`UPDATE dispatch SET state='FAILED',state_value=2 WHERE command_id='numeric-writer'`)
-	expectConflict(`UPDATE dispatch SET operation='change_model',operation_value=3 WHERE command_id='numeric-writer'`)
-	expectConflict(`UPDATE dispatch SET operation_value=6 WHERE command_id='numeric-writer'`)
-	expectConflict(`UPDATE dispatch SET state_value=NULL WHERE command_id='numeric-writer'`)
+	postgres.RejectWrite(t, db, `UPDATE dispatch SET state='FAILED',state_value=2 WHERE command_id='numeric-writer'`)
+	postgres.RejectWrite(t, db, `UPDATE dispatch SET operation='change_model',operation_value=3 WHERE command_id='numeric-writer'`)
+	postgres.RejectWrite(t, db, `UPDATE dispatch SET operation_value=6 WHERE command_id='numeric-writer'`)
+	postgres.RejectWrite(t, db, `UPDATE dispatch SET state_value=NULL WHERE command_id='numeric-writer'`)
 	if got := getReceipt("numeric-writer", false, queued); got != before {
 		t.Fatalf("rejected writes changed version from %d to %d", before, got)
 	}
 
-	exec(`UPDATE dispatch SET state_value=2 WHERE command_id='numeric-writer'`)
+	postgres.Exec(t, db, `UPDATE dispatch SET state_value=2 WHERE command_id='numeric-writer'`)
 	delivering := getReceipt("numeric-writer", false, receipt{"interrupt_turn", "DELIVERING_TO_RUNNER", number(5), number(2)})
 	if delivering <= before {
 		t.Fatalf("numeric update did not advance version: %d to %d", before, delivering)
@@ -138,31 +122,31 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	if _, err := legacy.Up(ctx); err != nil {
 		t.Fatalf("legacy image rollback startup: %v", err)
 	}
-	exec(`UPDATE dispatch SET state='FAILED' WHERE command_id='numeric-writer'`)
+	postgres.Exec(t, db, `UPDATE dispatch SET state='FAILED' WHERE command_id='numeric-writer'`)
 	failed := receipt{"interrupt_turn", "FAILED", number(5), number(6)}
 	failedVersion := getReceipt("numeric-writer", false, failed)
 	if failedVersion <= delivering {
 		t.Fatalf("legacy update did not advance version: %d to %d", delivering, failedVersion)
 	}
-	exec(`UPDATE dispatch SET state='UNKNOWN',state_value=8 WHERE command_id='numeric-writer'`)
+	postgres.Exec(t, db, `UPDATE dispatch SET state='UNKNOWN',state_value=8 WHERE command_id='numeric-writer'`)
 	explicitUnknown := receipt{"interrupt_turn", "UNKNOWN", number(5), number(8)}
 	latest := getReceipt("numeric-writer", false, explicitUnknown)
-	exec(`DELETE FROM dispatch WHERE command_id='numeric-writer'`)
+	postgres.Exec(t, db, `DELETE FROM dispatch WHERE command_id='numeric-writer'`)
 	if got := getReceipt("numeric-writer", true, explicitUnknown); got <= latest {
 		t.Fatalf("numeric deletion receipt version = %d, prior = %d", got, latest)
 	}
 
 	// The older Environment cleanup must still retain its exact Session's
 	// command. Test the original BEFORE DELETE fence alongside tombstoning.
-	exec(`DELETE FROM dispatch WHERE command_id='uncertain-command'`)
+	postgres.Exec(t, db, `DELETE FROM dispatch WHERE command_id='uncertain-command'`)
 	assertRetainedEvidence(t, db)
 	getReceipt("uncertain-command", false, receipt{"submit_input", "UNKNOWN", number(1), number(8)})
 
-	exec(`INSERT INTO session (session_id,sandbox_name,sandbox_uid,spec,state_value,activity,activity_epoch,
+	postgres.Exec(t, db, `INSERT INTO session (session_id,sandbox_name,sandbox_uid,spec,state_value,activity,activity_epoch,
 		execution_identity_name,execution_identity_uid,created_at,updated_at)
 		VALUES ('mixed-session','mixed-environment',$1,decode('0801','hex'),1,decode('0802','hex'),$1,
 			'identity',$1,now(),now())`, uid)
-	exec(`INSERT INTO session_delivery_lease (session_id,holder,expires_at)
+	postgres.Exec(t, db, `INSERT INTO session_delivery_lease (session_id,holder,expires_at)
 		VALUES ('mixed-session',$1,now() + interval '1 hour')`, uid)
 	getSessionVersion := func(wantText string, wantNumber int32) int64 {
 		t.Helper()
@@ -182,11 +166,11 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 		return version
 	}
 	waiting := getSessionVersion("WAITING", 1)
-	expectConflict(`UPDATE session SET state='ACCEPTED',state_value=2 WHERE session_id='mixed-session'`)
-	expectConflict(`UPDATE session SET state_value=0 WHERE session_id='mixed-session'`)
-	exec(`UPDATE session SET state='IN_PROGRESS' WHERE session_id='mixed-session'`)
+	postgres.RejectWrite(t, db, `UPDATE session SET state='ACCEPTED',state_value=2 WHERE session_id='mixed-session'`)
+	postgres.RejectWrite(t, db, `UPDATE session SET state_value=0 WHERE session_id='mixed-session'`)
+	postgres.Exec(t, db, `UPDATE session SET state='IN_PROGRESS' WHERE session_id='mixed-session'`)
 	inProgress := getSessionVersion("IN_PROGRESS", 2)
-	exec(`UPDATE session SET state_value=3 WHERE session_id='mixed-session'`)
+	postgres.Exec(t, db, `UPDATE session SET state_value=3 WHERE session_id='mixed-session'`)
 	accepted := getSessionVersion("ACCEPTED", 3)
 	if inProgress != waiting+1 || accepted != inProgress+1 {
 		t.Fatalf("session version sequence = %d, %d, %d", waiting, inProgress, accepted)

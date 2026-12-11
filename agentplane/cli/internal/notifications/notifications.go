@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const notificationsHelp = `Subscriptions call the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer). Inbox, send and message commands call
@@ -375,14 +376,50 @@ func subscriptionLine(subscription *notificationspb.Subscription) (string, error
 		line += "  error " + invocation.EnumSuffix(subscription.ErrorKind.String(), failureKindPrefix)
 	}
 	if github := subscription.GetGithub(); github != nil {
-		status, err := invocation.ProtoJSON(github)
-		if err != nil {
-			return "", err
+		for _, grant := range github.GetAccess() {
+			line = invocation.Fields(line, githubHealth(fmt.Sprintf("access[%d]", grant.GetInstallationId()), grant))
 		}
-		line = invocation.Fields(line, "github status "+string(status))
+		if v := github.GetSubject(); v != nil {
+			line = invocation.Fields(line, githubHealth("subject", v))
+		}
+		for _, component := range []struct {
+			name   string
+			status *notificationspb.GitHubRefreshStatus
+		}{
+			{"checks", github.GetCheckRuns()}, {"statuses", github.GetCommitStatuses()}, {"reviews", github.GetReviews()},
+		} {
+			if component.status != nil {
+				line = invocation.Fields(line, githubHealth(component.name, component.status))
+			}
+		}
 	}
 
 	return line, nil
+}
+
+// Each GitHub observation is refreshed independently; a successful read is timestamped,
+// not a claim that no later event was missed. --json retains the full service response.
+func githubHealth(name string, s interface {
+	GetLastSuccessAt() *timestamppb.Timestamp
+	GetErrorKind() notificationspb.SourceFailureKind
+	GetError() string
+	GetRetryAt() *timestamppb.Timestamp
+},
+) string {
+	state := "not yet checked"
+	if at := s.GetLastSuccessAt(); at != nil {
+		state = "ok at " + at.AsTime().UTC().Format(time.RFC3339)
+	}
+	if kind := s.GetErrorKind(); kind != 0 {
+		state = invocation.EnumSuffix(kind.String(), failureKindPrefix)
+	}
+	if msg := s.GetError(); msg != "" {
+		state += ": " + msg
+	}
+	if at := s.GetRetryAt(); at != nil {
+		state += "; retry " + at.AsTime().UTC().Format(time.RFC3339)
+	}
+	return name + ": " + state
 }
 
 func sourceLabel(source *notificationspb.Source) string {

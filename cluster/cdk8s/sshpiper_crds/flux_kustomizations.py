@@ -23,7 +23,7 @@ def sshpiper_crds(chart: Chart) -> Kustomization:
         timeout="2m",
         path="./plugin/kubernetes",
         # Pruning a CRD deletes every instance with it; removing one is a deliberate manual step, as
-        # for the other CRD Kustomizations (agentplane-crds, external-secrets-crds).
+        # for the other CRD Kustomizations (external-secrets-crds, snapshot-controller-crds).
         prune=False,
         description="The upstream sshpiper Pipe CRD; pruning is disabled to protect any remaining Pipe resources.",
     )

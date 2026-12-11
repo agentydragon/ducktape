@@ -51,6 +51,7 @@ async def run_runtime_with_history(
             api=api,
             directory=ingress_directory,
             policy_controller=policy_controller,
+            policy_controllers=history_service.policy_controllers,
             writer_namespaces=(sandbox.namespace,),
             svid_ca=environment_service.ca,
         ) as ingress_service,

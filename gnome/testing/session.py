@@ -106,12 +106,29 @@ class GnomeSession:
             description=f"test D-Bus interface {self.destination} was not exported",
         )
 
-    def gsettings(self, *args: str) -> None:
+    def gsettings(self, *args: str) -> str:
         schema_dir = _EXTENSIONS_DIR / self.extension / "schemas"
         command = shlex.join(["gsettings", "--schemadir", str(schema_dir), *args])
         result = self.exec(command)
         if result.exit_code != 0:
             raise RuntimeError(f"{command} failed: {exec_output(result)}")
+        return exec_output(result)[0].decode().strip()
+
+    @contextmanager
+    def override_gsettings(self, schema: str) -> Iterator[Callable[[str, str], None]]:
+        """Temporarily set keys, restoring their previous values even on failure."""
+        previous: dict[str, str] = {}
+
+        def set_value(key: str, value: str) -> None:
+            if key not in previous:
+                previous[key] = self.gsettings("get", schema, key)
+            self.gsettings("set", schema, key, value)
+
+        try:
+            yield set_value
+        finally:
+            for key, value in reversed(list(previous.items())):
+                self.gsettings("set", schema, key, value)
 
     def dbus_call(self, destination: str, object_path: str, method: str, *args: str) -> bytes:
         # gdbus replaces non-ASCII text with '?' in the container's default C locale.

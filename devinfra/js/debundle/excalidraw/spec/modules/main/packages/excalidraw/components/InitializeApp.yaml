@@ -1,0 +1,27 @@
+# Upstream owner: packages/excalidraw/components/InitializeApp.tsx (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var requireReactDomClientProduction = __commonJSMin((exports) => {
+        "use strict";
+        var Scheduler = requireScheduler(),
+          React = requireReact(),
+          ReactDOM = requireReactDom();
+        STMT_LIST;
+      });
+      var requireReactDomClient = __commonJSMin((exports, module) => {
+        "use strict";
+        function checkDCE() {
+          STMT_LIST;
+        }
+        (checkDCE(), (module.exports = requireReactDomClientProduction()));
+      });
+      var excalidrawReact = toESM(requireReact()),
+        initializeAppReact = toESM(requireReact());
+    bindings: [initializeAppReact]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LoadingMessage = AST_CONTAINS_STRING("labels.loadingScene"),
+        InitializeApp = EXPR,
+        ToolButton = EXPR;
+    bindings: [InitializeApp]

@@ -13,6 +13,7 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -114,6 +115,7 @@ def test_workload_tls_is_mounted_when_optional_secrets_are_unconfigured(scratch_
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
         placement=None,
         registry_secret_name=None,
     )
@@ -241,7 +243,7 @@ def test_public_coder_namespace_is_not_an_action_service_caller(
 ) -> None:
     assert public_coder_egress.NAMESPACE not in staging_settings["caller_service_account_namespaces"]
     assert not any(
-        doc["kind"] == "WorkloadCredential" and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
+        doc["kind"] == "StandingWorkloadRegistration" and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
         for doc in staging_manifests
     )
     assert not any(
@@ -290,13 +292,24 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["kind"] == "session_delegation"
     assert set(groups["sessions"]["direct_tools"]) == {
+        "change_model",
+        "change_reasoning_effort",
         "cancel_input",
-        "get",
-        "interrupt_turn",
-        "observe_input",
         "create",
-        "read_turns",
+        "get_dispatch",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
         "submit_input",
+    }
+    # Retained turns and completion status belong to History, so Sessions has no read of them.
+    assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
+    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "session_delegation"
+    assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
+        "get_session_summary",
+        "read_session_events",
+        "read_turns",
+        "wait_for_turn",
     }
     dispatcher = runner_gateway.sessions_service(namespace)
     history = history_service.service(namespace)
@@ -315,6 +328,8 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("history_service", HISTORY_SERVICE_URI, history.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
+        ("session_service_history", HISTORY_SERVICE_URI, history.authority),
+        ("session_service_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
     ]:
         peer = staging_settings[peer_name]
         assert peer["target"] == target
@@ -352,6 +367,99 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     caller = one(actions.session_delegation_callers(env_with_session_delegation))
     assert caller.namespace == env_with_session_delegation.namespace
     assert caller.name == actions.NAME
+
+
+def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
+    assert staging.ENV.actions.orchestration_v1 is not None
+    profiles = {
+        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "broker": ExecutionProfile(mode="action_service", description="Use Action Service authority."),
+    }
+    orchestration = replace(
+        staging.ENV.actions.orchestration_v1,
+        direct_tools=None,
+        direct_tool_profiles={},
+        action_profiles={
+            "launch_sandbox": frozenset({"broker"}),
+            "get_session": frozenset({"caller", "broker"}),
+            "list_sessions": frozenset({"caller", "broker"}),
+        },
+    )
+    props = replace(
+        staging.ENV.actions, execution_profiles=profiles, orchestration_v1=orchestration, session_delegation=None
+    )
+    env = replace(staging.ENV, actions=props)
+    chart = Chart(scratch_app, "orchestration-profiles", disable_resource_name_hashes=True)
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        placement=None,
+        registry_secret_name=None,
+    )
+
+    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
+    assert "configured caller_identity profiles" in group["description"]
+    assert "selected profile where offered" in group["executor"]["description"]
+    assert group["actions"]["launch_sandbox"]["allowed_profiles"] == ["broker"]
+    assert group["actions"]["get_session"]["allowed_profiles"] == ["broker", "caller"]
+    assert group["actions"]["list_sessions"]["allowed_profiles"] == ["broker", "caller"]
+    assert (
+        settings["session_delegation_dispatcher"]["target"] == runner_gateway.sessions_service(env.namespace).authority
+    )
+    assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
+    assert "session_service_dispatcher" not in settings
+    assert "session_service_history" not in settings
+    assert actions.session_delegation_callers(env)
+
+
+def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
+    profiles = dict(staging.ENV.actions.execution_profiles) | {
+        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "service": ExecutionProfile(mode="action_service", description="Use History's service reader role."),
+    }
+    history_actions = {
+        "get_session_summary": frozenset({"caller", "service"}),
+        "read_session_events": frozenset({"caller", "service"}),
+    }
+    session_delegation = SessionDelegationProps(
+        direct_tools_by_group={actions.HISTORY_GROUP: frozenset(history_actions)},
+        action_profiles_by_group={actions.HISTORY_GROUP: history_actions},
+        direct_tool_profiles_by_group={actions.HISTORY_GROUP: dict.fromkeys(history_actions, "caller")},
+    )
+    env = replace(
+        staging.ENV,
+        actions=replace(staging.ENV.actions, execution_profiles=profiles, session_delegation=session_delegation),
+    )
+    chart = Chart(scratch_app, "history-actions", disable_resource_name_hashes=True)
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        placement=None,
+        registry_secret_name=None,
+    )
+
+    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    group = settings["action_groups"][actions.HISTORY_GROUP]
+    assert group["executor"]["kind"] == "session_delegation"
+    assert set(group["actions"]) == set(history_actions)
+    assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
+    assert set(group["direct_tools"]) == set(history_actions)
+    assert group["actions"]["read_session_events"]["direct_tool_profile_id"] == "caller"
+    assert "session_service_history" in settings
+    assert "session_service_dispatcher" not in settings
+    assert "session_delegation_history" in settings
+    assert "session_delegation_dispatcher" in settings
 
 
 if __name__ == "__main__":

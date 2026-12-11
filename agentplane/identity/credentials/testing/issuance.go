@@ -1,14 +1,14 @@
-// Package workloadidentitytesting plays the workload-identity issuer and cert-manager for requesters'
-// tests on a test API server.
+// Package workloadidentitytesting plays cert-manager, and drives the Policy Controller's workload provisioner, for
+// requesters' tests on a test API server.
 package workloadidentitytesting
 
 import (
+	"context"
 	"crypto/x509"
 	"os"
 	"testing"
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -17,9 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // certificateCRDRlocation is set by x_defs to cert-manager's Certificate CRD.
@@ -34,34 +32,27 @@ func CertificateCRD() (kubeapiserver.Option, error) {
 	return kubeapiserver.WithCRDs(path), nil
 }
 
-// Issuance issues the WorkloadCredentials of one namespace. Objects must know the
-// WorkloadCredential kind and read the API server directly.
+// Issuance issues the workload registrations of one namespace. Objects must read the API server directly.
 type Issuance struct {
 	Objects   client.Client
 	CA        *transporttesting.CA
 	Namespace string
+	// Provision runs the Policy Controller's workload provisioner once over Namespace's registrations, writing
+	// Certificates through Objects.
+	Provision func(context.Context) error
 }
 
-// Settle runs the Policy Controller's issuer on every record in the namespace until it settles, and
-// does what cert-manager would for every Certificate it requested: a key pair from CA for the
-// Certificate's URI in its Secret, labelled from secretTemplate, and the Certificate Ready.
+// Settle runs the provisioner until the namespace's registrations settle, and does what cert-manager would for every
+// Certificate it requested: a key pair from CA for the Certificate's URI in its Secret, labelled from
+// secretTemplate, and the Certificate Ready.
 func (i Issuance) Settle(t *testing.T) {
 	t.Helper()
-	ctx := t.Context()
-	reconciler := &issuer.Reconciler{Client: i.Objects, APIReader: i.Objects, Issuer: "test-workload-issuer"}
-	var records workloadapi.WorkloadCredentialList
-	if err := i.Objects.List(ctx, &records, client.InNamespace(i.Namespace)); err != nil {
-		t.Fatal(err)
-	}
-	for _, record := range records.Items {
-		// A fresh ID, then its Certificate, then Ready once that is issued.
-		for range 3 {
-			key := types.NamespacedName{Namespace: record.Namespace, Name: record.Name}
-			if _, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
-				t.Fatal(err)
-			}
-			i.issueCertificates(t)
+	// A fresh ID, then its Certificate, then Ready once that is issued.
+	for range 3 {
+		if err := i.Provision(t.Context()); err != nil {
+			t.Fatal(err)
 		}
+		i.issueCertificates(t)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -102,6 +103,47 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 	}
 }
 
+func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverLeaf := ca.IssueWithUsage(t, peertls.DocsURI, x509.ExtKeyUsageServerAuth)
+	pair, err := tls.LoadX509KeyPair(serverLeaf.CertFile, serverLeaf.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.TLS.PeerCertificates) != 0 {
+			t.Error("public server received a client certificate")
+		}
+		_, _ = io.WriteString(w, "docs")
+	}))
+	destination.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	destination.StartTLS()
+	defer destination.Close()
+	credential := ca.Issue(t, uri)
+	upstream := strings.TrimPrefix(destination.URL, "https://")
+	central, _ := workloadCentral(t, ca, uri, upstream)
+	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: upstream, ServerURI: peertls.DocsURI, ServerOnly: true})
+	proxyURL, err := url.Parse("http://" + address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	defer transport.CloseIdleConnections()
+	response, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get("http://rules.test.invalid:80/index.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "docs" {
+		t.Fatalf("response status=%d body=%q err=%v", response.StatusCode, body, err)
+	}
+}
+
 func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
@@ -134,6 +176,9 @@ func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) 
 	response.Body.Close()
 	if response.StatusCode != http.StatusBadGateway || calls.Load() != 0 {
 		t.Fatalf("wrong service identity reached handler: status=%d calls=%d", response.StatusCode, calls.Load())
+	}
+	if got := response.Header.Get(refusedHeader); got != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "workload-destination-tls-failed"}) {
+		t.Fatalf("wrong service identity reason = %q", got)
 	}
 	select {
 	case hop := <-observed:
@@ -375,5 +420,25 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("central proxy did not receive workload CONNECT")
+	}
+}
+
+func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
+	for _, header := range []string{
+		`{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`,
+		`{"source":"egress","reason":"future-reason","future_field":"preserved"}`,
+	} {
+		headers := http.Header{}
+		headers.Set(diagnostics.Header, header)
+		err := centralConnectFailure(&httpconnect.RefusedError{Response: &http.Response{Status: "502 Bad Gateway", Header: headers, Body: io.NopCloser(strings.NewReader("central proxy explanation\n"))}})
+		response := httptest.NewRecorder()
+		refuseWorkloadRoute(response, err)
+		if got := response.Header().Values(diagnostics.Header); len(got) != 1 || got[0] != header {
+			t.Errorf("diagnostic forwarded as %q, want %q", got, header)
+		}
+		if got := response.Body.String(); got != "central proxy explanation\n" {
+			t.Errorf("body = %q", got)
+		}
+
 	}
 }

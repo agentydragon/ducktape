@@ -5,14 +5,16 @@ import { EnvironmentDescriptorSchema } from "../../../environments/v1/environmen
 import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
 import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { identityBindings, remainingIdentityReferences } from "./references";
 
 const identity = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "current" } });
 
-function binding(name: string, subject: string, ownerUid: string | null) {
+function binding(name: string, subject: string, ownerUid: string | null, legacyOwnerReference = false) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "policies", name, uid: `uid-${name}` },
-    ownerReferences: ownerUid ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
+    labels: ownerUid && !legacyOwnerReference ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
+    ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
     spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
   });
 }
@@ -23,6 +25,8 @@ it("splits the bindings naming an identity into its own and those referencing it
     binding("standing-grant", "fake-agent", null),
     // Owned by an earlier incarnation of the same name, so it outlives this one's delete.
     binding("stale-owner", "fake-agent", "previous"),
+    // The retired ownerReference form no longer establishes ownership.
+    binding("legacy-owner-reference", "fake-agent", "current", true),
     binding("other-agent", "other-agent", null),
     create(PolicyBindingSchema, {
       identity: { namespace: "policies", name: "account", uid: "uid-account" },
@@ -30,7 +34,11 @@ it("splits the bindings naming an identity into its own and those referencing it
     }),
   ]);
   expect(split.own.map((item) => item.identity?.name)).toEqual(["launch"]);
-  expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant", "stale-owner"]);
+  expect(split.referencing.map((item) => item.identity?.name)).toEqual([
+    "standing-grant",
+    "stale-owner",
+    "legacy-owner-reference",
+  ]);
 });
 
 it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings", () => {

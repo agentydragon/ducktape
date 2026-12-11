@@ -20,6 +20,17 @@ archive_override(
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
 )
 
+# Use the executable SHA-256 and hex modules; the package's proof bridge is not needed.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "lean4_hash",
+    build_file = "//third_party/lean4_hash:upstream.BUILD.bazel",
+    sha256 = "081748c219b2915029ecc41e7f695597a9f0da396343a3edb4857cf54f1a0eb6",
+    strip_prefix = "lean4-hash-ab7eda433f0390fde7aa240189761540c9744c79",
+    urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
+)
+
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.
@@ -63,16 +74,30 @@ single_version_override(
 )
 
 bazel_dep(name = "protobuf", version = "36.2")
+
+# crate_universe rejects protobuf 36.2's non-root `crate.from_specs()` call because
+# it has no lockfile. Dropping the call lets bazel-diff prefetch repo mappings
+# (devinfra/ci/debug/bazel_diff_selection_latency.md).
+# CLEANUP(added 2026-12-04): Remove this override and patch after upgrading to a
+#   stable BCR release with the crate lockfiles (protobuf commit e5deac314).
+#   If it still declares `crates`, rename our universe, preserve the `@crates`
+#   alias, and repin Cargo.Bazel.lock. Verify `bazel mod graph` succeeds.
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = ["//third_party/patches:protobuf_no_crate_universe.patch"],
+    version = "36.2",
+)
+
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.85.4.
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "rules_cc", version = "0.2.29")
-bazel_dep(name = "or-tools", version = "9.15")
 
-# OR-Tools 9.15 still selects bzip2 1.0.8.bcr.2, whose native cc_binary
-# declaration is removed by Bazel 9. Use the BCR compatibility release.
+# `third_party/restic` decompresses with `@bzip2`. 1.0.8.bcr.2's native
+# cc_binary declaration is removed by Bazel 9; use the BCR compatibility release.
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
@@ -88,6 +113,9 @@ single_version_override(
     version = "0.0.0-20261103-57aa4dbc",
 )
 
+# gRPC still selects an envoy_api release that imports the removed
+# com_google_googleapis_imports repo. Drop this pin once gRPC selects a fixed release.
+bazel_dep(name = "envoy_api", version = "0.0.0-20260130-84e8436")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "aspect_rules_lint", version = "2.9.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")  # Required by format_multirun
@@ -136,19 +164,6 @@ single_version_override(
         "//third_party/patches:rules_conda_rules_python_2_module.patch",
         "//third_party/patches:rules_conda_rules_python_2_extension.patch",
     ],
-)
-
-# or-tools@9.15 pulls pybind11_abseil for wrapper targets even when we only
-# build the C++ CP-SAT backend. Its module creates a dev-only pip hub named
-# "pypi", the name rules_python reserves for its generated unified hub. Keep
-# pybind11_abseil's apparent @pypi mapping inside that module,
-# but give its generated hub a module-specific name. Upstream PR #73 is merged, but
-# the fix is not in a released version yet; remove this override only after a
-# release containing that PR and a successful OR-Tools consumer build.
-single_version_override(
-    module_name = "pybind11_abseil",
-    patch_strip = 1,
-    patches = ["//third_party/patches:pybind11_abseil_rename_pypi_hub.patch"],
 )
 
 # Terraform/OpenTofu validation (cluster/)

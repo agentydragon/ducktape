@@ -1,13 +1,10 @@
 package subscriptionstore
 
 import (
-	"database/sql"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
-	"github.com/lib/pq"
 )
 
 func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T) {
@@ -15,11 +12,6 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription`); got != 0 {
 		t.Fatalf("fresh database has %d subscriptions, want none", got)
 	}
-	assertColumnExists(t, g.db, "subscription", "creation_proto", true)
-	assertColumnExists(t, g.db, "subscription", "source_provider", true)
-	assertColumnNullability(t, g.db, "subscription", "creation_proto", false)
-	assertColumnNullability(t, g.db, "subscription", "source_provider", false)
-	assertCreationContractConstraints(t, g.db)
 
 	creation := g.body("typed-creation-final-schema")
 	subscription := g.subscribe(t, creation)
@@ -42,61 +34,9 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE session_id = $1`, subscription.SessionID); got != 1 {
 		t.Fatalf("rows after replay = %d, want one", got)
 	}
-	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET source_provider = 'unknown' WHERE id = $1`, subscription.ID)
-	requireConstraint(t, err, "23514", "subscription_source_provider")
-	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET actions_after_sequence = NULL WHERE id = $1`, subscription.ID)
-	requireConstraint(t, err, "23514", "subscription_typed_source_state")
-}
-
-func assertColumnExists(t *testing.T, db *sql.DB, table, column string, want bool) {
-	t.Helper()
-	var nullable string
-	err := db.QueryRowContext(t.Context(), `SELECT is_nullable FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`, table, column).Scan(&nullable)
-	if want && err == sql.ErrNoRows {
-		t.Fatalf("%s.%s is absent", table, column)
-	}
-	if !want && err == nil {
-		t.Fatalf("%s.%s remains present with is_nullable=%s", table, column, nullable)
-	}
-	if err != nil && !(err == sql.ErrNoRows && !want) {
-		t.Fatal(err)
-	}
-}
-
-func assertColumnNullability(t *testing.T, db *sql.DB, table, column string, wantNullable bool) {
-	t.Helper()
-	var nullable string
-	if err := db.QueryRowContext(t.Context(), `SELECT is_nullable FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`, table, column).Scan(&nullable); err != nil {
-		t.Fatal(err)
-	}
-	want := "NO"
-	if wantNullable {
-		want = "YES"
-	}
-	if nullable != want {
-		t.Fatalf("%s.%s is_nullable=%s, want %s", table, column, nullable, want)
-	}
-}
-
-func assertCreationContractConstraints(t *testing.T, db *sql.DB) {
-	t.Helper()
-	var retained, obsolete int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_constraint
-		WHERE conrelid = 'subscription'::regclass AND conname = ANY($1::text[]) AND convalidated`,
-		pq.Array([]string{"subscription_source_provider", "subscription_typed_source_state"})).Scan(&retained); err != nil {
-		t.Fatal(err)
-	}
-	if retained != 2 {
-		t.Fatalf("contract left %d of 2 validated permanent source constraints", retained)
-	}
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_constraint
-		WHERE conrelid = 'subscription'::regclass AND conname = ANY($1::text[])`,
-		pq.Array([]string{"subscription_creation_storage_pair", "subscription_creation_typed_required"})).Scan(&obsolete); err != nil {
-		t.Fatal(err)
-	}
-	if obsolete != 0 {
-		t.Fatalf("contract left %d obsolete creation-storage constraints, want none", obsolete)
+	for _, assignment := range []string{"source_provider = 'unknown'", "creation_proto = NULL", "source_provider = NULL", "actions_after_sequence = NULL"} {
+		t.Run(assignment, func(t *testing.T) {
+			postgres.RejectWrite(t, g.db, "UPDATE subscription SET "+assignment+" WHERE id = $1", subscription.ID)
+		})
 	}
 }

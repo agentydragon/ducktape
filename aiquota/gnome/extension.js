@@ -27,6 +27,7 @@ import {
   formatMultiplier,
   formatPeakInterval,
   formatResetCreditSummary,
+  formatKnownResetExpiries,
   roundHalfToEven,
 } from "./presentation.js";
 
@@ -49,6 +50,20 @@ const TINT_CLASSES = [
   "quota-stale",
   "quota-error",
 ];
+function escapeMarkup(value) {
+  return GLib.markup_escape_text(String(value), -1);
+}
+
+function quotaRowText(row) {
+  return [
+    `${row._summaryLabel.get_text()} ${row._usageLabel.get_text()}`,
+    row._resetLabel.get_text(),
+    row._forecastLabel.get_text(),
+  ]
+    .filter(Boolean)
+    .join("  ");
+}
+
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
 }
@@ -185,7 +200,7 @@ function formatBurnSummary(burn) {
     const scope = burn.applies_to ? ` · ${burn.applies_to}` : "";
     return `🔥 ${formatMultiplier(burn.multiplier)} burn until ${formatClock(changesAt)} (${until})${scope}`;
   }
-  return `${formatMultiplier(burn.multiplier)} burn — next ${formatMultiplier(burn.peak_multiplier)} in ${until}`;
+  return `${formatMultiplier(burn.multiplier)} burn · next ${formatMultiplier(burn.peak_multiplier)} in ${until}`;
 }
 
 function formatPeakSchedule(burn) {
@@ -239,7 +254,10 @@ const QuotaIndicator = GObject.registerClass(
       this._iconsDir = `${extension.path}/icons`;
       this._openPreferences = () => extension.openPreferences();
       this._settings = extension.getSettings();
-      this._settingsChangedId = this._settings.connect("changed::panel-show-pace-unit", () => this._renderPanel());
+      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
+        if (key === "panel-show-pace-unit") this._renderPanel();
+        if (key === "popup-use-exhaustion-icon" || key === "popup-show-reset-in") this._renderPopup();
+      });
       this._displayTickId = null;
       this._destroyed = false;
       this._proxy = null;
@@ -333,7 +351,7 @@ const QuotaIndicator = GObject.registerClass(
               ?.readingSections.map((section) => ({
                 header: section.header?.label.get_text() ?? "",
                 balance: section.balanceRow.visible ? section.balanceRow._summaryLabel.get_text() : "",
-                grants: section.grantRow.visible ? section.grantRow._summaryLabel.get_text() : "",
+                grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
               })) ?? []
           ),
         GetStatusText: (provider) =>
@@ -352,8 +370,24 @@ const QuotaIndicator = GObject.registerClass(
             window: p.windowRows[0].get_transformed_position()[1],
           });
         },
-        GetResetText: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.resetRow?._summaryLabel.get_text() ?? "",
+        GetResetText: (provider) => {
+          const p = this._providers.find(({ id }) => id === provider);
+          return p?.resetDetailsItem.visible
+            ? p.resetDetailsItem.label.get_text()
+            : (p?.resetRow._summaryLabel.get_text() ?? "");
+        },
+        SetResetDetailsOpen: (provider, open) => {
+          const item = this._providers.find(({ id }) => id === provider)?.resetDetailsItem;
+          if (!item?.visible) return false;
+          if (open) item.menu.open(false);
+          else item.menu.close(false);
+          return item.menu.isOpen;
+        },
+        GetResetDetailsText: (provider) =>
+          this._providers
+            .find(({ id }) => id === provider)
+            ?.resetDetailsItem?._detailRows.map((row) => row.label.get_text())
+            .join("\n") ?? "",
         GetPanelText: (provider) => this._providers.find(({ id }) => id === provider)?.paceLabel?.get_text() ?? "",
         GetPanelProviders: () =>
           JSON.stringify(this._providers.filter((provider) => provider.icon).map(({ id }) => id)),
@@ -391,8 +425,32 @@ const QuotaIndicator = GObject.registerClass(
           const rows = this._providers
             .find(({ id }) => id === provider)
             ?.windowRows.filter((row) => row.visible)
-            .map((row) => row._summaryLabel.get_text());
+            .map((row) => quotaRowText(row));
           return JSON.stringify(rows ?? []);
+        },
+        GetWindowColumnPositions: (provider) => {
+          const rows = this._providers.find(({ id }) => id === provider)?.windowRows ?? [];
+          return JSON.stringify(
+            rows
+              .filter((row) => row.visible)
+              .map((row) => ({
+                usage: row._usageLabel.get_transformed_position()[0],
+                reset: row._resetLabel.get_transformed_position()[0],
+                forecast: row._forecastLabel.get_transformed_position()[0],
+                forecastLines: row._forecastLabel.clutter_text.get_layout().get_line_count(),
+              }))
+          );
+        },
+        GetGrantColumnPositions: (provider) => {
+          const sections = this._providers.find(({ id }) => id === provider)?.readingSections ?? [];
+          return JSON.stringify(
+            sections
+              .flatMap((section) => section.grantRow._grantRows)
+              .map((row) => ({
+                amount: row._amount.get_transformed_position()[0],
+                context: row._context.get_transformed_position()[0],
+              }))
+          );
         },
         GetMeterAccessibility: (provider) =>
           JSON.stringify(
@@ -602,7 +660,7 @@ const QuotaIndicator = GObject.registerClass(
           .find(({ id }) => id === provider)
           ?.readingSections.map((section) => section[key])
           .filter((row) => row.visible)
-          .map((row) => row._summaryLabel.get_text())
+          .map((row) => (key === "grantRow" ? row._lines.join("\n") : row._summaryLabel.get_text()))
           .join("\n") ?? ""
       );
     }
@@ -666,16 +724,23 @@ const QuotaIndicator = GObject.registerClass(
           name: group.name,
           header: groups.length > 1 && group.name ? new PopupMenu.PopupSeparatorMenuItem(group.name) : null,
           balanceRow: this._makeTextRow(),
-          grantRow: this._makeTextRow(),
+          grantRow: this._makeGrantRow(),
         }));
         p.resetRow = this._makeTextRow();
+        p.resetDetailsItem = this._makeDetailsSubmenu("Banked resets");
+        p.resetDetailsItem.label.clutter_text.line_wrap = true;
+        p.resetDetailsItem.label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        p.resetDetailsItem.label.clutter_text.ellipsize = 0;
         p.statusRow = this._makeTextRow();
         p.burnRow = this._makeTextRow();
         p.spendRow = this._makeTextRow();
+        for (const row of [p.resetRow, p.burnRow, p.spendRow])
+          row._summaryLabel.add_style_class_name("quota-popup-secondary");
         p.windowRows = Array.from({ length: Math.max(1, effectiveState(p.state).windows.length) }, () =>
           this._makeQuotaRow("quota")
         );
         p.detailsItem = this._makeDetailsSubmenu("Details");
+        p.detailsItem._windowsFirst = effectiveState(p.state).windows.length > 0;
         p.detailsItem._windows = new St.BoxLayout({
           orientation: Clutter.Orientation.VERTICAL,
           x_expand: true,
@@ -685,6 +750,7 @@ const QuotaIndicator = GObject.registerClass(
         p.header.add_style_class_name("quota-popup-provider-header");
         this.menu.addMenuItem(p.header);
         this.menu.addMenuItem(p.statusRow);
+        if (p.detailsItem._windowsFirst) this.menu.addMenuItem(p.detailsItem);
         for (const section of p.readingSections) {
           if (section.header) {
             section.header.label.add_style_class_name("quota-popup-header");
@@ -695,9 +761,10 @@ const QuotaIndicator = GObject.registerClass(
           this.menu.addMenuItem(section.grantRow);
         }
         this.menu.addMenuItem(p.resetRow);
+        this.menu.addMenuItem(p.resetDetailsItem);
         this.menu.addMenuItem(p.burnRow);
         this.menu.addMenuItem(p.spendRow);
-        this.menu.addMenuItem(p.detailsItem);
+        if (!p.detailsItem._windowsFirst) this.menu.addMenuItem(p.detailsItem);
         p.header.label.add_style_class_name("quota-popup-header");
         p.header.label.clutter_text.line_wrap = true;
       }
@@ -741,6 +808,17 @@ const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
+    _makeGrantRow() {
+      const item = new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false });
+      item.add_style_class_name("quota-popup-read-only");
+      item.add_style_class_name("quota-popup-bar-item");
+      item._box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true });
+      item._grantRows = [];
+      item._lines = [];
+      item.add_child(item._box);
+      return item;
+    }
+
     _makeQuotaRow(label) {
       const item = new St.BoxLayout({
         style_class: "quota-popup-bar-content quota-popup-bar-item",
@@ -748,13 +826,30 @@ const QuotaIndicator = GObject.registerClass(
         x_expand: true,
       });
       item._summaryLabel = new St.Label({
-        text: `${label}: no data`,
+        text: `${label}:`,
         style_class: "quota-popup-row",
-        x_expand: true,
+        x_expand: false,
       });
       item._summaryLabel.clutter_text.line_wrap = true;
       item._summaryLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
       item._summaryLabel.clutter_text.ellipsize = 0;
+      item._usageLabel = new St.Label({ text: "no data", style_class: "quota-popup-row" });
+      item._resetLabel = new St.Label({ text: "", style_class: "quota-popup-row quota-popup-timing" });
+      item._forecastLabel = new St.Label({
+        text: "",
+        style_class: "quota-popup-row quota-popup-timing",
+        x_expand: true,
+      });
+      for (const label of [item._resetLabel, item._forecastLabel]) {
+        label.clutter_text.line_wrap = true;
+        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.clutter_text.ellipsize = 0;
+      }
+      item._heading = new St.BoxLayout({ style_class: "quota-popup-window-heading", x_expand: true });
+      item._heading.add_child(item._summaryLabel);
+      item._heading.add_child(item._usageLabel);
+      item._heading.add_child(item._resetLabel);
+      item._heading.add_child(item._forecastLabel);
       item._bars = new St.BoxLayout({
         style_class: "quota-bar-container",
         orientation: Clutter.Orientation.VERTICAL,
@@ -764,7 +859,7 @@ const QuotaIndicator = GObject.registerClass(
       item._quotaBar = this._makeQuotaBar();
 
       item._bars.add_child(item._quotaBar.track);
-      item.add_child(item._summaryLabel);
+      item.add_child(item._heading);
       item.add_child(item._bars);
       return item;
     }
@@ -856,6 +951,7 @@ const QuotaIndicator = GObject.registerClass(
         reset: w.reset,
         pace: w.pace,
         forecast: w.forecast,
+        exhaustionDuration: w.exhaustion_duration ?? null,
         tint: w.tint,
         elapsed: w.elapsed,
         exhausted: w.exhausted,
@@ -909,6 +1005,7 @@ const QuotaIndicator = GObject.registerClass(
         const groups = readingGroups(p.state);
         return (
           p.windowRows.length !== Math.max(1, p.state.windows.length) ||
+          p.detailsItem._windowsFirst !== p.state.windows.length > 0 ||
           p.readingSections.length !== groups.length ||
           p.readingSections.some((section, index) => section.name !== groups[index].name)
         );
@@ -1027,7 +1124,7 @@ const QuotaIndicator = GObject.registerClass(
           this._renderBalanceRow(section.balanceRow, group, inlineBalance && (single || section.header !== null));
           this._renderGrantRow(section.grantRow, group);
         });
-        this._renderResetRow(p.resetRow, p.state);
+        this._renderResetRow(p.resetRow, p.resetDetailsItem, p.state);
         this._renderStatusRow(p.statusRow, p.state);
         this._renderBurnRow(p.burnRow, p.state);
         this._renderSpendRow(p.spendRow, p.state);
@@ -1040,10 +1137,39 @@ const QuotaIndicator = GObject.registerClass(
         p.detailsItem.accessible_name = windows.length
           ? `Quota details: ${p.windowRows
               .filter((row) => row.visible)
-              .map((row) => row._summaryLabel.get_text())
+              .map((row) => quotaRowText(row))
               .join("; ")}`
           : "Details";
         this._renderProviderDetails(p.detailsItem, p.state);
+      }
+      const rows = this._providers.flatMap((p) => p.windowRows.filter((row) => row.visible));
+      this._alignColumns(rows, [
+        ["_summaryLabel", 100],
+        ["_usageLabel", 55],
+        ["_resetLabel", 90],
+      ]);
+      const grants = this._providers.flatMap((p) =>
+        p.readingSections.flatMap((section) => section.grantRow._grantRows)
+      );
+      this._alignColumns(grants, [
+        ["_name", 110],
+        ["_amount", 80],
+      ]);
+    }
+
+    _alignColumns(rows, columns) {
+      // Bound labels so long names wrap without squeezing the following fields off-screen.
+      for (const [key, maxWidth] of columns) {
+        const width = Math.min(
+          maxWidth,
+          Math.ceil(Math.max(0, ...rows.map((row) => row[key].clutter_text.get_preferred_width(-1)[1])))
+        );
+        for (const row of rows) {
+          if (row[key]._columnWidth !== width) {
+            row[key]._columnWidth = width;
+            row[key].set_width(width);
+          }
+        }
       }
     }
 
@@ -1052,7 +1178,7 @@ const QuotaIndicator = GObject.registerClass(
       if (includeGroup && group?.name) parts.push(group.name);
       const balance = group && headerBalance(group);
       if (balance && inlineBalance) parts.push(`${balance.label ? `${balance.label}: ` : ""}${balance.value}`);
-      item.label.set_text(parts.join(" — "));
+      item.label.set_text(parts.join(" · "));
     }
 
     _renderBalanceRow(item, group, hasHeader) {
@@ -1066,12 +1192,35 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _renderGrantRow(item, group) {
-      const lines = group.grants.map((grant) => formatGrant(grant));
-      item.visible = lines.length > 0;
-      item._summaryLabel.set_text(lines.join("\n"));
+      item._lines = group.grants.map((grant) => formatGrant(grant));
+      item.visible = item._lines.length > 0;
+      item.accessible_name = item._lines.join("; ");
+      while (item._grantRows.length > group.grants.length) item._grantRows.pop().box.destroy();
+      while (item._grantRows.length < group.grants.length) {
+        const box = new St.BoxLayout({ style_class: "quota-popup-grant-columns", x_expand: true });
+        const labels = [0, 1, 2].map((index) => {
+          const label = new St.Label({ style_class: "quota-popup-row quota-popup-secondary", x_expand: index === 2 });
+          label.clutter_text.line_wrap = true;
+          label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+          label.clutter_text.ellipsize = 0;
+          box.add_child(label);
+          return label;
+        });
+        item._box.add_child(box);
+        item._grantRows.push({ box, _name: labels[0], _amount: labels[1], _context: labels[2] });
+      }
+      group.grants.forEach((grant, index) => {
+        const row = item._grantRows[index];
+        row._name.set_text(`${grant.label}:`);
+        row._amount.set_text(`${grant.remaining} left`);
+        const context = [formatExpiry(grant.expires_at)];
+        if (grant.scope) context.push(`scope: ${grant.scope}`);
+        if (grant.status) context.push(grant.status);
+        row._context.set_text(context.join(" · "));
+      });
     }
 
-    _renderResetRow(item, state) {
+    _renderResetRow(item, detailItem, state) {
       const count = state.availableResetCredits;
       const summary = showResetCredits(
         count,
@@ -1084,8 +1233,15 @@ const QuotaIndicator = GObject.registerClass(
             new Date(nowMs())
           )
         : null;
-      item.visible = summary != null;
-      item._summaryLabel.set_text(summary == null ? "" : `Banked resets: ${summary}`);
+      const label = summary == null ? "" : `Banked resets: ${summary}`;
+      const knownExpiries =
+        count > 0 ? formatKnownResetExpiries(state.availableResetCreditExpiries, new Date(nowMs())) : null;
+      const details = knownExpiries ? [knownExpiries] : [];
+      detailItem.label.set_text(label);
+      this._renderDetails(detailItem, details);
+      detailItem.visible = summary != null && details.length > 0;
+      item.visible = summary != null && details.length === 0;
+      item._summaryLabel.set_text(item.visible ? label : "");
     }
 
     _renderStatusRow(item, state) {
@@ -1125,9 +1281,11 @@ const QuotaIndicator = GObject.registerClass(
         state.paidCreditsActive,
         state.monthlyExtraSpend != null
       );
-      const spend = formatExtraSpend(state.monthlyExtraSpend, overPlan);
+      const spend = formatExtraSpend(state.monthlyExtraSpend);
       item.visible = spend != null;
-      item._summaryLabel.set_text(spend ?? "");
+      item._summaryLabel.clutter_text.set_markup(
+        `${escapeMarkup(spend ?? "")}${overPlan ? ' · <span foreground="#ffffff" weight="bold">extra usage enabled</span>' : ""}`
+      );
     }
 
     _renderBurnRow(item, state) {
@@ -1169,14 +1327,16 @@ const QuotaIndicator = GObject.registerClass(
         details.push("Forecasts use average usage since the window started.");
         details.push("Meter fill is quota used; tick is time elapsed.");
       }
-      const resetDetails = formatBankedResets(
-        state.availableResetCredits,
-        state.availableResetCreditExpiries,
-        state.resetCreditExpiryLookupFailed,
-        new Date(nowMs()),
-        true
-      );
-      if (resetDetails !== null) details.push(`Banked resets: ${resetDetails}`);
+      // A known zero is hidden by default unless a window is exhausted. Keep it
+      // available in quota details only when the separate reset row is hidden.
+      if (
+        state.availableResetCredits === 0 &&
+        !showResetCredits(
+          state.availableResetCredits,
+          state.windows.map((window) => withLiveReset(window))
+        )
+      )
+        details.push("Banked resets: 0");
       const schedule = formatPeakSchedule(state.burn);
       if (schedule && (state.windows.length || state.balances.length || state.grants.length)) details.push(schedule);
       this._renderDetails(item, details);
@@ -1185,12 +1345,20 @@ const QuotaIndicator = GObject.registerClass(
     _renderPopupRow(item, state, staleAgeSeconds) {
       item._bars.visible = true;
       const liveState = withLiveReset(state, staleAgeSeconds != null);
-      const parts = [
-        `${liveState.used}%`,
-        liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`,
-      ];
-      if (staleAgeSeconds == null && liveState.forecast) parts.push(liveState.forecast);
-      item._summaryLabel.set_text(`${state.label}: ${parts.join("  ")}`);
+      item._summaryLabel.set_text(`${state.label}:`);
+      item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
+      const reset =
+        liveState.reset === "awaiting update"
+          ? liveState.reset
+          : `↻ ${this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
+      item._resetLabel.set_text(reset);
+      let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
+      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
+        forecast = `📉 ~${liveState.exhaustionDuration}`;
+      item._forecastLabel.set_text(forecast);
+      if (forecast && liveState.exhausted && !liveState.resetPending)
+        item._forecastLabel.add_style_class_name("quota-popup-exhausted");
+      else item._forecastLabel.remove_style_class_name("quota-popup-exhausted");
       const bar = item._quotaBar;
       bar.track.accessible_name = `${state.label} quota usage`;
       const accessible = bar.track.get_accessible();

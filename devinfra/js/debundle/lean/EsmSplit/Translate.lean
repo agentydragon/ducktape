@@ -2,6 +2,7 @@ import EsmSplit.Cli
 import EsmSplit.Correct
 import EsmSplit.ESTree.Decode
 import EsmSplit.Effects
+import EsmSplit.ModulePath
 import EsmSplit.TranslateInput
 import Lean.Data.Json
 import Std.Data.HashMap
@@ -95,23 +96,6 @@ partial def chainRoot : Expr → Option (String × Array String)
 def lastSegment (s : String) : String :=
   (s.splitOn "/").getLast!
 
-/-- The path `spec` names from a module at `path`, relative to the same root; `..` may leave the root. -/
-def normalizeFrom (path spec : String) : String :=
-  let segments := (path.splitOn "/").dropLast ++ spec.splitOn "/"
-  let stack :=
-    segments.foldl
-      (fun (acc : List String) seg =>
-        if seg == "." || seg == "" then acc
-        else
-          if seg == ".." then
-            (match acc with
-            | [] => [".."]
-            | ".." :: _ => ".." :: acc
-            | _ :: rest => rest)
-          else seg :: acc)
-      []
-  "/".intercalate stack.reverse
-
 def isGlobal (e : Expr) (name : String) : Bool :=
   match e with
   | .identifier id => id.binding == some .global && id.name == name
@@ -196,13 +180,6 @@ def unifyTemplateElement (a b : TemplateElement) : M Unit := do
   same "cooked" a.cooked b.cooked
   same "raw" a.raw b.raw
   same "tail" a.tail b.tail
-
-def unifyExportName (a b : ModuleExportName) : M Unit := do
-  match a, b with
-  | .identifier x, .identifier y => unifyIdent x y
-  | .string x, .string y => unifyLiteral x y
-  | .identifier x, .string _ => throw s!"{identifierType x} against Literal"
-  | .string _, .identifier y => throw s!"Literal against {identifierType y}"
 
 /-- Inside a function a top-level `await` is not top level. -/
 def inFunction (body : M Unit) : M Unit := do
@@ -540,7 +517,7 @@ private structure OutputModule extends TranslateInput.Module where
 private def resolveSource (paths : Std.HashSet String) (path spec : String) : String :=
   if !spec.startsWith "." then "ext:" ++ spec
   else
-    let target := normalizeFrom path spec
+    let target := normalizePathFrom path spec
     let target := if target.isEmpty then "." else target
     let target := if spec.endsWith "/" then target ++ "/" else target
     if paths.contains target then target else "ext:" ++ target
@@ -664,7 +641,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
   -- the output's paths are relative to each module, so compare where they lead
   let mut dyn : Std.HashMap String String := {}
   for (m, x, y) in ctx.dyns do
-    let y := normalizeFrom infos[m]!.path y
+    let y := normalizePathFrom infos[m]!.path y
     match dyn[x]? with
     | some y' =>
       unless y' == y do
@@ -794,7 +771,7 @@ def main (args : List String) : IO UInt32 := do
     let P := res.plan
     let order ← IO.lazyPure fun _ => P.evalOrder
     IO.println s!"  modules evaluated from the entry: {order.length} of {P.mods.length}"
-    let layout ← checkLayout B P none true
+    let layout ← checkLayout B P
     let ordered ← timedCheck "OrderOk" fun _ => decide (OrderOk B P)
     if layout && ordered then
       IO.println "PLAN SOUND";

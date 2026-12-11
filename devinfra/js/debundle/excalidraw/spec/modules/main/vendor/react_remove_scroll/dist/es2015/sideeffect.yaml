@@ -1,0 +1,66 @@
+# Published module: react-remove-scroll/dist/es2015/SideEffect.js.
+source_matches:
+  - match: |
+      var getTouchXY = function (event) {
+          return "changedTouches" in event
+            ? [event.changedTouches[0].clientX, event.changedTouches[0].clientY]
+            : [0, 0];
+        },
+        getDeltaXY = function (event) {
+          return [event.deltaX, event.deltaY];
+        },
+        extractRef = function (ref) {
+          return ref && "current" in ref ? ref.current : ref;
+        },
+        deltaCompare = function (x, y) {
+          return x[0] === y[0] && x[1] === y[1];
+        },
+        generateStyle = EXPR,
+        idCounter = 0,
+        lockStack = [];
+    bindings:
+      - getTouchXY
+      - getDeltaXY
+      - extractRef
+      - deltaCompare
+      - generateStyle
+
+  - match: |
+      function getOutermostShadowParent(node) {
+        for (var outermost = null; node !== null;)
+          (node instanceof ShadowRoot && ((outermost = node.host), (node = node.host)),
+            (node = node.parentNode));
+        return outermost;
+      }
+    bindings: [getOutermostShadowParent]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        idCounter = 0,
+        lockStack = [];
+    bindings: [idCounter, lockStack]
+
+  - match: |
+      var getTouchXY = AST_CONTAINS_STRING("changedTouches"),
+        getDeltaXY = function (props) {
+          return [props.deltaX, props.deltaY];
+        },
+        extractRef = function (props) {
+          return props && "current" in props ? props.current : props;
+        },
+        deltaCompare = function (props, shouldPreventQueue) {
+          return props[0] === shouldPreventQueue[0] && props[1] === shouldPreventQueue[1];
+        },
+        generateStyle = EXPR,
+        idCounter = 0,
+        lockStack = [];
+      function RemoveScrollSideCar(props) {
+        STMT_LIST;
+      }
+      function getOutermostShadowParent(props) {
+        for (var shouldPreventQueue = null; props !== null;)
+          (props instanceof ShadowRoot && ((shouldPreventQueue = props.host), (props = props.host)),
+            (props = props.parentNode));
+        STMT_LIST;
+      }
+    bindings: [RemoveScrollSideCar]

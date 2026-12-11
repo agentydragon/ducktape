@@ -3,9 +3,6 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "vector_type",
     srcs = ["vector_type.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//haku/console:__pkg__",
-    ],
+    visibility = ["//agentplane:__subpackages__"],
     deps = ["@pypi//sqlalchemy"],
 )

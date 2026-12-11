@@ -6,8 +6,8 @@
 # missing Gmail modules in #2669 at PR time, before release.yml
 # publishes a broken artifact and sync-pins.yml rotates the pin onto it.
 #
-# nix-attic-push.yml still does the full-fleet build against pinned artifacts on
-# push to devel/main; this workflow is the fast per-PR gate.
+# Also build the public bootstrap closures against pinned artifacts before merge;
+# nix-attic-push.yml publishes those and the full fleet after pushes.
 #
 # Source of truth for pin → Bazel target + asset filename: devinfra/ci/artifact_targets.json,
 # which release.yml also reads for its rows.
@@ -101,21 +101,11 @@ jobs:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: python3 devinfra/ci/pr_mergeability.py verify-source
 
-      # setup-nix-attic (not setup-nix-devtools) so the checks below can substitute
-      # from cache.allegedly.works/main instead of building from source. Packages
-      # pinned to nixpkgs-master (e.g. codex, see nix/home/codex/default.nix) have
-      # no cache.nixos.org binary — only Hydra-built release channels get one — so
-      # without the Attic substituter this job source-builds codex's whole Rust
-      # toolchain on every run and blows the timeout (#5749).
-      - uses: ./.github/actions/setup-nix-attic
-        with:
-          attic_token: ${{ secrets[github.event_name != 'pull_request_target' && 'ATTIC_TOKEN' || 'ATTIC_READ_TOKEN'] }}
-          # Fork revisions (pull_request_target, via trusted-fork-pr-ci.yml) never write
-          # to the shared cache.
-          upload: ${{ github.event_name != 'pull_request_target' }}
-
       - name: Install pinned BuildBuddy CLIs
-        run: nix profile install .#bb .#bbapi
+        run: |
+          python3 devinfra/buildbuddy/ci/install_clis.py \
+            --pins nix/artifact-pins.json --bin-dir "$RUNNER_TEMP/buildbuddy-bin"
+          echo "$RUNNER_TEMP/buildbuddy-bin" >> "$GITHUB_PATH"
 
       - name: Compute build inputs
         id: inputs
@@ -138,24 +128,46 @@ jobs:
       # github.sha is the synthetic merge commit, keeping the remote build on
       # the same base+PR tree as the GitHub runner. Same rationale as
       # bazel-ci.yml.
-      - parallel:
-          - name: Check generated command policies
-            run: |
-              nix build --no-link --print-out-paths \
-                .#checks.x86_64-linux.claude-code-permissions \
-                .#checks.x86_64-linux.codex-execpolicy-evaluation \
-                .#checks.x86_64-linux.gemini-cli-integration
+      - name: Build artifacts from source
+        id: artifact_build
+        background: true
+        uses: ./.github/actions/bb-remote
+        with:
+          args: build --invocation_id=${{ steps.invocation.outputs.id }} ${{ steps.inputs.outputs.bazel_targets }}
+          linkage_roles: nix-wheel-build
+          bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
+          # Rotate away from the exhausted workspace while retaining warm
+          # runner reuse for subsequent artifact builds.
+          runner_recycling_key: ducktape-nix-wheel-v2
+          run_from_commit: ${{ steps.source.outputs.sha }}
 
-          - name: Build artifacts from source
-            uses: ./.github/actions/bb-remote
-            with:
-              args: build --invocation_id=${{ steps.invocation.outputs.id }} ${{ steps.inputs.outputs.bazel_targets }}
-              linkage_roles: nix-wheel-build
-              bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
-              # Rotate away from the exhausted workspace while retaining warm
-              # runner reuse for subsequent artifact builds.
-              runner_recycling_key: ducktape-nix-wheel-v2
-              run_from_commit: ${{ steps.source.outputs.sha }}
+      # setup-nix-attic (not setup-nix-devtools) so the checks below can substitute
+      # from cache.allegedly.works/main instead of building from source. Codex
+      # substitutes from cache.nixos.org only while Hydra has built the pinned
+      # nixpkgs-master Codex and flake.nix leaves it unmodified; otherwise this job
+      # compiles Codex's Rust tree, which a hosted runner cannot finish (#5749).
+      - uses: ./.github/actions/setup-nix-attic
+        with:
+          attic_token: ${{ secrets[github.event_name != 'pull_request_target' && 'ATTIC_TOKEN' || 'ATTIC_READ_TOKEN'] }}
+          # Fork revisions (pull_request_target, via trusted-fork-pr-ci.yml) never write
+          # to the shared cache.
+          upload: ${{ github.event_name != 'pull_request_target' }}
+
+      - name: Check shell environment and generated command policies
+        run: |
+          nix build --no-link --print-out-paths \
+            .#checks.x86_64-linux.agentplane-vm-shell-path \
+            .#checks.x86_64-linux.claude-code-permissions \
+            .#checks.x86_64-linux.codex-execpolicy-evaluation \
+            .#checks.x86_64-linux.gemini-cli-integration
+
+      - name: Build public bootstrap closures
+        run: |
+          nix run .#nix-fast-build -- --no-nom --option pure-eval false --skip-cached --fail-fast \
+            --flake .#atticPushTargets.x86_64-linux.public
+
+      - name: Wait for the artifact build
+        wait: artifact_build
 
       - name: Fetch artifacts and assemble overrides
         id: overrides

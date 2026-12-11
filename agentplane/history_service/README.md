@@ -55,12 +55,12 @@ ingress contract](../docs/runner_control.md#event-ingress): runners push each Se
 journal here, one call per Session. Sandbox Runtime opens end-to-end mTLS through the sidecar
 and central proxy's exact-authority CONNECT passthrough to `rpc.listen_address`.
 History presents `spiffe://agentplane/history-ingress`, verifies the client SVID against the
-Agentplane workload CA with an explicit clientAuth EKU, and resolves its Identity, WorkloadCredential,
-and Sandbox owner. The Identity comes from PolicyService (`policy_service`, mutual TLS as History: a
-`WatchIdentities` view with read-through `GetIdentity` on a miss); the WorkloadCredential and Sandbox come from live
-Kubernetes records. A deleted Sandbox, stale credential, changed Identity
-incarnation, or missing bound Pod is refused before the ingress handler. No header selects the caller
-and the proxy asserts none.
+Agentplane workload CA with an explicit clientAuth EKU, and resolves every workload certificate
+through PolicyService over mutual TLS as History. PolicyService validates the live WorkloadCredential,
+accepted Sandbox binding, owner and Pod, and resolves the Identity from PostgreSQL (with a
+`WatchIdentities` view and read-through `GetIdentity` on a miss). A deleted Sandbox, stale credential,
+changed Identity incarnation, or missing bound Pod is refused before the ingress handler. No header
+selects the caller and the proxy asserts none.
 
 `rpc` configures the shared native gRPC listener and server TLS files. History admits live workload SVIDs
 for Identity reads and runner `Push` calls, plus configured service SVIDs for component reads and
@@ -76,10 +76,11 @@ A full queue applies backpressure to the stream.
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same
-caller. An idle acknowledgement and a heartbeat with no pending batch also revalidate, so an idle
-connection cannot keep a revoked credential alive indefinitely. If an accepted credential is cleared
-or its Sandbox is removed, the next such check ends the stream before that write; a still-accepted
-credential remains valid while its Sandbox is finalizing so Runtime can record its final seal.
+caller. A heartbeat with no pending batch also revalidates before History acknowledges it, and a
+call with no frame for 30 seconds ends, so an idle connection cannot keep a revoked credential alive
+indefinitely. If an accepted credential is cleared or its Sandbox is removed, the next such check
+ends the stream before that write; a still-accepted credential remains valid while its Sandbox is
+finalizing so Runtime can record its final seal.
 Revocation is observed at these checks: a Sandbox status change racing a check and its immediately
 following storage transaction can still let that transaction finish, while every later write boundary
 checks again. Previously committed entries remain durable when a stream is refused.
@@ -154,8 +155,9 @@ summary reads and batches, Sandbox discovery, raw event and observation pages, T
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
 events. Normal watch positions are ordinals over the caller's retained Sessions, so a cursor does
 not reveal gaps from another principal; configured backend service readers retain the existing
-service-wide opening cursor. Each RPC resolves its workload credential against live Kubernetes
-records. Watch/follow streams end at their lease so continued reads require a newly authorized call.
+service-wide opening cursor. Each RPC resolves its workload credential through PolicyService,
+which checks the live registration. Watch/follow streams end at their lease so continued
+reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
@@ -428,8 +430,11 @@ A reconnect starts with a new snapshot and fresh authorization.
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
 plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
-event, sends nothing. A frame carries the current value of every requested field and the reader replaces
-those fields. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
+event, sends nothing. By default, an update carries every requested field. With `field_updates` enabled,
+changes to existing rows instead carry a summary and a list of changed top-level fields. Replace each
+named field, clearing it if absent in the summary; nested selections are grouped under their top-level
+field. New rows still arrive as full summaries. Older servers can send full summaries even with the
+option set. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
 
 `WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
 database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens

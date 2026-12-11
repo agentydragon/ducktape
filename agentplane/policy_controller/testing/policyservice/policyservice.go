@@ -20,15 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
-
-// Serve starts the production PolicyService implementation against the API server reached by
-// config. The returned peer is suitable for identitycache.Start and test service settings.
-func Serve(t *testing.T, config *rest.Config, namespace, clientURI string) identitycache.Peer {
-	t.Helper()
-	return ServeObjects(t, objectsOf(t, config), namespace, clientURI)
-}
 
 // objectsOf is a controller-runtime client of the API server reached by config, knowing the policy types.
 func objectsOf(t *testing.T, config *rest.Config) client.WithWatch {
@@ -76,15 +68,6 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 	return fixture
 }
 
-// ServeObjects is Serve for tests that already own a controller-runtime client, including the
-// fake client. It still runs the production PolicyService implementation and its informers. clientURI may read and
-// write. Identity records always live in PostgreSQL.
-func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
-	t.Helper()
-	peer, _, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, workloadResolution{})
-	return peer
-}
-
 // database is the PostgreSQL server of the package's RunTests.
 var database *postgres.Database
 
@@ -95,13 +78,14 @@ func RunTests(run func() int) int {
 	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
 }
 
-// openRecords opens the Identity store of a PolicyService served now.
-func openRecords(t *testing.T) *identitystore.Store {
+// openRecords opens the Identity store of a PolicyService served now, on a new database at the returned URL.
+func openRecords(t *testing.T) (*identitystore.Store, string) {
 	t.Helper()
 	if database == nil {
 		t.Fatal("PolicyService requires PostgreSQL: call policyservice.RunTests from TestMain")
 	}
-	store, err := identitystore.Open(t.Context(), database.Clone(t), 8)
+	databaseURL := database.Clone(t)
+	store, err := identitystore.Open(t.Context(), databaseURL, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +93,11 @@ func openRecords(t *testing.T) *identitystore.Store {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return store
+	startRegistrations(t, store)
+	return store, databaseURL
 }
 
-// ServeClaimOwner serves PolicyService over an empty Kubernetes client. Identity records and claims live in PostgreSQL.
+// ServeClaimOwner serves PolicyService. Identity records and claims live in PostgreSQL.
 // ownerURI reads and writes Identities, and owns the claims of ownerKind (`sandbox`, `session` or `connection`).
 func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identitycache.Peer {
 	t.Helper()
@@ -120,28 +105,27 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := kind.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	records := openRecords(t)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	peer, _, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, workloadResolution{})
+	records, _ := openRecords(t)
+	peer, _, _ := serve(t, namespace, records, nil, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, workloadResolution{})
 	return peer
 }
 
 type workloadResolution struct {
 	reader     string
 	namespaces []string
+	// actionBoxes are where the Action Service registers its boxes.
+	actionBoxes []string
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
+// serve serves PolicyService; environments, when not nil, answers its Sandbox checks.
+func serve(t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	readers := []string{clientURI}
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
 		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
 	}
 	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
-	peers := serveConfigured(t, objects, namespace, records, readers, []string{clientURI}, managers, claimOwners, peertesting.NewCA(t), lookup)
+	peers := serveConfigured(t, namespace, records, environments, readers, []string{clientURI}, managers, claimOwners, peertesting.NewCA(t), lookup)
 	var lookupPeer identitycache.Peer
 	if lookup.reader != "" {
 		lookupPeer = peers[lookup.reader]
@@ -150,17 +134,24 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 }
 
 func serveConfigured(
-	t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store,
+	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
 	readers, writers, managers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA,
 	lookup workloadResolution,
 ) map[string]identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, lookup.namespaces, objects, readers, writers, managers, claimOwners, records)
+	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes)
+	slices.Sort(workloadNamespaces)
+	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, readers, writers, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lookup.reader != "" {
 		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(lookup.actionBoxes) != 0 {
+		if err := service.ConfigureWorkloadWriters(policyrpc.WorkloadWriterNamespaces{Actions: lookup.actionBoxes}); err != nil {
 			t.Fatal(err)
 		}
 	}

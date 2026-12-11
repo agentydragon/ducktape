@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_serializer, model_validator
 
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
@@ -21,11 +21,15 @@ class ActionDefinition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    description: str = Field(
-        min_length=1, max_length=20_000, description="Tool description; some MCP servers write long ones."
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20_000,
+        description="Tool description; some MCP servers write long ones. Omit only for an allowed_profiles-only "
+        "override of an executor-generated Action.",
     )
-    input_schema: dict[str, JsonValue] = Field(
-        default_factory=dict,
+    input_schema: dict[str, JsonValue] | None = Field(
+        default=None,
         description="A small JSON-Schema-shaped parameter contract, opaque to this catalog. Submission "
         "validates against this advertised schema; execution re-checks the current backend schema.",
     )
@@ -35,6 +39,40 @@ class ActionDefinition(BaseModel):
         description="MCP behavior hints (read-only, destructive, idempotent, open-world). Advisory: they "
         "shape how a client presents the Action as a direct tool, never what the service allows.",
     )
+    allowed_profiles: frozenset[Key] | None = Field(
+        default=None,
+        min_length=1,
+        description="Execution profiles this Action accepts. Omit to retain its existing executor behavior; an empty "
+        "set is invalid.",
+    )
+
+    direct_tool_profile_id: Key | None = Field(
+        default=None, description="Allowed profile used by this Action's flat direct MCP tool."
+    )
+
+    @field_serializer("allowed_profiles")
+    def _sorted_allowed_profiles(self, profiles: frozenset[str] | None) -> list[str] | None:
+        return None if profiles is None else sorted(profiles)
+
+    @model_validator(mode="after")
+    def profile_override_has_no_duplicate_schema(self) -> ActionDefinition:
+        if self.description is None and (
+            self.allowed_profiles is None
+            or self.input_schema is not None
+            or self.title is not None
+            or self.annotations is not None
+        ):
+            raise ValueError("omit description only for an allowed_profiles-only Action override")
+        return self
+
+
+class ExecutionProfile(BaseModel):
+    """A service-configured authority context that Agents may select on profile-aware Actions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["caller_identity", "action_service"]
+    description: str = Field(min_length=1, max_length=2000)
 
 
 class McpExecutorBinding(BaseModel):
@@ -87,9 +125,31 @@ class ActionGroup(BaseModel):
         description="Actions of this group external Connections also see as MCP tools of their own, named "
         f"`<group>{DIRECT_TOOL_SEPARATOR}<action>`. Only these: a new upstream tool is never exposed unreviewed.",
     )
+    hidden_actions: frozenset[Key] | None = Field(
+        default=None,
+        min_length=1,
+        description="Previously offered Actions retained only so admitted requests can finish; hidden from new "
+        "discovery and submission.",
+    )
+
+    @model_validator(mode="after")
+    def direct_tool_profile_selection(self) -> ActionGroup:
+        for name, action in self.actions.items():
+            selected = action.direct_tool_profile_id
+            direct = name in (self.direct_tools or ())
+            allowed = action.allowed_profiles or ()
+            if selected is not None and (not direct or selected not in allowed):
+                raise ValueError(f"{name}: direct_tool_profile_id must select an allowed profile of a direct tool")
+            if direct and len(allowed) > 1 and selected is None:
+                raise ValueError(f"{name}: select a direct_tool_profile_id for the direct tool")
+        return self
 
     @field_serializer("direct_tools")
     def _sorted_direct_tools(self, direct_tools: frozenset[str] | None) -> list[str] | None:
         # A set's iteration order follows per-process string hashing, and the manifest generator
         # writes this group into a ConfigMap that has to come out the same on every run.
         return None if direct_tools is None else sorted(direct_tools)
+
+    @field_serializer("hidden_actions")
+    def _sorted_hidden_actions(self, actions: frozenset[str] | None) -> list[str] | None:
+        return None if actions is None else sorted(actions)

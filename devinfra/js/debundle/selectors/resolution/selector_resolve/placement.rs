@@ -18,9 +18,8 @@ pub struct PlacementAnchors {
     modules: Vec<PlacementAnchorModule>,
 }
 
-/// A base export backed by a validated named-import pin. Imports have a
-/// binding identity for source-match references, but no local source unit for
-/// relational selectors to target.
+/// A base export backed by a validated named-import pin: a binding identity
+/// for source-match references.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrozenImportAnchor {
     pub logical_module: String,
@@ -40,15 +39,11 @@ struct PlacementAnchor {
     /// Binding name used by free-identifier references. An unresolved base
     /// outcome is rejected while freezing and cannot become an anchor.
     binding: String,
-    /// Canonical source unit for relational selectors. Imports have no local
-    /// source-unit anchor.
-    source_unit: Option<SourceUnitId>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct FrozenPlacementAnchor {
     pub(crate) binding: String,
-    pub(crate) source_unit: Option<SourceUnitId>,
 }
 
 impl<'m> Chunk<'m> {
@@ -59,7 +54,6 @@ impl<'m> Chunk<'m> {
         modules: &[SpecModule],
         resolution: &Resolution,
     ) -> Result<PlacementAnchors> {
-        let places = self.places();
         let mut module_paths = BTreeSet::new();
         let mut export_identities = BTreeSet::new();
         let mut frozen_modules = Vec::with_capacity(modules.len());
@@ -86,7 +80,6 @@ impl<'m> Chunk<'m> {
                         )
                     })?;
                 let Outcome::Resolved {
-                    body_index,
                     binding: Some(binding),
                     ..
                 } = &outcome.outcome
@@ -98,46 +91,9 @@ impl<'m> Chunk<'m> {
                         outcome.outcome
                     );
                 };
-                let source_unit = places
-                    .declarations
-                    .get(binding)
-                    .and_then(|declarations| declarations.first())
-                    .map(|(source_unit, _, _)| *source_unit)
-                    .with_context(|| {
-                        format!(
-                            "resolved base export {}::{} has no canonical declaration",
-                            module.path, member.export_name
-                        )
-                    })?;
-                let matched_source_unit = places
-                    .source_unit_by_body_and_binding
-                    .get(&(*body_index, binding.clone()))
-                    .copied()
-                    .with_context(|| {
-                        format!(
-                            "resolved base export {}::{} has no matched declaration",
-                            module.path, member.export_name
-                        )
-                    })?;
-                if !places
-                    .declarations
-                    .get(binding)
-                    .is_some_and(|declarations| {
-                        declarations
-                            .iter()
-                            .any(|(unit, _, _)| *unit == matched_source_unit)
-                    })
-                {
-                    bail!(
-                        "resolved base export {}::{} has inconsistent declaration identity",
-                        module.path,
-                        member.export_name
-                    );
-                }
                 frozen_members.push(PlacementAnchor {
                     export_name: member.export_name.clone(),
                     binding: binding.clone(),
-                    source_unit: Some(source_unit),
                 });
             }
             frozen_modules.push(PlacementAnchorModule {
@@ -204,7 +160,6 @@ impl<'m> Chunk<'m> {
             module.members.push(PlacementAnchor {
                 export_name: import.export_name.clone(),
                 binding: import.imported_binding.clone(),
-                source_unit: None,
             });
         }
         Ok(())
@@ -283,7 +238,6 @@ impl<'m> Chunk<'m> {
                     (module_index, member_index),
                     FrozenPlacementAnchor {
                         binding: anchor.binding.clone(),
-                        source_unit: anchor.source_unit,
                     },
                 );
             }
@@ -298,12 +252,9 @@ impl<'m> Chunk<'m> {
             occupied_source_units,
         )
         .project()?;
-        let [mut resolution] = solve(
-            vec![(self, modules.as_slice(), projection)],
-            crate::Elimination::Allowed,
-        )?
-        .try_into()
-        .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
+        let [mut resolution] = solve(vec![(self, modules.as_slice(), projection)])?
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
         for outcome in &mut resolution.outcomes {
             debug_assert!(outcome.module >= frozen_module_count);
             outcome.module -= frozen_module_count;

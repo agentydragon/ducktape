@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
@@ -25,12 +27,12 @@ func TestStoreRecordSharesCompleteNativeItemsAndPreservesProviderFields(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		providertest.AssertJSONEqual(t, original, memory[id].Payload)
+		jsonassert.RequireEqual(t, memory[id].Payload, original)
 		roundTripped, err := RestoreRecord(memory, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		providertest.AssertJSONEqual(t, original, roundTripped)
+		jsonassert.RequireEqual(t, roundTripped, original)
 		repeatedID, err := StoreRecord(memory, original)
 		if err != nil {
 			t.Fatal(err)
@@ -90,7 +92,7 @@ func TestStoreRequestSharesProfileContentAcrossCallsAndRendersNativeRequest(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.AssertJSONEqual(t, want, rendered)
+	jsonassert.RequireEqual(t, rendered, want)
 
 	var firstProfile storedRequestProfile
 	mustUnmarshal(t, memory[profileID].Payload, &firstProfile)
@@ -229,7 +231,7 @@ func TestIncrementalProjectionRecognizesOutputsInRetainedPrefix(t *testing.T) {
 				if len(suffix) != 1 {
 					t.Fatalf("suffix has %d records", len(suffix))
 				}
-				providertest.AssertJSONEqual(t, all[2], suffix[0])
+				jsonassert.RequireEqual(t, suffix[0], all[2])
 				var item Item
 				if err := json.Unmarshal(suffix[0], &item); err != nil {
 					t.Fatal(err)

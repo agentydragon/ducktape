@@ -1,18 +1,22 @@
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 namespace CoreJS.CustomMoveExample
 
 /-- Two top-level expression statements. The general syntax checker refuses the inversion. -/
-private def statements : List Stmt :=
+def statements : List Stmt :=
   [.expr (.bool true), .expr (.bool false)]
 
 theorem syntax_refuses : movesOk statements.toArray [1, 0] = false :=
   rfl
 
-private def extra (i j : Nat) : Bool :=
+def extra (i j : Nat) : Bool :=
   i == 1 && j == 0
 
-private theorem literal_steps_commute {W : World} (fuel i j : Nat) (env : Env) (a b : Bool) :
+theorem literal_steps_commute {W : World} (fuel i j : Nat) (env : Env) (a b : Bool) :
     Commute (runUnit fuel env i (.expr (.bool a)) : M W Flow)
       (runUnit fuel env j (.expr (.bool b))) := by
   intro s u t x y hx hy
@@ -37,10 +41,12 @@ theorem extra_sound (W : World) : MovesSound W statements extra := by
 theorem swapped {W : World} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
     (valid : EsmSplit.Valid B S P) (fp : FootprintsOfSyntax statements B)
     (order : P.execOrder = [1, 0]) (fuel : Nat) (state : State W) :
-    runProgram W fuel (.single statements) = .ok () state ↔
-      runProgram W fuel (splitProgram statements B P) = .ok () state := by
+    runProgram W display fuel (.single statements) = .ok () state ↔
+      runProgram W display fuel (splitProgram statements B P) = .ok () state := by
   apply moves_preserve_run_of_sound valid fp (extra_sound W) _ fuel state
   rw [order]
   decide
 
 end CoreJS.CustomMoveExample
+
+end

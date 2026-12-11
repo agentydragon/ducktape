@@ -31,7 +31,7 @@ type ModelOption struct {
 }
 
 // TemplateRuntimeConfig applies configured offers and path guidance only to
-// the named SandboxTemplate. A missing path is unavailable guidance.
+// the named template. A missing path is unavailable guidance.
 type TemplateRuntimeConfig struct {
 	WorkspaceRoot         string     `mapstructure:"workspace_root" json:"workspace_root"`
 	WorkspaceProvenance   Provenance `mapstructure:"workspace_provenance" json:"workspace_provenance"`

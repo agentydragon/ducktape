@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -207,7 +208,7 @@ func TestListFlattensTheCatalogIntoActions(t *testing.T) {
 		for _, action := range jsonLines(t, stdout) {
 			names = append(names, action["name"].(string))
 		}
-		if code != tc.wantExit || strings.Join(names, ",") != strings.Join(tc.want, ",") {
+		if code != tc.wantExit || !slices.Equal(names, tc.want) {
 			t.Errorf("%v: exit %d, actions %v; want exit %d and %v", tc.args, code, names, tc.wantExit, tc.want)
 		}
 	}
@@ -322,7 +323,7 @@ func TestActionsSendTheConfiguredBearerAsMetadata(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	_, _, _ = invoke(actionsEnv(endpoint), "actions", "groups")
 	calls := fake.callLog()
-	if len(calls) != 1 || strings.Join(calls[0].authorization, ",") != "Bearer "+testCredential {
+	if len(calls) != 1 || !slices.Equal(calls[0].authorization, []string{"Bearer " + testCredential}) {
 		t.Errorf("calls %+v; want the credential as Authorization metadata", calls)
 	}
 }

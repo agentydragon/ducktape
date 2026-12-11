@@ -10,18 +10,8 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
-
-// requireConstraint requires err to be the database refusing a row for the named constraint, or for any constraint
-// of the code.
-func requireConstraint(t *testing.T, err error, code pq.ErrorCode, constraint string) {
-	t.Helper()
-	var refused *pq.Error
-	if !errors.As(err, &refused) || refused.Code != code || (constraint != "" && refused.Constraint != constraint) {
-		t.Fatalf("error = %v, want %s %q", err, code.Name(), constraint)
-	}
-}
 
 func (g githubFixture) creation(source githubmodel.Source, key string) sourceadapter.Subscribe {
 	return sourceadapter.Subscribe{SessionID: g.sessionID, IdempotencyKey: key, Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7}
@@ -44,7 +34,7 @@ func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T)
 	if _, err := f.Subscribe(t.Context(), f.incarnation(), f.body("actions"), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
 		t.Error("an Actions subscription was created bound to GitHub access")
 	}
-	if subscriptions := f.count(t, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
+	if subscriptions := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
 		t.Fatalf("%d subscriptions, want none", subscriptions)
 	}
 }
@@ -69,14 +59,14 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 			[]any{g.app, g.repository},
 		},
 	} {
-		if got := g.count(t, row.query, row.args...); got != 1 {
+		if got := postgres.Count(t, g.db, row.query, row.args...); got != 1 {
 			t.Errorf("%d %s rows, want 1", got, name)
 		}
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_subject WHERE repository_id = $1`, g.repository); got != 2 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject WHERE repository_id = $1`, g.repository); got != 2 {
 		t.Errorf("%d subject rows, want 2", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM subscription WHERE github_app_id = $1`, g.app); got != 3 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE github_app_id = $1`, g.app); got != 3 {
 		t.Errorf("%d subscriptions, want 3", got)
 	}
 
@@ -90,10 +80,8 @@ func TestSubscriptionsShareTheRowsOfTheirGrantAndSubject(t *testing.T) {
 	requireEqual(t, []any{installation, repository, kind, key}, []any{g.installation, g.repository, "pull_request", "8"})
 
 	// A subscription cannot claim a subject or a grant that does not exist.
-	_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
-	requireConstraint(t, err, "23503", "subscription_github_subject")
-	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
-	requireConstraint(t, err, "23503", "subscription_github_access")
+	postgres.RejectWrite(t, g.db, `UPDATE subscription SET github_subject_key = '999' WHERE id = $1`, first.ID)
+	postgres.RejectWrite(t, g.db, `UPDATE subscription SET github_installation_id = 999 WHERE id = $1`, first.ID)
 }
 
 func TestAGitHubSubscriptionStartsAtTheNewestDelivery(t *testing.T) {
@@ -116,8 +104,7 @@ func TestGitHubSubscriptionStateIsSourceSpecific(t *testing.T) {
 	g := newGitHubFixture(t)
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	for _, column := range []string{"actions_after_sequence = 0", "github_start_position = NULL", "github_app_id = NULL"} {
-		_, err := g.db.ExecContext(t.Context(), `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
-		requireConstraint(t, err, "23514", "subscription_typed_source_state")
+		postgres.RejectWrite(t, g.db, `UPDATE subscription SET `+column+` WHERE id = $1`, subscription.ID)
 	}
 }
 
@@ -198,7 +185,7 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	}
 
 	actions := g.subscribe(t, g.body("actions"))
-	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
 	actionsClaim := g.claimSubscription(t, actions.ID)
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
 		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)

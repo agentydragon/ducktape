@@ -33,6 +33,13 @@ class APIServer(BaseModel):
     )
 
 
+class FeatureGates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    git_smart_http: bool = False
+    github_api: bool = False
+
+
 class Settings(BaseModel):
     """Static deployment settings rendered into a required YAML file."""
 
@@ -55,13 +62,15 @@ class Settings(BaseModel):
     def sort_allowed_service_account_namespaces(self, value: frozenset[str] | None) -> list[str] | None:
         return sorted(value) if value is not None else None
 
-    @field_serializer("admin_grpc_service_callers")
-    def sort_admin_grpc_service_callers(self, value: frozenset[str]) -> list[str]:
-        return sorted(value)
+    _sort_admin_grpc_service_callers = field_serializer("admin_grpc_service_callers", return_type=list[str])(sorted)
 
     tls_passthrough_targets: list[str] = Field(
         default_factory=list,
         description="Exact service authorities carried as opaque TLS; each destination verifies its caller.",
+    )
+    feature_gates: FeatureGates | None = Field(default=None, exclude_if=lambda value: value is None)
+    github_author_timeout_seconds: int | None = Field(
+        default=None, strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS, exclude_if=lambda value: value is None
     )
     forward: Listener = Field(description="The one forward listener, transport and accepted hop credentials.")
     idle_timeout_seconds: int = Field(

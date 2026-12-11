@@ -19,7 +19,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use selector_outcome::SelectorKind;
 
 use spec::TransformSpec;
 use spec::annotations::{AnonymousStatementSelector, SourceMatchClaim};
@@ -83,13 +82,9 @@ pub struct ModuleClaims {
 
 impl ModuleClaims {
     pub fn binding_pins(&self) -> impl Iterator<Item = &str> {
-        self.member_selectors.iter().filter_map(|(_, selector)| {
-            if let MemberSelectorSpec::Binding(binding) = selector {
-                Some(binding.name.as_str())
-            } else {
-                None
-            }
-        })
+        self.member_selectors
+            .iter()
+            .map(|(_, MemberSelectorSpec::Binding(binding))| binding.name.as_str())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -148,27 +143,25 @@ pub fn read_module_file(path: &Path) -> Result<ModuleFile> {
 
 /// Read a flat transform spec with the same typed schema used by the pipeline.
 pub fn read_flat_transform_spec(path: &Path) -> Result<TransformSpec> {
-    serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
-        .with_context(|| format!("parsing {}", path.display()))
+    let spec: TransformSpec = serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
+        .with_context(|| format!("parsing {}", path.display()))?;
+    spec::validate_module_imports(&spec.logical_modules)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("validating {}", path.display()))?;
+    Ok(spec)
 }
 
 pub fn module_claims(module: ModuleFile) -> Result<ModuleClaims> {
     let mut claims = ModuleClaims::default();
     for member in module.members {
         let selector = member.selector.validate()?;
-        let name = match (&member.name, &selector) {
-            (Some(name), _) => name.clone(),
-            (None, MemberSelectorSpec::Binding(binding)) => binding.name.clone(),
-            (None, _) => anyhow::bail!(
-                "{} requires name",
-                SelectorKind::from(&selector).origin(None)
-            ),
-        };
+        let MemberSelectorSpec::Binding(binding) = &selector;
+        let name = member.name.clone().unwrap_or_else(|| binding.name.clone());
         claims.member_selectors.push((name, selector));
     }
     claims.source_matches = module.source_matches;
     for statement in module.anonymous_statements {
-        claims.anonymous_selectors.insert(statement.selector()?);
+        claims.anonymous_selectors.insert(statement.selector());
     }
     Ok(claims)
 }
@@ -244,11 +237,13 @@ mod tests {
             &path,
             r#"members:
   - selector: { binding: { name: Co } }
-anonymous_statements:
+source_matches:
   - match: 'decorate(Co);'
+    claim_statement: true
+    exact: true
     note: "decorator on Co"
-  - source_match:
-      match: 'register(Co);'
+  - match: 'register(Co);'
+    claim_statement: true
     comment: |
       Registers Co before registry consumers run.
 "#,
@@ -272,15 +267,16 @@ anonymous_statements:
 
     #[test]
     fn read_module_file_rejects_unknown_field_with_the_file_path_in_its_context() {
-        // `ModuleFile` and the nested `AnonymousStatement` both carry
+        // The module and each `source_matches[]` entry carry
         // `#[serde(deny_unknown_fields)]`, so a typo on an entry is an error.
         // The outermost context is `read_module_file`'s own `parsing <path>`.
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("bad.yaml");
         fs::write(
             &path,
-            r#"anonymous_statements:
+            r#"source_matches:
   - match: "foo();"
+    claim_statement: true
     bogus_field: oops
 "#,
         )

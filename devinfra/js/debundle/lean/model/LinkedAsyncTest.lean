@@ -1,7 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PropertyTurn
+import CoreJSResearch.PropertyTurn
 import Lean.Data.Json
 
 open CoreJS Lean
@@ -64,11 +64,11 @@ private def observeMemoCall (program : Program) : Except String Json := do
     runUnits fuel (units.take (units.length - 1))
     let closed : Env := ⟨[], .undef, none⟩
     let logText (text : String) := Stmt.expr (.prim .log [.str text])
-    let method ← makeFunc closed (.mk "replacement" .method false ["callback"] [
+    let method ← makeFunc closed (.mk (.fixed "replacement") .method false ["callback"] [
       logText "call", .expr (.assign (.member .this (.str "callback")) (.var "callback")),
       .throw (.str "stop")])
     let scope ← declare closed [("replacement", ⟨some method, false⟩)]
-    let getter ← makeFunc scope (.mk "get then" .method false [] [
+    let getter ← makeFunc scope (.mk (.fixed "get then") .method false [] [
       logText "lookup", .expr (.assign (.member .this (.str "seen")) (.bool true)),
       .ret (.var "replacement")])
     modifyObj promiseProto fun obj =>
@@ -76,7 +76,7 @@ private def observeMemoCall (program : Program) : Except String Json := do
         obj.props.filter (·.1 != .str "then") }
     return (receiver, key, args, unit.env, unit.id)
   let .ok (receiver, key, args, env, ordinal) state :=
-    setup (initialState World.probe program.regions) | throw "could not prepare the saved call"
+    setup (initialState World.probe program.regions []) | throw "could not prepare the saved call"
   let needed := receiver.free ++ key.free ++ freeExprs args
   let captured := env.capture needed
   let op (scope : Env) := memberCallTurn (fuel - 2) scope receiver key args (callFnTurn (fuel - 2))
@@ -108,25 +108,28 @@ private def probe (input : Json) : Except String Json := do
   if mode == "memo-call" then
     observeMemoCall program
   else if mode == "arrows" then
-    match observeArrows program (initialState World.probe program.regions) with
+    match observeArrows program (initialState World.probe program.regions []) with
     | .ok result _ => return result
-    | .unknown msg _ => throw msg
+    | .unknown msg _ => throw msg.message
     | .throw _ _ => throw "arrow call threw synchronously"
     | .fuel => throw "ran out of fuel"
+    | .violated promise => throw s!"violated {promise}"
   else if mode == "normal" then
-    match observe program (initialState World.probe program.regions) with
+    match observe program (initialState World.probe program.regions []) with
     | .ok result _ =>
       return result
     | .unknown msg _ =>
-      throw msg
+      throw msg.message
     | .throw _ _ =>
       throw "async call threw synchronously"
     | .fuel =>
       throw "ran out of fuel"
+    | .violated promise =>
+      throw s!"violated {promise}"
   else
-    match runProgram World.probe 100 program with
+    match runProgram World.probe [] 100 program with
     | .unknown msg _ =>
-      return Json.mkObj [("unknown", toJson msg)]
+      return Json.mkObj [("unknown", toJson msg.message)]
     | _ =>
       throw "expected unsupported execution"
 

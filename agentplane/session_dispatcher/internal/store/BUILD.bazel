@@ -19,13 +19,13 @@ go_library(
         "store.go",
         "terminal.go",
         "wake.go",
-        "wake_caller.go",
+        "wake_request.go",
         "watch.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store",
     visibility = ["//agentplane/session_dispatcher:__subpackages__"],
     deps = [
-        "//agentplane/environments/lifecycle",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/observability",
@@ -95,11 +95,11 @@ go_test(
 )
 
 go_test(
-    name = "wake_caller_test",
+    name = "wake_request_test",
     srcs = ["delivery_wake_test.go"],
     embed = [":store"],
     deps = [
-        "//agentplane/environments/lifecycle",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/proto:identity_go_proto",

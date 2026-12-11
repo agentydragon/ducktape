@@ -10,6 +10,7 @@ ACTIONS_URI: Final = "spiffe://agentplane/actions"
 APP_URI: Final = "spiffe://agentplane/app"
 POLICY_CONTROLLER_URI: Final = "spiffe://agentplane/policy-controller"
 CENTRAL_SAMPLER_URI: Final = "spiffe://agentplane/central-sampler"
+DOCS_URI: Final = "spiffe://agentplane/docs"
 EGRESS_PROXY_URI: Final = "spiffe://agentplane/egress-proxy"
 GATEWAY_SESSIONS_URI: Final = "spiffe://agentplane/sessions"
 GATEWAY_RUNTIME_PROXY_URI: Final = "spiffe://agentplane/runtime-proxy"
@@ -26,7 +27,7 @@ CROSSPLANE_PROVIDER_AGENTPLANE_URI: Final = "spiffe://agentplane/crossplane-prov
 type ServiceSPIFFEID = Annotated[
     str,
     Field(
-        pattern=r"^spiffe://agentplane/(app|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
+        pattern=r"^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
     ),
 ]
 
@@ -101,7 +102,7 @@ class ClientTLS(BaseModel):
 
     ca_file: Path
     server_uri: str = Field(
-        pattern=r"^spiffe://agentplane/(runner-gateway|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|sandbox-controller)$"
+        pattern=r"^spiffe://agentplane/(docs|runner-gateway|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|sandbox-controller)$"
     )
     cert_file: Path | None = None
     key_file: Path | None = None

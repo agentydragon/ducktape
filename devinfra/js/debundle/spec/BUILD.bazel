@@ -1,4 +1,6 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust_prost//:defs.bzl", "rust_prost_library", "rust_prost_transform")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
@@ -8,13 +10,14 @@ rust_library(
         "annotations.rs",
         "input_contracts.rs",
         "member_selectors.rs",
+        "module_yaml.rs",
         "spec.rs",
         "vendor_marks.rs",
     ],
     crate_root = "spec.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:spec_wire_rust_proto",
+        ":spec_wire_rust_proto",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
@@ -36,8 +39,8 @@ rust_library(
     edition = "2024",
     deps = [
         ":spec",
-        "//devinfra/js/debundle:graph_provenance",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/source:graph_provenance",
         "@crates//:anyhow",
         "@crates//:serde_yaml",
     ],
@@ -99,8 +102,8 @@ rust_library(
     deps = [
         ":spec",
         ":spec_modules",
-        "//devinfra/js/debundle:graph_provenance",
         "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/source:graph_provenance",
         "@crates//:anyhow",
         "@crates//:serde",
         "@crates//:serde_yaml",
@@ -112,4 +115,87 @@ rust_test(
     crate = ":spec_tree",
     edition = "2024",
     deps = ["@crates//:tempfile"],
+)
+
+_SPEC_WIRE_SERDE_ENUMS = [
+    "AllIntrinsicFamilies",
+    "BindingSourceKind",
+    "BuiltinGlobalRoot",
+    "BunModule",
+    "CapturedValueKind",
+    "EmbeddedLoader",
+    "InitializerBindingEffects",
+    "InitializerPurity",
+    "IntrinsicFamily",
+    "LoaderResultForEvaluatingModule",
+    "MemberEffect",
+    "MemberPurity",
+    "NativeCallIdentityKind",
+    "NativeOperationKind",
+    "NodeBuiltinModule",
+    "NonLiteralLoaderCalls",
+    "PartialSwapKind",
+    "PredefinedGlobals",
+    "ProcessPrototypeChainAccessors",
+    "SourceMatchIdentifierMode",
+    "SynchronousLoadDrainsMicrotasks",
+    "SynchronousLoadRunsAppCallbacks",
+    "SynchronousModuleLoader",
+    "WrapperShape",
+]
+
+rust_prost_transform(
+    name = "spec_wire_serde_enums",
+    prost_opts = ["btree_map=."] + [
+        "type_attribute=debundle.spec.{}={}".format(name, attribute)
+        for name in _SPEC_WIRE_SERDE_ENUMS
+        for attribute in [
+            "#[derive(::serde::Serialize)]",
+            "#[derive(::serde::Deserialize)]",
+            "#[serde(rename_all = \"snake_case\")]",
+        ]
+    ] + [
+        "type_attribute=debundle.spec.{}={}".format(name, attribute)
+        for name in [
+            "ReentryFreeOperation",
+            "InitializerExternalEffects",
+        ]
+        for attribute in [
+            "#[derive(::serde::Serialize)]",
+            "#[derive(::serde::Deserialize)]",
+            "#[derive(::strum::Display)]",
+            "#[serde(rename_all = \"snake_case\")]",
+            "#[strum(serialize_all = \"snake_case\")]",
+        ]
+    ] + [
+        "type_attribute=debundle.spec.{}={}".format(name, attribute)
+        for name in [
+            "ResolvedMemberSelector",
+            "SourceMatchBindingDetail",
+        ]
+        for attribute in [
+            "#[derive(::serde::Serialize)]",
+            "#[derive(::serde::Deserialize)]",
+            "#[derive(Eq)]",
+            "#[serde(deny_unknown_fields)]",
+        ]
+    ] + [
+        "field_attribute=debundle.spec.SourceMatchBindingDetail.name=#[serde(default)]",
+        "field_attribute=debundle.spec.SourceMatchBindingDetail.name=#[serde(skip_serializing_if = \"Option::is_none\")]",
+    ],
+    deps = [
+        "@crates//:serde",
+        "@crates//:strum",
+    ],
+)
+
+proto_library(
+    name = "spec_wire_proto",
+    srcs = ["spec_wire.proto"],
+    data = [":spec_wire_serde_enums"],
+)
+
+rust_prost_library(
+    name = "spec_wire_rust_proto",
+    proto = ":spec_wire_proto",
 )

@@ -24,6 +24,7 @@ vm_test(
     extra_deps = [
         ":conftest",
         "//agentplane:sandbox_resource",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/system_tests/deployment:rendered_fixture",
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:identity",

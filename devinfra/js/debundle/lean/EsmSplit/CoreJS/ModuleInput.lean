@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.ESTreeName
-import EsmSplit.ModulePath
+module
+
+public import EsmSplit.CoreJS.ESTreeName
+public import EsmSplit.ModulePath
+
+@[expose] public section
 
 /-! Static module requests in parsed ESTree and emitted glue. -/
 
 namespace CoreJS.ModuleInput
 
-private def fileSegment (s : String) : Bool :=
+def fileSegment (s : String) : Bool :=
   !s.isEmpty && s != "." && s != ".." &&
     s.toList.all fun c => c.isAlphanum || ['.', '_', '-', '~'].contains c
 
@@ -32,13 +36,32 @@ def resolve (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate dir.reverse
 
+/-- Conservative ASCII subset of bare module names. No URL scheme delimiter,
+relative path prefix, absolute path, or URL parser whitespace/control. A native
+browser with an empty import map cannot resolve such a name. -/
+def packageSpecifier (request : String) : Bool :=
+  let start := fun (c : Char) => c.toNat < 128 && (c.isAlphanum || c == '@')
+  request.toList.head?.any start &&
+    request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
+
+/-- The module location used for concrete lowering. `emptyMap` is an explicit deployment premise:
+a native browser resolves module requests without any global or scoped import map entries. -/
+structure Location where
+  path : String
+  emptyMap : Bool := false
+
+def Location.rejects (location : Location) (request : String) : Bool :=
+  location.emptyMap && packageSpecifier request
+
+/-- The string supplied to a literal `import()` expression without import options. -/
+def literalImportSpecifier : ESTree.Expr → Option String
+  | .importCall (.literal l) none => (ESTreeName.stringLiteral l).toOption
+  | _ => none
+
 /-- The module path that a literal `import(request)` without options requests from `importer`, when the request
 resolves. -/
-def literalImportTarget (importer : String) : ESTree.Expr → Option String
-  | .importCall (.literal l) none => do
-    let request ← (ESTreeName.stringLiteral l).toOption
-    (resolve importer request).toOption
-  | _ => none
+def literalImportTarget (importer : String) (e : ESTree.Expr) : Option String := do
+  (resolve importer (← literalImportSpecifier e)).toOption
 
 /-- The specifier `l` of an `import()` at `origin`, rewritten to request the same module path from `importer`. -/
 def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=
@@ -58,27 +81,15 @@ def isImportMetaUrl : ESTree.Expr → Bool
       (ESTreeName.identifier url).toOption == some "url"
   | _ => false
 
-/-- A URL string whose resolution against a module's URL depends at most on that URL's origin: a path-absolute
-(`/x`) or scheme-relative (`//host/x`) reference, or one with a scheme followed by `//`. The URL parser strips
-only leading C0 controls and spaces, which neither form starts with, and removes tabs and newlines anywhere,
-which keeps a leading `/` and cannot make `scheme://` appear. Anything else, including `x`, `./x`, `\\x` and
-`http:x` (relative to an `http:` base), does not qualify. -/
-def originRelativeUrl (s : String) : Bool :=
-  match s.toList with
-  | '/' :: _ => true
-  | c :: rest =>
-    c.isAlpha &&
-      match rest.span fun c => c.isAlphanum || ['+', '-', '.'].contains c with
-      | (_, ':' :: '/' :: '/' :: _) => true
-      | _ => false
-  | [] => false
-
-/-- `new URL("<origin-relative URL>", import.meta.url)` with the global `URL`: its value depends on the module's
-URL only through the deployment origin (`originRelativeUrl`). -/
-def baseIndependentUrl : ESTree.Expr → Bool
-  | .new (.identifier { name := "URL", binding := some .global, .. }) #[.expr (.literal l), .expr base] =>
-    isImportMetaUrl base && ((ESTreeName.stringLiteral l).toOption.any originRelativeUrl)
+def isImportMeta : ESTree.Expr → Bool
+  | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
+
+/-- The key read by `import.meta.<key>` when it is known to be absent from the module metadata. -/
+def absentImportMetaKey? (absent : List String) : ESTree.Expr → Option String
+  | .member { object, property := .identifier p, optional := false } =>
+    if isImportMeta object && absent.contains p.name then some p.name else none
+  | _ => none
 
 def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Unit := do
   unless attributes.isEmpty do
@@ -101,3 +112,5 @@ def importDecl (importer : String) (d : ESTree.ImportDeclaration) : Except Strin
   return { source, names }
 
 end CoreJS.ModuleInput
+
+end

@@ -357,10 +357,25 @@ ts_library(
 )
 
 ts_library(
+    name = "composer_drafts",
+    srcs = ["composer_drafts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:listeners",
+    ],
+)
+
+ts_library(
     name = "composer",
     srcs = ["composer.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":composer_drafts",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -439,6 +454,7 @@ ts_library(
         ":client",
         ":command_delivery_history",
         ":composer",
+        ":composer_drafts",
         ":conversation",
         ":conversation_css",
         ":harness_behavior",
@@ -604,6 +620,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -893,7 +910,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend/policy:table",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/policy:effective_sets",
         "//agentplane/app/frontend/policy:watch",
     ],
 )

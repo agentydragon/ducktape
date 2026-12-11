@@ -40,17 +40,12 @@ source_matches:
     bindings:
       - vectorScale
   - match: |
-      function vectorMagnitudeSq(v) {
-        return v[0] * v[0] + v[1] * v[1];
-      }
-    bindings:
-      - vectorMagnitudeSq
-  - match: |
       function vectorMagnitude(v) {
         return Math.sqrt(vectorMagnitudeSq(v));
       }
     bindings:
       - vectorMagnitude
+      - vectorMagnitudeSq
   - match: |
       var vectorNormalize = (v) => {
         let magnitude = vectorMagnitude(v);

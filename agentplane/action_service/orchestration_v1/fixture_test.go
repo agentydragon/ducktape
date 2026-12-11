@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -26,7 +26,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -34,10 +33,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -51,29 +49,12 @@ const (
 	}}`
 )
 
-var (
-	server     *kubeapiserver.Server
-	kube       client.Client
-	namespaces atomic.Int32
-)
+var namespaces atomic.Int32
 
-// TestMain runs one API server for every test; each test works in a namespace of its own. No controller runs, so a
-// launched Sandbox never starts and nothing is garbage-collected.
+// TestMain runs PostgreSQL for PolicyService and the Sandbox records; each test works in a namespace of its own. No
+// controller runs, so a launched Sandbox never starts.
 func TestMain(m *testing.M) {
-	os.Exit(policyservice.RunTests(func() int {
-		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-			server = started
-			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
-				if err := add(scheme); err != nil {
-					return err
-				}
-			}
-			var err error
-			kube, err = client.New(started.Config, client.Options{Scheme: scheme})
-			return err
-		})
-	}))
+	os.Exit(servicetest.RunTests(func() int { return policyservice.RunTests(m.Run) }))
 }
 
 // fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
@@ -84,6 +65,8 @@ type fixture struct {
 	dispatcher *recordingDispatcher
 	history    *fakeHistory
 	executor   *Executor
+	// records are the Sandboxes EnvironmentService launched.
+	records servicetest.Records
 	// identities is PolicyService over namespace; Identities exist only through it, and tests read them with
 	// getIdentity.
 	identities *policyservice.Fixture
@@ -93,16 +76,14 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	namespace := fmt.Sprintf("orchestration-test-%d", namespaces.Add(1))
-	ctx := t.Context()
-	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
 	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
 	history := &fakeHistory{summaries: map[string]*historypb.SessionSummary{}}
-	objects, err := client.NewWithWatch(server.Config, client.Options{Scheme: kube.Scheme()})
-	if err != nil {
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	// Launches read Sandbox records and their Identities only; no Pod or ServiceAccount exists here.
+	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
@@ -110,11 +91,12 @@ func newFixture(t *testing.T) fixture {
 		}}})
 	}
 	policy := identities.Policy()
-	environment := servicetest.Launcher(t, namespace, objects, identities)
+	records := servicetest.NewRecords(t)
+	environment := servicetest.Launcher(t, namespace, objects, identities, records)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
-	}, kube, policy, environment,
+	}, policy, environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
 		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
 	if err != nil {
@@ -122,9 +104,27 @@ func newFixture(t *testing.T) fixture {
 	}
 	return fixture{
 		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
-		dispatcher: dispatcher, history: history, executor: executor,
+		dispatcher: dispatcher, history: history, executor: executor, records: records,
 		identities: identities, policy: policy,
 	}
+}
+
+func (f fixture) serviceBackend() backendClients {
+	return backendClients{
+		environment: f.executor.environment,
+		dispatcher:  f.executor.dispatcher,
+		history:     f.executor.history,
+	}
+}
+
+// sandbox reads the record of the fixture's Sandbox name, which must exist.
+func (f fixture) sandbox(t *testing.T, name string) *sandboxapi.Sandbox {
+	t.Helper()
+	sandbox, found := f.records.Get(t, types.NamespacedName{Namespace: f.namespace, Name: name})
+	if !found {
+		t.Fatalf("Sandbox %s has no record", name)
+	}
+	return sandbox
 }
 
 // serve starts the registered in-memory services and returns a ready connection.
@@ -146,22 +146,15 @@ func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.Serv
 	return connection
 }
 
-// attempted is how one attempt ended.
-type attempted struct {
-	t       *testing.T
-	outcome store.ExecutionOutcome
-	err     error
-}
-
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes.
-func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) attempted {
+func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) executortest.Attempt {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
 		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
 	})
-	return attempted{t, outcome, err}
+	return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 }
 
 // launch launches a Sandbox of name as the fixture's caller, granting it grants.
@@ -171,7 +164,7 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+	return executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
 }
 
 // sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
@@ -244,28 +237,6 @@ func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.P
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
 	}
 	return owned[0]
-}
-
-// resultOf is the result of an attempt that succeeded.
-func resultOf[T any](a attempted) T {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionSucceeded {
-		a.t.Fatalf("attempt = %s %s, %v; want it to succeed", a.outcome.State, a.outcome.Error, a.err)
-	}
-	var result T
-	if err := json.Unmarshal(a.outcome.Result, &result); err != nil {
-		a.t.Fatal(err)
-	}
-	return result
-}
-
-// failure is the kind of an attempt that failed with a reason the caller can act on.
-func (a attempted) failure() action_servicepb.ExecutionErrorKind {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionFailed {
-		a.t.Fatalf("attempt = %s %s, %v; want it to fail", a.outcome.State, a.outcome.Result, a.err)
-	}
-	return a.outcome.Error.GetKind()
 }
 
 // recordingDispatcher is a Session Dispatcher that records each command and answers with a Dispatch of it, or with

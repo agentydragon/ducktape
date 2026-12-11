@@ -1,10 +1,15 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.Syntax
-import EsmSplit.ESTree.Map
-import EsmSplit.Lower
-import EsmSplit.ModulePath
-import EsmSplit.Plan
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+public import Lean.Data.Json
+
+public section
 
 /-! Assemble each output module as ESTree. The original nodes supply declarations, code and
 import attributes; the plan supplies ownership, glue requests and exported binding names. -/
@@ -160,11 +165,16 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
   | .exportNamed _ => throw s!"source unit {id} has no declaration to emit"
   | _ => return ast
 
-/-- Spell the module-scope bindings of a unit through `display`. -/
+/-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
+itself (`ESTree.ClassSelf`). -/
 private def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
+  let classSelf := ClassSelf.ofItem item
   Id.run <| ESTree.Map.moduleItem {
     function := pure, taggedQuasi := pure
-    identifier := fun id => if id.binding == some .module then { id with name := display id.name } else id } item
+    identifier := fun id =>
+      if id.binding == some .module || ClassSelf.references classSelf id then
+        { id with name := display id.name }
+      else id } item
 
 /-- `display` spells the bindings of the original module's lexical scope. A
 `worker` module was split from that module, so the names it exports to the
@@ -218,3 +228,5 @@ def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : S
       (← coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker)
 
 end EsmSplit.ESTreeEmit
+
+end

@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var SidebarTabTrigger = AST_CONTAINS_STRING("excalidraw-button sidebar-tab-trigger");
+    bindings: [SidebarTabTrigger]

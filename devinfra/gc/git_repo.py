@@ -15,6 +15,9 @@ import os
 import re
 import subprocess
 import threading
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,16 +60,24 @@ def interrupt_running_git() -> None:
             process.kill()
 
 
-def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    command = ["git", "-C", os.fspath(repo), *args]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+@contextmanager
+def _git_process(
+    command: list[str], *, stdin: int | None = None, stderr: int = subprocess.PIPE
+) -> Iterator[subprocess.Popen[str]]:
+    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE, stderr=stderr, text=True) as process:
         with _running_git_lock:
             _running_git.add(process)
         try:
-            stdout, stderr = process.communicate()
+            yield process
         finally:
             with _running_git_lock:
                 _running_git.discard(process)
+
+
+def git(repo: Path, *args: str, check: bool = True, stdin: int | None = None) -> subprocess.CompletedProcess[str]:
+    command = ["git", "-C", os.fspath(repo), *args]
+    with _git_process(command, stdin=stdin) as process:
+        stdout, stderr = process.communicate()
     if check and process.returncode != 0:
         raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
@@ -144,11 +155,33 @@ def main_ref(pg: pygit2.Repository) -> str:
     return ref.target.removeprefix("refs/remotes/")
 
 
-def default_branch_name(pg: pygit2.Repository) -> str:
-    """The default branch's short name (e.g. `devel`), from `origin/HEAD`."""
-    ref = main_ref(pg)  # e.g. "origin/devel"
+def pr_head_contains_tip(pg: pygit2.Repository, tip: pygit2.Oid, head_sha: str | None) -> bool | None:
+    """Whether the observed tip is at or behind a PR head known to be merged.
+
+    Return `None` when the SHA is absent, malformed, or unavailable locally, so callers can
+    fall back to independent Git proof or review. Errors reading Git objects propagate to the
+    normal inspection-failure boundary.
+    """
+    if head_sha is None:
+        return None
+    try:
+        head_oid = pygit2.Oid(hex=head_sha)
+    except ValueError:
+        return None
+    if head_oid not in pg:
+        return None
+    return tip == head_oid or pg.descendant_of(head_oid, tip)
+
+
+def branch_name_from_ref(ref: str) -> str:
+    """The branch suffix from a tracking ref such as `origin/release/1`."""
     _, _, branch = ref.partition("/")
     return branch or ref
+
+
+def default_branch_name(pg: pygit2.Repository) -> str:
+    """The default branch's short name (e.g. `devel`), from `origin/HEAD`."""
+    return branch_name_from_ref(main_ref(pg))
 
 
 def main_worktree(repo: Path) -> Path:
@@ -156,29 +189,91 @@ def main_worktree(repo: Path) -> Path:
     return Path(git_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
 
 
+def _patch_ids(repo: Path, rev_range: str) -> dict[str, str] | None:
+    command = [
+        "git",
+        "-C",
+        os.fspath(repo),
+        "log",
+        "--format=%H",
+        "--no-merges",
+        "--no-show-signature",
+        "--no-notes",
+        "--no-color",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-relative",
+        "--full-index",
+        "--submodule=short",
+        "--ignore-submodules=none",
+        "--unified=3",
+        rev_range,
+        "--",
+    ]
+    with _git_process(command, stderr=subprocess.DEVNULL) as diff:
+        assert diff.stdout is not None
+        with diff.stdout:
+            result = git(repo, "patch-id", "--verbatim", check=False, stdin=diff.stdout.fileno())
+        if diff.wait() != 0 or result.returncode != 0:
+            return None
+    ids: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        patch_id, separator, commit = line.partition(" ")
+        if separator:
+            ids[commit] = patch_id
+    return ids
+
+
 def patches_landed_in_main(repo: Path, head: str, main: str) -> bool:
-    """True when every commit `head` adds since the merge base has an equivalent on `main`.
+    """Check whether every branch-only commit in a linear history landed upstream.
 
-    Complements [`content_in_main`], which asks whether merging `head` would change `main`
-    *today* — a question that decays as `main` advances. A branch squash- or rebase-merged
-    long ago can conflict with a `main` that has since moved thousands of commits past the
-    merge base, and then reads as unlanded even though its work is in. This asks the
-    time-invariant question instead: did these patches land at some point after the merge
-    base? `git cherry` answers it by patch id, the same equivalence `git rebase` uses to drop
-    commits it has already applied.
-
-    Weaker than `content_in_main` on purpose: it establishes that the work landed, not that
-    it survives in `main`'s tree, so a later revert still reads as landed. For GC that is the
-    right bar — the branch contributes no patch `main` has not already seen — but it is only
-    ever an additional reason to prune, never a reason to keep.
+    Verbatim patch IDs preserve whitespace while allowing line numbers to shift.
+    This checks the default branch's history, so a patch can still match after a later revert.
     """
-    outcome = git(repo, "cherry", main, head, check=False)
-    if outcome.returncode != 0:
+    head = git_out(repo, "rev-parse", "--verify", "--end-of-options", f"{head}^{{commit}}")
+    main = git_out(repo, "rev-parse", "--verify", "--end-of-options", f"{main}^{{commit}}")
+    branch_range = f"{main}..{head}"
+    history = git_out(repo, "rev-list", "--parents", branch_range)
+    entries = [line.split() for line in history.splitlines()]
+    # Patch IDs omit merge commits, which can contain unique resolutions.
+    if not entries or any(len(entry) > 2 for entry in entries):
         return False
-    lines = [line for line in outcome.stdout.splitlines() if line.strip()]
-    # `-` marks a commit with an upstream equivalent, `+` one without. An empty listing means
-    # nothing to land, which `content_in_main` already covers; require real evidence here.
-    return bool(lines) and all(line.startswith("-") for line in lines)
+
+    branch_ids = _patch_ids(repo, branch_range)
+    if branch_ids is None or len(branch_ids) != len(entries):
+        return False
+    upstream_ids = _patch_ids(repo, f"{head}..{main}")
+    if upstream_ids is None:
+        return False
+    upstream: dict[str, list[str]] = defaultdict(list)
+    for commit, patch_id in upstream_ids.items():
+        upstream[patch_id].append(commit)
+
+    # Git's patch-ID parser can omit a path header between consecutive binary diffs.
+    def paths(commit: str) -> str:
+        return git(
+            repo,
+            "-c",
+            "core.quotePath=true",
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-only",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "-r",
+            commit,
+        ).stdout
+
+    for commit, *_ in entries:
+        matches = upstream.get(branch_ids.get(commit, ""))
+        if not matches:
+            return False
+        changed_paths = paths(commit)
+        if not any(paths(match) == changed_paths for match in matches):
+            return False
+    return True
 
 
 def content_in_main(pg: pygit2.Repository, head: pygit2.Oid, main: str) -> bool:
@@ -204,7 +299,7 @@ def content_in_main(pg: pygit2.Repository, head: pygit2.Oid, main: str) -> bool:
         # merge touches, and libgit2 has no lazy-fetch fallback for that — unlike the `git`
         # CLI (which `patches_landed_in_main` shells out to), it never fetches missing objects
         # from the promisor remote on demand. Treat as "can't prove it's already in main"
-        # rather than crash; `patches_landed_in_main` can still recognize the squash-merge.
+        # rather than crash. Patch IDs may still establish that the commits landed.
         logger.warning("content_in_main: missing objects to merge %s into %s; treating as unmerged", head, main)
         return False
     if index.conflicts is not None:  # real divergence

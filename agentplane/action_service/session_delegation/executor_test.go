@@ -16,6 +16,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
@@ -23,6 +24,7 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -37,6 +39,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -55,6 +58,7 @@ type delegatedBackend struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
 	historypb.UnimplementedHistoryServiceServer
 	testing *testing.T
+	direct  bool
 	// identity, when set, is the Identity every call must be delegated for instead of the
 	// test ServiceAccount.
 	identity       *identitypb.Identity
@@ -77,12 +81,18 @@ type delegatedBackend struct {
 	summary        *historypb.SessionSummary
 	summaryErr     error
 	readEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
+	gotSummary     *historypb.GetSessionSummaryRequest
+	gotReadEvents  *historypb.ReadSessionEventsRequest
+	follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
 }
 
 func (b *delegatedBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
 	b.assertCaller(ctx)
 	b.gotList = proto.Clone(request).(*environmentpb.ListEnvironmentsRequest)
-	return &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}}}, nil
+	return &environmentpb.ListEnvironmentsResponse{
+		Items:         []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}},
+		NextPageToken: "next-page",
+	}, nil
 }
 
 func (b *delegatedBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
@@ -122,6 +132,7 @@ func (b *delegatedBackend) GetSession(ctx context.Context, request *dispatcherpb
 
 func (b *delegatedBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
 	b.assertCaller(ctx)
+	b.gotSummary = proto.Clone(request).(*historypb.GetSessionSummaryRequest)
 	if b.summaryErr != nil {
 		return nil, b.summaryErr
 	}
@@ -131,8 +142,16 @@ func (b *delegatedBackend) GetSessionSummary(ctx context.Context, request *histo
 	return proto.Clone(b.summary).(*historypb.SessionSummary), nil
 }
 
+func (b *delegatedBackend) FollowSession(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+	if b.follow == nil {
+		return status.Error(codes.Unavailable, "private history detail")
+	}
+	return b.follow(request, stream)
+}
+
 func (b *delegatedBackend) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 	b.assertCaller(ctx)
+	b.gotReadEvents = proto.Clone(request).(*historypb.ReadSessionEventsRequest)
 	if b.readEvents == nil {
 		return nil, status.Error(codes.NotFound, "history not found")
 	}
@@ -142,6 +161,12 @@ func (b *delegatedBackend) ReadSessionEvents(ctx context.Context, request *histo
 func (b *delegatedBackend) assertCaller(ctx context.Context) {
 	b.testing.Helper()
 	metadata, ok := metadata.FromIncomingContext(ctx)
+	if b.direct {
+		if len(metadata.Get("authorization")) != 0 || len(metadata.Get(auth.DelegationMetadataKey)) != 0 {
+			b.testing.Error("direct service profile attached delegation metadata")
+		}
+		return
+	}
 	if !ok || len(metadata.Get("authorization")) != 1 || metadata.Get("authorization")[0] != "Agentplane-Delegated delegated-test-token" {
 		b.testing.Fatalf("authorization metadata = %v", metadata.Get("authorization"))
 	}
@@ -265,12 +290,48 @@ func newDelegatedExecutorForGroup(t *testing.T, backend *delegatedBackend, group
 func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &delegatedBackend{testing: t}
 	executor := newDelegatedExecutorForGroup(t, backend, "environments")
-	listOutcome, err := executor.attempt(t.Context(), requestFor("list", map[string]any{"limit": 7, "after": "cursor-1"}))
+	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
+	list.Action.Group = contract.GroupEnvironments
+	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	listOutcome, err := executor.attempt(t.Context(), list)
 	if err != nil || listOutcome.State != store.ExecutionSucceeded {
 		t.Fatalf("list outcome=%+v error=%v", listOutcome, err)
 	}
 	if backend.gotList == nil || backend.gotList.GetLimit() != 7 || backend.gotList.GetPageToken() != "cursor-1" {
 		t.Fatalf("ListEnvironments request = %v", backend.gotList)
+	}
+	var listResult struct {
+		Items         []json.RawMessage `json:"items"`
+		NextPageToken string            `json:"next_page_token"`
+	}
+	if err := json.Unmarshal(listOutcome.Result, &listResult); err != nil {
+		t.Fatalf("decode ListEnvironments result %s: %v", listOutcome.Result, err)
+	}
+	if len(listResult.Items) != 1 || listResult.NextPageToken != "next-page" {
+		t.Fatalf("ListEnvironments result = %s, want one item and next_page_token", listOutcome.Result)
+	}
+
+	pageTokenList := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-2"})
+	pageTokenList.Action.Group = contract.GroupEnvironments
+	pageTokenList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	pageTokenOutcome, err := executor.attempt(t.Context(), pageTokenList)
+	if err != nil || pageTokenOutcome.State != store.ExecutionSucceeded {
+		t.Fatalf("page_token list outcome=%+v error=%v", pageTokenOutcome, err)
+	}
+	if backend.gotList == nil || backend.gotList.GetLimit() != 7 || backend.gotList.GetPageToken() != "cursor-2" {
+		t.Fatalf("canonical ListEnvironments request = %v", backend.gotList)
+	}
+
+	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
+	legacyList.Action.Group = contract.GroupEnvironments
+	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	legacyOutcome, err := executor.attempt(t.Context(), legacyList)
+	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
+		legacyOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+		t.Fatalf("legacy after outcome=%+v error=%v, want invalid arguments", legacyOutcome, err)
+	}
+	if backend.gotList == nil || backend.gotList.GetPageToken() != "cursor-2" {
+		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.gotList.GetPageToken())
 	}
 	getOutcome, err := executor.attempt(t.Context(), requestFor("get", map[string]any{
 		"target": map[string]string{"namespace": testCallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
@@ -380,10 +441,14 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		want  []string
 	}{
 		{group: "environments", want: []string{"get", "list", "resume"}},
-		{group: "sessions", want: []string{"cancel_input", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
+		{group: "sessions", want: []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}},
+		{group: contract.GroupHistory, want: []string{contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionReadTurns, contract.ActionWaitForTurn}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
-			executor, err := NewExecutor(test.group, nil, nil, nil, time.Second)
+			executor, err := NewExecutorWithProfiles(test.group, Peers{}, Peers{
+				Environment: environmentpb.NewEnvironmentServiceClient(nil), Dispatcher: dispatcherpb.NewSessionDispatcherClient(nil),
+				History: historypb.NewHistoryServiceClient(nil), Identities: policypb.NewPolicyServiceClient(nil),
+			}, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -391,56 +456,122 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 			if !slices.Equal(got, test.want) {
 				t.Fatalf("offered actions = %v, want %v", got, test.want)
 			}
+			for _, action := range got {
+				for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+					if !executor.SupportsExecutionProfile(action, mode) {
+						t.Errorf("action %s does not support %s", action, mode)
+					}
+				}
+			}
 		})
 	}
 }
 
-func TestGetSessionRetainsObservedSessionAndSanitizedHistoryError(t *testing.T) {
+func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *testing.T) {
+	eventResponse := &historypb.ReadSessionEventsResponse{
+		LastCursor:  ^uint64(0),
+		Entries:     []*eventlogpb.EventEntry{{Cursor: ^uint64(0), Event: &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("event")}}}}},
+		Settlements: []*historypb.SettledDeltas{{ItemId: "item", CompletionCursor: ^uint64(0), Ranges: []*historypb.CursorRange{{First: 4, Last: 5}}}},
+		Removed:     []*historypb.CursorRange{{First: 6, Last: 7}},
+	}
 	backend := &delegatedBackend{
 		testing: t,
-		opening: &dispatcherpb.Session{
-			SessionId: testSessionID, Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED},
+		summary: &historypb.SessionSummary{SessionId: testSessionID, CommittedCursor: ^uint64(0), FoldedThrough: 12},
+		readEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+			return eventResponse, nil
 		},
-		summaryErr: status.Error(codes.Unavailable, "private history detail"),
 	}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("get", map[string]any{"session_id": testSessionID}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	// History reads have no dependency on the Session Dispatcher.
+	executor.delegated.Dispatcher = nil
+	const maxCursor = "18446744073709551615"
+
+	summaryRequest := requestFor(contract.ActionGetSessionSummary, map[string]any{"session_id": testSessionID})
+	summaryRequest.Action.Group = contract.GroupHistory
+	summary, err := executor.attempt(t.Context(), summaryRequest)
+	if err != nil || summary.State != store.ExecutionSucceeded || !proto.Equal(backend.gotSummary,
+		&historypb.GetSessionSummaryRequest{SessionId: testSessionID}) {
+		t.Fatalf("summary outcome=%+v error=%v request=%v", summary, err, backend.gotSummary)
 	}
-	var result struct {
-		SessionID string `json:"session_id"`
-		Session   struct {
-			Kind  string          `json:"kind"`
-			Value json.RawMessage `json:"value"`
-		} `json:"session"`
-		History struct {
-			Kind  string `json:"kind"`
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"history"`
+	var gotSummary historypb.SessionSummary
+	if err := protojson.Unmarshal(summary.Result, &gotSummary); err != nil || !proto.Equal(&gotSummary, backend.summary) {
+		t.Fatalf("summary result = %s, parsed = %v, err = %v", summary.Result, &gotSummary, err)
 	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
+
+	eventsRequest := requestFor(contract.ActionReadSessionEvents, map[string]any{
+		"session_id": testSessionID, "after_cursor": maxCursor, "limit": 1000,
+	})
+	eventsRequest.Action.Group = contract.GroupHistory
+	events, err := executor.attempt(t.Context(), eventsRequest)
+	wantRequest := &historypb.ReadSessionEventsRequest{SessionId: testSessionID, AfterCursor: ^uint64(0), Limit: 1000}
+	if err != nil || events.State != store.ExecutionSucceeded || !proto.Equal(backend.gotReadEvents, wantRequest) {
+		t.Fatalf("events outcome=%+v error=%v request=%v, want %v", events, err, backend.gotReadEvents, wantRequest)
 	}
-	var session struct {
-		SessionID string `json:"sessionId"`
-		Status    struct {
-			Materialization string `json:"materialization"`
-		} `json:"status"`
+	var gotEvents historypb.ReadSessionEventsResponse
+	if err := protojson.Unmarshal(events.Result, &gotEvents); err != nil || !proto.Equal(&gotEvents, eventResponse) {
+		t.Fatalf("events result = %s, parsed = %v, err = %v", events.Result, &gotEvents, err)
 	}
-	if err := json.Unmarshal(result.Session.Value, &session); err != nil {
-		t.Fatal(err)
+}
+
+func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		code codes.Code
+		kind action_servicepb.ExecutionErrorKind
+	}{
+		{codes.NotFound, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND},
+		{codes.PermissionDenied, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED},
+		{codes.Unauthenticated, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED},
+		{codes.InvalidArgument, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS},
+		{codes.OutOfRange, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS},
+		{codes.Unavailable, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE},
+	} {
+		t.Run(test.code.String(), func(t *testing.T) {
+			backend := &delegatedBackend{testing: t, readEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+				return nil, status.Error(test.code, "private History backend detail")
+			}}
+			executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+			request := requestFor(contract.ActionReadSessionEvents, map[string]any{
+				"session_id": testSessionID, "after_cursor": "0", "limit": 1,
+			})
+			request.Action.Group = contract.GroupHistory
+			outcome, err := executor.attempt(t.Context(), request)
+			if err != nil || outcome.State != store.ExecutionFailed || outcome.Error == nil || outcome.Error.GetKind() != test.kind ||
+				strings.Contains(outcome.Error.GetMessage(), "private History backend detail") {
+				t.Fatalf("outcome=%+v error=%v; want safe read failure kind %s", outcome, err, test.kind)
+			}
+		})
 	}
-	if result.SessionID != testSessionID || result.Session.Kind != "observed" || session.SessionID != testSessionID ||
-		session.Status.Materialization != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED.String() {
-		t.Fatalf("Dispatcher Session was not preserved: %+v session=%+v", result, session)
+}
+
+func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
+	backend := &delegatedBackend{testing: t, direct: true, summary: &historypb.SessionSummary{SessionId: testSessionID, FoldedThrough: 3}}
+	executor := newServiceProfileExecutor(t, contract.GroupHistory, backend, nil)
+	executor.service.Dispatcher = nil
+	request := requestFor(contract.ActionGetSessionSummary, map[string]any{"session_id": testSessionID})
+	request.Action.Group = contract.GroupHistory
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded ||
+		!proto.Equal(backend.gotSummary, &historypb.GetSessionSummaryRequest{SessionId: testSessionID}) {
+		t.Fatalf("service-profile outcome=%+v error=%v History request=%v", outcome, err, backend.gotSummary)
 	}
-	if result.History.Kind != "unavailable" || result.History.Error.Code != codes.Unavailable.String() ||
-		result.History.Error.Message != "service unavailable" {
-		t.Fatalf("History source error = %+v", result.History)
+	var got historypb.SessionSummary
+	if err := protojson.Unmarshal(outcome.Result, &got); err != nil || !proto.Equal(&got, backend.summary) {
+		t.Fatalf("service-profile result=%s parsed=%v error=%v", outcome.Result, &got, err)
+	}
+}
+
+func TestHistoryReadRejectsCursorOutsideUint64Range(t *testing.T) {
+	backend := &delegatedBackend{testing: t}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	request := requestFor(contract.ActionReadSessionEvents, map[string]any{
+		"session_id": testSessionID, "after_cursor": "18446744073709551616", "limit": 1,
+	})
+	request.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionFailed ||
+		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS || backend.gotReadEvents != nil {
+		t.Fatalf("overflow cursor outcome=%+v error=%v request=%v", outcome, err, backend.gotReadEvents)
 	}
 }
 
@@ -476,10 +607,10 @@ func TestReadTurnsReturnsPartialTurnsAndSanitizedHistoryError(t *testing.T) {
 		}
 		return response, nil
 	}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("read_turns", map[string]any{
-		"session_id": testSessionID, "count": 2,
-	}))
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	turnRequest := requestFor(contract.ActionReadTurns, map[string]any{"session_id": testSessionID, "count": 2})
+	turnRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), turnRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
@@ -639,69 +770,6 @@ func TestCancelRequiresTheDurableReceiptToMatchTheSuppliedSession(t *testing.T) 
 	}
 }
 
-func TestObservePreservesTypedPartialSourceError(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookupErr: status.Error(codes.Unavailable, "private backend detail")}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.attempt(t.Context(), requestFor("observe_input", map[string]any{
-		"session_id": testSessionID, "command_id": testCommandID, "wait_seconds": 0,
-	}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Dispatch struct {
-			Kind  string `json:"kind"`
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"dispatch"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Dispatch.Kind != "partial" || result.Dispatch.Error.Code != codes.Unavailable.String() || result.Dispatch.Error.Message != "service unavailable" {
-		t.Fatalf("dispatch partial = %+v", result.Dispatch)
-	}
-}
-
-func TestObserveKeepsHistoryFailureInObservationSource(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
-		CommandId: testCommandID, SessionId: testSessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
-		State:     dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED,
-		Admission: &eventlogpb.EventEntry{Cursor: 2},
-	}}
-	executor := newDelegatedExecutor(t, backend)
-	executor.history = unavailableHistoryClient{}
-	outcome, err := executor.attempt(t.Context(), requestFor("observe_input", map[string]any{
-		"session_id": testSessionID, "command_id": testCommandID, "wait_seconds": 0,
-	}))
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Dispatch struct {
-			Kind  string `json:"kind"`
-			Error any    `json:"error"`
-		} `json:"dispatch"`
-		Observation struct {
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"observation"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Dispatch.Kind != "observed" || result.Dispatch.Error != nil {
-		t.Fatalf("Dispatcher fact = %+v, want observed with no error", result.Dispatch)
-	}
-	if result.Observation.Error.Code != codes.Unavailable.String() || result.Observation.Error.Message != "service unavailable" {
-		t.Fatalf("History error = %+v", result.Observation.Error)
-	}
-}
-
 func TestRetainedServiceAccountActionDoesNotReattributeOrReachBackend(t *testing.T) {
 	backend := &delegatedBackend{testing: t}
 	executor := newDelegatedExecutor(t, backend)
@@ -743,5 +811,246 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 	outcome, err = executor.attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionFailed || backend.submitCalls != 1 {
 		t.Fatalf("a caller of unknown kind: outcome=%+v error=%v submits=%d; want failure before any call", outcome, err, backend.submitCalls)
+	}
+}
+
+type serviceProfileBackend struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	target    *identitypb.EnvironmentTarget
+	confirmed *identitypb.EnvironmentTarget
+	command   *dispatcherpb.ChangeModelRequest
+}
+
+func (b *serviceProfileBackend) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	b.target = request.GetTarget()
+	return &environmentpb.EnvironmentDescriptor{Target: b.confirmed}, nil
+}
+
+func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
+	b.command = request
+	return &dispatcherpb.ChangeModelResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.CommandId}}, nil
+}
+
+func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
+	target := &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: testCallerName, Uid: "original-uid"}
+	for _, confirmedUID := range []string{"original-uid", "replacement-uid"} {
+		t.Run(confirmedUID, func(t *testing.T) {
+			backend := &serviceProfileBackend{confirmed: proto.CloneOf(target)}
+			backend.confirmed.Uid = confirmedUID
+			server := grpc.NewServer()
+			environmentpb.RegisterEnvironmentServiceServer(server, backend)
+			dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+			conn := grpcserver.ConnectInMemory(t, server)
+			executor, err := NewExecutorWithProfiles(contract.GroupSessions, Peers{}, Peers{
+				Environment: environmentpb.NewEnvironmentServiceClient(conn), Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
+			}, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := requestFor(contract.ActionChangeModel, map[string]any{
+				"target":     contract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
+				"session_id": testSessionID, "command_id": testCommandID, "model": "test-model",
+			})
+			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+			outcome, err := executor.attempt(t.Context(), request)
+			if err != nil || !proto.Equal(backend.target, target) {
+				t.Fatalf("environment read = %v, outcome = %v, err = %v", backend.target, outcome, err)
+			}
+			if confirmedUID != target.Uid {
+				if backend.command != nil || outcome.State != store.ExecutionFailed {
+					t.Fatalf("replaced target: command %v, outcome %v", backend.command, outcome)
+				}
+				return
+			}
+			want := &dispatcherpb.ChangeModelRequest{ExpectedSandboxUid: target.Uid, SessionId: testSessionID, CommandId: testCommandID, Model: "test-model"}
+			if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
+				t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
+			}
+		})
+	}
+}
+
+type liveIdentityReader struct {
+	response *policypb.Identity
+	lookup   string
+}
+
+func (p *liveIdentityReader) GetIdentity(_ context.Context, request *policypb.GetIdentityRequest, _ ...grpc.CallOption) (*policypb.GetIdentityResponse, error) {
+	p.lookup = request.GetName()
+	return &policypb.GetIdentityResponse{Identity: p.response}, nil
+}
+
+func newServiceProfileExecutor(t *testing.T, group string, backend *delegatedBackend, identities identityReader) *Executor {
+	t.Helper()
+	backend.direct = true
+	server := grpc.NewServer()
+	environmentpb.RegisterEnvironmentServiceServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	historypb.RegisterHistoryServiceServer(server, backend)
+	conn := grpcserver.ConnectInMemory(t, server)
+	executor, err := NewExecutorWithProfiles(group, Peers{}, Peers{
+		Environment: environmentpb.NewEnvironmentServiceClient(conn), Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
+		History: historypb.NewHistoryServiceClient(conn), Identities: identities,
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return executor
+}
+
+func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
+	const executionName, executionUID = "target-identity", "target-identity-uid"
+	target := contract.TargetRef{Namespace: testCallerNamespace, Name: testCallerName, UID: "sandbox-uid-1"}
+	for _, test := range []struct {
+		name     string
+		identity *policypb.Identity
+		dispatch bool
+	}{
+		{"live target Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: testCallerNamespace, Name: executionName, Uid: executionUID}}, true},
+		{"deleting Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: testCallerNamespace, Name: executionName, Uid: executionUID}, DeletionTimestamp: timestamppb.Now()}, false},
+		{"different namespace", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "other", Name: executionName, Uid: executionUID}}, false},
+		{"absent Identity", nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			backend := &delegatedBackend{testing: t, identity: &identitypb.Identity{Name: executionName}}
+			identities := &liveIdentityReader{response: test.identity}
+			executor := newServiceProfileExecutor(t, contract.GroupSessions, backend, identities)
+			request := requestFor(contract.ActionCreateSession, map[string]any{
+				"target": target, "session_id": testSessionID, "spec": map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace"},
+			})
+			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+			outcome, err := executor.attempt(t.Context(), request)
+			if err != nil || (outcome.State == store.ExecutionSucceeded) != test.dispatch || identities.lookup != executionName {
+				t.Fatalf("outcome=%+v error=%v Identity lookup=%q", outcome, err, identities.lookup)
+			}
+			if !test.dispatch {
+				if backend.openCalls != 0 {
+					t.Fatalf("created a Session without a live target Identity: %v", backend.gotOpen)
+				}
+				return
+			}
+			if backend.openCalls != 1 || !proto.Equal(backend.gotOpen.GetIdentity(), &identitypb.Identity{Name: executionName, Uid: executionUID}) ||
+				backend.gotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != target.UID {
+				t.Fatalf("CreateSession request = %v", backend.gotOpen)
+			}
+		})
+	}
+}
+
+func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing.T) {
+	backend := &delegatedBackend{testing: t}
+	executor := newServiceProfileExecutor(t, contract.GroupEnvironments, backend, nil)
+	request := requestFor(contract.ActionResumeEnvironment, map[string]any{
+		"target": contract.TargetRef{Namespace: testCallerNamespace, Name: testCallerName, UID: "sandbox-uid-1"}, "resume_token": "persisted-token",
+	})
+	request.Action.Group = contract.GroupEnvironments
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.attempt(t.Context(), request)
+	want := &environmentpb.ResumeEnvironmentRequest{
+		Target: &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: testCallerName, Uid: "sandbox-uid-1"}, ResumeToken: "persisted-token",
+	}
+	if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.gotResume, want) {
+		t.Fatalf("outcome=%+v error=%v ResumeEnvironment request=%v", outcome, err, backend.gotResume)
+	}
+}
+
+func TestServiceProfileCannotCancelAnotherSessionsInput(t *testing.T) {
+	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
+		CommandId: testCommandID, SessionId: "55555555-5555-4555-8555-555555555555",
+		Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT, State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+	}}
+	executor := newServiceProfileExecutor(t, contract.GroupSessions, backend, nil)
+	request := requestFor(contract.ActionCancelInput, map[string]any{"session_id": testSessionID, "command_id": testCommandID})
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionFailed || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND || backend.cancels != 0 {
+		t.Fatalf("outcome=%+v error=%v cancel calls=%d", outcome, err, backend.cancels)
+	}
+}
+
+func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
+	backend := &delegatedBackend{testing: t, follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
+			request.GetKinds()[0] != historypb.EventKind_EVENT_KIND_TURN_COMPLETED {
+			t.Errorf("wait follow request = %v", request)
+		}
+		return stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 1005, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: []*eventlogpb.EventEntry{
+			{Cursor: 1004, Event: &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
+				TurnId: "first-turn", Status: eventpb.TurnStatus_TURN_STATUS_FAILED, Error: "test failure",
+			}}}},
+			{Cursor: 1005, Event: &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
+				TurnId: "next-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED,
+			}}}},
+		}}}})
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "after_cursor": "1000", "wait_seconds": 5})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(t.Context(), waitRequest)
+	if err != nil || outcome.State != store.ExecutionSucceeded {
+		t.Fatalf("outcome=%+v error=%v", outcome, err)
+	}
+	var result TurnWait
+	if err := json.Unmarshal(outcome.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.Completed || result.Turn == nil || result.Turn.TurnID != "first-turn" ||
+		result.Turn.Status != eventpb.TurnStatus_TURN_STATUS_FAILED.String() ||
+		result.Turn.Error == nil || *result.Turn.Error != "test failure" ||
+		result.ResumeAfterCursor != "1004" {
+		t.Fatalf("wait result = %+v", result)
+	}
+}
+
+func TestHistoryWaitReportsAnElapsedWaitWithTheCursorReached(t *testing.T) {
+	var resumed []uint64
+	backend := &delegatedBackend{testing: t, follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+		resumed = append(resumed, request.GetAfterCursor())
+		if err := stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 1003, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: []*eventlogpb.EventEntry{
+			{Cursor: 1003, Event: &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "running-turn"}}}},
+		}}}}); err != nil {
+			return err
+		}
+		<-stream.Context().Done()
+		return stream.Context().Err()
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	// The executor shortens the requested wait to the budget this execution still has, so the caller
+	// receives coverage facts instead of a failed read.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "after_cursor": "1000", "wait_seconds": 30})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(ctx, waitRequest)
+	if err != nil || outcome.State != store.ExecutionSucceeded {
+		t.Fatalf("an elapsed wait must answer with facts: outcome=%+v error=%v", outcome, err)
+	}
+	var result TurnWait
+	if err := json.Unmarshal(outcome.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Completed || result.Turn != nil || result.ResumeAfterCursor != "1003" {
+		t.Fatalf("elapsed wait result = %+v", result)
+	}
+	if len(resumed) == 0 || resumed[0] != 1000 {
+		t.Fatalf("follow resumed from %v", resumed)
+	}
+}
+
+func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T) {
+	backend := &delegatedBackend{testing: t, follow: func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error {
+		t.Error("a spent History budget must not start a follow")
+		return nil
+	}}
+	executor := newDelegatedExecutorForGroup(t, backend, contract.GroupHistory)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	waitRequest := requestFor(contract.ActionWaitForTurn, map[string]any{"session_id": testSessionID, "wait_seconds": 5})
+	waitRequest.Action.Group = contract.GroupHistory
+	outcome, err := executor.attempt(ctx, waitRequest)
+	if err != nil || outcome.State != store.ExecutionFailed ||
+		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_WAIT_UNAVAILABLE {
+		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 }

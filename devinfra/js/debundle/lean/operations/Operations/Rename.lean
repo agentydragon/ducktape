@@ -1,0 +1,279 @@
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTree.Node
+public import EsmSplit.ESTreeEmit
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+@[expose] public section
+
+/-!
+# Renaming module-scope bindings
+
+A rename changes how a binding is spelled in the published files, never the
+checked CoreJS program. A binding's identity is its spelling in the original
+module, which every split of that module shares as its lexical scope. Each
+original module has a display table (`Renames`) from identity to printed name.
+
+The printer spells each identity through the table (`ESTreeEmit.corePrograms`), and the
+output check maps each spelling back to its identity (`restoreProgram`)
+before it compares the reparsed files with the constructed program. The check
+therefore accepts only output whose scope analysis resolves every printed
+name to the binding the constructed program means.
+
+JavaScript exposes a spelling only through `Function.prototype.name` (of a
+function or class named by its binding), `Function.prototype.toString` and
+error message text. CoreJS reads the `name` of a function or class named by a
+module-scope binding from the state's display table (`State.display`), and
+every certificate holds under every table, so a rename changes no proof. The
+names that opaque code gives keep their spelling (`.fixed`), so `check`
+refuses a binding that opaque code may name; see
+`operations/plans/binding_identities.md`.
+-/
+
+namespace EsmSplit.Approaches.Operations
+
+open ESTree
+
+structure RenameOperation where
+  /-- A current module whose units include the binding's declaration. -/
+  module : String
+  /-- The binding's current display name. -/
+  binding : String
+  to : String
+  deriving Repr, DecidableEq
+
+/-- Identity (original spelling) ↦ printed name, for the renamed module-scope
+bindings of one original module. -/
+abbrev Renames :=
+  List (String × String)
+
+def Renames.display (r : Renames) (x : String) : String :=
+  (r.lookup x).getD x
+
+/-- The identity printed as `shown`, if any binding is. -/
+def Renames.identity? (r : Renames) (shown : String) : Option String :=
+  match r.find? (·.2 == shown) with
+  | some (x, _) => some x
+  | none => if r.any (·.1 == shown) then none else some shown
+
+/-- The identity a renamed spelling stands for. Unrenamed spellings stand for themselves. -/
+def Renames.restore (r : Renames) (shown : String) : String :=
+  ((r.find? (·.2 == shown)).map (·.1)).getD shown
+
+def Renames.set (r : Renames) (x shown : String) : Renames :=
+  let rest := r.filter (·.1 != x)
+  if x == shown then rest else (x, shown) :: rest
+
+/-- What a rename needs to know about the original module's syntax. -/
+structure RenameFacts where
+  /-- Spellings of identifiers that eslint-scope resolved: bindings, their references and globals. -/
+  resolved : Std.HashSet String := {}
+  /-- The units that declare each module-scope binding (not an import). -/
+  declaring : Std.HashMap String (List Nat) := {}
+  /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
+  class body. -/
+  named : Std.HashSet String := {}
+  /-- Module-scope bindings that code inside a function or class body assigns an anonymous function or class to.
+  That body may be opaque, and opaque code names the function itself. -/
+  namedInBody : Std.HashSet String := {}
+  /-- Spellings that are also a property key in a shorthand property or pattern. -/
+  shorthand : Std.HashSet String := {}
+  /-- Spellings under syntax the model and printer do not represent. -/
+  unknown : Std.HashSet String := {}
+  /-- Bindings an inline `export` declaration publishes under their own spelling. -/
+  inlineExported : Std.HashSet String := {}
+
+def anonymousDefinition : Expr → Bool
+  | .arrow _ => true
+  | .function_ f => f.id.isNone
+  | .class_ c => c.id.isNone
+  | _ => false
+
+def patternName : Pattern → Option String
+  | .identifier id => some id.name
+  | _ => none
+
+/-- A function or class: its children are inside its body. -/
+def opensBody : Node → Bool
+  | .expr (.function_ _) | .expr (.arrow _) | .expr (.class_ _)
+  | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
+  | _ => false
+
+partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+  let name (facts : RenameFacts) (x : String) : RenameFacts :=
+    if inBody then facts else { facts with named := facts.named.insert x }
+  let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
+    match left with
+    | .identifier id =>
+      if !inBody then { facts with named := facts.named.insert id.name }
+      else if id.binding == some .module then { facts with namedInBody := facts.namedInBody.insert id.name }
+      else facts
+    | _ => facts
+  let facts :=
+    match node with
+    | .identifier id =>
+      let facts := if id.binding.isSome then { facts with resolved := facts.resolved.insert id.name } else facts
+      if id.declares then
+        { facts with
+          declaring := facts.declaring.insert id.name (unit :: (facts.declaring.getD id.name []))
+          inlineExported := if exported then facts.inlineExported.insert id.name else facts.inlineExported }
+      else facts
+    | .declarator d =>
+      match patternName d.id, d.init with
+      | some x, some init => if anonymousDefinition init then name facts x else facts
+      | _, _ => facts
+    | .expr (.assign _ left right) | .pattern (.assign left right) =>
+      if anonymousDefinition right then assigned facts left else facts
+    | .stmt (.declaration (.function_ f)) =>
+      match f.id with
+      | some id => name facts id.name
+      | none => facts
+    | .stmt (.declaration (.class_ c)) =>
+      match c.id with
+      | some id => name facts id.name
+      | none => facts
+    | .property p =>
+      match p.shorthand, p.value with
+      | true, .identifier id => { facts with shorthand := facts.shorthand.insert id.name }
+      | _, _ => facts
+    | .patternProperty _ (.identifier id) true => { facts with shorthand := facts.shorthand.insert id.name }
+    | .patternProperty _ (.assign (.identifier id) _) true =>
+      { facts with shorthand := facts.shorthand.insert id.name }
+    | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
+      { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
+    | _ => facts
+  node.children.foldl (scan unit exported (inBody || opensBody node)) facts
+
+def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
+  nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
+    let exported := node.item matches .exportNamed { declaration := some _, .. }
+    scan i exported false facts (Node.ofModuleItem node.item)
+
+/-- Why a rename was refused, for reports that count refusals by kind. -/
+inductive RenameRefusal.Category where
+  /-- The named module is not a current module, or is an opaque stand-in. -/
+  | module
+  /-- The binding is not a module-scope declaration held by the module. -/
+  | notDeclared
+  | invalidName
+  | unchanged
+  /-- Opaque code may give a function or class the binding's spelling as its `name`. -/
+  | opaqueName
+  | inlineExport
+  | shorthandProperty
+  | unknownSyntax
+  /-- `to` already names a binding, reference or global of the module. -/
+  | collision
+  /-- Several requested renames of one original module claim the same `to`. -/
+  | duplicateName
+  deriving Repr, DecidableEq
+
+def RenameRefusal.Category.toString : RenameRefusal.Category → String
+  | .module => "module"
+  | .notDeclared => "not-declared"
+  | .invalidName => "invalid-name"
+  | .unchanged => "unchanged"
+  | .opaqueName => "opaque-name"
+  | .inlineExport => "inline-export"
+  | .shorthandProperty => "shorthand-property"
+  | .unknownSyntax => "unknown-syntax"
+  | .collision => "collision"
+  | .duplicateName => "duplicate-name"
+
+structure RenameRefusal where
+  category : RenameRefusal.Category
+  reason : String
+
+/-- Whether an opaque statement of `modules` can mean the binding spelled `x`. Such a statement names the
+functions it declares by their spelling (`initOpaque`), and its world request may define one named after `x`. -/
+def opaqueMeans (modules : List CoreJS.Module) (x : String) : Bool :=
+  modules.any fun m => m.body.any fun
+    | (_, .opaque _ decls funs free _) => (CoreJS.opaqueNames decls funs free).contains x
+    | _ => false
+
+/-- The identity a rename gives the new spelling `to`, after the checks.
+`holds unit` says whether the named module currently holds the source unit.
+`opaqueCode x` says whether opaque code of the original module can mean `x` (`opaqueMeans`). -/
+def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames : Renames)
+    (holds : Nat → Bool) (opaqueCode : String → Bool) : Except RenameRefusal String := do
+  let refuse {α : Type} (category : RenameRefusal.Category) (reason : String) : Except RenameRefusal α :=
+    throw { category, reason }
+  let some x := renames.identity? op.binding
+    | refuse .notDeclared s!"`{op.binding}` names no binding of `{op.module}`"
+  let units := facts.declaring.getD x []
+  if units.isEmpty then
+    refuse .notDeclared s!"`{op.binding}` is not a module-scope declaration of `{op.module}`"
+  unless units.any holds do
+    refuse .notDeclared s!"the declaration of `{op.binding}` is not in `{op.module}`"
+  unless ESTreeEmit.printableBinding op.to do
+    refuse .invalidName s!"`{op.to}` is not a valid binding name"
+  if op.to == op.binding then
+    refuse .unchanged s!"`{op.binding}` already has that name"
+  if facts.named.contains x && opaqueCode x then
+    refuse .opaqueName
+      s!"`{op.binding}` names a function or class that opaque code makes, whose `name` keeps the old spelling"
+  if facts.namedInBody.contains x then
+    refuse .opaqueName
+      s!"a function body assigns a function or class to `{op.binding}`; opaque code names it by the old spelling"
+  if facts.inlineExported.contains x then
+    refuse .inlineExport s!"`{op.binding}` is published by an inline export, whose public name would change"
+  if facts.shorthand.contains x then
+    refuse .shorthandProperty s!"`{op.binding}` appears in a shorthand property, whose key would change"
+  if facts.unknown.contains x || facts.unknown.contains op.to then
+    refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
+  -- Returning to the original spelling needs no new check: the input prints it.
+  if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to)) then
+    refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
+  return x
+
+/-! ## Printing and reading back -/
+
+def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
+  | .identifier id => .identifier { id with name := restore id.name }
+  | name => name
+
+/-- Map each printed spelling of a module's bindings back to its identity.
+`worker target` says whether an import target is a module split from the
+same original module, whose generated export names follow the table; other
+targets keep their public names. `ownExports` says the same for this module. -/
+def restoreItem (restore : String → String) (worker : String → Bool) (importer : String) (ownExports : Bool)
+    (item : ModuleItem) : ModuleItem :=
+  match item with
+  | .import_ d =>
+    let generated :=
+      match d.source.value with
+      | some (.string request) =>
+        match CoreJS.ModuleInput.resolve importer request with
+        | .ok target => worker target
+        | .error _ => false
+      | _ => false
+    .import_ { d with specifiers := d.specifiers.map fun
+      | .named imported l =>
+        .named (if generated then restoreName restore imported else imported) { l with name := restore l.name }
+      | .default l => .default { l with name := restore l.name }
+      | .namespace l => .namespace { l with name := restore l.name } }
+  | .exportNamed e@{ declaration := none, source := none, .. } =>
+    .exportNamed { e with specifiers := e.specifiers.map fun s =>
+      { local_ := restoreName restore s.local_
+        exported := if ownExports then restoreName restore s.exported else s.exported } }
+  | _ =>
+    let classSelf := ClassSelf.ofItem item
+    Id.run <| ESTree.Map.moduleItem {
+      function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
+      taggedQuasi := pure
+      identifier := fun id =>
+        if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
+          { id with name := restore id.name }
+        else id } item
+
+def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
+  { p with body := p.body.map fun node =>
+      { node with item := restoreItem restore worker name (worker name) node.item } }
+
+end EsmSplit.Approaches.Operations
+
+end

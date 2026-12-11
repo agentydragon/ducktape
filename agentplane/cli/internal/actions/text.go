@@ -53,6 +53,9 @@ func groupLine(group *action_servicepb.ActionGroup) (string, error) {
 
 func actionLine(action *action_servicepb.Action) (string, error) {
 	line := invocation.Fields(action.GetGroup()+"/"+action.GetName(), invocation.FirstLine(action.GetDescription()))
+	if action.GetProfileMode() == action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED {
+		line += "  [profiles: " + strings.Join(action.GetAllowedProfileIds(), ",") + "]"
+	}
 	if action.GetInputSchemaValidation().GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		line += "  [input schema not enforced]"
 	}
@@ -69,7 +72,26 @@ func actionDetail(action *action_servicepb.Action) (string, error) {
 	if validation.GetDetail() != "" {
 		status += ": " + validation.GetDetail()
 	}
-	return fmt.Sprintf("%s/%s\n%s\ninput schema validation: %s\ninput schema:\n%s", action.GetGroup(), action.GetName(), action.GetDescription(), status, formatted), nil
+	profileMode := actionEnumText(action.GetProfileMode().String(), "ACTION_PROFILE_MODE_")
+	profiles := "none (unprofiled; existing executor behavior)"
+	if len(action.GetAllowedProfileIds()) > 0 {
+		profiles = strings.Join(action.GetAllowedProfileIds(), ", ")
+	}
+	if id := action.GetDirectToolProfileId(); id != "" {
+		profiles += "\ndirect tool profile: " + id
+	}
+	return fmt.Sprintf("%s/%s\n%s\nprofile mode: %s\nallowed profiles: %s\ninput schema validation: %s\ninput schema:\n%s",
+		action.GetGroup(), action.GetName(), action.GetDescription(), profileMode, profiles, status, formatted), nil
+}
+
+func executionProfileLine(profile *action_servicepb.ExecutionProfile) (string, error) {
+	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
+	return invocation.Fields(profile.GetId(), mode, invocation.FirstLine(profile.GetDescription())), nil
+}
+
+func executionProfileDetail(profile *action_servicepb.ExecutionProfile) (string, error) {
+	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
+	return fmt.Sprintf("%s\nmode: %s\ndescription: %s", profile.GetId(), mode, profile.GetDescription()), nil
 }
 
 func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
@@ -92,7 +114,9 @@ func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
 		var actions []string
 		var policyType string
 		var groups []*action_servicepb.GroupActions
-		switch value := entry.GetPolicy().GetKind().(type) {
+		var executionProfileID *string
+		policyRule := entry.GetPolicy()
+		switch value := policyRule.GetKind().(type) {
 		case *action_servicepb.Policy_ExactActions:
 			policyType, groups = "exact_actions", value.ExactActions.GetActions()
 		case *action_servicepb.Policy_ArgumentSchema:
@@ -106,12 +130,19 @@ func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
 		default:
 			return "", invocation.InvalidResponse("policy entry %q has no policy kind", entry.GetPolicySet())
 		}
+		if policyRule != nil {
+			executionProfileID = policyRule.ExecutionProfileId
+		}
 		for _, group := range groups {
 			for _, name := range group.GetNames() {
 				actions = append(actions, group.GetGroup()+"/"+name)
 			}
 		}
-		lines = append(lines, invocation.Fields(fmt.Sprintf("auto-approve %s#%d", entry.GetPolicySet(), entry.GetIndex()), policyType, strings.Join(actions, ",")))
+		selector := "execution_profile_id: absent (matches unprofiled only)"
+		if executionProfileID != nil {
+			selector = "execution_profile_id: " + *executionProfileID
+		}
+		lines = append(lines, invocation.Fields(fmt.Sprintf("auto-approve %s#%d", entry.GetPolicySet(), entry.GetIndex()), policyType, strings.Join(actions, ","), selector))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -122,6 +153,9 @@ func receiptLine(r *action_servicepb.ActionRequest) (string, error) {
 	}
 	state := actionEnumText(r.GetState().String(), "ACTION_STATE_")
 	line := invocation.Fields(r.GetId(), state, r.GetAction().GetGroup()+"/"+r.GetAction().GetName(), strconv.Quote(r.GetTitle()))
+	if profile := r.GetExecutionProfile(); profile != nil {
+		line += "  profile: " + profile.GetId() + " (" + invocation.FirstLine(profile.GetDescription()) + ")"
+	}
 	if decision := r.GetDecision(); decision != nil {
 		var reason *string
 		switch decider := decision.GetDecider().(type) {

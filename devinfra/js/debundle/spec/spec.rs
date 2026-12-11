@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 pub mod annotations;
 pub mod input_contracts;
 pub mod member_selectors;
+mod module_yaml;
 pub mod vendor_marks;
 
 use annotations::AnonymousStatement;
@@ -50,13 +51,13 @@ use vendor_marks::VendorMark;
 #[serde(deny_unknown_fields)]
 pub struct TransformSpec {
     pub inputs: LoadJsChunksArgs,
-    /// Declared behaviors of the embedding host (SPEC.md § Host behavior).
+    /// Declared behaviors of the embedding host (rust_pipeline/SPEC.md § Host behavior).
     /// Omitted keys take their conservative value, so an absent block is the
     /// generic host with no audited behavior.
     #[serde(default)]
     pub host_behavior: HostBehavior,
     /// Author premises about the analyzed program the engine cannot derive
-    /// (SPEC.md § Program premises). An absent block asserts nothing.
+    /// (rust_pipeline/SPEC.md § Program premises). An absent block asserts nothing.
     #[serde(default)]
     pub program_premises: ProgramPremises,
 
@@ -69,6 +70,14 @@ pub struct TransformSpec {
     /// An empty list is valid when the chunk emits no non-entry owners.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    /// Explicit static imports of each chunk entry, in source evaluation
+    /// order. An absent chunk derives its imports. An empty list is explicit.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_chunk_imports",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
     /// Per-chunk in-place renames for bindings staying in entry's
     /// body (i.e. *not* assigned to a logical module and not pulled
     /// into the explicit residual). The materializer collects these
@@ -140,6 +149,7 @@ pub struct PlacementSpec {
     pub inputs: LoadJsChunksArgs,
     pub logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
     pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
     pub unassigned_mode: BTreeMap<String, UnassignedMode>,
     pub chunks: BTreeSet<String>,
     pub file: Option<String>,
@@ -165,6 +175,7 @@ impl From<TransformSpec> for PlacementSpec {
             inputs: spec.inputs,
             logical_modules: spec.logical_modules,
             import_order: spec.import_order,
+            chunk_imports: spec.chunk_imports,
             unassigned_mode: spec.unassigned_mode,
             chunks,
             file: spec.materialize_logical_modules.file,
@@ -231,7 +242,7 @@ pub struct ProgramPremises {
     #[serde(default, skip_serializing_if = "is_unknown_non_literal_loader_calls")]
     pub non_literal_loader_calls: NonLiteralLoaderCalls,
     /// The program writes no slot of these intrinsic families, beyond the
-    /// writes the native census sees on their exact objects (SPEC.md §
+    /// writes the native census sees on their exact objects (rust_pipeline/SPEC.md §
     /// Intrinsics never written).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intrinsics_never_written: Option<IntrinsicsNeverWritten>,
@@ -320,7 +331,7 @@ pub use spec_wire_proto::debundle::spec::SynchronousLoadRunsAppCallbacks;
 pub use spec_wire_proto::debundle::spec::SynchronousLoadDrainsMicrotasks;
 
 /// Exact zero-argument host operations recognized by the synchronous-effect
-/// interpreter (SPEC.md § Host behavior).
+/// interpreter (rust_pipeline/SPEC.md § Host behavior).
 pub use spec_wire_proto::debundle::spec::ReentryFreeOperation;
 
 /// Exact Node builtin module identities admissible in
@@ -391,7 +402,7 @@ impl NodeBuiltinModuleExt for NodeBuiltinModule {
 /// replaces with built-in implementations.
 pub use spec_wire_proto::debundle::spec::BunModule;
 
-pub trait BunModuleExt: Sized {
+trait BunModuleExt: Sized {
     /// Recognize only the exact request spellings.
     fn from_static_specifier(specifier: &str) -> Option<Self>;
 }
@@ -512,7 +523,7 @@ pub struct ChunkExportPurity {
     /// derived-value methods are all side-effect-free when invoked at
     /// module top level, and whose values the program does not
     /// monkey-patch. Same author-trust contract as `pure_exports`
-    /// (docs/design.md A9).
+    /// (rust_pipeline/docs/design.md A9).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fluent_exports: BTreeSet<String>,
     /// Export names whose calls accept one inline callback without invoking
@@ -665,7 +676,7 @@ pub struct DependencyGraphOptions {
     /// The author audits the ordinary initial global binding and every
     /// synchronous initialization schedule admitted by emission. This is
     /// neither a source inference nor a whole-lifetime integrity claim. See
-    /// docs/purity_soundness.md.
+    /// rust_pipeline/docs/purity_soundness.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_operation_inputs: Vec<NativeOperationInputContract>,
     /// Exact direct imported-call initializers whose provider invocation has
@@ -682,7 +693,7 @@ pub struct DependencyGraphOptions {
     /// Author-certified pairs of this chunk's source units whose synchronous
     /// initialization effects are order-independent. Each endpoint selects
     /// exactly one source unit; the pair is resolved and validated when the
-    /// chunk's dependency graph is built. See SPEC.md § Commuting statements.
+    /// chunk's dependency graph is built. See rust_pipeline/SPEC.md § Commuting statements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commuting_statements: Vec<CommutingStatementsContract>,
     /// Author-certified original native callee at one selected direct call in
@@ -749,7 +760,7 @@ pub struct DependencyGraphOptions {
     /// conservative barriers regardless of this flag.
     #[serde(default)]
     pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks (docs/design.md A1/A3/A5) the
+    /// Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5) the
     /// spec author has audited and explicitly disabled for this
     /// chunk. YAML surface is a list of check names
     /// (`admission_overrides: [a1_eval, a5_import_meta]`). Every configured
@@ -803,7 +814,7 @@ pub use spec_wire_proto::debundle::spec::CapturedValueKind;
 pub use spec_wire_proto::debundle::spec::BuiltinGlobalRoot;
 
 /// One named input-chunk admission check, identified by the
-/// docs/design.md assumption it enforces. Used both as the
+/// rust_pipeline/docs/design.md assumption it enforces. Used both as the
 /// spec-override list-element type and as the violation tag in
 /// admission diagnostics.
 ///
@@ -1083,7 +1094,7 @@ pub enum UnassignedMode {
     /// One synthetic atomic-group module per unclaimed atomic factor group.
     /// The residual catch-all collapses to whatever truly cannot
     /// be peeled (typically empty for clean chunks). See
-    /// `docs/design.md` §"Layered mental model" + §"Two classes of atom".
+    /// `rust_pipeline/docs/design.md` §"Layered mental model" + §"Two classes of atom".
     PerAtomicGroup,
     /// Merge wholly-unclaimed atomic groups with equal reachable fixed-owner
     /// sets in the strict constraining module projection. Output paths use
@@ -1129,41 +1140,33 @@ pub use spec_wire_proto::debundle::spec::PartialSwapKind;
 
 pub use spec_wire_proto::debundle::spec::WrapperShape;
 
+/// Authored as [`module_yaml::LogicalModuleYaml`].
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    try_from = "module_yaml::LogicalModuleYaml",
+    into = "module_yaml::LogicalModuleYaml"
+)]
 pub struct LogicalModule {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<Member>,
     /// Compact source-backed ownership claims. Each entry describes one source
     /// shape and names the selector-local bindings this module owns from that
     /// shape. Semantic metadata for the claimed readable names lives in
     /// [`LogicalModule::annotations`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_matches: Vec<SourceMatchClaim>,
     /// Module-level semantic annotations keyed by the final readable binding
     /// name. This keeps shared metadata out of repeated selector entries and
     /// lets source-match binding claims stay focused on ownership.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_unique_annotations",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
     pub annotations: BTreeMap<String, BindingAnnotation>,
     /// Anonymous (empty-`declared_bindings`) top-level statements
-    /// the materializer must co-move into this module's body.
-    /// Required when a source-unit assignment includes side-effect
-    /// statements that have no name to address as `members`
-    /// (decorator applications, IIFE preludes, runtime init calls).
-    /// Each entry is matched by AST shape against the chunk's
-    /// top-level statements; the resolver requires exactly one
-    /// match per entry.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// the materializer must co-move into this module's body: decorator
+    /// applications, IIFE preludes, runtime init calls. Authored as
+    /// `source_matches[]` entries with `claim_statement: true`, in that
+    /// order; the resolver requires exactly one match per entry.
     pub anonymous_statements: Vec<AnonymousStatement>,
     /// Optional human-readable comment emitted at the top of the
     /// generated module file, before any imports. Per-line literal
     /// `// ` prefix; empty input lines emit as `//`. See
     /// `docs/spec_editing.md` § Comments and notes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
     /// Optional YAML-only note: module-level provenance / honest-debt
     /// rationale (e.g. `merged from: …` provenance written by
@@ -1171,8 +1174,101 @@ pub struct LogicalModule {
     /// generated JS. Ignored by the lowering pass — unlike `comment:`,
     /// which emits a `//` block. Same non-emitting contract and STYLE.md local
     /// exemption (see AGENTS.md § Spec).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The module's static imports, in order, declared for the operations CLI
+    /// (`lean/operations/README.md` § Import order). `None`: the
+    /// consumer derives them. Each entry is imported in this order; one the
+    /// module reads nothing from is a bare import. Structurally validated by
+    /// [`validate_module_imports`]; whether it covers the module's dependencies
+    /// is the consumer's check.
+    pub imports: Option<Vec<ModuleImport>>,
+}
+
+/// One entry of a logical module or chunk entry's static import list.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ModuleImport {
+    /// A logical module of the same chunk.
+    Module { module: ModulePath },
+    /// A chunk's own module, by chunk ID: an original provider, or the
+    /// module's own chunk.
+    Chunk { chunk: String },
+    /// A logical module in the explicitly named chunk.
+    Qualified { chunk: String, module: ModulePath },
+}
+
+pub fn deserialize_chunk_imports<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, Vec<ModuleImport>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let lists = BTreeMap::<String, Vec<ModuleImport>>::deserialize(deserializer)?;
+    for (chunk, entries) in &lists {
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            if !seen.insert(entry) {
+                return Err(serde::de::Error::custom(format_args!(
+                    "chunk_imports.{chunk}: {entry:?} is listed more than once"
+                )));
+            }
+        }
+    }
+    Ok(lists)
+}
+
+/// Every logical owner named in a module's imports exists and differs from
+/// the importing module.
+pub fn validate_module_imports(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+) -> std::result::Result<(), String> {
+    let modules = logical_modules
+        .iter()
+        .map(|(chunk, modules)| {
+            let modules = modules
+                .iter()
+                .map(|(raw, module)| {
+                    Ok((
+                        ModulePath::parse(raw, "").map_err(|e| e.to_string())?,
+                        module,
+                    ))
+                })
+                .collect::<std::result::Result<Vec<_>, String>>()?;
+            Ok((chunk, modules))
+        })
+        .collect::<std::result::Result<BTreeMap<_, _>, String>>()?;
+    let paths: BTreeMap<_, BTreeSet<_>> = modules
+        .iter()
+        .map(|(&chunk, modules)| (chunk, modules.iter().map(|(path, _)| path).collect()))
+        .collect();
+    for (chunk, modules) in &modules {
+        for (path, module) in modules {
+            for entry in module.imports.iter().flatten() {
+                let (target_chunk, target) = match entry {
+                    ModuleImport::Module { module } => (*chunk, module),
+                    ModuleImport::Qualified { chunk, module } => (chunk, module),
+                    ModuleImport::Chunk { .. } => continue,
+                };
+                if target_chunk == *chunk && target == path {
+                    return Err(format!("{chunk}::{path}: imports: lists the module itself"));
+                }
+                if !paths
+                    .get(target_chunk)
+                    .is_some_and(|paths| paths.contains(target))
+                {
+                    let why = if target_chunk == *chunk {
+                        format!(
+                            "unknown module `{target}` (not a logical module of chunk `{chunk}`)"
+                        )
+                    } else {
+                        format!("unknown qualified module `{target_chunk}::{target}`")
+                    };
+                    return Err(format!("{chunk}::{path}: imports: {why}"));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl LogicalModule {
@@ -1192,7 +1288,7 @@ impl LogicalModule {
     }
 }
 
-fn deserialize_unique_annotations<'de, D>(
+pub(crate) fn deserialize_unique_annotations<'de, D>(
     deserializer: D,
 ) -> Result<BTreeMap<String, BindingAnnotation>, D::Error>
 where

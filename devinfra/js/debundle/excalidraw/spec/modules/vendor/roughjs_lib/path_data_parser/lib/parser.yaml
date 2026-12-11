@@ -1,0 +1,46 @@
+# Upstream: path-data-parser@0.1.0/lib/parser.js.
+source_matches:
+  - match: |
+      var PARAMS = {
+        A: 7,
+        a: 7,
+        C: 6,
+        c: 6,
+        ANYTHING,
+      };
+    bindings: [PARAMS]
+
+  - match: |
+      function tokenize(d) {
+        let tokens = new Array();
+        STMT_LIST;
+        return (tokens[tokens.length] = { type: EXPR, text: "" }, tokens);
+      }
+    bindings: [tokenize]
+
+  - match: |
+      function isType(token, type) {
+        return token.type === type;
+      }
+    bindings: [isType]
+
+  - match: |
+      function parsePath(d) {
+        let segments = [],
+          tokens = tokenize(d),
+          mode = "BOD",
+          index = 0,
+          token = tokens[index];
+        for (; !isType(token, 2); ) {
+          let paramsCount = 0,
+            params = [];
+          if (mode === "BOD")
+            if (token.text === "M" || token.text === "m")
+              (index++, (paramsCount = PARAMS[token.text]), (mode = token.text));
+            else return parsePath("M0,0" + d);
+          else isType(token, 1) ? (paramsCount = PARAMS[mode]) : ((index++), (paramsCount = PARAMS[token.text]), (mode = token.text));
+          STMT_LIST;
+        }
+        return segments;
+      }
+    bindings: [parsePath]

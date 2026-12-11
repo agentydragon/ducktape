@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.BindingCertificate
-import EsmSplit.CoreJS.BindingFootprint
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.BindingCertificate
+public import EsmSplit.CoreJS.BindingFootprint
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 /-! # Noninterference of checked binding summaries
 
@@ -170,8 +174,10 @@ theorem moves_preserve_of_certifiedMovesOk {W : World} {ss : List Stmt} {B : Esm
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) (hmove : certifiedMovesOk ss B P.execOrder = true)
     (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s) :=
+    Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   moves_preserve_of_sound hvalid hfp (certifiedMayMove_sound hfp hvalid.1)
     ((certifiedMovesOk_iff ss B P.execOrder).1 hmove) s
 
 end CoreJS
+
+end

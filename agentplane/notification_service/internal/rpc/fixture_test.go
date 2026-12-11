@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -23,7 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -34,11 +32,9 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/runtime"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -180,6 +176,7 @@ func (g *fakeGitHub) authorized() []githubmodel.Source {
 }
 
 type fakeSessions struct {
+	observed chan struct{}
 	sessions map[string]*dispatcherpb.Session
 	err      error
 	hangs    bool
@@ -204,6 +201,12 @@ func sessionWithIdentity(sessionID, name, uid string, identity *identitypb.Ident
 }
 
 func (o *fakeSessions) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest, _ ...grpc.CallOption) (*dispatcherpb.GetSessionResponse, error) {
+	if o.observed != nil {
+		select {
+		case o.observed <- struct{}{}:
+		default:
+		}
+	}
 	if o.hangs {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -242,29 +245,14 @@ type testServer struct {
 	ca              *transporttesting.CA
 	identityAddress string
 	serviceAddress  string
-	// kube holds the Sandboxes the service reads.
-	kube   client.Client
-	config serverConfig
+	config          serverConfig
 }
 
 // newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
-// on its own database. The authenticated credential and the Sandbox contract must name the same Identity: the
-// notification owner path verifies both the Session placement and the live Sandbox spec.
+// on its own database.
 func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	created := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
-	runSandboxAsIdentity(t, &created.Workload)
-	return created
-}
-
-func runSandboxAsIdentity(t *testing.T, workload *workloadauthtesting.Workload) {
-	t.Helper()
-	current := workload.Sandbox.DeepCopy()
-	current.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
-	if err := workload.Objects.Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
-	workload.Sandbox = current
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
 }
 
 func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload, address string) *grpc.ClientConn {
@@ -281,8 +269,7 @@ func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workl
 }
 
 // newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
-// the channel the watches follow. Sandboxes are read through the real reader from the API server, where newServer
-// replaces the earlier test's with fresh ones.
+// the channel the watches follow. Its workloads register in a PolicyService of their own.
 func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	t.Helper()
 	config := serverConfig{
@@ -301,22 +288,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { hub.Close() })
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	kubeClient, err := client.New(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The earlier test's workloads share names with this test's; envtest runs no garbage collector.
-	for _, kind := range []client.Object{&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}} {
-		if err := kubeClient.DeleteAllOf(t.Context(), kind, client.InNamespace(testNamespace)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
 	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
 	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
@@ -331,7 +302,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		hub: hub, db: db, config: config,
 		actions:  &fakeActions{},
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
-		kube:     kubeClient,
 		identity: testIdentity, identities: identities,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
 		ca: transporttesting.NewCA(t),
@@ -349,10 +319,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		options.GitHub = server.github
 	}
 	server.notifications = NewNotifications(options)
-	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
 	methods, err := Methods(options, svidResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -451,9 +418,8 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	if s.workload == nil || s.clientRoutes == nil || s.ca == nil {
 		t.Fatal("Identity workload fixture is unavailable")
 	}
-	s.workload.Workload.Delete(t)
-	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, s.workload.Identity)
-	runSandboxAsIdentity(t, &successor.Workload)
+	s.workload.Workload.Revoke(t)
+	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, s.workload.Policy, testNamespace, sandboxName, s.workload.Identity)
 	s.workload = &successor
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID
@@ -463,17 +429,10 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 }
 
-func (s testServer) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := s.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // record sets the subscription's Action source as read through the given sequence.
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
-	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
+	postgres.Exec(t, s.db, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
 }
 
 // subscribedSessionIDs are the IDs of the Sessions with subscriptions the execution Identity incarnation owns.

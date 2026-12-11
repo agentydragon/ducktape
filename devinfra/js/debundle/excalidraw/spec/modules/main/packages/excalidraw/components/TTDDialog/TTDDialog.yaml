@@ -1,0 +1,13 @@
+# Upstream owner: packages/excalidraw/components/TTDDialog/TTDDialog.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var MIN_PROMPT_LENGTH = 3;
+    bindings:
+      - local: MIN_PROMPT_LENGTH
+        name: MIN_PROMPT_LENGTH
+
+  - match: |
+      var MAX_PROMPT_LENGTH = 1e3;
+    bindings:
+      - local: MAX_PROMPT_LENGTH
+        name: MAX_PROMPT_LENGTH

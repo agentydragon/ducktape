@@ -8,6 +8,7 @@ use source_match_holes::{
 };
 
 use crate::index::Index;
+use crate::predicates::contains_binding_statement;
 
 /// True iff `node` is an `ANYTHING;` class-rest member hole under a `Class`
 /// parent (a class field whose key is the exact keyword and which has no
@@ -72,11 +73,13 @@ pub(crate) fn is_run_hole_carrier(index: &Index, parent_kind: NodeKind, child: N
         // A `SwitchCase`'s body is a statement list too; its leading `case` test
         // (when present) is a non-carrier, so it falls out as an anchored-left
         // fixed segment under the same placement.
+        // `AST_CONTAINS_BINDING(Anchor);` absorbs a run the same way and adds
+        // a reference requirement on the list (see `homo::match_children`).
         NodeKind::Block | NodeKind::SwitchCase => {
-            ck == NodeKind::ExprStmt && {
+            (ck == NodeKind::ExprStmt && {
                 let kids = index.children_of(child);
                 kids.len() == 1 && node_ident_hole(index, kids[0], STMT_LIST_HOLE_KEYWORD)
-            }
+            }) || contains_binding_statement(index, child).is_some()
         }
         // `ARGS` — a bare identifier argument (the callee is split off before
         // this list, so any `ARGS` here is in argument position).

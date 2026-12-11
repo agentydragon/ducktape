@@ -55,6 +55,10 @@ admits callers to create catalog records and to update or delete them by name an
 Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
+Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
+through EnvironmentService (`target`, `request_timeout_s`, and `tls` presenting the Policy Controller
+SVID to Environments). Kubernetes mode requires `environment_service`. In API-only mode, Sandbox
+checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
 
@@ -70,4 +74,4 @@ withdrawn when they expire.
 Kubernetes reconciliation is enabled by default. In API-only mode, the service does not
 check Kubernetes owners or realize or clean up native effects. Use this mode for a catalog
 that does not rely on those effects or owners. RPCs that must verify a live Sandbox (including
-launcher grants) return `UNAVAILABLE`.
+launcher grants) return `UNAVAILABLE` unless `environment_service` is set.

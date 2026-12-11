@@ -3,10 +3,12 @@ package runtimeproxy
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,7 +39,7 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			vm.UID = "replacement-vm-uid"
 		},
 		"foreign Sandbox": func(_ *sandboxapi.Sandbox, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
-			vm.OwnerReferences[0].UID = "other-sandbox-uid"
+			vm.Labels[sandboxapi.SandboxUIDLabel] = "other-sandbox-uid"
 		},
 		"foreign VM group": func(_ *sandboxapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.OwnerReferences[0].APIVersion = "other.example/v1"
@@ -51,12 +53,12 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sandbox := &sandboxapi.Sandbox{
-				ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "test-vm", UID: "sandbox-uid"},
+				ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d"},
 				Status:     sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
 			}
 			vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vm-uid",
-				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+				Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 			}}
 			vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vmi-uid",
@@ -73,9 +75,11 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 				Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "192.0.2.90", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
 			}
 			change(sandbox, pod, vmi, vm)
-			objects := fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, vmi, vm, pod).Build()
+			rows, db := recordstoretesting.Listening(t)
+			recordstoretesting.Record(t, db, sandbox)
 			g := &Server{
-				config: Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}}, objects: objects,
+				config:  Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}},
+				objects: recordstore.Reader{Store: rows, Objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, vm, pod).Build()},
 			}
 			uri, err := workloadid.ID{Namespace: sandbox.Namespace, Name: sandbox.Name, CredentialID: "current-credential"}.URI()
 			if err != nil {

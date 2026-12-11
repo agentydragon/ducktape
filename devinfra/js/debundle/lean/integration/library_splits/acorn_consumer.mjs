@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -35,25 +33,6 @@ const entry = "m1.mjs";
 const full = await import(pathToFileURL(source).href);
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const results = [];
-
-function sourceProbe(projection, spec) {
-  const input = {
-    source: dumpParsed(projection, { includeOpaqueCaptures: true }),
-    sourceText: projection.code,
-    spec,
-    entry,
-  };
-  const [classification, indexedInline] = JSON.parse(
-    execFileSync(process.env.LINKED_INPUT_CHECKER, {
-      input: JSON.stringify(["singletonSourceShape", "indexedInlinePlan"].map((kind) => ({ kind, input }))) + "\n",
-      encoding: "utf8",
-    })
-  );
-  return {
-    classification: classification.error ?? "decoded",
-    indexedInline: indexedInline.error ?? "constructed",
-  };
-}
 
 async function trial(name, names, observe, expectedOrdinals) {
   const metadata = units.at(-1).node;
@@ -103,8 +82,6 @@ async function trial(name, names, observe, expectedOrdinals) {
   writeFileSync(spec, JSON.stringify(placement, null, 2));
   const values = observe(full);
   assert.deepEqual(observe(await import(pathToFileURL(input).href)), values);
-  const stages = sourceProbe(projected, placement);
-  const first = /^statement (\d+):/.exec(stages.classification);
   const row = {
     name,
     ordinals,
@@ -112,8 +89,6 @@ async function trial(name, names, observe, expectedOrdinals) {
     sourceSha256,
     projectionSha256: digest(code),
     globals,
-    ...stages,
-    ...(first && { firstOriginalUnit: ordinals[Number(first[1])] }),
     node: values,
   };
   results.push(row);
@@ -136,8 +111,6 @@ const identifiers = await trial(
     ].map(([cp, astral]) => [cp, astral, isIdentifierStart(cp, astral), isIdentifierChar(cp, astral)]),
   [0, 1, 2, 3, 8, 9, 10, 11, 12]
 );
-assert.equal(identifiers.firstOriginalUnit, 8);
-assert.match(identifiers.classification, /unsupported global RegExp/);
 assert.deepEqual(
   [...new Set(identifiers.globals.filter(({ name }) => name === "RegExp").map(({ phase }) => phase))],
   ["initialization"]
@@ -154,6 +127,5 @@ const lineBreak = await trial(
   [22]
 );
 assert.deepEqual(lineBreak.globals, []);
-assert.equal(lineBreak.classification, "decoded");
 
 writeFileSync(path.join(artifacts, "acorn-consumer.json"), JSON.stringify(results, null, 2));

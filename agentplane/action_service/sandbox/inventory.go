@@ -15,7 +15,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -25,7 +24,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // The labels of a box. The Action Service's Pod and pods/exec grants are namespace-wide and cannot say "only the
@@ -119,17 +117,15 @@ type Condition struct {
 
 // Inventory is every box one sandbox group owns, keyed by the Identity that asked for it. A box is a plain Pod
 // stamped from a PodTemplate the group offers, running on the namespace's default ServiceAccount. Each box has a
-// WorkloadCredential of its own name, subject its Identity, bound to the box's Pod: its egress sidecar presents that
-// SVID. In native mode the record owns the box Pod; PolicyService-backed boxes are disposed explicitly because their
-// records have no native object for Kubernetes garbage collection to follow. The Identity's record has no owner: the
-// box lives until it is disposed of, and deleting the Identity only revokes its credential.
+// workload registration in PolicyService of its own name, subject its Identity, bound to the box's Pod: its egress
+// sidecar presents that SVID. A registration is no Kubernetes object for garbage collection to follow, so boxes are
+// disposed explicitly. The Identity's record has no owner: the box lives until it is disposed of, and deleting the
+// Identity only revokes its credential.
 type Inventory struct {
 	binding     catalog.PodBinding
 	client      kubernetes.Interface
 	exec        Exec
-	credentials requester.Requester
-	// records is the native reader. An opted-in provisioner inspects through PolicyService instead.
-	records client.Reader
+	credentials requester.Lifecycle
 	// execGrace is how long an exec may run past its script's timeout, which `timeout` enforces in the container,
 	// before this side stops waiting and reports that the script timed out.
 	execGrace time.Duration
@@ -137,9 +133,9 @@ type Inventory struct {
 	issuance time.Duration
 }
 
-func NewInventory(binding catalog.PodBinding, client kubernetes.Interface, exec Exec, credentials requester.Requester, records client.Reader) *Inventory {
+func NewInventory(binding catalog.PodBinding, client kubernetes.Interface, exec Exec, credentials requester.Lifecycle) *Inventory {
 	return &Inventory{
-		binding: binding, client: client, exec: exec, credentials: credentials, records: records,
+		binding: binding, client: client, exec: exec, credentials: credentials,
 		execGrace: 15 * time.Second, issuance: 30 * time.Second,
 	}
 }
@@ -327,28 +323,13 @@ func (i *Inventory) issue(ctx context.Context, caller Identity, request requeste
 	return issued, !appeared, err
 }
 
-func (i *Inventory) inspect(ctx context.Context, owner requester.Owner) (*requester.Snapshot, error) {
-	if inspector, ok := i.credentials.(requester.Inspector); ok {
-		return inspector.Inspect(ctx, owner)
-	}
-	var record workloadapi.WorkloadCredential
-	err := i.records.Get(ctx, types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}, &record)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return requester.InspectRecord(&record, owner), nil
-}
-
 func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateName string, template *corev1.PodTemplateSpec) error {
 	request := credentialOwner(i.binding.Namespace, caller, name)
 	issued, fresh, err := i.issue(ctx, caller, request, name)
 	if err != nil || !fresh {
 		return err
 	}
-	record, err := i.inspect(ctx, request.Owner)
+	record, err := i.credentials.Inspect(ctx, request.Owner)
 	if err != nil {
 		return err
 	}
@@ -364,32 +345,18 @@ func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateNa
 	}
 	maps.Copy(podLabels, boxLabels(caller, name, templateName))
 	podLabels[credentialLabel] = issued.ID
-	var ownerReferences []metav1.OwnerReference
+	// The registration's exact UID keeps later bind and revoke requests fenced to the registration that stamped
+	// this Pod.
 	podAnnotations := maps.Clone(template.Annotations)
-	if i.records != nil {
-		delete(podAnnotations, registrationUIDAnnotation)
-		// Native registrations own their Pods through Kubernetes garbage collection. A PolicyService-backed
-		// registration has no native object, so a reference to its UID would make the API server collect the Pod.
-		ownerReferences = []metav1.OwnerReference{{
-			APIVersion: workloadapi.SchemeGroupVersion.String(), Kind: workloadapi.Kind,
-			Name: request.Owner.Name, UID: record.UID, Controller: new(true),
-		}}
-	} else {
-		// The PolicyService record has no Kubernetes owner object. Carry its exact UID without making it a GC owner,
-		// so later bind and revoke requests stay fenced to the registration that stamped this Pod.
-		if podAnnotations == nil {
-			podAnnotations = make(map[string]string)
-		}
-		podAnnotations[registrationUIDAnnotation] = string(record.UID)
+	if podAnnotations == nil {
+		podAnnotations = make(map[string]string)
 	}
+	podAnnotations[registrationUIDAnnotation] = string(record.UID)
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        objectName(caller, name),
 			Labels:      podLabels,
 			Annotations: podAnnotations,
-			// A native registration collects its Pod with the record. A PolicyService registration is not a
-			// Kubernetes object and is disposed explicitly through its exact lifecycle RPCs instead.
-			OwnerReferences: ownerReferences,
 		},
 		// TODO(sandbox-lifetime): a forgotten box keeps its share of the namespace's quota until someone disposes of
 		// it. Expire boxes nobody has exec'd into for a while. An Identity box's record left behind by a Pod
@@ -449,7 +416,7 @@ func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) 
 		return nil
 	}
 	request.Owner.ExpectedUID = pin
-	record, err := i.inspect(ctx, request.Owner)
+	record, err := i.credentials.Inspect(ctx, request.Owner)
 	if err != nil {
 		return err
 	}
@@ -512,6 +479,15 @@ func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
+	if apierrors.IsConflict(err) {
+		current, getErr := i.client.CoreV1().Pods(i.binding.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(getErr) || (getErr == nil && current.UID != pod.UID) {
+			return false, nil
+		}
+		if getErr != nil {
+			return false, getErr
+		}
+	}
 	return err == nil, err
 }
 
@@ -522,20 +498,70 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	if pin == "" {
 		return nil
 	}
-	owner := requester.Owner{Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin, Holder: requester.Unowned{Labels: callerLabels(caller)}}
-	return i.credentials.Revoke(ctx, owner)
+	// Disposal may have waited while another replica or an out-of-band caller replaced the Pod.
+	// Never touch a replacement's registration. If the old Pod is already gone, its pinned record
+	// can still be revoked below before the UID-preconditioned Pod delete reports it gone.
+	current, err := i.pod(ctx, caller, pod.Labels[nameLabel])
+	if err != nil {
+		return err
+	}
+	if current != nil && current.UID != pod.UID {
+		return nil
+	}
+	owner := requester.Owner{
+		Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin,
+		ExpectedPodUID: pod.UID, ExpectedCredentialID: pod.Labels[credentialLabel],
+		Holder: requester.Unowned{Labels: callerLabels(caller)},
+	}
+	record, err := i.credentials.Inspect(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if record == nil {
+		return nil
+	}
+	if !boxRecordMatches(record, owner, caller) {
+		current, err := i.pod(ctx, caller, pod.Labels[nameLabel])
+		if err != nil {
+			return err
+		}
+		if current != nil && current.UID != pod.UID {
+			return nil
+		}
+		return requester.ErrRecordChanged
+	}
+	if err := i.credentials.Revoke(ctx, owner); !errors.Is(err, requester.ErrRecordChanged) {
+		return err
+	}
+	// A failed conditional delete can mean either a concurrent write on this registration or a
+	// replacement. Never retry against a newly observed registration, and do not delete this Pod
+	// while its still-current registration has moved to another credential or binding.
+	record, err = i.credentials.Inspect(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if record == nil {
+		return nil
+	}
+	current, err = i.pod(ctx, caller, pod.Labels[nameLabel])
+	if err != nil {
+		return err
+	}
+	if current != nil && current.UID != pod.UID {
+		return nil
+	}
+	return requester.ErrRecordChanged
 }
 
-// The native Pod controller reference or PolicyService-only UID annotation pins the registration. The annotation is
-// read only when this replica is using PolicyService, where no native owner object exists for Kubernetes GC to follow.
+func boxRecordMatches(record *requester.Snapshot, owner requester.Owner, caller Identity) bool {
+	return record != nil && !record.Deleting && record.UID == owner.ExpectedUID &&
+		record.Subject.Name == caller.Name && record.Subject.UID == types.UID(caller.UID) &&
+		record.CredentialID == owner.ExpectedCredentialID &&
+		(record.RequestedPodUID == "" || record.RequestedPodUID == owner.ExpectedPodUID)
+}
+
+// boxRecordUID is the registration the Pod was stamped for, or empty for a Pod that names none.
 func (i *Inventory) boxRecordUID(pod *corev1.Pod) types.UID {
-	owner := metav1.GetControllerOfNoCopy(pod)
-	if owner != nil && owner.APIVersion == workloadapi.SchemeGroupVersion.String() && owner.Kind == workloadapi.Kind && owner.Name == pod.Name {
-		return owner.UID
-	}
-	if i.records != nil {
-		return ""
-	}
 	value := pod.Annotations[registrationUIDAnnotation]
 	parsed, err := uuid.Parse(value)
 	if err != nil || parsed == uuid.Nil || parsed.String() != value {

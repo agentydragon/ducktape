@@ -43,12 +43,14 @@ theorem M.le_bind {α β : Type} {m m' : M W α} {f f' : α → M W β} (hm : m 
       | .ok a s' => f a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel)
+      | .fuel => .fuel
+      | .violated promise => .violated promise)
       (match m' s with
       | .ok a s' => f' a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel)
+      | .fuel => .fuel
+      | .violated promise => .violated promise)
   rcases hm s with h | h
   · rw [h]; exact .inl rfl
   · rw [← h]
@@ -57,6 +59,7 @@ theorem M.le_bind {α β : Type} {m m' : M W α} {f f' : α → M W β} (hm : m 
     | throw v s' => exact .inr rfl
     | unknown why s' => exact .inr rfl
     | fuel => exact .inl rfl
+    | violated _ => exact .inr rfl
 
 theorem M.le_map {α β : Type} {m m' : M W α} (f : α → β) (hm : m ⊑ m') : (f <$> m) ⊑ (f <$> m') :=
   M.le_bind hm fun _ => M.le_refl _
@@ -83,9 +86,11 @@ macro_rules
 
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  unfold getFrom getFromWith
-  repeat' mono_step
-  exact h _ _ _
+  unfold getFrom getFromWith getOrdinaryFromWith
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
@@ -162,6 +167,28 @@ theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
     | exact getProp_le h _ _
     | mono_step
 
+private theorem collectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (source : Val) (keys : List PropertyKey) :
+    collectDefineProperties call source keys ⊑ collectDefineProperties call' source keys := by
+  induction keys with
+  | nil => exact M.le_refl _
+  | cons key rest ih =>
+    unfold collectDefineProperties
+    repeat'
+      first
+      | exact ih
+      | exact getProp_le h _ _
+      | exact toDesc_le h _
+      | mono_step
+
+private theorem objectDefineProperties_le {call call' : Call W} (h : Call.le call call')
+    (args : List Val) : objectDefineProperties call args ⊑ objectDefineProperties call' args := by
+  unfold objectDefineProperties
+  repeat'
+    first
+    | exact collectDefineProperties_le h _ _
+    | mono_step
+
 theorem regexpFlags_le {call call' : Call W} (h : Call.le call call') (v : Val)
     (keys : List (String × String)) : regexpFlags call v keys ⊑ regexpFlags call' v keys := by
   induction keys with
@@ -203,13 +230,33 @@ theorem privateSlot_le {call call' : Call W} (h : Call.le call call') (op : Priv
     | exact h _ _ _
     | mono_step
 
+theorem stringSplit_le {call call' : Call W} (h : Call.le call call') (receiver separator limit : Val) :
+    stringSplit call receiver separator limit ⊑ stringSplit call' receiver separator limit := by
+  cases receiver <;> cases separator <;> simp only [stringSplit] <;>
+    repeat'
+      first
+      | exact getProp_le h _ _
+      | exact h _ _ _
+      | mono_step
+
+theorem concatSpreadable_le {call call' : Call W} (h : Call.le call call') (value : Val) :
+    concatSpreadable call value ⊑ concatSpreadable call' value := by
+  cases value <;> simp only [concatSpreadable] <;>
+    repeat'
+      first
+      | exact getProp_le h _ _
+      | mono_step
+
 theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args : List Val) :
     prim call p args ⊑ prim call' p args := by
   unfold prim
   repeat'
     first
     | exact privateSlot_le h _ _ _ _ _
+    | exact stringSplit_le h _ _ _
     | exact instanceOf_le h _ _
+    | exact concatSpreadable_le h _
+    | exact objectDefineProperties_le h args
     | exact h _ _ _
     | exact toDesc_le h _
     | exact regexpFlags_le h _ _
@@ -474,9 +521,22 @@ variable {n m : Nat} (ih : Mono W n m)
 
 include ih
 
+private theorem Mono.chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val)
+    (skipped : Bool) :
+    (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) ⊑
+      evalChain (evalExpr m env) (evalArgs m env) (callFn m) steps value receiver skipped := by
+  induction steps generalizing value receiver skipped with
+  | nil => exact M.le_refl _
+  | cons step rest next =>
+    cases step <;> cases skipped <;> simp only [evalChain]
+    all_goals repeat' first | exact next _ _ _ | mono_part ih | mono_step
+
 theorem Mono.expr_succ (env : Env) (e : Expr) :
     (evalExpr (n + 1) env e : M W _) ⊑ evalExpr (m + 1) env e := by
-  cases e <;> unfold evalExpr <;> try unfold finishDerived <;> mono ih
+  cases e <;> unfold evalExpr <;> try unfold finishDerived
+  case chain =>
+    exact M.le_bind (ih.expr _ _) fun value => ih.chain _ _ _ _ _
+  all_goals mono ih <;> contradiction
 
 theorem Mono.args_succ (hFuel : n ≤ m) (env : Env) (es : List Expr) :
     (evalArgs (n + 1) env es : M W _) ⊑ evalArgs (m + 1) env es := by
@@ -507,10 +567,21 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
 
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
-  unfold callFn dispatchCall dispatchCallWithDeferred runLocalCall
-  mono ih
-  apply AsyncPrefix.invokeBody_le
-  mono ih
+  have regular (callee : Val) :
+      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (CoreJS.converse m) callee this args := by
+    unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    mono ih
+    apply AsyncPrefix.invokeBody_le
+    mono ih
+  cases callee with
+  | host name =>
+    by_cases special : name = Object.definePropertiesHandle
+    · subst name
+      change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
+      exact prim_le ih.callLe .defineProperties args
+    · simpa [callFn, special] using regular (.host name)
+  | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
     (constructTarget (n + 1) target callee args : M W _) ⊑
@@ -529,7 +600,7 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
         cases selected
         · exact ih.args env no
         · exact ih.args env yes
-  unfold constructTarget constructParent initDerivedFields
+  unfold constructTarget constructParent initDerivedFields hostNew constructHost
   mono ih
   exact superArgsMono _ _
 
@@ -681,21 +752,39 @@ theorem runUnits_le {n m : Nat} (h : n ≤ m) (units : List LinkedUnit) :
       | mono_step
 
 /-- **More fuel never changes a run that finished.** -/
-theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W n P = r)
-    (hr : r ≠ .fuel) (hnm : n ≤ m) : runProgram W m P = r := by
-  have hle : (runProgram W n P).le (runProgram W m P) :=
+theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W display n P = r)
+    (hr : r ≠ .fuel) (hnm : n ≤ m) : runProgram W display m P = r := by
+  have hle : (runProgram W display n P).le (runProgram W display m P) :=
     M.le_bind (M.le_refl _) (fun linked => runUnits_le hnm (unitsOf linked))
-      (initialState W P.regions)
+      (initialState W P.regions display)
   rcases hle with hf | he
   · exact absurd (h ▸ hf) hr
   · exact he ▸ h
 
+/-- An observation of a completed run can be compared at any common sufficient depth.
+The predicate can retain just the part of an abrupt result exposed to the host. -/
+theorem observations_iff_of_agree_above {source candidate : Program} (minimum : Nat)
+    (Q : Res W Unit → Prop) (noFuel : ¬ Q .fuel)
+    (agree : ∀ n, minimum ≤ n →
+      (Q (runProgram W display n source) ↔ Q (runProgram W display n candidate))) :
+    (∃ n, Q (runProgram W display n source)) ↔ ∃ n, Q (runProgram W display n candidate) := by
+  have above (p : Program) (n : Nat) (seen : Q (runProgram W display n p)) :
+      Q (runProgram W display (max n minimum) p) := by
+    have done : runProgram W display n p ≠ .fuel := fun h => noFuel (h ▸ seen)
+    rw [fuel_mono rfl done (Nat.le_max_left n minimum)]
+    exact seen
+  constructor
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mp (above source n seen)⟩
+  · rintro ⟨n, seen⟩
+    exact ⟨_, (agree _ (Nat.le_max_right n minimum)).mpr (above candidate n seen)⟩
+
 /-- The program ends with `r`: some bound on the depth is enough. -/
-def Ends (W : World) (P : Program) (r : Res W Unit) : Prop :=
-  ∃ n, runProgram W n P = r ∧ r ≠ .fuel
+def Ends (W : World) (display : Display) (P : Program) (r : Res W Unit) : Prop :=
+  ∃ n, runProgram W display n P = r ∧ r ≠ .fuel
 
 /-- A program ends in at most one way. -/
-theorem Ends.unique {P : Program} {r r' : Res W Unit} (h : Ends W P r) (h' : Ends W P r') :
+theorem Ends.unique {P : Program} {r r' : Res W Unit} (h : Ends W display P r) (h' : Ends W display P r') :
     r = r' := by
   obtain ⟨n, hn, hr⟩ := h
   obtain ⟨n', hn', hr'⟩ := h'

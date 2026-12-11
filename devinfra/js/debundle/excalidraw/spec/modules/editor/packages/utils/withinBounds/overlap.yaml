@@ -1,0 +1,14 @@
+# Upstream owner: packages/utils/withinBounds.ts (Excalidraw v0.18.1)
+# Enter the helper before collision visits it, then evaluate it after scene export.
+source_matches:
+  - match: |
+      var elementsOverlappingBBox = ({elements, bounds, type, errorMargin = 0}) => { STMT_LIST; };
+    bindings: [elementsOverlappingBBox]
+
+imports:
+  - module: packages/excalidraw/scene/export
+  - module: packages/utils/collision
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/utils/withinbounds
+  - module: packages/excalidraw/element/bounds

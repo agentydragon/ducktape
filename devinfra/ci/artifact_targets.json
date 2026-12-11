@@ -5,6 +5,11 @@
       "filename": "workspace_gc-0.1.0-py3-none-any.whl",
       "release": "workspace-gc"
     },
+    "workspace-gc-native": {
+      "target": "//devinfra/gc/native:release_binary",
+      "filename": "workspace-gc-native",
+      "release": "workspace-gc-native"
+    },
     "difftree": {
       "target": "//difftree:difftree_wheel",
       "filename": "difftree-0.1.0-py3-none-any.whl",
@@ -91,12 +96,12 @@
       "release": "claude-hook"
     },
     "debundle": {
-      "target": "//devinfra/js/debundle:debundle",
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle",
       "filename": "debundle",
       "release": "debundle"
     },
     "debundle-run": {
-      "target": "//devinfra/js/debundle:debundle-run",
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle-run",
       "filename": "debundle-run",
       "release": "debundle"
     },
@@ -129,6 +134,10 @@
   "releases": {
     "workspace-gc": {
       "tests": "//devinfra/gc/...",
+      "nixPackage": true
+    },
+    "workspace-gc-native": {
+      "tests": "//devinfra/gc/native:native_test",
       "nixPackage": true
     },
     "difftree": {

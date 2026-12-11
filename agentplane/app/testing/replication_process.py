@@ -17,7 +17,6 @@ from typing import cast
 from urllib.parse import parse_qs
 from uuid import uuid4
 
-import grpc
 import httpx
 import uvicorn
 import yaml
@@ -33,13 +32,10 @@ from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
 from agentplane.app.settings import EnvironmentServicePeer
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
-from agentplane.app.testing.notifications import FakeNotifications
 from agentplane.environments.testing.environment_service_process import run_environment_service
-from agentplane.grpc.serving import serving
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
-from agentplane.notification_service.api.notifications import notifications_pb2_grpc
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
@@ -230,12 +226,10 @@ def fixture_config() -> dict[str, object]:
                 for harness in ("HARNESS_CLAUDE", "HARNESS_CODEX")
             },
         },
-        "runner_gateway_target": "127.0.0.1:1",
         "session_dispatcher_target": "127.0.0.1:1",
         "history_service_target": "127.0.0.1:1",
         "notifications_url": unused,
         "notifications_token_file": "/test-unused-token",
-        "runner_gateway_token_file": "/test-unused-token",
         "session_dispatcher_token_file": "/test-unused-token",
         "history_service_token_file": "/test-unused-token",
         "egress_admin_token_file": "/test-unused-token",
@@ -598,10 +592,6 @@ async def app_process(
         listen_tcp() as listener,
     ):
         port = listener.port
-        token = Path(directory) / "unused-token"
-        token.write_text("test-unused-token")
-        notices = grpc.aio.server()
-        notifications_pb2_grpc.add_NotificationsServicer_to_server(FakeNotifications(), notices)
         oidc_secrets = OIDCSecretInputs(
             client_id="test-agentplane", client_secret="test-secret", session_secret="test-session-secret"
         )
@@ -612,11 +602,7 @@ async def app_process(
                 ca,
                 operator_id_token,
             ),
-            serving(notices, "127.0.0.1:0", grace_s=0) as notices_port,
         ):
-            policy_ca = make_ca("unused Policy Service test trust")
-            policy_ca_file = Path(directory) / "policy-service-ca.pem"
-            policy_ca_file.write_bytes(policy_ca.cert_pem)
             settings: dict[str, object] = {
                 "database_url": database_url,
                 "kubeconfig": str(sandboxes.kubeconfig),
@@ -624,13 +610,19 @@ async def app_process(
                 "history_service_target": history.read_target,
                 "history_service_token_file": "",
                 "history_service_tls": history.reader_tls.model_dump(mode="json"),
-                "policy_service_target": "127.0.0.1:1",
-                "policy_service_token_file": "/test-unused-token",
-                "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
-                "notifications_url": f"http://127.0.0.1:{notices_port}",
-                "notifications_token_file": str(token),
             }
-            if gateway is not None:
+            if gateway is None:
+                policy_ca = make_ca("unused Policy Service test trust")
+                policy_ca_file = Path(directory) / "policy-service-ca.pem"
+                policy_ca_file.write_bytes(policy_ca.cert_pem)
+                settings.update(
+                    {
+                        "policy_service_target": "127.0.0.1:1",
+                        "policy_service_token_file": "/test-unused-token",
+                        "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
+                    }
+                )
+            else:
                 environments = await backends.enter_async_context(
                     run_environment_service(
                         sandboxes.kubeconfig,
@@ -646,15 +638,8 @@ async def app_process(
                 settings["environment_service"] = EnvironmentServicePeer(
                     target=environments.target, request_timeout_s=20, tls=environments.tls
                 ).model_dump(mode="json")
-                settings.update(
-                    {
-                        "runner_gateway_target": environments.target,
-                        "session_dispatcher_target": gateway.target,
-                        "runner_gateway_token_file": "",
-                        "session_dispatcher_token_file": "",
-                    }
-                )
-                settings["runner_gateway_tls"] = environments.tls.model_dump(mode="json")
+                settings["session_dispatcher_target"] = gateway.target
+                settings["session_dispatcher_token_file"] = ""
                 if gateway.tls is not None:
                     settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
             if electric_url is not None:

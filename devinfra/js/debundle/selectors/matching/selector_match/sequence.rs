@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::bindings::{Bindings, DIAGNOSTIC_DEPTH_LIMIT, DIAGNOSTIC_LIMIT_REASON, FailureTrace};
 use crate::holes::is_module_stmt_list_hole;
-use crate::homo::homo;
+use crate::homo::{homo, root_may_match};
 use crate::index::Index;
 use crate::list_align::{segment_partition, var_decl_node};
 use crate::validate::unsupported_needle_construct;
@@ -387,6 +387,19 @@ fn place_top_level(
         return Ok(());
     };
     for start in cand_min..=latest_start {
+        // Most starts fail on a statement's root kind; reject those before the
+        // snapshot clones, which otherwise dominate `STMT_LIST` placement.
+        let roots_may_match = (0..seg_len).all(|offset| {
+            let needle = &needle_idx[needle_start + offset];
+            let subject = &subject_idx[start + offset];
+            match (needle.roots.first(), subject.roots.first()) {
+                (Some(&n_root), Some(&s_root)) => root_may_match(needle, n_root, subject, s_root),
+                _ => false,
+            }
+        });
+        if !roots_may_match {
+            continue;
+        }
         let bindings_snapshot = bindings.clone();
         let alignment_snapshot = alignment.to_vec();
         let mut segment_ok = true;

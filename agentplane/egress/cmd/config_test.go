@@ -223,17 +223,16 @@ func TestConfigFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	}
 }
 
-func TestUnknownFileKeysAreRefusedAtEverySettingsLevel(t *testing.T) {
+func TestSettingsIgnoreAdditions(t *testing.T) {
 	unknown := []string{
 		validSettings + "ignored: value\n",
 		withForward(validSettings, strings.Replace(forwardSettings, "forward:\n", "forward:\n  ignored: value\n", 1)),
 		withForward(validSettings, strings.Replace(forwardSettings, "    key_file: /svid/tls.key\n", "    key_file: /svid/tls.key\n    ignored: value\n", 1)),
-		withForward(validSettings, strings.Replace(forwardSettings, "      ca_file: /svid/ca.crt\n", "      ca_file: /svid/ca.crt\n      ignored: value\n", 1)),
 	}
 	for i, contents := range unknown {
 		t.Run(string(rune('a'+i)), func(t *testing.T) {
-			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
-				t.Fatal("accepted unknown setting")
+			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

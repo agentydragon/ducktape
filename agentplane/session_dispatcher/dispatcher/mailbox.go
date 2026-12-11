@@ -141,6 +141,10 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	} else {
 		entry, err = s.appendServiceMessage(ctx, request)
 	}
+	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
+		// Use one message for missing Sessions and stale recipient placements.
+		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox")
+	}
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -219,11 +223,15 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err != nil {
 		return status.Error(codes.Unavailable, "sandbox environment unavailable")
 	}
-	if !found || snapshot.UID != session.SandboxUID || string(environment.UID) != session.SandboxUID {
+	target := environment.GetTarget()
+	if !found || snapshot.UID != session.SandboxUID || target.GetUid() != session.SandboxUID {
 		return store.ErrNotFound
 	}
 	grantee := reader.Identity{Name: sender.GetName(), UID: types.UID(sender.GetUid())}
-	if !inboxaccess.Permits(s.SendRules, grantee, environment) {
+	recipient := inboxaccess.Recipient{
+		Name: target.GetName(), UID: types.UID(target.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
+	}
+	if !inboxaccess.Permits(s.SendRules, grantee, recipient) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")
 	}
 	return nil

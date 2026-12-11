@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",

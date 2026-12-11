@@ -1,0 +1,14 @@
+# Upstream: roughjs@4.6.4/bin/canvas.js.
+source_matches:
+  - match: |
+      var RoughCanvas = class {
+        constructor(canvas, config) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        _drawToContext(ctx, drawing, fixedDecimals, rule = "nonzero") {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [RoughCanvas]

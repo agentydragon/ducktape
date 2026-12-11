@@ -2,19 +2,20 @@
 
 ## Ownership
 
-Explicit `ResumeEnvironment` handling lives in
-[`environments/internal/resume`](../internal/resume/manager.go). Its manager accepts no budget and
-cannot issue automatic wake requests. Dispatcher constructs
-[`dispatcher/wake.Manager`](../../session_dispatcher/dispatcher/wake/manager.go), whose constructor
-requires the shared PostgreSQL wake budget and accepts only automatic-wake grants.
+Explicit `ResumeEnvironment` and executor-reserved `WakeEnvironment` handling live in
+[`environments/internal/resume`](../internal/resume/manager.go). Its manager accepts no budget.
+`WakeEnvironment` applies automatic policy only at the generation its executor already reserved
+budget to advance. The Dispatcher's
+[`dispatcher/wake.Manager`](../../session_dispatcher/dispatcher/wake/manager.go) is that executor: it
+reserves the shared PostgreSQL wake budget, then calls `WakeEnvironment`.
 
-Both owners use `lifecycle.Policy` for uncached authorization, read-only projections and the same
-guarded write loop. Automatic writes require a Dispatcher reservation callback, invoked after
-reauthorization and immediately before each patch attempt. Budget keys and reservation execution
-belong to Dispatcher; the shared package has no budget or EnvironmentService wire dependency.
-Neither owner reconciles Sandboxes or determines readiness; those stay with the Sandbox Controller.
+Both RPCs use `lifecycle.Policy` for uncached authorization, read-only projections and the same
+guarded write loop. `ApplyReservedWake` fences every attempt on the executor's expected generation,
+so one reservation covers at most one advance. Budget keys and reservation execution belong to the
+Dispatcher; the shared package has no budget dependency. Neither reconciles Sandboxes or determines
+readiness; those stay with the Sandbox Controller.
 
-The Kubernetes client is uncached. Every operation identifies a target by namespace, name and UID,
+Environments reads the current Sandbox record by namespace and name, verifies its UID,
 and reads the current controller-owned execution ServiceAccount or Identity. Explicit resume accepts
 either an Identity with a live `environment` grant for `resume`, or an exact service-SPIFFE
 operator. Automatic wake accepts a live Identity matching the Sandbox's current Identity binding or
@@ -43,9 +44,9 @@ ServiceAccount or Identity cannot inherit old authority.
   allowlist is separate from `wake_service_callers`; delegated calls cannot exercise it.
 - `wake_service_callers` is an exact-SPIFFE broker grant for automatic wake only. Identity self-wake
   and broker wake require `spec.wakeOnSend` and cannot override `spec.running=false`. Dispatcher
-  maps Action-attributed rows to their service actor for this check and retains the effective Identity
-  as row provenance. Environments configures its own list for its assessment path; that list does not
-  authorize Dispatcher's in-process wake manager.
+  maps Action-attributed rows to their service actor as the `WakeEnvironment` requester and retains
+  the effective Identity as row provenance. Environments' list authorizes both its assessments and
+  `WakeEnvironment`.
 - Neither `resumePolicy` nor `wakeOnSend` grants Kubernetes access or permission to alter policy.
 
 ## Concurrency and outcomes
@@ -60,10 +61,10 @@ The manager rereads and reauthorizes on every resource-version conflict, includi
 the live caller Identity and the target's live bound Identity when a grant selector uses it. A stale
 token returns `STATE_CHANGED` with current eligibility and generation rather than retrying against a
 later suspension. It bounds conflict retries. A patch error may have uncertain effect, so the manager
-returns a typed `OUTCOME_UNKNOWN` status and does not replay the patch. Only automatic `RequestWake`
-reserves the shared wake budget before patching, keyed by caller principal (an Identity's
-manager namespace/name/UID or a service's exact SPIFFE ID), target Sandbox UID and next
-generation. Explicit `ResumeEnvironment`, for both service operators and Identity grants, does not reserve budget and is unaffected by budget exhaustion or unavailability.
+returns a typed `OUTCOME_UNKNOWN` status and does not replay the patch. Only the Dispatcher's
+automatic wake reserves the shared wake budget, before calling `WakeEnvironment`, keyed by caller
+principal (an Identity's namespace/name/UID or a service's exact SPIFFE ID), target Sandbox UID and
+next generation. Explicit `ResumeEnvironment`, for both service operators and Identity grants, does not reserve budget and is unaffected by budget exhaustion or unavailability.
 
 `REQUESTED` means the desired running state and next wake generation were accepted. It does not mean
 the environment is ready. `ALREADY_RUNNING` means no wake mutation was needed. A current-generation
@@ -79,10 +80,11 @@ incarnation's transition.
 `ALLOWED_IDENTITY_GRANT` reason. `AssessAutomaticWake` describes whether
 an automatic request is currently permitted, including `wakeOnSend` and the separate broker grant.
 Both are read-only and do not reserve budget. `AssessAutomaticWake` is available on the
-explicit-resume manager so inventory retains its automatic-eligibility response. `RequestWake`,
-available only on Dispatcher's budget-backed `wake.Manager`, applies that same automatic policy, reserves budget,
-then performs the guarded mutation. `WakeAssessment.ELIGIBLE` is an assessment only;
-`REQUESTED` records a successful mutation, with timestamp and observed generation on both.
+explicit-resume manager so inventory retains its automatic-eligibility response.
+`ApplyReservedWake` applies that same automatic policy, then performs the guarded mutation; its
+executor reserved the next generation before calling. `WakeAssessment.ELIGIBLE` is an assessment only;
+`REQUESTED` records a successful mutation, with timestamp and observed generation on both. Policy outcomes, including denial and an unknown patch outcome,
+are assessments; `NOT_EVALUATED` with `TARGET_CHANGED` reports a generation other than the expected one.
 
 Expected wake and policy outcomes use the shared `agentplane.proto` lifecycle messages. gRPC errors
 attach typed `ResumeEligibility` or `WakeAssessment` details so callers do not parse text. The shared
@@ -90,8 +92,7 @@ facts proto does not import the API proto; the EnvironmentService proto owns its
 
 ## API boundary
 
-The two owners share in-process policy and guarded-write code, not a manager instance or policy
-index. Environments makes no call to Sessions. Only `EnvironmentService` is registered as a public environment API. Its list/get operations
+Environments makes no call to Sessions. Only `EnvironmentService` is registered as a public environment API. Its list/get operations
 remain read-only; explicit resume uses the policy and mutation contract above.
 
 Service SVID role grants and delegation: [EnvironmentService SPEC](../internal/service/SPEC.md#resume-and-ownership).

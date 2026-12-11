@@ -1,0 +1,547 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+// The verdict's `reference`: where a run of the original stops in the
+// reference world, and whether each accepted move's units run before it.
+function split(files, units, flags = ["--placement-only"], expectedStatus = 0) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
+  for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
+  const ops = path.join(root, "operations.json");
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+// Writing an array's `length` stops the model in every world.
+const truncating = {
+  "entry.mjs":
+    "const early = { k: 1 }; const registry = [1]; registry.length = 0; const late = { k: 2 };" +
+    " export const result = [early, registry, late];",
+};
+
+test("a run that ends normally covers every move", () => {
+  const verdict = split({ "entry.mjs": "const a = [1]; const b = { k: 2 }; export const result = [a, b];" }, [1]);
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(
+    verdict.guarantees.map((g) => g.coverage),
+    ["covered"]
+  );
+});
+
+test("the reference world runs the modeled property definition", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const record = {};
+      const defined = Object.defineProperty(record, "key", { value: 42 });
+      if (defined !== record || record.key !== 42) throw 0;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a model stop: a move after it is not covered", () => {
+  const verdict = split(truncating, [3]);
+  assert.deepEqual(
+    { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
+    { end: "stopped", cause: "model", ordinal: 2 }
+  );
+  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+});
+
+test("the reference world runs locale-independent uppercase", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if ("key-a".toLocaleUpperCase() !== "KEY-A") throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world encodes URI components and throws on malformed UTF-16", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (encodeURIComponent("é /+") !== "%C3%A9%20%2F%2B") throw 1;
+      let threw = false;
+      try { encodeURIComponent("\\ud800"); } catch { threw = true; }
+      if (!threw) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a model stop: a move before it is covered", () => {
+  const verdict = split(truncating, [0]);
+  assert.equal(verdict.guarantees[0].coverage, "before-stop");
+});
+
+test("the reference world forwards Function.prototype.call", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      function add(first, second) { return this.start + first + second; }
+      function noReceiver() { return this === undefined; }
+      if (add.call({ start: 10 }, 16, 16) !== 42 || !noReceiver.call()) throw 0;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world runs apply with nested host calls and typed arrays", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      function identity(value) { return value; }
+      const args = {
+        get length() { return Object.getPrototypeOf({}) === Object.prototype ? 1 : 0; },
+        get 0() { return identity.apply(null, [42]); },
+      };
+      if (identity.apply(null, args) !== 42) throw 0;
+      const bytes = new Uint8Array(1);
+      bytes[0] = 65;
+      if (String.fromCharCode.apply(null, bytes) !== "A") throw 1;
+      let caught = false;
+      try { identity.apply(null, { get length() { throw 2; } }); }
+      catch (error) { caught = error === 2; }
+      if (!caught || identity.apply(null, [99]) !== 99) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world runs Object.assign with nested copies and setters", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const assign = Object.assign || (() => { throw 4; });
+      let writes = 0;
+      const target = { set first(value) { writes = value; } };
+      const source = {
+        get first() { return Object.assign({}, { value: 42 }).value; },
+        get second() { return writes + 1; },
+      };
+      Object.defineProperty(source, "hidden", { value: true });
+      if (assign(target, null, source) !== target) throw 0;
+      if (writes !== 42 || target.second !== 43 || "hidden" in target) throw 1;
+      let caught = false;
+      try { Object.assign(target, { get broken() { throw 2; } }); }
+      catch (error) { caught = error === 2; }
+      if (!caught || Object.assign({}, { value: 3 }).value !== 3) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a named Window property promise supplies the same startup read", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if ((window.exportSource || "default") !== "default") throw 1;
+      export { marker };`,
+  };
+  const flags = ["--host-promise", "window-startup"];
+  const verdict = split(files, [0], [...flags, "--host-promise", "window-property-undefined:exportSource"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const declined = split(
+    files,
+    [0],
+    ["--placement-only", ...flags, "--host-promise", "window-property-undefined:other"]
+  );
+  assert.match(declined.reference.reason, /window\.exportSource/);
+});
+
+test("a host binding other than an intrinsic is declined", () => {
+  const verdict = split(
+    {
+      "entry.mjs":
+        'const early = { k: 1 }; console.log("x"); const late = { k: 2 }; export const result = [early, late];',
+    },
+    [2]
+  );
+  assert.deepEqual(
+    { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
+    { end: "stopped", cause: "reference-world", ordinal: 1 }
+  );
+  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+});
+
+test("the reference world runs the shared Object calls", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (Object.getPrototypeOf({}) !== Object.prototype) throw 0;
+      if (Object.getPrototypeOf([]) !== Array.prototype) throw 1;
+      const prototype = {};
+      const record = Object.create(prototype);
+      if (Object.getPrototypeOf(record) !== prototype) throw 2;
+      Object.setPrototypeOf(record, null);
+      if (Object.getPrototypeOf(record) !== null) throw 3;
+      Object.defineProperty(record, "key", { value: 42 });
+      if (Object.getOwnPropertyDescriptor(record, "key").value !== 42) throw 4;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world enumerates modeled own properties in order", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const record = {
+        get first() { delete this.removed; return 3; },
+        removed: 4,
+        third: 5,
+      };
+      Object.defineProperty(record, "hidden", { value: 42 });
+      const values = Object.values(record);
+      if (values.length !== 2 || values[0] !== 3 || values[1] !== 5) throw 1;
+      const entries = Object.entries(record);
+      if (entries.length !== 2 || entries[1][0] !== "third" || entries[1][1] !== 5) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world tests own properties without reading getters", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const hasOwn = Object.prototype.hasOwnProperty;
+      const record = Object.create({ inherited: true });
+      Object.defineProperty(record, "own", { get: () => { throw 0; } });
+      if (!hasOwn.call(record, "own") || hasOwn.call(record, "inherited")) throw 1;
+      if (!hasOwn.call("x", 0) || hasOwn.call("x", 1) || !hasOwn.call("x", "length")) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world tests supported RegExp literals", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (!/Mac|iPod|iPhone|iPad/.test("iPhone OS")) throw 1;
+      if (/^Win/.test("Linux x86_64")) throw 2;
+      if (!/^Win/i.test("windows")) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world splits strings and invokes an inherited split hook", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = "a--b--c".split("--", 2);
+      if (first.length !== 2 || first[0] !== "a" || first[1] !== "b") throw 1;
+      const units = "🚲".split("");
+      if (units.length !== 2 || units[0].charCodeAt(0) !== 0xd83d ||
+          units[1].charCodeAt(0) !== 0xdeb2) throw 2;
+      Object.prototype[Symbol.split] = function(input, limit) {
+        return [input, limit];
+      };
+      const hooked = "xyz".split("y", "unchanged");
+      if (hooked[0] !== "xyz" || hooked[1] !== "unchanged") throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("an untouched dependency is a stand-in the reference world does not run", () => {
+  const verdict = split(
+    {
+      "entry.mjs": 'import { x } from "./dep.mjs"; const late = { k: 1 }; export const result = [x, late];',
+      "dep.mjs": "export const x = 1;",
+    },
+    [1]
+  );
+  assert.deepEqual(
+    { end: verdict.reference.end, cause: verdict.reference.cause, module: verdict.reference.module },
+    { end: "stopped", cause: "reference-world", module: "dep.mjs" }
+  );
+  assert.equal(verdict.reference.reason, "opaque code");
+  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+});
+
+// Fuel bounds each loop's turns and the call depth, so endless loops and
+// recursion stop with cause `fuel` in about 0.1 s each.
+for (const [label, body] of [
+  ["an endless loop", "function spin() { while (true) {} } spin();"],
+  ["nested endless loops", "function spin() { while (true) { while (true) {} } } spin();"],
+  ["endless recursion", "function down(n) { return down(n + 1); } down(0);"],
+  ["branching recursion", "function both(n) { return both(n + 1) + both(n + 1); } both(0);"],
+]) {
+  test(`${label} at init stops the reference run on fuel`, () => {
+    const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${body} export const result = early;` }, [0]);
+    assert.deepEqual(
+      { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
+      { end: "stopped", cause: "fuel", ordinal: 2 }
+    );
+  });
+}
+
+// Fuel does not bound the total work of nested finite loops; the wall-clock budget does.
+const nest = (n) =>
+  `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
+  ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
+
+test("a finite loop nest within the budget runs to the end", () => {
+  const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` }, [0], []);
+  assert.equal(verdict.reference.end, "normal");
+});
+
+test("a loop nest beyond the budget is given up", () => {
+  const verdict = split(
+    { "entry.mjs": `const early = { k: 1 }; ${nest(1000)} export const result = early;` },
+    [0],
+    ["--placement-only", "--reference-budget-ms", "300"]
+  );
+  assert.equal(verdict.reference.end, "budget");
+  assert.equal(verdict.guarantees[0].coverage, "unknown");
+});
+
+test("the reference world runs shared primitive calls", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const text = "😀Chrome";
+      if (text.indexOf("Chrome") !== 2 || !text.includes("rome") || text.startsWith("Chrome")) throw 1;
+      if (Math.floor(2.5) !== 2) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world recognizes Array.prototype.at in a feature probe", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (!Array.prototype.at) throw 1;
+      Object.defineProperty(Array.prototype, "at", { value: undefined });
+      if (Array.prototype.at) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world pushes multiple values onto an array", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const array = [5];
+      if (array.push(6, 7) !== 3 || array[1] !== 6 || array[2] !== 7) throw 1;
+      if (array.push() !== 3 || array.length !== 3) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world sorts distinct own string keys in UTF-16 order", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = { name: "😀" }, second = { name: "\uE000" }, third = { name: "a" };
+      const records = [second, first, third];
+      const sorted = records.sort((left, right) => left.name > right.name ? 1 : -1);
+      if (sorted !== records || records[0] !== third || records[1] !== first || records[2] !== second) throw 1;
+      export { marker };`,
+  };
+  const args = ["--host-promise", "ecmascript"];
+  const verdict = split(files, [0], args);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  files["entry.mjs"] = files["entry.mjs"].replace('"a"', '"😀"');
+  const repeated = split(files, [0], ["--placement-only", ...args]);
+  assert.equal(repeated.reference.end, "stopped");
+  assert.match(repeated.reference.reason, /comparison keys are repeated/);
+});
+
+test("the reference world flattens nested arrays to the requested depth", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const input = [1, [2, [3]], 4];
+      const oneLevel = input.flat();
+      if (oneLevel.length !== 4 || oneLevel[0] !== 1 || oneLevel[1] !== 2 ||
+          oneLevel[2][0] !== 3 || oneLevel[3] !== 4) throw 1;
+      const twoLevels = input.flat(2);
+      if (twoLevels.length !== 4 || twoLevels[0] !== 1 || twoLevels[1] !== 2 ||
+          twoLevels[2] !== 3 || twoLevels[3] !== 4) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world declines a nonintrinsic Array.flat constructor", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const receiver = [42];
+      receiver.constructor = 0;
+      receiver.flat();
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.match(verdict.reference.reason, /unsupported Array\.flat receiver or species/);
+});
+
+test("the stock CLI uses only the selected startup type observations", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof Object !== "function" || typeof Object.is !== "function") throw 0;
+      if (typeof Symbol !== "function" || typeof Symbol.for !== "function") throw 1;
+      if (typeof Number !== "function" || typeof Math.abs !== "function" || typeof Math.floor !== "function") throw 2;
+      if (typeof BigInt !== "function") throw 3;
+      if (typeof document !== "object") throw 4;
+      export { marker };`,
+  };
+  const language = ["--host-promise", "ecmascript"];
+  assert.match(split(files, [0]).reference.reason, /typeof Object/);
+  assert.match(split(files, [0], ["--placement-only", ...language]).reference.reason, /typeof document/);
+  assert.equal(split(files, [0], [...language, "--host-promise", "window-startup"]).reference.end, "normal");
+});
+
+test("the reference world uses SameValueZero and indexed reads for Array.includes", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (![0/0].includes(0/0) || ![0].includes(-0) || ![,].includes(undefined)) throw 1;
+      const input = [0, 0];
+      Object.defineProperty(input, "0", { get() { input[1] = 42; return 0; } });
+      if (!input.includes(42) || input.includes(10)) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world executes the modeled integer typed arrays", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const words = new Int32Array([4294967295, 1]);
+      const bytes = new Uint8Array(words.buffer);
+      bytes[4] = 9;
+      if (words[0] !== -1 || words[1] !== 9 || words.length !== 2) throw 0;
+      export { marker };`,
+  };
+  assert.match(split(files, [0]).reference.reason, /Int32Array/);
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world concatenates sparse arrays and spreadable objects", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const left = [, 2];
+      const right = { length: 2, get 0() { return 3; }, [Symbol.isConcatSpreadable]: true };
+      const result = left.concat(right, 4);
+      if (result.length !== 5 || 0 in result || result[1] !== 2 ||
+          result[2] !== 3 || 3 in result || result[4] !== 4) throw 1;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world handles nested array callbacks and thrown callbacks", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const input = [2, , 4];
+      const result = input.map(function (value, index, array) {
+        if (array !== input) throw 1;
+        return [value, index].reduce((sum, item) => sum + item, this.base);
+      }, { base: 10 });
+      if (result.length !== 3 || 1 in result || result[0] !== 12 || result[2] !== 16) throw 2;
+      let caught = false;
+      try { [1].forEach(() => { throw 3; }); }
+      catch (error) { caught = error === 3; }
+      if (!caught || [1, 2].filter(value => value > 1)[0] !== 2) throw 4;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the optional require premise supplies only the ambient typeof observation", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof require !== "undefined") throw 0;
+      export { marker };`,
+  };
+  const flag = ["--host-promise", "typeof-require-undefined"];
+  const baseline = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  assert.match(baseline.reference.reason, /typeof require/);
+  const promised = split(files, [0], flag);
+  assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
+  assert.deepEqual(
+    promised.hostPromises.map(({ id }) => id),
+    ["typeof-require-undefined"]
+  );
+});
+
+test("named typeof promises supply observations for each selected binding", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      if (typeof deploymentFlag !== "undefined") throw 0;
+      if (typeof loaderHook !== "undefined") throw 1;
+      export { marker };`,
+  };
+  const first = ["--host-promise", "typeof-undefined:deploymentFlag"];
+  const second = ["--host-promise", "typeof-undefined:loaderHook"];
+  assert.match(split(files, [0]).reference.reason, /typeof deploymentFlag/);
+  assert.match(split(files, [0], ["--placement-only", ...first]).reference.reason, /typeof loaderHook/);
+  const promised = split(files, [0], [...first, ...second]);
+  assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
+  assert.deepEqual(
+    promised.hostPromises.map(({ id }) => id),
+    ["typeof-undefined:deploymentFlag", "typeof-undefined:loaderHook"]
+  );
+});
+
+test("the Window DOMException observation supports derived class heritage", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      class AbortError extends DOMException {}
+      const prototype = DOMException.prototype;
+      if (window.DOMException.prototype !== prototype ||
+          Object.getPrototypeOf(AbortError).prototype !== prototype ||
+          Object.getPrototypeOf(AbortError.prototype) !== prototype ||
+          prototype.constructor.prototype !== prototype ||
+          Object.getPrototypeOf(prototype) !== Error.prototype) throw 1;
+      export { marker };`,
+  };
+  const standard = ["--host-promise", "ecmascript"];
+  const verdict = split(files, [0], [...standard, "--host-promise", "window-startup"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.match(split(files, [0], ["--placement-only", ...standard]).reference.reason, /DOMException/);
+});

@@ -10,14 +10,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
+from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -58,6 +60,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     rpc_timeout_seconds: int
     lease_seconds: int
+    context_compatibility_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
@@ -65,6 +68,17 @@ class CentralSamplerProps:
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
+    database_operation_timeout_seconds: int | None = None
+    executor_cleanup_timeout_seconds: int | None = None
+    interrupt_cleanup_timeout_seconds: int | None = None
+    history_export_timeout_seconds: int | None = None
+    effect_journal_timeout_seconds: int | None = None
+    provider_response_header_timeout_seconds: int | None = None
+    provider_idle_timeout_seconds: int | None = None
+    provider_retry_initial_backoff_seconds: int | None = None
+    provider_retry_max_backoff_seconds: int | None = None
+    provider_capacity_retry_window_seconds: int | None = None
+    provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
@@ -77,7 +91,8 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
-    # The interception CA's Secret/Bundle/ConfigMap name; the runner SandboxTemplate
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
+    # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
     credentials_namespace: str
@@ -87,8 +102,11 @@ class EgressProps:
     zones: tuple[str, ...] | None = None
     # Static relay clients outside the runner namespace; admission is not an egress grant.
     external_workload_namespaces: tuple[str, ...] = ()
-    # Those of them holding standing WorkloadCredentials, which the proxy reads to resolve their SVIDs.
+    # Those of them holding standing workload registrations, whose SVIDs the proxy resolves.
     standing_workload_namespaces: tuple[str, ...] = ()
+
+    feature_gates: FeatureGates | None = None
+    github_author_timeout_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
@@ -152,13 +170,20 @@ class OrchestrationProps:
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
+    hidden_actions: frozenset[Key] | None = None
+    # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
+    # execution_profile_id; direct MCP tools have no profile selector.
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class SessionDelegationProps:
-    """The reviewed existing-environment Session Actions exposed as direct MCP tools."""
+    """The reviewed existing-environment and Session Actions and their optional profile allowlists."""
 
     direct_tools_by_group: Mapping[Key, frozenset[Key]]
+    action_profiles_by_group: Mapping[Key, Mapping[Key, frozenset[Key]]] = field(default_factory=dict)
+    direct_tool_profiles_by_group: Mapping[Key, Mapping[Key, Key]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -170,6 +195,7 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
@@ -224,8 +250,6 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
-    history_resolve_workloads_via_policy_service: bool = False
-    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.
@@ -253,7 +277,7 @@ class Environment:
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.
     kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()
-    # Non-secret environment defaults shared by every SandboxTemplate workload container;
+    # Non-secret environment defaults shared by every runner template workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
     # Image-owned values explicitly inherited by harnesses. Runtime configuration can override

@@ -2,25 +2,17 @@ package admission
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
-	"math/big"
-	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -38,78 +30,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const (
-	testAudience = "test-mcp-edge"
-	testKeyID    = "test-key"
-)
-
-type testIssuer struct {
-	settings operator.Settings
-	key      *rsa.PrivateKey
-}
-
-func newTestIssuer(t *testing.T) (*testIssuer, *operator.Verifier) {
+func newTestIssuer(t *testing.T) (*testissuer.Issuer, *operator.Verifier) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	issuer := testissuer.New(t)
+	verifier, err := operator.NewVerifier(issuer.Settings(operator.ProfileAuthentik))
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/jwks" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		public := key.PublicKey
-		if err := json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
-			"kty": "RSA", "kid": testKeyID, "use": "sig", "alg": "RS256",
-			"n": base64.RawURLEncoding.EncodeToString(public.N.Bytes()),
-			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(public.E)).Bytes()),
-		}}}); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(server.Close)
-	settings := operator.DefaultSettings()
-	settings.Issuer = server.URL
-	settings.Audience = testAudience
-	settings.JWKSURI = server.URL + "/jwks"
-	verifier, err := operator.NewVerifier(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &testIssuer{settings: settings, key: key}, verifier
-}
-
-func (i *testIssuer) token(t *testing.T, changes map[string]any) string {
-	t.Helper()
-	now := time.Now()
-	claims := map[string]any{
-		"iss": i.settings.Issuer, "aud": testAudience, "azp": testAudience,
-		"sub": "test-operator", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-	}
-	for name, value := range changes {
-		if value == nil {
-			delete(claims, name)
-		} else {
-			claims[name] = value
-		}
-	}
-	header, err := json.Marshal(map[string]string{"alg": "RS256", "kid": testKeyID, "typ": "JWT"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
-	digest := sha256.Sum256([]byte(encoded))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, i.key, crypto.SHA256, digest[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded + "." + base64.RawURLEncoding.EncodeToString(signature)
+	return issuer, verifier
 }
 
 type connectionServer struct {
@@ -230,15 +158,15 @@ func TestGateClassifiesEveryConnectionAndHealthMethod(t *testing.T) {
 
 func TestValidOperatorReachesConnectionHandlerAndInvalidCredentialsDoNot(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
-	valid := issuer.token(t, nil)
-	otherParty := issuer.token(t, map[string]any{"azp": "another-party"})
-	wrongAudience := issuer.token(t, map[string]any{"aud": "another-audience"})
-	multipleAudiences := issuer.token(t, map[string]any{"aud": []string{testAudience, "another-audience"}})
-	workloadToken := issuer.token(t, map[string]any{"iss": "https://workload.example", "aud": "test-workload", "azp": nil})
-	wrongIssuer := issuer.token(t, map[string]any{"iss": "https://another-operator.example"})
-	emptySubject := issuer.token(t, map[string]any{"sub": " "})
-	expired := issuer.token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()})
-	missingParty := issuer.token(t, map[string]any{"azp": nil})
+	valid := issuer.Token(t, nil)
+	otherParty := issuer.Token(t, map[string]any{"azp": "another-party"})
+	wrongAudience := issuer.Token(t, map[string]any{"aud": "another-audience"})
+	multipleAudiences := issuer.Token(t, map[string]any{"aud": []string{testissuer.Audience, "another-audience"}})
+	workloadToken := issuer.Token(t, map[string]any{"iss": "https://workload.example", "aud": "test-workload", "azp": nil})
+	wrongIssuer := issuer.Token(t, map[string]any{"iss": "https://another-operator.example"})
+	emptySubject := issuer.Token(t, map[string]any{"sub": " "})
+	expired := issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()})
+	missingParty := issuer.Token(t, map[string]any{"azp": nil})
 	s := serve(t, NewGate(verifier))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -248,7 +176,7 @@ func TestValidOperatorReachesConnectionHandlerAndInvalidCredentialsDoNot(t *test
 	}
 	select {
 	case got := <-s.connection.principal:
-		if got.Issuer != issuer.settings.Issuer || got.Subject != "test-operator" {
+		if got.Issuer != issuer.URL || got.Subject != "test-operator" {
 			t.Fatalf("handler received operator %#v", got)
 		}
 	case <-ctx.Done():
@@ -327,7 +255,7 @@ func TestHealthIsPublicButUnknownRegisteredUnaryAndStreamMethodsAreDenied(t *tes
 
 func TestSVIDPeersAndMixedCredentialsAreRefusedAtTheBoundary(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
-	valid := issuer.token(t, nil)
+	valid := issuer.Token(t, nil)
 	gate := NewGate(verifier)
 	peerContext := func(ctx context.Context) context.Context {
 		return peer.NewContext(ctx, &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{
@@ -420,7 +348,7 @@ func TestSVIDPeersAndMixedCredentialsAreRefusedAtTheBoundary(t *testing.T) {
 
 func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
-	valid := issuer.token(t, nil)
+	valid := issuer.Token(t, nil)
 	ca := peertlstesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.MCPEdgeURI)
 	serverCredentials, err := (peertls.ServerTLSListener{
@@ -479,7 +407,7 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 	if err := call(t, peertls.AppURI, valid, ""); err != nil {
 		t.Fatalf("allowlisted service with valid operator bearer: %v", err)
 	}
-	if got := <-connectionServer.principal; got != (operator.Subject{Issuer: issuer.settings.Issuer, Subject: "test-operator"}) {
+	if got := <-connectionServer.principal; got != (operator.Subject{Issuer: issuer.URL, Subject: "test-operator"}) {
 		t.Fatalf("protected RPC authority = %+v", got)
 	}
 	for _, tc := range []struct {
@@ -507,9 +435,9 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 
 func TestRecheckRequiresTheSameVerifiedOperator(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
-	otherOperator := issuer.token(t, map[string]any{"sub": "test-another-operator"})
+	otherOperator := issuer.Token(t, map[string]any{"sub": "test-another-operator"})
 	gate := NewGate(verifier)
-	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issuer.token(t, nil)))
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issuer.Token(t, nil)))
 	admitted, err := gate.admit(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -524,7 +452,7 @@ func TestRecheckRequiresTheSameVerifiedOperator(t *testing.T) {
 func TestDrainCancelsWatchContextAndRefusesNewCalls(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
 	s := serve(t, NewGate(verifier))
-	ctx, cancel := context.WithTimeout(bearer(t.Context(), issuer.token(t, nil)), 5*time.Second)
+	ctx, cancel := context.WithTimeout(bearer(t.Context(), issuer.Token(t, nil)), 5*time.Second)
 	defer cancel()
 	stream, err := s.connections.WatchConnections(ctx, &pb.WatchConnectionsRequest{})
 	if err != nil {

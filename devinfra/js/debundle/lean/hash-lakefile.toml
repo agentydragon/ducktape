@@ -1,0 +1,7 @@
+# Lake override for lean4-hash: its own config treats Lean 4.36 deprecations as errors.
+# Keep this pointed at upstream sources; no cryptographic implementation is vendored here.
+name = "hash"
+
+[[lean_lib]]
+name = "Hash"
+globs = ["Hash.*"]

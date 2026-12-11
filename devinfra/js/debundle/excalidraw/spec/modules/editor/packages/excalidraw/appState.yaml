@@ -1,7 +1,36 @@
+# Upstream owner: packages/excalidraw/appState.ts (Excalidraw v0.18.1)
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING,
-        getDefaultAppState = () => ({ showWelcomeScreen: !1, ANYTHING }),
-        ANYTHING = ANYTHING;
+      var isEraserActive = ({activeTool:activeTool})=>activeTool.type==="eraser";
+    bindings: [isEraserActive]
+
+  - match: |
+      var isHandToolActive = ({activeTool:activeTool})=>activeTool.type==="hand";
+    bindings: [isHandToolActive]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        defaultExportScale = EXPORT_SCALES.includes(devicePixelRatio) ? devicePixelRatio : 1,
+        getDefaultAppState = AST_CONTAINS_STRING("bar"),
+        APP_STATE_STORAGE_CONF = EXPR,
+        _clearAppStateForStorage = (appState, exportType) => {
+          let stateForExport = {};
+          for (let key of Object.keys(appState))
+            if (APP_STATE_STORAGE_CONF[key]?.[exportType]) {
+              let nextValue = appState[key];
+              stateForExport[key] = nextValue;
+            }
+          return stateForExport;
+        },
+        cleanAppStateForExport = (appState) => _clearAppStateForStorage(appState, "export"),
+        clearAppStateForDatabase = (appState) => _clearAppStateForStorage(appState, "server"),
+        DECLARATORS_AFTER = null;
     bindings:
-      - getDefaultAppState
+      [
+        defaultExportScale,
+        getDefaultAppState,
+        APP_STATE_STORAGE_CONF,
+        _clearAppStateForStorage,
+        cleanAppStateForExport,
+        clearAppStateForDatabase,
+      ]

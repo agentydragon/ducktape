@@ -6,7 +6,7 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import isArrayLike from "lodash-es/isArrayLike.js";
 import * as isLengthModule from "lodash-es/isLength.js";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import * as snapshot from "./lodash_is_length/default_expression.mjs";
 import * as live from "./lodash_is_length/default_export_list.mjs";
 

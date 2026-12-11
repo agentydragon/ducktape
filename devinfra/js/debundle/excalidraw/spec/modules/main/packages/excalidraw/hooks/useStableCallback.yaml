@@ -1,0 +1,12 @@
+source_matches:
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        FinalizeAction = AST_CONTAINS_STRING("finalize"),
+        useStableCallback = userFn => {
+          let ref = (0, react.useRef)({userFn: userFn});
+          return ref.current.userFn = userFn,
+            ref.current.stableFn || (ref.current.stableFn = (...args) => ref.current.userFn(...args)),
+            ref.current.stableFn;
+        }, DECLARATORS_AFTER = null;
+    bindings: [useStableCallback]

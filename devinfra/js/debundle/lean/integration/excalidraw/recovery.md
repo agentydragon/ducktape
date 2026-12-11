@@ -102,7 +102,7 @@ adds 52 bindings in upstream `utils.ts`, the font-family fallback helper in
 [larger proposal replay](https://app.buildbuddy.io/invocation/42f75333-d929-48d0-b051-bab21229909f)
 certified 292 bindings in 30 owners using the same import planner. It also
 selected scroll/geometry proposals, `math/utils::average` and its SVG consumer,
-and `SHIFT_LOCKING_ANGLE` under the explicit `Math.PI@1` browser contract.
+and `SHIFT_LOCKING_ANGLE` under the explicit `Math.PI` browser contract.
 
 - **Wrong public surface:** requesting `calculateScrollCenter` plus its
   direct private dependencies exposed the class alias `pb$1` at cell
@@ -139,27 +139,16 @@ unrelated declaration fails the local-allocation check. Concrete linked
 execution under the browser-page profile reaches “host value window.WeakMap
 is constructed”.
 
-[WeakMapBoundary.lean](../../EsmSplit/CoreJS/WeakMapBoundary.lean) proves
-that even an effect-free stable binding read returning a stipulated constructor
-identity leads to that unknown result at sufficient fuel, with the input state
-unchanged. The world has no native construct operation. A future rule would
-need to check the unshadowed binding, require it to yield the realm's intrinsic
-constructor without effects throughout initialization, and implement the
-zero-argument construct with that same new target. Its only state change should
-be allocation at a fresh address, with the realm's intrinsic WeakMap prototype
-and an empty `[[WeakMapData]]` slot. These premises do not apply to
-`new WeakMap([])`, which processes an iterable.
-
-The [runtime controls and kernel audit](https://app.buildbuddy.io/invocation/261231e7-a949-4131-ba1d-0ebdfea74647)
-distinguish a native map from an ordinary object with identical own properties
-and prototype. After removing both prototypes, the saved native `has` still
-returns false for the map and throws for the lookalike. The current object
-record cannot make that distinction from its fields alone. Supporting
-allocation requires preserving the brand independently of those properties;
-reached collection operations need corresponding semantics or an unknown
-result. A replaced or shadowed constructor can return an existing sentinel;
-even a getter returning the native constructor, or a stable constructor that
-reenters, can observe the order of initialization.
+Under `--host-promise ecmascript`, the implied fact `unreplaced-WeakMap`
+makes the binding read return `%WeakMap%` without effects. The zero-argument
+construct with that same new target allocates an empty object with the
+intrinsic prototype, and the pivot check accepts the declaration
+([IntrinsicInitializer.lean](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)).
+[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
+proves that the object record cannot carry the native brand; without the fact,
+`new` of any other identity is world talk (`Told.host` with `construct`). That is
+sound because collection methods and brand checks are host calls that end
+unknown. `new WeakMap([])` processes an iterable and stays unknown.
 
 This boundary adds no certified editor units. The other standalone
 zero-argument declaration, `elementWithCanvasCache` (1206), is captured by
@@ -175,7 +164,7 @@ owner and records nine retries. The largest passing addition on that baseline wa
 
 The [pinned heading source](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts)
 defines the four direction vectors and the functions that use them. The
-[production selector](proposals/heading/packages/excalidraw/element/heading.yaml)
+[production selector](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
 pins the direction order and the diamond angle boundaries. Nine heading
 bindings retain that owner; the smoke also selects `isLinearElementType` in
 the canonical type-check module. [All 316 bindings in one placement](https://app.buildbuddy.io/invocation/06adc7df-16c6-49b6-b80f-1082a9c6fefa)
@@ -292,7 +281,7 @@ epsilon literal `1e-5`, as it appears in the pinned bundle.
 
 The pinned source defines `line`, `lineSegment` and `rectangle` as two-element
 array constructors in three different modules. The
-[selector fragments](proposals/math_geometry) distinguish them by the adjacent
+[selectors](../../../excalidraw/spec/modules/editor/packages/math) distinguish them by the adjacent
 intersection or distance calculation. The fourth module,
 [`math/curve.ts`](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/curve.ts),
 contains the four-point constructor, finite-difference gradient, solver and bounds.

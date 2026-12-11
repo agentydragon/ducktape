@@ -2,10 +2,11 @@ import type { Identity, PolicyBinding } from "../../../policy/v1/policy_service_
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 /**
  * The bindings naming an identity, split by what a delete does to them. An identity's own bindings
- * (owner reference to its UID) are garbage-collected with it. Any other binding names its subject
+ * (identity-uid label matching its UID) are deleted with it. Any other binding names its subject
  * by name only, so it would grant a later identity of the same name: it references the identity,
  * and the Policy Controller refuses the delete while one does.
  */
@@ -18,7 +19,7 @@ export function identityBindings(identity: Identity, bindings: readonly PolicyBi
   const name = identity.identity?.name;
   const uid = identity.identity?.uid;
   const naming = bindings.filter((binding) => binding.spec?.subject?.identity?.name === name);
-  const owned = (binding: PolicyBinding): boolean => binding.ownerReferences.some((owner) => owner.uid === uid);
+  const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   return {
     own: naming.filter(owned),
     referencing: naming.filter((binding) => !owned(binding)),

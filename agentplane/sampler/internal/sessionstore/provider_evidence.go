@@ -33,7 +33,7 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 		// The conversation lock serializes attempt settlement. The renewal itself checks the
 		// attempt's DB-clock deadline so progress cannot resurrect an expired attempt.
 		const currentAttempt = ` WHERE id=$1 AND conversation_id=$2 AND generation=$3
-			AND result IS NULL AND request->>'kind'=$4 AND provider_attempt_lease_until > clock_timestamp()`
+			AND result_json IS NULL AND effect_kind=$4 AND provider_attempt_lease_until > clock_timestamp()`
 		query := `SELECT 1 FROM sampler_intent` + currentAttempt
 		args := []any{e.IntentID, conversation.ID, e.Owner.Generation, string(conversation.Pending.Kind)}
 		if semanticProgress {

@@ -34,16 +34,16 @@ because it scales the app to zero after OAuth consent.
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
 | `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
 | `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement                      |
-| `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust and Egress credentials      |
+| `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
+| `//agentplane/system_tests/suites:test_workload_reader_roll`           | Live Session continuity through workload reader rolls |
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services`                   | App-backed delegated Action admission                 |
-| `//agentplane/system_tests/suites/mcp:test_services_mcp`               | MCP discovery, consent and policy binding             |
+| `//agentplane/system_tests/suites/mcp:test_services_mcp`               | MCP Sandbox policy binding and expiry                 |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_history_outage`             | History outage during an active central-sampler turn  |
 | `//agentplane/system_tests/suites/mcp:test_delegation`                 | External MCP delegation                               |
 | `//agentplane/system_tests/suites/mcp:test_parent_delegation`          | Parent-to-child Session CLI flow                      |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
@@ -53,6 +53,10 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites:test_vm_oom`                         | Manual Codex tool-OOM survival probe                  |
 | `//agentplane/system_tests/suites:test_vm_profile`                     | Manual tool-OOM probe with guest profiling            |
 | [`//agentplane/system_tests/x/vm_kvm:test_vm_kvm`](x/vm_kvm/README.md) | Cold KVM comparison, manual                           |
+
+The Pod platform suite deploys Environments, Dispatcher, Actions, Egress and PolicyService for
+trust, CLI reads and command box issuance. The workload reader roll starts the full native Pod
+stack, including History and Notifications, for its live Session and receiver checks.
 
 See [CI executor routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests) for pool selection and the paired evidence.
 The [VM fixture options](deployment/vm_fixture_architecture.md) record what each path retains,
@@ -114,7 +118,7 @@ for VM image layout and lifecycle.
 - `test_delegation` continues an external MCP Connection with the app scaled down; the separate
   `test_parent_delegation` case drives a child Session through the actual `agentplane` CLI.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
-  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` and the deployed-edge scenario in `test_services_mcp`.
+  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` the App's Connection consent and denial test, and deployed setup through Dex.
 - MCP operator login reads one named test Secret from the fixture API and keeps credentials in
   memory. The caller suppresses HTTP logging and refuses pytest `--showlocals` for the full exchange;
   do not add credential-bearing traces or artifacts ([`test_actions.py`](suites/mcp/test_actions.py),
@@ -179,11 +183,12 @@ retained history, one turn settlement, and a subsequent input projected by authe
 The Gateway Pod and executor incarnation stay fixed. This checks successful lost-host reconciliation;
 it does not inject the successor startup failure before the driver loads its durable active command.
 
-`test_history_outage` owns another stack. It confirms a central-sampler turn is active, scales only
-History down, verifies its ready endpoints disappear and an authenticated History read fails, then
-finishes the same model response while the other service Pods and Sandbox runner remain ready. It
-compares the sampler journal cursor across the outage with History's committed and folded cursors,
-checks ACTIVE projection and exactly-once command settlement, then completes another input.
+The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
+an active turn admitted by Dispatcher. It checks journal progress, backfill at the original cursor,
+active projection, one settlement per command, and successful input after History returns.
+The App-backed `test_services` stack scales History to zero and checks its Kubernetes endpoints
+and authenticated reads disappear and recover. The App, Sessions and sampler Pods and executor
+incarnation stay fixed.
 
 The Pod suite also creates a native Session using a workload's own SVID: creation is refused
 without an explicit environment `bind_session` grant, admitted with the exact Sandbox and
@@ -293,10 +298,12 @@ attempted; decision history is authoritative for what the proxy served. Teardown
 inventory until the created Sandbox's exact UID has effective `Suspended` mode before requesting
 deletion. It rejects a replacement UID and does not reconnect a dropped watch; a delete acknowledgment
 does not prove deletion completed ([`app_sandbox.py`](driver/app_sandbox.py)). After teardown, confirm no
-`systest-*` Sandboxes remain in the selected namespace (the command below uses the default):
+`systest-*` Sandboxes remain in the selected namespace (the command below uses the default). The
+Environments database holds the Sandbox records:
 
 ```bash
-kubectl -n agentplane-staging get sandboxes.agentplane.allegedly.works
+kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d environments -tAc \
+  "SELECT name FROM sandbox_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
 ```
 
 A killed test process cannot run fixture teardown. The fixture cleans up Sandboxes it created, but

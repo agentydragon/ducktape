@@ -89,10 +89,6 @@ func New(db *sql.DB, runner *transaction.Runner, quotas Quotas) *Store {
 // now is the time a write records: PostgreSQL keeps microseconds, so a value read back equals the one written.
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
-func (s *Store) transaction(ctx context.Context, f func(transaction.Tx) error) error {
-	return s.runner.Run(ctx, f)
-}
-
 // startAfter is the ID a page of an ID-ordered list starts after: the nil UUID, which no row has, for the first.
 func startAfter(id *uuid.UUID) uuid.UUID {
 	if id == nil {

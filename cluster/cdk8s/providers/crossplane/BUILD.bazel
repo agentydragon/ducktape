@@ -129,12 +129,38 @@ cdk8s_import(
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
 
+# The kind of Environments templates, which the runner template constructs in cluster/cdk8s/agentplane declare.
+cdk8s_import(
+    name = "environment_template",
+    crd = "//cluster/providers/agentplane/apis/v1alpha1:environment_template_crd",
+    crd_name = "environmenttemplates.agentplane.m.allegedly.works",
+    # The API preserves the whole workspace PVC spec. Its one declared property supports CEL validation,
+    # but jsii otherwise drops every other claim field when serializing it.
+    crd_remove_paths = [
+        "spec.versions.0.schema.openAPIV3Schema.properties.spec.properties.managementPolicies.items.enum",
+        "spec.versions.0.schema.openAPIV3Schema.properties.spec.properties.forProvider.properties.workspaceVolume.properties.claim.properties",
+    ],
+    module_name = "agentplane_m_environmenttemplate_crds",
+    module_path = "works/allegedly/m/agentplane",
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
 cdk8s_import(
     name = "egress_credential",
     crd = "//cluster/providers/agentplane/apis/v1alpha1:egress_credential_crd",
     crd_name = "egresscredentials.agentplane.m.allegedly.works",
     crd_remove_paths = ["spec.versions.0.schema.openAPIV3Schema.properties.spec.properties.managementPolicies.items.enum"],
     module_name = "agentplane_m_egresscredential_crds",
+    module_path = "works/allegedly/m/agentplane",
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+cdk8s_import(
+    name = "standing_workload_registration",
+    crd = "//cluster/providers/agentplane/apis/v1alpha1:standing_workload_registration_crd",
+    crd_name = "standingworkloadregistrations.agentplane.m.allegedly.works",
+    crd_remove_paths = ["spec.versions.0.schema.openAPIV3Schema.properties.spec.properties.managementPolicies.items.enum"],
+    module_name = "agentplane_m_standingworkloadregistration_crds",
     module_path = "works/allegedly/m/agentplane",
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )

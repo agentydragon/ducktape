@@ -4,6 +4,8 @@ import type { Offset } from "@electric-sql/client";
 export interface SavedWindow {
   rows: [string, JsonValue][];
   lowest: string | null;
+  /** Highest row in the paged range; other subsets can add rows beyond it. */
+  highest: string | null;
   exhausted: boolean;
   position: { handle: string; offset: Offset };
 }
@@ -253,7 +255,10 @@ export class ThreadCache {
 
   async readWindow(): Promise<SavedWindow | null> {
     try {
-      return await this.read<SavedWindow>("window");
+      // Read even an obsolete checkpoint so write() knows its version and can replace it.
+      // Without an explicit page boundary, missing tail rows cannot be detected reliably.
+      const saved = await this.read<Partial<SavedWindow>>("window");
+      return saved && saved.highest !== undefined ? (saved as SavedWindow) : null;
     } catch {
       return null;
     }

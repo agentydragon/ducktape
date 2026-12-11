@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -24,7 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
@@ -36,25 +36,8 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
-	toolscache "k8s.io/client-go/tools/cache"
-
-	"sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-func kubernetesConfig(c config) (*rest.Config, error) {
-	kubeConfig, err := kubeclient.Config(c.Kubeconfig)
-	if err != nil {
-		return nil, err
-	}
-	// Zero keeps client-go's 5 QPS / burst 10 limiter; the deployment sets -1 to disable it.
-	kubeConfig.QPS = c.KubernetesClientQPS
-	return kubeConfig, nil
-}
 
 func reportUnexpected(ctx context.Context, failed chan<- error, role string, err error) {
 	if ctx.Err() != nil {
@@ -95,32 +78,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
 	}
-	config, err := kubernetesConfig(c)
-	if err != nil {
-		return err
-	}
-	scheme := runtime.NewScheme()
-	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return err
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return err
-	}
-	objects, err := client.New(config, client.Options{Scheme: scheme})
-	if err != nil {
-		return err
-	}
-	inventoryHealth := watchhealth.New()
-	inventory, err := cache.New(inventoryHealth.Config(config, watchhealth.KindByPath), cache.Options{
-		Scheme: scheme, Mapper: objects.RESTMapper(),
-		DefaultNamespaces: map[string]cache.Config{c.Namespace: {}},
-		DefaultWatchErrorHandler: func(ctx context.Context, r *toolscache.Reflector, err error) {
-			inventoryHealth.WatchErrorHandler("sandboxes")(ctx, r, err)
-		},
-	})
-	if err != nil {
-		return err
-	}
 	db, err := postgres.Open(ctx, c.DispatcherDatabaseURL, 8, 4)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL unavailable: %w", err)
@@ -134,14 +91,19 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer stopIdentities()
-	wakeManager, err := wake.NewManager(wake.Options{
-		Namespace: c.Namespace, Objects: objects, Identities: identities, WakeBudget: queueStore,
-		WakeServiceCallers: c.WakeServiceCallers,
-	})
+	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
+	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), c.RunnerTokenFile,
+		time.Duration(c.RunnerTimeoutSeconds)*time.Second, c.GatewayTLS)
+	if err != nil {
+		return fmt.Errorf("dial EnvironmentService: %w", err)
+	}
+	defer environmentConnection.Close()
+	environments := environmentpb.NewEnvironmentServiceClient(environmentConnection)
+	wakeManager, err := wake.NewManager(environments, c.Namespace, queueStore)
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.NewKubernetesSandboxes(inventory, objects, c.Namespace, identities)
+	catalog, err := sandboxinventory.New(environments, c.Namespace, identities)
 	if err != nil {
 		return err
 	}
@@ -160,12 +122,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		reportUnexpected(ctx, failed, "Dispatcher tombstone retention", queueStore.RunTombstonePruner(ctx))
 	}()
 	go func() {
-		reportUnexpected(ctx, failed, "Sandbox cache", inventory.Start(ctx))
+		reportUnexpected(ctx, failed, "Environment inventory", catalog.Run(ctx))
 	}()
 	if !catalog.WaitSynced(ctx) {
 		return errors.New("Sandbox inventory did not synchronize")
 	}
-	inventoryHealth.MarkSynced()
 	hub, err := wakeups.Listen(ctx, c.DispatcherDatabaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL listener: %w", err)

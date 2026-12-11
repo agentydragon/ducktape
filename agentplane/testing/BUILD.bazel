@@ -5,7 +5,6 @@ _TEST_VISIBILITY = [
     "//agentplane/app/browser:__pkg__",
     "//agentplane/app/testing:__pkg__",
     "//agentplane/sampler:__pkg__",
-    "//agentplane/crds:__pkg__",
     "//agentplane/egress:__pkg__",
     "//agentplane/egress/testing:__pkg__",
     "//agentplane/environments/testing:__pkg__",
@@ -51,6 +50,17 @@ py_library(
 )
 
 py_library(
+    name = "certificate_crd",
+    srcs = ["certificate_crd.py"],
+    data = ["@cert_manager_certificate_crd//file"],
+    deps = [
+        ":kubernetes_apiserver",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
     name = "kubernetes",
     srcs = ["kubernetes.py"],
     deps = ["@pypi//kubernetes_asyncio"],
@@ -60,7 +70,6 @@ py_library(
     name = "kubernetes_apiserver",
     srcs = ["kubernetes_apiserver.py"],
     data = [
-        "//agentplane/crds",  # keep: envtest installs these at startup
         "//agentplane/testing/envtest:server",  # keep: fixture subprocess
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
@@ -74,6 +83,7 @@ py_library(
         "//agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
@@ -136,7 +146,9 @@ py_library(
     name = "sandbox_fixtures",
     srcs = ["sandbox_fixtures.py"],
     visibility = [
+        "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/x/native_contracts:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
     ],
@@ -151,18 +163,19 @@ py_library(
 py_library(
     name = "native_gateway_fixtures",
     srcs = ["native_gateway_fixtures.py"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/x/native_contracts:__pkg__"],
     deps = [
         ":kubernetes_apiserver",
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
         "//agentplane/env:config",
+        "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//testing:postgres",
         "//testing:postgres_fixtures",
         "@pypi//pytest",
@@ -186,8 +199,9 @@ py_library(
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "@pypi//pytest",
         "@rules_python//python/runfiles",
     ],
@@ -202,6 +216,7 @@ py_library(
         "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
+        "//agentplane/history_service/testing:__pkg__",
         "//agentplane/sampler:__pkg__",
         "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/system_tests/vm:__pkg__",

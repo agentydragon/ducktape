@@ -8,14 +8,12 @@ from cdk8s import App
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 from python.runfiles import Runfiles
 
-from agentplane.crds.generate import CRD_FILES
 from cluster.cdk8s import (
     agent_machine_access,
     agent_namespace_rbac,
     agent_rbac_base,
     agent_sandbox,
     agent_shared_rbac,
-    agentplane_crds,
     aiquota,
     airlock,
     alloy_otlp_bearer,
@@ -305,10 +303,6 @@ def generate_manifests(root: Path) -> None:
     host_firewall_artifact = artifact("host-firewall", f"{HAND_WRITTEN_ROOT}/host-firewall")
     flux.flux_kustomization(
         flux_chart, "host-firewall", write_directory(root, host_firewall_artifact, siblings=["canary.yaml"])
-    )
-    agentplane_crds_artifact = artifact("agentplane-crds", agentplane_crds.OUTPUT_DIR)
-    agentplane_crds_kustomization = agentplane_crds.agentplane_crds(
-        flux_chart, write_directory(root, agentplane_crds_artifact, siblings=CRD_FILES)
     )
     agent_sandbox_controller_artifact = artifact("agent-sandbox-controller", agent_sandbox.CONTROLLER_DIR)
     agent_sandbox_controller_kustomization = flux.flux_kustomization(
@@ -2313,6 +2307,10 @@ def generate_manifests(root: Path) -> None:
                 "litellm-codex-clients-key.sops.yaml",
                 "litellm-gemini-clients-key.sops.yaml",
                 "litellm-antigravity-clients-key.sops.yaml",
+                "litellm-atlas-inference-wyrm2-key.sops.yaml",
+                "litellm-atlas-inference-rugged-key.sops.yaml",
+                "litellm-atlas-inference-iguana-key.sops.yaml",
+                "litellm-atlas-inference-atlas-key.sops.yaml",
             ],
         ),
         crossplane_provider_kustomization,
@@ -2382,7 +2380,6 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         agentplane_staging_artifact,
         agentplane_staging_health_checks,
-        agentplane_crds_kustomization,
         cert_manager_trust_kustomization,
         cert_manager_environment_kustomization,
         cnpg_kustomization,
@@ -2463,6 +2460,9 @@ def generate_manifests(root: Path) -> None:
         "nvidia-device-plugin": nvidia_device_plugin_kustomization,
         "oci-cache": oci_cache_kustomization,
         "ollama": ollama_kustomization,
+        # The Namespace object itself is created by the piraeus-operator chart, so that
+        # Kustomization gates the delegated RoleBindings for the classified storage namespace.
+        "piraeus-datastore": piraeus_operator_kustomization,
         "piraeus-operator": piraeus_operator_kustomization,
         "piraeus-cluster": piraeus_cluster_kustomization,
         "plaid-mcp": plaid_mcp_kustomization,
@@ -2523,7 +2523,6 @@ def generate_manifests(root: Path) -> None:
             mcp_oauth_state_artifact,
             valkey_artifact,
             kyverno_policies_artifact,
-            agentplane_crds_artifact,
             monitoring_namespace_artifact,
             haku_namespace_artifact,
             volsync_artifact,

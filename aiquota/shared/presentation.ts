@@ -84,10 +84,14 @@ export function formatResetCreditSummary(
     .map((expiry) => new Date(expiry))
     .filter((date) => !Number.isNaN(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
+  if (known.length && !details && !expiryLookupFailed && count > known.length) {
+    return `${count} · expiry: next known ${formatDeadline(known[0], now)}, ${count - known.length} unknown`;
+  }
   if (known.length) {
     const shown = details ? known : known.slice(0, 1);
+    const complete = !expiryLookupFailed && known.length === count;
     parts.push(
-      `${details ? "known expiries" : "next known expiry"} ${shown.map((date) => formatDeadline(date, now, details)).join(", ")}`
+      `${details ? "known expiries" : complete ? "next expiry" : "next known expiry"} ${shown.map((date) => formatDeadline(date, now, details)).join(", ")}`
     );
   }
   if (expiryLookupFailed) parts.push("expiry lookup failed");
@@ -96,6 +100,15 @@ export function formatResetCreditSummary(
     parts.push(`${missing} ${missing === 1 ? "expiry" : "expiries"} unknown`);
   }
   return parts.join(" · ");
+}
+
+/** Exact known expiries for the reset row's disclosure; count and unknowns stay in its summary. */
+export function formatKnownResetExpiries(expiries: (string | Date)[], now: Date): string | null {
+  const known = expiries
+    .map((expiry) => new Date(expiry))
+    .filter((date) => !Number.isNaN(date.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+  return known.length ? `Known expiries: ${known.map((date) => formatDeadline(date, now, true)).join(", ")}` : null;
 }
 
 export function formatMultiplier(value: number): string {

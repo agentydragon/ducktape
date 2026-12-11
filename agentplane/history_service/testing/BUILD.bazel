@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -10,10 +11,12 @@ go_library(
     name = "integration_migrations",
     srcs = [
         "integration_migrations.go",
+        "packers.go",
         "payload.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/testing",
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/internal/migrations",
         "//agentplane/policy_controller/testing/policyservice",
@@ -53,6 +56,7 @@ py_library(
         "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
+        "//agentplane/sampler:__pkg__",
         "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/testing:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
@@ -60,11 +64,15 @@ py_library(
     deps = [
         ":go_service",
         ":history",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:certificate_crd",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
     ],
 )
 
@@ -75,17 +83,16 @@ py_library(
     deps = [
         ":go_service",
         ":protojson",
-        "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/history_service:channels",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/fold:models",
+        "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//asyncpg",
-        "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
         "@pypi//sqlalchemy",
     ],
@@ -148,8 +155,11 @@ py_library(
         "//agentplane/history_service/api/ingress:session_ingress_pb2_grpc",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/policy_controller/testing:workload_registrations",
         "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:kubernetes_apiserver",
@@ -181,5 +191,38 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_managed_cli",
+    size = "medium",
+    srcs = ["test_managed_cli.py"],
+    data = [
+        "//agentplane/cli/cmd:agentplane",
+        "//agentplane/egress/sidecar:egress-sidecar",
+    ],
+    requires_docker = True,
+    deps = [
+        ":fixtures",
+        ":go_service",
+        "//:conftest",
+        "//agentplane/egress:platform_routes",
+        "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/testing:sidecar_process",
+        "//agentplane/env/e2e/testing:history_ingress",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:tls",
+        "//testing:postgres_fixtures",
+        "@pypi//protobuf",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )

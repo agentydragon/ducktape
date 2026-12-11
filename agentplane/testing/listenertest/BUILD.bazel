@@ -1,0 +1,10 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "listenertest",
+    testonly = True,
+    srcs = ["listener.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/testing/listenertest",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = ["@org_golang_x_sys//unix"],
+)

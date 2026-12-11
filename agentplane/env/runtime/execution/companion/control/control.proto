@@ -30,6 +30,8 @@ message ClaimRequest {
   string implementation = 2;
   // Native executor settings resolved from the Environment Runtime configuration.
   string limits_json = 3;
+  string shell_name = 4;
+  string shell_path = 5;
 }
 
 message ClaimResponse {

@@ -144,7 +144,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	sendNestedExecCommand(t, peer, execute.SessionID, 9001)
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
 		count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-			WHERE conversation_id=$1 AND request->>'method'='process/start' AND result IS NULL`, session.ConversationID)
+			WHERE conversation_id=$1 AND request_json->>'method'='process/start' AND result_json IS NULL`, session.ConversationID)
 		return count == 1, "expected one unsettled process start from the running cell"
 	})
 	yieldCell(t, peer, execute.ID)
@@ -210,7 +210,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	}
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	if starts := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-		WHERE conversation_id=$1 AND request->>'method'='process/start'`, session.ConversationID); starts != 2 {
+		WHERE conversation_id=$1 AND request_json->>'method'='process/start'`, session.ConversationID); starts != 2 {
 		t.Fatalf("recorded process starts=%d, want one per delegate", starts)
 	}
 }
@@ -239,8 +239,8 @@ type compactionAttempt struct {
 func compactionAttempts(t *testing.T, store *sessionstore.Store, commandID string) []compactionAttempt {
 	t.Helper()
 	rows, err := store.DB().QueryContext(t.Context(), `SELECT id,provider_step_id::text,COALESCE(previous_provider_intent_id::text,''),
-		COALESCE(provider_command_id,''),provider_attempt_no,provider_attempt_budget,COALESCE(result->>'status',''),result IS NOT NULL
-		FROM sampler_intent WHERE provider_command_id=$1 AND request->>'kind'='compaction' ORDER BY provider_attempt_no`, commandID)
+		COALESCE(provider_command_id,''),provider_attempt_no,provider_attempt_budget,COALESCE(provider_result_status,''),result_json IS NOT NULL
+		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='compaction' ORDER BY provider_attempt_no`, commandID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing
 		t.Fatalf("compaction attempt lineage/results=%+v", attempts)
 	}
 	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-		WHERE provider_command_id=$1 AND request->>'kind'='compaction' AND result IS NOT NULL AND NOT (result ? 'status')`, commandID)
+		WHERE provider_command_id=$1 AND effect_kind='compaction' AND result_json IS NOT NULL AND NOT provider_has_result_status`, commandID)
 	if completed != 1 {
 		t.Fatalf("persisted successful compaction results=%d, want one", completed)
 	}

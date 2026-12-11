@@ -218,12 +218,21 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     "sessions",
     new Map([
       ["create", fixedActionNotification("Create Session")],
-      ["get", fixedActionNotification("Inspect Session")],
       ["submit_input", fixedActionNotification("Submit Session input")],
-      ["observe_input", fixedActionNotification("Observe Session input")],
       ["cancel_input", fixedActionNotification("Cancel Session input")],
+      ["get_session", fixedActionNotification("Read Dispatcher Session")],
+      ["list_sessions", fixedActionNotification("List Sessions")],
+      ["get_dispatch", fixedActionNotification("Read input delivery")],
       ["interrupt_turn", fixedActionNotification("Interrupt Session turn")],
+    ]),
+  ],
+  [
+    "history",
+    new Map([
+      ["get_session_summary", fixedActionNotification("Read Session summary")],
+      ["read_session_events", fixedActionNotification("Read Session events")],
       ["read_turns", fixedActionNotification("Read Session turns")],
+      ["wait_for_turn", fixedActionNotification("Wait for a Session turn")],
     ]),
   ],
   [

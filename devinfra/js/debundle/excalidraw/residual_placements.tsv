@@ -1,0 +1,1460 @@
+chunk	ordinal	binding	upstream_file	line	upstream_name	first_refusal	related_ordinals
+editor	19	Ml	packages/excalidraw/data/image.ts	1		Earlier exception	19
+editor	20	_l	packages/excalidraw/data/image.ts	2		Earlier exception	20
+editor	21	N0	packages/excalidraw/data/image.ts	3		Earlier exception	21
+editor	306	is	packages/excalidraw/scene/Scene.ts	1		Earlier exception	306
+editor	307	ns	packages/excalidraw/utils.ts	1		Earlier exception	307
+editor	331	He	packages/excalidraw/components/icons.tsx	9		Earlier exception	331
+editor	332	c	packages/excalidraw/components/icons.tsx	48		Earlier exception	332
+editor	342	bc	packages/excalidraw/data/url.ts	1		Earlier exception	342
+editor	367	q	packages/excalidraw/colors.ts	51	COLOR_PALETTE	Earlier exception	367
+editor	368	j0	packages/excalidraw/colors.ts	71	COMMON_ELEMENT_SHADES	Earlier exception	368
+editor	369	Rw	packages/excalidraw/colors.ts	89	DEFAULT_ELEMENT_STROKE_PICKS	Earlier exception	369
+editor	370	Sw	packages/excalidraw/colors.ts	98	DEFAULT_ELEMENT_BACKGROUND_PICKS	Earlier exception	370
+editor	371	Iw	packages/excalidraw/colors.ts	107	DEFAULT_CANVAS_BACKGROUND_PICKS	Non-local allocation	371
+editor	372	Aw	packages/excalidraw/colors.ts	123	DEFAULT_ELEMENT_STROKE_COLOR_PALETTE	Earlier exception	372
+editor	373	Cw	packages/excalidraw/colors.ts	135	DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE	Earlier exception	373
+editor	376	W0	packages/excalidraw/constants.ts	5	isDarwin	Earlier exception	376
+editor	377	Tw	packages/excalidraw/constants.ts	6	isWindows	Earlier exception	377
+editor	378	m8	packages/excalidraw/constants.ts	7	isAndroid	Earlier exception	378
+editor	379	zw	packages/excalidraw/constants.ts	8	isFirefox	Earlier exception	379
+editor	380	w8	packages/excalidraw/constants.ts	12	isChrome	Earlier exception	380
+editor	381	Lw	packages/excalidraw/constants.ts	13	isSafari	Earlier exception	381
+editor	382	v8	packages/excalidraw/constants.ts	15	isIOS	Earlier exception	382
+editor	384	Pw	packages/excalidraw/constants.ts	23	supportsResizeObserver	Earlier exception	384
+editor	422	G	packages/excalidraw/constants.ts	216	MIME_TYPES	Earlier exception	422
+editor	423	_8	packages/excalidraw/constants.ts	232	ALLOWED_PASTE_MIME_TYPES	Earlier exception	423
+editor	426	K0	packages/excalidraw/constants.ts	251	EXPORT_SOURCE	Earlier exception	426
+editor	459	Ee	packages/excalidraw/constants.ts	381	DEFAULT_ELEMENT_PROPS	Non-local allocation	459
+editor	463	hv	packages/excalidraw/constants.ts	409	LIBRARY_DISABLED_TYPES	Earlier exception	463
+editor	473	H8	packages/excalidraw/constants.ts	463	UserIdleState	Earlier exception	473
+editor	474	$8	packages/excalidraw/appState.ts	16	defaultExportScale	Earlier exception	474
+editor	475	Ii	packages/excalidraw/appState.ts	20	getDefaultAppState	Private dependency	459,474
+editor	476	O8	packages/excalidraw/appState.ts	130	APP_STATE_STORAGE_CONF	Earlier exception	476
+editor	477	ts	packages/excalidraw/appState.ts	249	_clearAppStateForStorage	Private dependency	476
+editor	478	as	packages/excalidraw/appState.ts	277	cleanAppStateForExport	Private dependency	477
+editor	479	F8	packages/excalidraw/appState.ts	281	clearAppStateForDatabase	Private dependency	477
+editor	564	l7	packages/excalidraw/utils.ts	479	RE_RTL_CHECK	Earlier exception	564
+editor	565	hs	packages/excalidraw/utils.ts	486	isRTL	Private dependency	564
+editor	601	aa	packages/excalidraw/utils.ts	1159	toBrandedType	Region already exposed	-
+editor	604	X1	packages/excalidraw/utils.ts	1200	PromisePool	Private dependency	307
+editor	636	Ea	packages/excalidraw/element/textMeasurements.ts	9	measureText	Private dependency	650
+editor	637	ws	packages/excalidraw/element/textMeasurements.ts	26	DUMMY_TEXT	Earlier exception	637
+editor	638	v7	packages/excalidraw/element/textMeasurements.ts	29	getApproxMinLineWidth	Private dependency	652,637
+editor	640	qv	packages/excalidraw/element/textMeasurements.ts	50	isMeasureTextSupported	Private dependency	637
+editor	649	xs	packages/excalidraw/element/textMeasurements.ts	157	getTextWidth	Earlier reader	636 reads 649
+editor	650	M7	packages/excalidraw/element/textMeasurements.ts	167	getTextHeight	Earlier reader	636 reads 650
+editor	651	Dn	packages/excalidraw/element/textMeasurements.ts	176	charWidth	Earlier exception	651
+editor	652	_7	packages/excalidraw/element/textMeasurements.ts	217	getMaxCharWidth	Earlier reader	638 reads 652
+editor	653	jU	packages/excalidraw/element/textWrapping.ts	5	cachedCjkRegex	Imported binding write	656 writes 653
+editor	654	lr	packages/excalidraw/element/textWrapping.ts	6	cachedLineBreakRegex	Imported binding write	657 writes 654
+editor	655	WU	packages/excalidraw/element/textWrapping.ts	7	cachedEmojiRegex	Imported binding write	658 writes 655
+editor	656	k7	packages/excalidraw/element/textWrapping.ts	12	containsCJK	Imported binding write	656 writes 653
+editor	657	R7	packages/excalidraw/element/textWrapping.ts	20	getLineBreakRegex	Imported binding write	657 writes 654
+editor	658	Tl	packages/excalidraw/element/textWrapping.ts	32	getEmojiRegex	Imported binding write	658 writes 655
+editor	660	Yt	packages/excalidraw/element/textWrapping.ts	71	CJK	Earlier reader	656 reads 660
+editor	662	S7	packages/excalidraw/element/textWrapping.ts	120	getLineBreakRegexSimple	Earlier reader	657 reads 662
+editor	663	I7	packages/excalidraw/element/textWrapping.ts	133	getLineBreakRegexAdvanced	Earlier reader	657 reads 663
+editor	664	A7	packages/excalidraw/element/textWrapping.ts	176	getEmojiRegexUnicode	Earlier reader	658 reads 664
+editor	665	re	packages/excalidraw/element/textWrapping.ts	193	Regex	Earlier reader	656 reads 665
+editor	666	ke	packages/excalidraw/element/textWrapping.ts	227	Break	Earlier reader	662 reads 666
+editor	667	C7	packages/excalidraw/element/textWrapping.ts	360	parseTokens	Private dependency	657
+editor	668	Tn	packages/excalidraw/element/textWrapping.ts	372	wrapText	Private dependency	669
+editor	669	D7	packages/excalidraw/element/textWrapping.ts	405	wrapLine	Earlier reader	668 reads 669
+editor	670	T7	packages/excalidraw/element/textWrapping.ts	470	wrapWord	Earlier reader	669 reads 670
+editor	671	z7	packages/excalidraw/element/textWrapping.ts	516	trimLine	Earlier reader	669 reads 671
+editor	672	L7	packages/excalidraw/element/textWrapping.ts	552	isSingleCharacter	Earlier reader	669 reads 672
+editor	673	X7	packages/excalidraw/element/textWrapping.ts	562	satisfiesWordInvariant	Earlier reader	670 reads 673
+editor	675		packages/excalidraw/scene/ShapeCache.ts	14	__publicField	Earlier exception	675
+editor	676	Be	packages/excalidraw/scene/ShapeCache.ts	13	ShapeCache	Possible intervening write	675 may write 674 read by 676
+editor	679	_	packages/excalidraw/components/icons.tsx	27	createIcon	Private dependency	332
+editor	682	ry	packages/excalidraw/components/icons.tsx	75	PlusPromoIcon	Earlier exception	682
+editor	683	Uy	packages/excalidraw/components/icons.tsx	87	LibraryIcon	Earlier exception	683
+editor	684	ly	packages/excalidraw/components/icons.tsx	100	PlusIcon	Earlier exception	684
+editor	685	oy	packages/excalidraw/components/icons.tsx	110	DotsIcon	Earlier exception	685
+editor	686	dy	packages/excalidraw/components/icons.tsx	121	PinIcon	Earlier exception	686
+editor	687	sy	packages/excalidraw/components/icons.tsx	132	UnlockedIcon	Earlier exception	687
+editor	688	cy	packages/excalidraw/components/icons.tsx	171	LockedIcon	Earlier exception	688
+editor	689	fy	packages/excalidraw/components/icons.tsx	181	WelcomeScreenMenuArrow	Earlier exception	689
+editor	690	hy	packages/excalidraw/components/icons.tsx	206	WelcomeScreenHelpArrow	Earlier exception	690
+editor	691	uy	packages/excalidraw/components/icons.tsx	231	WelcomeScreenTopToolbarArrow	Earlier exception	691
+editor	692	by	packages/excalidraw/components/icons.tsx	256	ExcalLogo	Earlier exception	692
+editor	693	P7	packages/excalidraw/components/icons.tsx	267	SelectionIcon	Earlier exception	693
+editor	694	B7	packages/excalidraw/components/icons.tsx	277	RectangleIcon	Earlier exception	694
+editor	695	H7	packages/excalidraw/components/icons.tsx	286	DiamondIcon	Earlier exception	695
+editor	696	$7	packages/excalidraw/components/icons.tsx	296	EllipseIcon	Earlier exception	696
+editor	697	O7	packages/excalidraw/components/icons.tsx	306	ArrowIcon	Earlier exception	697
+editor	698	F7	packages/excalidraw/components/icons.tsx	317	LineIcon	Earlier exception	698
+editor	699	py	packages/excalidraw/components/icons.tsx	322	PenModeIcon	Earlier exception	699
+editor	700	Ul	packages/excalidraw/components/icons.tsx	333	FreedrawIcon	Earlier exception	700
+editor	701	N7	packages/excalidraw/components/icons.tsx	346	TextIcon	Earlier exception	701
+editor	702	j7	packages/excalidraw/components/icons.tsx	359	ImageIcon	Earlier exception	702
+editor	703	W7	packages/excalidraw/components/icons.tsx	370	EraserIcon	Earlier exception	703
+editor	704	gy	packages/excalidraw/components/icons.tsx	379	ZoomInIcon	Earlier exception	704
+editor	705	my	packages/excalidraw/components/icons.tsx	384	ZoomOutIcon	Earlier exception	705
+editor	706	wy	packages/excalidraw/components/icons.tsx	389	ZoomResetIcon	Earlier exception	706
+editor	707	vy	packages/excalidraw/components/icons.tsx	399	TrashIcon	Earlier exception	707
+editor	708	yy	packages/excalidraw/components/icons.tsx	407	EmbedIcon	Earlier exception	708
+editor	709	xy	packages/excalidraw/components/icons.tsx	415	DuplicateIcon	Earlier exception	709
+editor	710	Ey	packages/excalidraw/components/icons.tsx	426	MoonIcon	Earlier exception	710
+editor	711	My	packages/excalidraw/components/icons.tsx	435	SunIcon	Earlier exception	711
+editor	712	_y	packages/excalidraw/components/icons.tsx	442	HamburgerMenuIcon	Earlier exception	712
+editor	713	ky	packages/excalidraw/components/icons.tsx	452	ExportIcon	Earlier exception	713
+editor	714	Ry	packages/excalidraw/components/icons.tsx	460	HelpIcon	Earlier exception	714
+editor	715	Sy	packages/excalidraw/components/icons.tsx	470	HelpIconThin	Earlier exception	715
+editor	716	Iy	packages/excalidraw/components/icons.tsx	480	ExternalLinkIcon	Earlier exception	716
+editor	717	Ay	packages/excalidraw/components/icons.tsx	488	GithubIcon	Earlier exception	717
+editor	718	Cy	packages/excalidraw/components/icons.tsx	496	DiscordIcon	Earlier exception	718
+editor	719	Dy	packages/excalidraw/components/icons.tsx	504	XBrandIcon	Earlier exception	719
+editor	720	Ty	packages/excalidraw/components/icons.tsx	513	checkIcon	Earlier exception	720
+editor	721	zy	packages/excalidraw/components/icons.tsx	521	LinkIcon	Earlier exception	721
+editor	722	Ly	packages/excalidraw/components/icons.tsx	529	save	Earlier exception	722
+editor	723	Xy	packages/excalidraw/components/icons.tsx	534	saveAs	Earlier exception	723
+editor	724	Py	packages/excalidraw/components/icons.tsx	540	LoadIcon	Earlier exception	724
+editor	725	By	packages/excalidraw/components/icons.tsx	548	clipboard	Earlier exception	725
+editor	726	Hy	packages/excalidraw/components/icons.tsx	553	palette	Earlier exception	726
+editor	727	$y	packages/excalidraw/components/icons.tsx	557	bucketFillIcon	Earlier exception	727
+editor	728	Oy	packages/excalidraw/components/icons.tsx	567	ExportImageIcon	Earlier exception	728
+editor	729	Fy	packages/excalidraw/components/icons.tsx	580	exportToFileIcon	Earlier exception	729
+editor	730	Ny	packages/excalidraw/components/icons.tsx	585	zoomIn	Earlier exception	730
+editor	731	jy	packages/excalidraw/components/icons.tsx	590	zoomOut	Earlier exception	731
+editor	732	Wy	packages/excalidraw/components/icons.tsx	595	done	Earlier exception	732
+editor	733	Zy	packages/excalidraw/components/icons.tsx	599	menu	Earlier exception	733
+editor	734	Gy	packages/excalidraw/components/icons.tsx	603	UndoIcon	Earlier exception	734
+editor	735	Vy	packages/excalidraw/components/icons.tsx	611	RedoIcon	Earlier exception	735
+editor	736	Yy	packages/excalidraw/components/icons.tsx	619	questionCircle	Earlier exception	736
+editor	737	Ky	packages/excalidraw/components/icons.tsx	624	share	Earlier exception	737
+editor	738	qy	packages/excalidraw/components/icons.tsx	632	warning	Earlier exception	738
+editor	739	Jy	packages/excalidraw/components/icons.tsx	636	shareIOS	Earlier exception	739
+editor	740	Qy	packages/excalidraw/components/icons.tsx	641	exportToPlus	Earlier exception	740
+editor	741	ex	packages/excalidraw/components/icons.tsx	651	shareWindows	Earlier exception	741
+editor	742	tx	packages/excalidraw/components/icons.tsx	668	resetZoom	Earlier exception	742
+editor	743	Ms	packages/excalidraw/components/icons.tsx	678	arrowBarToTopJSX	Earlier exception	743
+editor	744	_s	packages/excalidraw/components/icons.tsx	688	arrownNarrowUpJSX	Earlier exception	744
+editor	745	ax	packages/excalidraw/components/icons.tsx	697	BringForwardIcon	Earlier exception	745
+editor	746	ix	packages/excalidraw/components/icons.tsx	699	SendBackwardIcon	Earlier exception	746
+editor	747	nx	packages/excalidraw/components/icons.tsx	706	BringToFrontIcon	Earlier exception	747
+editor	748	rx	packages/excalidraw/components/icons.tsx	708	SendToBackIcon	Earlier exception	748
+editor	749	Ux	packages/excalidraw/components/icons.tsx	721	AlignTopIcon	Earlier exception	749
+editor	750	lx	packages/excalidraw/components/icons.tsx	740	AlignBottomIcon	Earlier exception	750
+editor	751	ox	packages/excalidraw/components/icons.tsx	759	AlignLeftIcon	Earlier exception	751
+editor	752	dx	packages/excalidraw/components/icons.tsx	778	AlignRightIcon	Earlier exception	752
+editor	753	sx	packages/excalidraw/components/icons.tsx	797	DistributeHorizontallyIcon	Earlier exception	753
+editor	754	cx	packages/excalidraw/components/icons.tsx	816	DistributeVerticallyIcon	Earlier exception	754
+editor	755	fx	packages/excalidraw/components/icons.tsx	835	CenterVerticallyIcon	Earlier exception	755
+editor	756	hx	packages/excalidraw/components/icons.tsx	845	CenterHorizontallyIcon	Earlier exception	756
+editor	757	ux	packages/excalidraw/components/icons.tsx	855	usersIcon	Earlier exception	757
+editor	758	bx	packages/excalidraw/components/icons.tsx	867	start	Earlier exception	758
+editor	759	px	packages/excalidraw/components/icons.tsx	871	stop	Earlier exception	759
+editor	760	gx	packages/excalidraw/components/icons.tsx	875	CloseIcon	Earlier exception	760
+editor	761	mx	packages/excalidraw/components/icons.tsx	895	clone	Earlier exception	761
+editor	762	wx	packages/excalidraw/components/icons.tsx	901	shield	Earlier exception	762
+editor	763	vx	packages/excalidraw/components/icons.tsx	906	file	Earlier exception	763
+editor	764	yx	packages/excalidraw/components/icons.tsx	913	GroupIcon	Earlier exception	764
+editor	765	xx	packages/excalidraw/components/icons.tsx	943	UngroupIcon	Earlier exception	765
+editor	766	Ex	packages/excalidraw/components/icons.tsx	975	FillZigZagIcon	Earlier exception	766
+editor	767	Mx	packages/excalidraw/components/icons.tsx	982	FillHachureIcon	Earlier exception	767
+editor	768	_x	packages/excalidraw/components/icons.tsx	1018	FillCrossHatchIcon	Earlier exception	768
+editor	769	kx	packages/excalidraw/components/icons.tsx	1059	FillSolidIcon	Earlier exception	769
+editor	770	Rx	packages/excalidraw/components/icons.tsx	1077	StrokeWidthBaseIcon	Earlier exception	770
+editor	771	Sx	packages/excalidraw/components/icons.tsx	1090	StrokeWidthBoldIcon	Earlier exception	771
+editor	772	Ix	packages/excalidraw/components/icons.tsx	1101	StrokeWidthExtraBoldIcon	Earlier exception	772
+editor	773	Ax	packages/excalidraw/components/icons.tsx	1112	StrokeStyleSolidIcon	Earlier exception	773
+editor	774	Cx	packages/excalidraw/components/icons.tsx	1128	StrokeStyleDashedIcon	Earlier exception	774
+editor	775	Dx	packages/excalidraw/components/icons.tsx	1139	StrokeStyleDottedIcon	Earlier exception	775
+editor	776	Tx	packages/excalidraw/components/icons.tsx	1151	SloppinessArchitectIcon	Earlier exception	776
+editor	777	zx	packages/excalidraw/components/icons.tsx	1159	SloppinessArtistIcon	Earlier exception	777
+editor	778	Lx	packages/excalidraw/components/icons.tsx	1167	SloppinessCartoonistIcon	Earlier exception	778
+editor	779	Xx	packages/excalidraw/components/icons.tsx	1175	EdgeSharpIcon	Earlier exception	779
+editor	780	Px	packages/excalidraw/components/icons.tsx	1194	EdgeRoundIcon	Earlier exception	780
+editor	781	Bx	packages/excalidraw/components/icons.tsx	1218	ArrowheadNoneIcon	Earlier exception	781
+editor	782	Hx	packages/excalidraw/components/icons.tsx	1227	ArrowheadArrowIcon	Earlier exception	782
+editor	783	$x	packages/excalidraw/components/icons.tsx	1243	ArrowheadCircleIcon	Earlier exception	783
+editor	784	Ox	packages/excalidraw/components/icons.tsx	1258	ArrowheadCircleOutlineIcon	Earlier exception	784
+editor	785	Fx	packages/excalidraw/components/icons.tsx	1274	ArrowheadBarIcon	Earlier exception	785
+editor	786	Nx	packages/excalidraw/components/icons.tsx	1289	ArrowheadTriangleIcon	Earlier exception	786
+editor	787	jx	packages/excalidraw/components/icons.tsx	1304	ArrowheadTriangleOutlineIcon	Earlier exception	787
+editor	788	Wx	packages/excalidraw/components/icons.tsx	1322	ArrowheadDiamondIcon	Earlier exception	788
+editor	789	Zx	packages/excalidraw/components/icons.tsx	1339	ArrowheadDiamondOutlineIcon	Earlier exception	789
+editor	790	Gx	packages/excalidraw/components/icons.tsx	1356	ArrowheadCrowfootIcon	Earlier exception	790
+editor	791	Vx	packages/excalidraw/components/icons.tsx	1372	ArrowheadCrowfootOneIcon	Earlier exception	791
+editor	792	Yx	packages/excalidraw/components/icons.tsx	1388	ArrowheadCrowfootOneOrManyIcon	Earlier exception	792
+editor	793	Kx	packages/excalidraw/components/icons.tsx	1404	FontSizeSmallIcon	Earlier exception	793
+editor	794	qx	packages/excalidraw/components/icons.tsx	1424	FontSizeMediumIcon	Earlier exception	794
+editor	795	Jx	packages/excalidraw/components/icons.tsx	1444	FontSizeLargeIcon	Earlier exception	795
+editor	796	Qx	packages/excalidraw/components/icons.tsx	1464	FontSizeExtraLargeIcon	Earlier exception	796
+editor	797	eE	packages/excalidraw/components/icons.tsx	1477	fontSizeIcon	Earlier exception	797
+editor	798	Z7	packages/excalidraw/components/icons.tsx	1490	FontFamilyHeadingIcon	Earlier exception	798
+editor	799	P1	packages/excalidraw/components/icons.tsx	1511	FontFamilyNormalIcon	Earlier exception	799
+editor	800	B1	packages/excalidraw/components/icons.tsx	1525	FontFamilyCodeIcon	Earlier exception	800
+editor	801	tE	packages/excalidraw/components/icons.tsx	1545	TextAlignLeftIcon	Earlier exception	801
+editor	802	aE	packages/excalidraw/components/icons.tsx	1561	TextAlignCenterIcon	Earlier exception	802
+editor	803	iE	packages/excalidraw/components/icons.tsx	1576	TextAlignRightIcon	Earlier exception	803
+editor	804	nE	packages/excalidraw/components/icons.tsx	1592	TextAlignTopIcon	Earlier exception	804
+editor	805	rE	packages/excalidraw/components/icons.tsx	1610	TextAlignBottomIcon	Earlier exception	805
+editor	806	UE	packages/excalidraw/components/icons.tsx	1628	TextAlignMiddleIcon	Earlier exception	806
+editor	807	lE	packages/excalidraw/components/icons.tsx	1646	angleIcon	Earlier exception	807
+editor	808	oE	packages/excalidraw/components/icons.tsx	1658	publishIcon	Earlier exception	808
+editor	809	dE	packages/excalidraw/components/icons.tsx	1666	eraser	Earlier exception	809
+editor	810	sE	packages/excalidraw/components/icons.tsx	1670	handIcon	Earlier exception	810
+editor	811	cE	packages/excalidraw/components/icons.tsx	1681	downloadIcon	Earlier exception	811
+editor	812	fE	packages/excalidraw/components/icons.tsx	1691	copyIcon	Earlier exception	812
+editor	813	hE	packages/excalidraw/components/icons.tsx	1700	cutIcon	Earlier exception	813
+editor	814	uE	packages/excalidraw/components/icons.tsx	1711	helpIcon	Earlier exception	814
+editor	815	bE	packages/excalidraw/components/icons.tsx	1721	playerPlayIcon	Earlier exception	815
+editor	816	pE	packages/excalidraw/components/icons.tsx	1729	playerStopFilledIcon	Earlier exception	816
+editor	817	gE	packages/excalidraw/components/icons.tsx	1741	tablerCheckIcon	Earlier exception	817
+editor	818	mE	packages/excalidraw/components/icons.tsx	1749	alertTriangleIcon	Earlier exception	818
+editor	819	wE	packages/excalidraw/components/icons.tsx	1759	eyeDropperIcon	Earlier exception	819
+editor	820	vE	packages/excalidraw/components/icons.tsx	1768	extraToolsIcon	Earlier exception	820
+editor	821	yE	packages/excalidraw/components/icons.tsx	1778	frameToolIcon	Earlier exception	821
+editor	822	xE	packages/excalidraw/components/icons.tsx	1789	mermaidLogoIcon	Earlier exception	822
+editor	823	EE	packages/excalidraw/components/icons.tsx	1796	ArrowRightIcon	Earlier exception	823
+editor	824	ME	packages/excalidraw/components/icons.tsx	1805	laserPointerToolIcon	Earlier exception	824
+editor	825	_E	packages/excalidraw/components/icons.tsx	1824	MagicIcon	Earlier exception	825
+editor	826	kE	packages/excalidraw/components/icons.tsx	1835	MagicIconThin	Earlier exception	826
+editor	827	RE	packages/excalidraw/components/icons.tsx	1846	OpenAIIcon	Earlier exception	827
+editor	828	SE	packages/excalidraw/components/icons.tsx	1859	fullscreenIcon	Earlier exception	828
+editor	829	IE	packages/excalidraw/components/icons.tsx	1870	eyeIcon	Earlier exception	829
+editor	830	AE	packages/excalidraw/components/icons.tsx	1879	eyeClosedIcon	Earlier exception	830
+editor	831	CE	packages/excalidraw/components/icons.tsx	1889	brainIcon	Earlier exception	831
+editor	832	DE	packages/excalidraw/components/icons.tsx	1902	brainIconThin	Earlier exception	832
+editor	833	TE	packages/excalidraw/components/icons.tsx	1915	searchIcon	Earlier exception	833
+editor	834	zE	packages/excalidraw/components/icons.tsx	1924	clockIcon	Earlier exception	834
+editor	835	LE	packages/excalidraw/components/icons.tsx	1934	microphoneIcon	Earlier exception	835
+editor	836	XE	packages/excalidraw/components/icons.tsx	1945	microphoneMutedIcon	Earlier exception	836
+editor	837	PE	packages/excalidraw/components/icons.tsx	1957	boltIcon	Earlier exception	837
+editor	838	BE	packages/excalidraw/components/icons.tsx	1964	selectAllIcon	Earlier exception	838
+editor	839	HE	packages/excalidraw/components/icons.tsx	1988	abacusIcon	Earlier exception	839
+editor	840	$E	packages/excalidraw/components/icons.tsx	2006	flipVertical	Earlier exception	840
+editor	841	OE	packages/excalidraw/components/icons.tsx	2016	flipHorizontal	Earlier exception	841
+editor	842	FE	packages/excalidraw/components/icons.tsx	2026	paintIcon	Earlier exception	842
+editor	843	NE	packages/excalidraw/components/icons.tsx	2036	zoomAreaIcon	Earlier exception	843
+editor	844	jE	packages/excalidraw/components/icons.tsx	2050	svgIcon	Earlier exception	844
+editor	845	WE	packages/excalidraw/components/icons.tsx	2062	pngIcon	Earlier exception	845
+editor	846	ZE	packages/excalidraw/components/icons.tsx	2074	magnetIcon	Earlier exception	846
+editor	847	GE	packages/excalidraw/components/icons.tsx	2084	coffeeIcon	Earlier exception	847
+editor	848	VE	packages/excalidraw/components/icons.tsx	2096	DeviceDesktopIcon	Earlier exception	848
+editor	849	YE	packages/excalidraw/components/icons.tsx	2105	loginIcon	Earlier exception	849
+editor	850	KE	packages/excalidraw/components/icons.tsx	2115	youtubeIcon	Earlier exception	850
+editor	851	qE	packages/excalidraw/components/icons.tsx	2124	gridIcon	Earlier exception	851
+editor	852	JE	packages/excalidraw/components/icons.tsx	2137	lineEditorIcon	Earlier exception	852
+editor	853	QE	packages/excalidraw/components/icons.tsx	2148	sharpArrowIcon	Earlier exception	853
+editor	854	eM	packages/excalidraw/components/icons.tsx	2158	elbowArrowIcon	Earlier exception	854
+editor	855	tM	packages/excalidraw/components/icons.tsx	2168	roundArrowIcon	Earlier exception	855
+editor	856	aM	packages/excalidraw/components/icons.tsx	2176	collapseDownIcon	Earlier exception	856
+editor	857	iM	packages/excalidraw/components/icons.tsx	2184	collapseUpIcon	Earlier exception	857
+editor	858	nM	packages/excalidraw/components/icons.tsx	2192	upIcon	Earlier exception	858
+editor	859	rM	packages/excalidraw/components/icons.tsx	2200	cropIcon	Earlier exception	859
+editor	860	UM	packages/excalidraw/components/icons.tsx	2209	elementLinkIcon	Earlier exception	860
+editor	861	Rr	packages/excalidraw/fonts/FontMetadata.ts	37	FONT_METADATA	Earlier exception	861
+editor	864	G7	packages/excalidraw/errors.ts	3	CanvasError	Earlier exception	864
+editor	865	V7	packages/excalidraw/errors.ts	14	AbortError	Earlier exception	865
+editor	866	pi	packages/excalidraw/errors.ts	24	ImageSceneDataError	Earlier exception	866
+editor	867	Y7	packages/excalidraw/errors.ts	36	InvalidFractionalIndexError	Earlier exception	867
+editor	868	ks	packages/excalidraw/errors.ts	42	WorkerUrlNotDefinedError	Earlier exception	868
+editor	869	Rs	packages/excalidraw/errors.ts	54	WorkerInTheMainChunkError	Earlier exception	869
+editor	870	H1	packages/excalidraw/errors.ts	70	ExcalidrawError	Earlier exception	870
+editor	872	q7	packages/excalidraw/workers.ts	22	WorkerPool	Module-relative import	-
+editor	873	$1	packages/excalidraw/subset/subset-main.ts	7	shouldUseWorkers	Imported binding write	874 writes 873
+editor	874	J7	packages/excalidraw/subset/subset-main.ts	20	subsetWoff2GlyphsByCodepoints	Imported binding write	874 writes 873
+editor	876	GU	packages/excalidraw/subset/subset-main.ts	75	subsetShared	Imported binding write	878 writes 876
+editor	878	e3	packages/excalidraw/subset/subset-main.ts	85	lazyLoadSharedSubsetChunk	Imported binding write	878 writes 876
+editor	879	VU	packages/excalidraw/subset/subset-main.ts	104	workerPool	Imported binding write	880 writes 879
+editor	880	t3	packages/excalidraw/subset/subset-main.ts	113	getOrCreateWorkerPool	Imported binding write	880 writes 879
+editor	881	Is	packages/excalidraw/fonts/ExcalidrawFontFace.ts	7	_ExcalidrawFontFace	Private dependency	874
+editor	882		packages/excalidraw/fonts/ExcalidrawFontFace.ts	11	__publicField	Earlier exception	882
+editor	883	a3	packages/excalidraw/fonts/ExcalidrawFontFace.ts	7	ExcalidrawFontFace	Possible intervening write	881 may write 881 read by 883
+editor	891	s3	packages/excalidraw/fonts/Emoji/index.ts	5	EmojiFontFaces	Possible intervening write	881 may write 863 read by 891
+editor	900	w3	packages/excalidraw/fonts/Helvetica/index.ts	5	HelveticaFontFaces	Possible intervening write	881 may write 863 read by 900
+editor	905	M3	packages/excalidraw/fonts/Lilita/index.ts	8	LilitaFontFaces	Earlier exception	905
+editor	911	A3	packages/excalidraw/fonts/Nunito/index.ts	11	NunitoFontFaces	Earlier exception	911
+editor	1124	pa	packages/excalidraw/fonts/Fonts.ts	36	_Fonts	Private dependency	651,656,604,883,861,900,905,911,891
+editor	1125		packages/excalidraw/fonts/Fonts.ts	39	__publicField	Earlier exception	1125
+editor	1126	Br	packages/excalidraw/fonts/Fonts.ts	36	Fonts	Possible intervening write	1124 may write 1124 read by 1126
+editor	1127	As	packages/excalidraw/fonts/Fonts.ts	460	getVerticalOffset	Private dependency	861
+editor	1128	Cs	packages/excalidraw/fonts/Fonts.ts	480	getLineHeight	Private dependency	861
+editor	1140	ll	packages/utils/collision.ts	21	isPointOnShape	Private dependency	1146,1145,1142
+editor	1142	Lu	packages/utils/collision.ts	80	pointOnPolycurve	Earlier reader	1140 reads 1142
+editor	1145	Ts	packages/utils/collision.ts	122	pointOnCurve	Earlier reader	1140 reads 1145
+editor	1146	zs	packages/utils/collision.ts	130	pointOnPolyline	Earlier reader	1140 reads 1146
+editor	1151	Ps	packages/excalidraw/element/utils.ts	214	deconstructDiamondElement	Private dependency	1252
+editor	1153	$u	packages/excalidraw/element/collision.ts	79	hitElementItself	Private dependency	1140
+editor	1154	Bs	packages/excalidraw/element/collision.ts	106	hitElementBoundingBox	Private dependency	1264
+editor	1157	Hs	packages/excalidraw/element/collision.ts	159	intersectElementWithLineSegment	Private dependency	1158,1159,1160
+editor	1158	Fu	packages/excalidraw/element/collision.ts	182	intersectRectanguloidWithLineSegment	Earlier reader	1157 reads 1158
+editor	1159	Nu	packages/excalidraw/element/collision.ts	244	intersectDiamondWithLineSegment	Earlier reader	1157 reads 1159
+editor	1160	ju	packages/excalidraw/element/collision.ts	295	intersectEllipseWithLineSegment	Earlier reader	1157 reads 1160
+editor	1162	te	packages/excalidraw/keys.ts	29	KEYS	Earlier exception	1162
+editor	1163	Wu	packages/excalidraw/keys.ts	89	KeyCodeMap	Earlier exception	1163
+editor	1165	sM	packages/excalidraw/keys.ts	122	matchKey	Private dependency	1163
+editor	1170	Gu	packages/excalidraw/shapes.tsx	54	SHAPES	Earlier exception	1170
+editor	1182	ea	packages/excalidraw/shapes.tsx	454	getCornerRadius	Region already exposed	-
+editor	1183	xi	packages/excalidraw/shapes.tsx	479	isPathALoop	Earlier reader	1152 reads 1183
+editor	1185	bM	packages/excalidraw/element/cropElement.ts	31	cropElement	Private dependency	1186
+editor	1186	Ju	packages/excalidraw/element/cropElement.ts	404	recomputeOrigin	Earlier reader	1185 reads 1186
+editor	1188	xn	packages/excalidraw/element/cropElement.ts	546	getUncroppedWidthAndHeight	Earlier reader	1187 reads 1188
+editor	1192	tb	packages/excalidraw/renderer/renderElement.ts	75	defaultAppState	Earlier exception	1192
+editor	1198	Zs	packages/excalidraw/renderer/renderElement.ts	204	generateElementCanvas	Private dependency	1205
+editor	1200	Gs	packages/excalidraw/renderer/renderElement.ts	348	IMAGE_PLACEHOLDER_IMG	Earlier exception	1200
+editor	1201		packages/excalidraw/renderer/renderElement.ts	349	IMAGE_PLACEHOLDER_IMG	Earlier exception	1201
+editor	1202	Vs	packages/excalidraw/renderer/renderElement.ts	353	IMAGE_ERROR_PLACEHOLDER_IMG	Earlier exception	1202
+editor	1203		packages/excalidraw/renderer/renderElement.ts	354	IMAGE_ERROR_PLACEHOLDER_IMG	Earlier exception	1203
+editor	1204	rb	packages/excalidraw/renderer/renderElement.ts	358	drawImagePlaceholder	Private dependency	1202,1200
+editor	1205	hr	packages/excalidraw/renderer/renderElement.ts	383	drawElementOnCanvas	Earlier reader	1198 reads 1205
+editor	1206	cl	packages/excalidraw/renderer/renderElement.ts	525	elementWithCanvasCache	Earlier reader	675 reads 1206
+editor	1207	N1	packages/excalidraw/renderer/renderElement.ts	530	generateElementWithCanvas	Private dependency	1192,1206,1198
+editor	1208	YU	packages/excalidraw/renderer/renderElement.ts	583	drawElementFromCanvas	Private dependency	1402
+editor	1210	fi	packages/excalidraw/renderer/renderElement.ts	698	renderElement	Private dependency	1205,1207,1208,1198
+editor	1211	Ys	packages/excalidraw/renderer/renderElement.ts	1005	pathsCache	Earlier exception	1211
+editor	1212	Ub	packages/excalidraw/renderer/renderElement.ts	1007	generateFreeDrawShape	Private dependency	1214,1211
+editor	1213	lb	packages/excalidraw/renderer/renderElement.ts	1014	getFreeDrawPath2D	Private dependency	1211
+editor	1214	Ks	packages/excalidraw/renderer/renderElement.ts	1018	getFreeDrawSvgPath	Private dependency	330
+editor	1235	cb	packages/excalidraw/element/heading.ts	77	headingForPointFromElement	Private dependency	1272
+editor	1242	Z1	packages/excalidraw/scene/Shape.ts	156	getArrowheadShapes	Private dependency	1261
+editor	1243	ub	packages/excalidraw/scene/Shape.ts	306	_generateElementShape	Earlier reader	675 reads 1243
+editor	1244	bb	packages/excalidraw/scene/Shape.ts	540	generateElbowArrowShape	Earlier reader	1243 reads 1244
+editor	1247	Qs	packages/excalidraw/element/bounds.ts	72	_ElementBounds	Private dependency	1257,1263
+editor	1248		packages/excalidraw/element/bounds.ts	73	__publicField	Earlier exception	1248
+editor	1249	pb	packages/excalidraw/element/bounds.ts	72	ElementBounds	Possible intervening write	1247 may write 1247 read by 1249
+editor	1250	Q	packages/excalidraw/element/bounds.ts	202	getElementAbsoluteCoords	Earlier reader	1130 reads 1250
+editor	1252	ec	packages/excalidraw/element/bounds.ts	356	getDiamondPoints	Region already exposed	-
+editor	1257	Ll	packages/excalidraw/element/bounds.ts	514	getBoundsFromPoints	Earlier reader	1247 reads 1257
+editor	1258	mb	packages/excalidraw/element/bounds.ts	532	getFreeDrawElementAbsoluteCoords	Earlier reader	1250 reads 1258
+editor	1261	K1	packages/excalidraw/element/bounds.ts	572	getArrowheadPoints	Earlier reader	1242 reads 1261
+editor	1263	xb	packages/excalidraw/element/bounds.ts	753	getLinearElementRotatedBounds	Earlier reader	1247 reads 1263
+editor	1264	xt	packages/excalidraw/element/bounds.ts	816	getElementBounds	Earlier reader	1154 reads 1264
+editor	1265	ct	packages/excalidraw/element/bounds.ts	823	getCommonBounds	Private dependency	1264
+editor	1267	wa	packages/excalidraw/element/bounds.ts	862	getResizedElementAbsoluteCoords	Earlier reader	1186 reads 1267
+editor	1269	Eb	packages/excalidraw/element/bounds.ts	935	getClosestElementBounds	Private dependency	1264
+editor	1272	Pl	packages/excalidraw/element/bounds.ts	1007	getCenterForBounds	Earlier reader	1235 reads 1272
+editor	1274	Or	packages/excalidraw/element/distance.ts	20	distanceToBindableElement	Private dependency	1275,1276,1277
+editor	1275	_b	packages/excalidraw/element/distance.ts	48	distanceToRectanguloidElement	Earlier reader	1274 reads 1275
+editor	1276	kb	packages/excalidraw/element/distance.ts	79	distanceToDiamondElement	Earlier reader	1274 reads 1276
+editor	1277	Rb	packages/excalidraw/element/distance.ts	110	distanceToEllipseElement	Earlier reader	1274 reads 1277
+editor	1284	nc	packages/excalidraw/element/binding.ts	120	bindOrUnbindLinearElement	Private dependency	1285
+editor	1285	Q1	packages/excalidraw/element/binding.ts	162	bindOrUnbindLinearElementEdge	Earlier reader	1284 reads 1285
+editor	1286	Ib	packages/excalidraw/element/binding.ts	217	getOriginalBindingIfStillCloseOfLinearElementEdge	Private dependency	1316,1321
+editor	1287	rc	packages/excalidraw/element/binding.ts	241	getOriginalBindingsIfStillCloseToArrowEnds	Private dependency	1286
+editor	1288	Ab	packages/excalidraw/element/binding.ts	255	getBindingStrategyForDraggingArrowEndpoints	Private dependency	1315
+editor	1289	Cb	packages/excalidraw/element/binding.ts	311	getBindingStrategyForDraggingArrowOrJoints	Private dependency	1287,1315
+editor	1290	RM	packages/excalidraw/element/binding.ts	354	bindOrUnbindLinearElements	Private dependency	1288,1289
+editor	1291	SM	packages/excalidraw/element/binding.ts	387	getSuggestedBindingsForArrows	Private dependency	1287
+editor	1292	IM	packages/excalidraw/element/binding.ts	419	maybeBindLinearElement	Private dependency	1295
+editor	1294	Ir	packages/excalidraw/element/binding.ts	477	bindLinearElement	Earlier reader	1285 reads 1294
+editor	1295	Uc	packages/excalidraw/element/binding.ts	529	isLinearElementSimpleAndAlreadyBoundOnOppositeEdge	Earlier reader	1285 reads 1295
+editor	1296	Tb	packages/excalidraw/element/binding.ts	543	isLinearElementSimpleAndAlreadyBound	Earlier reader	1295 reads 1296
+editor	1297	lc	packages/excalidraw/element/binding.ts	554	isLinearElementSimple	Earlier reader	1285 reads 1297
+editor	1298	zb	packages/excalidraw/element/binding.ts	558	unbindLinearElement	Earlier reader	1285 reads 1298
+editor	1299	_n	packages/excalidraw/element/binding.ts	571	getHoveredElementForBinding	Earlier reader	1292 reads 1299
+editor	1300	Lb	packages/excalidraw/element/binding.ts	657	getElementAtPositionForBinding	Earlier reader	1299 reads 1300
+editor	1301	Xb	packages/excalidraw/element/binding.ts	679	getAllElementsAtPositionForBinding	Earlier reader	1299 reads 1301
+editor	1302	Pb	packages/excalidraw/element/binding.ts	701	calculateFocusAndGap	Earlier reader	1294 reads 1302
+editor	1303	Ya	packages/excalidraw/element/binding.ts	733	updateBoundElements	Private dependency	1305,1326,1304,1264,1314,1327,1312
+editor	1304	Bb	packages/excalidraw/element/binding.ts	854	doesNeedUpdate	Earlier reader	1303 reads 1304
+editor	1305	Hb	packages/excalidraw/element/binding.ts	864	getSimultaneouslyUpdatedElementIds	Earlier reader	1303 reads 1305
+editor	1306	$b	packages/excalidraw/element/binding.ts	870	getHeadingForElbowArrowSnap	Private dependency	1307
+editor	1307	Ob	packages/excalidraw/element/binding.ts	907	getDistanceForBinding	Earlier reader	1306 reads 1307
+editor	1308	fl	packages/excalidraw/element/binding.ts	924	bindPointToSnapToElementOutline	Private dependency	1310,1272,1157,1309
+editor	1309	Fb	packages/excalidraw/element/binding.ts	989	headingToMidBindPoint	Earlier reader	1308 reads 1309
+editor	1310	Nb	packages/excalidraw/element/binding.ts	1025	avoidRectangularCorner	Earlier reader	1308 reads 1310
+editor	1312	Wb	packages/excalidraw/element/binding.ts	1189	updateBoundPoint	Earlier reader	1303 reads 1312
+editor	1313	oc	packages/excalidraw/element/binding.ts	1325	calculateFixedPointForElbowArrowBinding	Earlier reader	1294 reads 1313
+editor	1314	e0	packages/excalidraw/element/binding.ts	1362	maybeCalculateNewGapWhenScaling	Earlier reader	1303 reads 1314
+editor	1315	gi	packages/excalidraw/element/binding.ts	1384	getElligibleElementForBindingElement	Earlier reader	1288 reads 1315
+editor	1316	dc	packages/excalidraw/element/binding.ts	1401	getLinearElementEdgeCoors	Earlier reader	1286 reads 1316
+editor	1319	CM	packages/excalidraw/element/binding.ts	1519	fixBindingsAfterDeletion	Private dependency	1328,1330
+editor	1321	br	packages/excalidraw/element/binding.ts	1556	bindingBorderTest	Earlier reader	1286 reads 1321
+editor	1322	Fr	packages/excalidraw/element/binding.ts	1573	maxBindingGap	Earlier reader	1293 reads 1322
+editor	1323	Zb	packages/excalidraw/element/binding.ts	1599	determineFocusDistance	Earlier reader	1302 reads 1323
+editor	1324	Gb	packages/excalidraw/element/binding.ts	1747	determineFocusPoint	Earlier reader	1312 reads 1324
+editor	1325	Vb	packages/excalidraw/element/binding.ts	1869	bindingProperties	Earlier exception	1325
+editor	1326	Nr	packages/excalidraw/element/binding.ts	1900	boundElementsVisitor	Earlier reader	1303 reads 1326
+editor	1327	jr	packages/excalidraw/element/binding.ts	1919	bindableElementsVisitor	Earlier reader	1303 reads 1327
+editor	1328	mi	packages/excalidraw/element/binding.ts	1954	BoundElement	Earlier reader	1319 reads 1328
+editor	1329		packages/excalidraw/element/binding.ts	2002	__publicField	Earlier exception	1329
+editor	1330	wi	packages/excalidraw/element/binding.ts	2070	BindableElement	Earlier reader	1319 reads 1330
+editor	1331		packages/excalidraw/element/binding.ts	2114	__publicField	Earlier exception	1331
+editor	1332	hl	packages/excalidraw/element/binding.ts	2177	getGlobalFixedPointForBindableElement	Private dependency	1335
+editor	1333	Yb	packages/excalidraw/element/binding.ts	2196	getGlobalFixedPoints	Private dependency	1332
+editor	1334	Kb	packages/excalidraw/element/binding.ts	2234	getArrowLocalFixedPoints	Private dependency	1333
+editor	1335	Wr	packages/excalidraw/element/binding.ts	2246	normalizeFixedPoint	Earlier reader	1312 reads 1335
+editor	1338	Qb	packages/excalidraw/scene/scroll.ts	59	calculateScrollCenter	Private dependency	1745,1269
+editor	1343	DM	packages/excalidraw/groups.ts	61	selectGroupsForSelectedElements	Earlier exception	1343
+editor	1363		packages/excalidraw/snapping.ts	119	__publicField	Earlier exception	1363
+editor	1364	cc	packages/excalidraw/snapping.ts	118	SnapCache	Possible intervening write	1363 may write 1362 read by 1364
+editor	1368	Rn	packages/excalidraw/snapping.ts	187	getElementsCorners	Private dependency	1375
+editor	1369	fc	packages/excalidraw/snapping.ts	304	getReferenceElements	Private dependency	1682
+editor	1370	$M	packages/excalidraw/snapping.ts	324	getVisibleGaps	Private dependency	1369,1375
+editor	1371	i0	packages/excalidraw/snapping.ts	442	getGapSnaps	Private dependency	1375
+editor	1372	OM	packages/excalidraw/snapping.ts	612	getReferenceSnapPoints	Private dependency	1369,1368
+editor	1374	FM	packages/excalidraw/snapping.ts	688	snapDraggedElements	Private dependency	1375,1368,1371,1377,1379
+editor	1375	ve	packages/excalidraw/snapping.ts	805	round	Earlier reader	1368 reads 1375
+editor	1377	Bl	packages/excalidraw/snapping.ts	824	createPointSnapLines	Earlier reader	1374 reads 1377
+editor	1378	up	packages/excalidraw/snapping.ts	894	dedupeGapSnapLines	Private dependency	1375
+editor	1379	bp	packages/excalidraw/snapping.ts	911	createGapSnapLines	Earlier reader	1374 reads 1379
+editor	1380	NM	packages/excalidraw/snapping.ts	1104	snapResizingElements	Private dependency	1375,1377
+editor	1381	jM	packages/excalidraw/snapping.ts	1242	snapNewElement	Private dependency	1368,1377
+editor	1382	WM	packages/excalidraw/snapping.ts	1314	getSnapLinesAtPointer	Private dependency	1682,1368
+editor	1386	_e	packages/excalidraw/element/linearElementEditor.ts	73	_LinearElementEditor	Private dependency	1389
+editor	1387		packages/excalidraw/element/linearElementEditor.ts	141	__publicField	Earlier exception	1387
+editor	1388	se	packages/excalidraw/element/linearElementEditor.ts	73	LinearElementEditor	Earlier reader	1173 reads 1388
+editor	1389	pp	packages/excalidraw/element/linearElementEditor.ts	1816	normalizeSelectedPoints	Earlier reader	1386 reads 1389
+editor	1396	Gr	packages/excalidraw/element/textElement.ts	154	handleBindTextResize	Earlier reader	1303 reads 1396
+editor	1397	hc	packages/excalidraw/element/textElement.ts	233	computeBoundTextPosition	Earlier reader	1394 reads 1397
+editor	1398	Ma	packages/excalidraw/element/textElement.ts	271	getBoundTextElementId	Earlier reader	1395 reads 1398
+editor	1399	xe	packages/excalidraw/element/textElement.ts	277	getBoundTextElement	Earlier reader	1173 reads 1399
+editor	1400	Bt	packages/excalidraw/element/textElement.ts	293	getContainerElement	Earlier reader	1124 reads 1400
+editor	1402	uc	packages/excalidraw/element/textElement.ts	349	getContainerCoords	Earlier reader	1208 reads 1402
+editor	1406	vp	packages/excalidraw/element/textElement.ts	426	VALID_CONTAINER_TYPES	Earlier exception	1406
+editor	1407	QM	packages/excalidraw/element/textElement.ts	433	isValidTextContainer	Private dependency	1406
+editor	1408	bl	packages/excalidraw/element/textElement.ts	437	computeContainerDimensionForBoundText	Earlier reader	1394 reads 1408
+editor	1409	_a	packages/excalidraw/element/textElement.ts	456	getBoundTextMaxWidth	Earlier reader	1394 reads 1409
+editor	1410	Vr	packages/excalidraw/element/textElement.ts	481	getBoundTextMaxHeight	Earlier reader	1394 reads 1410
+editor	1412	Mi	packages/excalidraw/data/url.ts	4	normalizeLink	Private dependency	342
+editor	1420	Mp	packages/excalidraw/cursor.ts	10	laserPointerCursorDataURL_lightMode	Earlier exception	1420
+editor	1421	_p	packages/excalidraw/cursor.ts	15	laserPointerCursorDataURL_darkMode	Earlier exception	1421
+editor	1427	Ip	packages/excalidraw/cursor.ts	78	setCursorForShape	Private dependency	1420,1421
+editor	1428	Ap	packages/excalidraw/random.ts	5	random	Earlier exception	1428
+editor	1430	Ja	packages/excalidraw/random.ts	8	randomInteger	Private dependency	1428
+editor	1432	Et	packages/excalidraw/element/newElement.ts	77	_newElementBase	Private dependency	459
+editor	1433	Hl	packages/excalidraw/element/newElement.ts	157	newElement	Private dependency	1432
+editor	1434	U_	packages/excalidraw/element/newElement.ts	164	newEmbeddableElement	Private dependency	1432
+editor	1435	l_	packages/excalidraw/element/newElement.ts	172	newIframeElement	Private dependency	1432
+editor	1436	o_	packages/excalidraw/element/newElement.ts	182	newFrameElement	Private dependency	1432
+editor	1437	d_	packages/excalidraw/element/newElement.ts	199	newMagicFrameElement	Private dependency	1432
+editor	1439	_i	packages/excalidraw/element/newElement.ts	238	newTextElement	Private dependency	1432
+editor	1440	Dp	packages/excalidraw/element/newElement.ts	292	getAdjustedDimensions	Private dependency	1267,1441
+editor	1441	Tp	packages/excalidraw/element/newElement.ts	372	adjustXYWithRotation	Earlier reader	1440 reads 1441
+editor	1442	zp	packages/excalidraw/element/newElement.ts	419	refreshTextDimensions	Private dependency	1440
+editor	1443	s_	packages/excalidraw/element/newElement.ts	441	newFreeDrawElement	Private dependency	1432
+editor	1444	bn	packages/excalidraw/element/newElement.ts	458	newLinearElement	Private dependency	1432
+editor	1445	c_	packages/excalidraw/element/newElement.ts	475	newArrowElement	Private dependency	1432
+editor	1446	f_	packages/excalidraw/element/newElement.ts	517	newImageElement	Private dependency	1432
+editor	1453	vc	packages/excalidraw/fractionalIndex.ts	35	validateFractionalIndices	Private dependency	1459,867
+editor	1455	pl	packages/excalidraw/fractionalIndex.ts	147	syncMovedIndices	Private dependency	1457,1460
+editor	1456	Yr	packages/excalidraw/fractionalIndex.ts	188	syncInvalidIndices	Earlier reader	1455 reads 1456
+editor	1457	Xp	packages/excalidraw/fractionalIndex.ts	205	getMovedIndicesGroups	Earlier reader	1455 reads 1457
+editor	1458	Pp	packages/excalidraw/fractionalIndex.ts	240	getInvalidIndicesGroups	Earlier reader	1456 reads 1458
+editor	1459	gl	packages/excalidraw/fractionalIndex.ts	340	isValidFractionalIndex	Earlier reader	1453 reads 1459
+editor	1460	yc	packages/excalidraw/fractionalIndex.ts	367	generateIndices	Earlier reader	1455 reads 1460
+editor	1463	o0	packages/excalidraw/change.ts	416	AppStateChange	Private dependency	1469
+editor	1464	ga	packages/excalidraw/change.ts	807	_ElementsChange	Private dependency	1325,1328,1330
+editor	1465		packages/excalidraw/change.ts	853	__publicField	Earlier exception	1465
+editor	1466	d0	packages/excalidraw/change.ts	807	ElementsChange	Possible intervening write	1464 may write 1464 read by 1466
+editor	1469	Dr	packages/excalidraw/store.ts	15	getObservedAppState	Earlier reader	1463 reads 1469
+editor	1473	p_	packages/excalidraw/store.ts	131	Store	Private dependency	1474,1466,1463
+editor	1474	s0	packages/excalidraw/store.ts	265	Snapshot	Earlier reader	1473 reads 1474
+editor	1488	wl	packages/excalidraw/element/embeddable.ts	53	ALLOWED_DOMAINS	Earlier exception	1488
+editor	1489	b0	packages/excalidraw/element/embeddable.ts	70	ALLOW_SAME_ORIGIN	Earlier exception	1489
+editor	1491	Yp	packages/excalidraw/element/embeddable.ts	87	getEmbedLink	Private dependency	1489,1494
+editor	1493	g_	packages/excalidraw/element/embeddable.ts	320	actionSetEmbeddableAsActiveTool	Earlier exception	1493
+editor	1494	vl	packages/excalidraw/element/embeddable.ts	348	matchHostname	Earlier reader	1491 reads 1494
+editor	1496	w_	packages/excalidraw/element/embeddable.ts	411	embeddableURLValidator	Private dependency	1494,1488
+editor	1499	pr	packages/excalidraw/renderer/staticSvgScene.ts	79	renderElementToSvg	Private dependency	1214,1744,1127,565
+editor	1500	Kp	packages/excalidraw/renderer/staticSvgScene.ts	666	renderSceneToSvg	Private dependency	1499
+editor	1502	qp	packages/excalidraw/data/filesystem.ts	15	fileOpen	Private dependency	355
+editor	1503	Mc	packages/excalidraw/data/filesystem.ts	78	fileSave	Private dependency	358
+editor	1505	_c	packages/excalidraw/data/json.ts	43	serializeAsJSON	Private dependency	1750,1749,478,479
+editor	1517	Rc	packages/excalidraw/components/hyperlink/helpers.ts	14	EXTERNAL_LINK_IMG	Earlier exception	1517
+editor	1518		packages/excalidraw/components/hyperlink/helpers.ts	15	EXTERNAL_LINK_IMG	Earlier exception	1518
+editor	1519	Sc	packages/excalidraw/components/hyperlink/helpers.ts	19	ELEMENT_LINK_IMG	Earlier exception	1519
+editor	1520		packages/excalidraw/components/hyperlink/helpers.ts	20	ELEMENT_LINK_IMG	Earlier exception	1520
+editor	1536	w0	packages/excalidraw/renderer/staticScene.ts	148	renderLinkIcon	Private dependency	1519,1517
+editor	1537	Ac	packages/excalidraw/renderer/staticScene.ts	208	_renderStaticScene	Private dependency	1674,1676,1536
+editor	1538	cg	packages/excalidraw/renderer/staticScene.ts	460	renderStaticSceneThrottled	Earlier exception	1538
+editor	1539	fg	packages/excalidraw/renderer/staticScene.ts	470	renderStaticScene	Private dependency	1537
+editor	1544	bg	packages/excalidraw/scene/export.ts	153	exportToCanvas	Private dependency	1549
+editor	1546	pg	packages/excalidraw/scene/export.ts	265	exportToSvg	Private dependency	1549,1547,1500
+editor	1547	gg	packages/excalidraw/scene/export.ts	481	encodeSvgBase64Payload	Earlier reader	1546 reads 1547
+editor	1548	mg	packages/excalidraw/scene/export.ts	502	decodeSvgBase64Payload	Private dependency	1780,1782
+editor	1549	Ol	packages/excalidraw/scene/export.ts	537	getCanvasSize	Earlier reader	1544 reads 1549
+editor	1550	A_	packages/excalidraw/scene/export.ts	548	getExportSize	Private dependency	1549
+editor	1554	vg	packages/excalidraw/element/elbowArrow.ts	103	handleSegmentRenormalization	Private dependency	1575,1576,1577,1561,1560,1574,1583
+editor	1555	yg	packages/excalidraw/element/elbowArrow.ts	282	handleSegmentRelease	Private dependency	1560,1574,1575,1576,1577,1561
+editor	1556	xg	packages/excalidraw/element/elbowArrow.ts	462	handleSegmentMove	Private dependency	1575
+editor	1557	Eg	packages/excalidraw/element/elbowArrow.ts	703	handleEndpointDrag	Private dependency	1575
+editor	1559	Tc	packages/excalidraw/element/elbowArrow.ts	888	updateElbowArrowPoints	Private dependency	1574,1583,1575,1560,1554,1576,1577,1561,1555,1557,1556
+editor	1560	Nl	packages/excalidraw/element/elbowArrow.ts	1173	getElbowArrowData	Earlier reader	1554 reads 1560
+editor	1561	jl	packages/excalidraw/element/elbowArrow.ts	1398	routeElbowArrow	Earlier reader	1554 reads 1561
+editor	1562	ua	packages/excalidraw/element/elbowArrow.ts	1468	offsetFromHeading	Earlier reader	1560 reads 1562
+editor	1563	Mg	packages/excalidraw/element/elbowArrow.ts	1496	astar	Earlier reader	1561 reads 1563
+editor	1564	_g	packages/excalidraw/element/elbowArrow.ts	1607	pathTo	Earlier reader	1563 reads 1564
+editor	1565	qU	packages/excalidraw/element/elbowArrow.ts	1619	m_dist	Earlier reader	1563 reads 1565
+editor	1566	kg	packages/excalidraw/element/elbowArrow.ts	1627	generateDynamicAABBs	Earlier reader	1560 reads 1566
+editor	1567	Rg	packages/excalidraw/element/elbowArrow.ts	1812	calculateGrid	Earlier reader	1561 reads 1567
+editor	1568	v0	packages/excalidraw/element/elbowArrow.ts	1869	getDonglePosition	Earlier reader	1560 reads 1568
+editor	1569	Sg	packages/excalidraw/element/elbowArrow.ts	1885	estimateSegmentCount	Earlier reader	1563 reads 1569
+editor	1570	Ig	packages/excalidraw/element/elbowArrow.ts	2003	getNeighbors	Earlier reader	1563 reads 1570
+editor	1571	sn	packages/excalidraw/element/elbowArrow.ts	2011	gridNodeFromAddr	Earlier reader	1570 reads 1571
+editor	1572	sr	packages/excalidraw/element/elbowArrow.ts	2025	pointToGridNode	Earlier reader	1561 reads 1572
+editor	1573	zc	packages/excalidraw/element/elbowArrow.ts	2042	commonAABB	Earlier reader	1560 reads 1573
+editor	1574	ki	packages/excalidraw/element/elbowArrow.ts	2051	getBindableElementForId	Earlier reader	1554 reads 1574
+editor	1575	Ra	packages/excalidraw/element/elbowArrow.ts	2063	normalizeArrowElementUpdate	Earlier reader	1554 reads 1575
+editor	1576	Wl	packages/excalidraw/element/elbowArrow.ts	2126	getElbowArrowCornerPoints	Earlier reader	1554 reads 1576
+editor	1577	Zl	packages/excalidraw/element/elbowArrow.ts	2154	removeElbowArrowShortSegments	Earlier reader	1554 reads 1577
+editor	1578	Ag	packages/excalidraw/element/elbowArrow.ts	2172	neighborIndexToHeading	Earlier reader	1563 reads 1578
+editor	1579	y0	packages/excalidraw/element/elbowArrow.ts	2184	getGlobalPoint	Earlier reader	1560 reads 1579
+editor	1580	x0	packages/excalidraw/element/elbowArrow.ts	2225	getBindPointHeading	Earlier reader	1560 reads 1580
+editor	1581	E0	packages/excalidraw/element/elbowArrow.ts	2250	getHoveredElement	Earlier reader	1560 reads 1581
+editor	1582	M0	packages/excalidraw/element/elbowArrow.ts	2266	gridAddressesEqual	Earlier reader	1563 reads 1582
+editor	1583	Gl	packages/excalidraw/element/elbowArrow.ts	2269	validateElbowPoints	Earlier reader	1554 reads 1583
+editor	1586	hi	packages/excalidraw/data/restore.ts	111	repairBinding	Private dependency	1335
+editor	1587	ba	packages/excalidraw/data/restore.ts	145	restoreElementWithProperties	Private dependency	459
+editor	1588	Tg	packages/excalidraw/data/restore.ts	225	restoreElement	Private dependency	1587,1586
+editor	1592	Lc	packages/excalidraw/data/restore.ts	490	restoreElements	Private dependency	1588,1583
+editor	1610	Tr	packages/excalidraw/charts.ts	166	bgColors	Earlier exception	1610
+editor	1611	dt	packages/excalidraw/charts.ts	170	commonProps	Non-local allocation	1611
+editor	1613	Fg	packages/excalidraw/charts.ts	191	chartXLabels	Private dependency	1611
+editor	1614	Ng	packages/excalidraw/charts.ts	217	chartYLabels	Private dependency	1611
+editor	1615	jg	packages/excalidraw/charts.ts	247	chartLines	Private dependency	1611
+editor	1616	Bc	packages/excalidraw/charts.ts	294	chartBaseElements	Private dependency	1611,1613,1614,1615
+editor	1617	Wg	packages/excalidraw/charts.ts	342	chartTypeBar	Private dependency	1610,1611,1616
+editor	1618	Zg	packages/excalidraw/charts.ts	378	chartTypeLine	Private dependency	1610,1611,1616
+editor	1619	C_	packages/excalidraw/charts.ts	463	renderSpreadsheet	Private dependency	1618,1617
+editor	1620	D_	packages/excalidraw/clipboard.ts	48	probablySupportsClipboardReadText	Earlier exception	1620
+editor	1621	Gg	packages/excalidraw/clipboard.ts	51	probablySupportsClipboardWriteText	Earlier exception	1621
+editor	1622	T_	packages/excalidraw/clipboard.ts	54	probablySupportsClipboardBlob	Earlier exception	1622
+editor	1630	X_	packages/excalidraw/clipboard.ts	252	readSystemClipboard	Private dependency	423,1755,1773,870
+editor	1634	Qg	packages/excalidraw/clipboard.ts	437	copyTextToSystemClipboard	Private dependency	1635
+editor	1635	em	packages/excalidraw/clipboard.ts	473	copyTextViaExecCommand	Earlier reader	1634 reads 1635
+editor	1644	nm	packages/utils/withinBounds.ts	161	elementsOverlappingBBox	Private dependency	1264
+editor	1654	Oc	packages/excalidraw/frame.ts	87	getElementsCompletelyInFrame	Private dependency	1673
+editor	1657	Ri	packages/excalidraw/frame.ts	141	elementOverlapsWithFrame	Earlier reader	1537 reads 1657
+editor	1661	Fc	packages/excalidraw/frame.ts	248	getFrameLikeElements	Earlier reader	1546 reads 1661
+editor	1662	Nc	packages/excalidraw/frame.ts	264	getRootElements	Earlier reader	1544 reads 1662
+editor	1663	j_	packages/excalidraw/frame.ts	276	getElementsInResizingFrame	Private dependency	1654
+editor	1664	W_	packages/excalidraw/frame.ts	370	getElementsInNewFrame	Private dependency	1665,1673,1654
+editor	1665	om	packages/excalidraw/frame.ts	385	omitPartialGroups	Earlier reader	1664 reads 1665
+editor	1666	Mt	packages/excalidraw/frame.ts	426	getContainingFrame	Earlier reader	1198 reads 1666
+editor	1667	Z_	packages/excalidraw/frame.ts	440	filterElementsEligibleAsFrameChildren	Private dependency	1673
+editor	1668	dm	packages/excalidraw/frame.ts	500	addElementsToFrame	Private dependency	1673
+editor	1673	Jr	packages/excalidraw/frame.ts	694	omitGroupsContainingFrameLikes	Earlier reader	1654 reads 1673
+editor	1674	yl	packages/excalidraw/frame.ts	737	getTargetFrame	Earlier reader	1537 reads 1674
+editor	1675	Wc	packages/excalidraw/frame.ts	764	isElementInFrame	Private dependency	1674
+editor	1676	T0	packages/excalidraw/frame.ts	858	shouldApplyFrameClip	Earlier reader	1537 reads 1676
+editor	1677	cm	packages/excalidraw/frame.ts	918	getFrameLikeTitle	Earlier reader	1541 reads 1677
+editor	1678	fm	packages/excalidraw/frame.ts	927	getElementsOverlappingFrame	Earlier reader	1543 reads 1678
+editor	1681	Zc	packages/excalidraw/scene/selection.ts	45	getElementsWithinSelection	Earlier reader	1654 reads 1681
+editor	1682	Gc	packages/excalidraw/scene/selection.ts	101	getVisibleAndNonSelectedElements	Earlier reader	1369 reads 1682
+editor	1683	K_	packages/excalidraw/scene/selection.ts	124	isSomeElementSelected	Earlier exception	1683
+editor	1685	Qa	packages/excalidraw/scene/selection.ts	178	getSelectedElements	Region already exposed	-
+editor	1687	z0	packages/excalidraw/scene/selection.ts	241	makeNextSelectedElementIds	Earlier reader	1343 reads 1687
+editor	1689	um	packages/excalidraw/scene/Scene.ts	55	validateIndicesThrottled	Earlier exception	1689
+editor	1692	xl	packages/excalidraw/scene/Scene.ts	107	_Scene	Private dependency	1689
+editor	1693		packages/excalidraw/scene/Scene.ts	112	__publicField	Earlier exception	1693
+editor	1694	pm	packages/excalidraw/scene/Scene.ts	107	Scene	Possible intervening write	1692 may write 1692 read by 1694
+editor	1695	P0	packages/excalidraw/scene/Scene.ts	455	Scene_default	Possible intervening write	1694 may write 1694 read by 1695
+editor	1696	F	packages/excalidraw/element/mutateElement.ts	21	mutateElement	Earlier reader	1284 reads 1696
+editor	1697	Ka	packages/excalidraw/element/mutateElement.ts	149	newElementWith	Earlier reader	1436 reads 1697
+editor	1698	ql	packages/excalidraw/element/mutateElement.ts	188	bumpVersion	Earlier reader	1452 reads 1698
+editor	1699	Vc	packages/excalidraw/element/sizeHelpers.ts	12	isInvisiblySmallElement	Earlier reader	1592 reads 1699
+editor	1700	gm	packages/excalidraw/element/sizeHelpers.ts	21	isElementInViewport	Earlier reader	1682 reads 1700
+editor	1703	mm	packages/excalidraw/element/sizeHelpers.ts	128	getLockedLinearCursorAlignSize	Earlier reader	1386 reads 1703
+editor	1704	wm	packages/excalidraw/element/sizeHelpers.ts	203	getNormalizedDimensions	Earlier reader	1587 reads 1704
+editor	1711	Jl	packages/excalidraw/element/transformHandles.ts	106	canResizeFromSides	Private dependency	378
+editor	1712	Kc	packages/excalidraw/element/transformHandles.ts	118	getOmitSidesForDevice	Private dependency	1711
+editor	1717	xm	packages/excalidraw/element/resizeTest.ts	42	resizeTest	Private dependency	1711,1723
+editor	1718	tk	packages/excalidraw/element/resizeTest.ts	123	getElementWithTransformHandleType	Private dependency	1717
+editor	1719	ak	packages/excalidraw/element/resizeTest.ts	151	getTransformHandleTypeFromCoords	Private dependency	1711,1723
+editor	1723	Jc	packages/excalidraw/element/resizeTest.ts	270	getSelectionBorders	Earlier reader	1717 reads 1723
+editor	1724	nk	packages/excalidraw/element/resizeElements.ts	71	transformElements	Private dependency	1725,1728,1735,1729,1736
+editor	1725	Mm	packages/excalidraw/element/resizeElements.ts	200	rotateSingleElement	Earlier reader	1724 reads 1725
+editor	1728	_m	packages/excalidraw/element/resizeElements.ts	278	resizeSingleTextElement	Earlier reader	1724 reads 1728
+editor	1729	km	packages/excalidraw/element/resizeElements.ts	504	rotateMultipleElements	Earlier reader	1724 reads 1729
+editor	1734	Im	packages/excalidraw/element/resizeElements.ts	806	resizeSingleElement	Earlier reader	1724 reads 1734
+editor	1735	Am	packages/excalidraw/element/resizeElements.ts	980	getNextSingleWidthAndHeightFromPointer	Earlier reader	1724 reads 1735
+editor	1736	Cm	packages/excalidraw/element/resizeElements.ts	1076	getNextMultipleWidthAndHeightFromPointer	Earlier reader	1724 reads 1736
+editor	1737	Dm	packages/excalidraw/element/resizeElements.ts	1203	resizeMultipleElements	Earlier reader	1724 reads 1737
+editor	1744	zm	packages/excalidraw/element/index.ts	80	hashString	Earlier reader	1499 reads 1744
+editor	1745	Lm	packages/excalidraw/element/index.ts	89	getVisibleElements	Earlier reader	1338 reads 1745
+editor	1746	ef	packages/excalidraw/element/index.ts	94	getNonDeletedElements	Earlier reader	1597 reads 1746
+editor	1747	Xm	packages/excalidraw/element/index.ts	99	isNonDeletedElement	Earlier reader	1692 reads 1747
+editor	1749	Pm	packages/excalidraw/element/index.ts	112	clearElementsForDatabase	Earlier reader	1505 reads 1749
+editor	1750	af	packages/excalidraw/element/index.ts	116	clearElementsForExport	Earlier reader	1505 reads 1750
+editor	1751	nf	packages/excalidraw/data/blob.ts	19	parseFileContents	Private dependency	1548
+editor	1755	rf	packages/excalidraw/data/blob.ts	110	isSupportedImageFileType	Earlier reader	1630 reads 1755
+editor	1756	Qr	packages/excalidraw/data/blob.ts	114	isSupportedImageFile	Private dependency	1755
+editor	1757	$m	packages/excalidraw/data/blob.ts	121	loadSceneOrLibraryFromBlob	Private dependency	1751,1750,478
+editor	1760	fk	packages/excalidraw/data/blob.ts	211	loadLibraryFromBlob	Private dependency	1751
+editor	1761	hk	packages/excalidraw/data/blob.ts	218	canvasToBlob	Private dependency	864
+editor	1762	uk	packages/excalidraw/data/blob.ts	242	generateIdFromFile	Private dependency	1775
+editor	1764	pk	packages/excalidraw/data/blob.ts	269	getDataURL_sync	Private dependency	1779,1776
+editor	1766	mk	packages/excalidraw/data/blob.ts	292	dataURLToString	Private dependency	1780
+editor	1773	fn	packages/excalidraw/data/blob.ts	434	createFile	Earlier reader	1630 reads 1773
+editor	1774	Uf	packages/excalidraw/data/blob.ts	447	normalizeFile	Earlier reader	1507 reads 1774
+editor	1775	ja	packages/excalidraw/data/blob.ts	481	blobToArrayBuffer	Earlier reader	1762 reads 1775
+editor	1776	zr	packages/excalidraw/data/encode.ts	13	toByteString	Earlier reader	1764 reads 1776
+editor	1779	df	packages/excalidraw/data/encode.ts	48	stringToBase64	Earlier reader	1547 reads 1779
+editor	1780	sf	packages/excalidraw/data/encode.ts	53	base64ToString	Earlier reader	1548 reads 1780
+editor	1781	cf	packages/excalidraw/data/encode.ts	98	encode	Earlier reader	1547 reads 1781
+editor	1782	ff	packages/excalidraw/data/encode.ts	122	decode	Earlier reader	1548 reads 1782
+editor	1783	jm	packages/excalidraw/data/image.ts	12	getTEXtChunk	Private dependency	19,1775,20
+editor	1784	Ek	packages/excalidraw/data/image.ts	23	encodePngMetadata	Private dependency	19,1775,20,1781,21
+editor	1785	Mk	packages/excalidraw/data/image.ts	47	decodePngMetadata	Private dependency	1782
+main	20	ig	packages/excalidraw/index.tsx	1		Earlier exception	20
+main	21	rg	packages/excalidraw/components/InitializeApp.tsx	1		Earlier exception	21
+main	70	og	packages/excalidraw/components/LoadingMessage.tsx	2		Earlier exception	70
+main	71	bA	packages/excalidraw/components/Spinner.tsx	1		Earlier exception	71
+main	72	Ff	packages/excalidraw/components/Spinner.tsx	30		Earlier exception	72
+main	73	Ic	packages/excalidraw/components/LoadingMessage.tsx	29		Earlier exception	73
+main	74	yA	packages/excalidraw/components/InitializeApp.tsx	27		Earlier exception	74
+main	75	_t	packages/excalidraw/components/App.tsx	1		Earlier exception	75
+main	76	Al	packages/excalidraw/components/App.tsx	2		Earlier exception	76
+main	77	vi	packages/excalidraw/components/ToolButton.tsx	4		Earlier exception	77
+main	78	Un	packages/excalidraw/components/ToolButton.tsx	141		Earlier exception	78
+main	79	xA	packages/excalidraw/actions/actionDeleteSelected.tsx	302		Earlier exception	79
+main	80	zm	packages/excalidraw/actions/actionZindex.tsx	39		Earlier exception	80
+main	81	kA	packages/excalidraw/actions/actionDuplicateSelection.tsx	91		Earlier exception	81
+main	82	Yn	packages/excalidraw/actions/actionProperties.tsx	1		Earlier exception	82
+main	83	MA	packages/excalidraw/components/ButtonIcon.tsx	1		Earlier exception	83
+main	84	AA	packages/excalidraw/components/ButtonIcon.tsx	24		Earlier exception	84
+main	85	Nc	packages/excalidraw/components/ButtonIconSelect.tsx	32		Earlier exception	85
+main	86	Yf	packages/excalidraw/components/ColorPicker/TopPicks.tsx	60		Earlier exception	86
+main	87	IA	packages/excalidraw/components/ButtonSeparator.tsx	2		Earlier exception	87
+main	88	Bl	packages/excalidraw/components/ColorPicker/Picker.tsx	1		Earlier exception	88
+main	89	sg	packages/excalidraw/components/ColorPicker/ShadeList.tsx	3		Earlier exception	89
+main	90	RA	packages/excalidraw/components/ColorPicker/HotkeyLabel.tsx	17		Earlier exception	90
+main	91	Dr	packages/excalidraw/components/ColorPicker/ShadeList.tsx	45		Earlier exception	91
+main	92	dg	packages/excalidraw/components/ColorPicker/PickerColorList.tsx	3		Earlier exception	92
+main	93	Lc	packages/excalidraw/components/ColorPicker/PickerColorList.tsx	59		Earlier exception	93
+main	94	ug	packages/excalidraw/components/ColorPicker/CustomColorList.tsx	3		Earlier exception	94
+main	95	Rc	packages/excalidraw/components/ColorPicker/CustomColorList.tsx	36		Earlier exception	95
+main	96	OA	packages/excalidraw/components/ColorPicker/PickerHeading.tsx	4		Earlier exception	96
+main	97	mn	packages/excalidraw/components/ColorPicker/Picker.tsx	146		Earlier exception	97
+main	469	zA	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	16		Earlier exception	469
+main	470	yi	packages/excalidraw/components/ColorPicker/ColorInput.tsx	1		Earlier exception	470
+main	471	mg	packages/excalidraw/components/EyeDropper.tsx	1		Earlier exception	471
+main	472	BA	packages/excalidraw/components/EyeDropper.tsx	2		Earlier exception	472
+main	473	$x	packages/excalidraw/context/ui-appState.ts	1		Earlier exception	473
+main	474	bm	packages/excalidraw/hooks/useCreatePortalContainer.ts	1		Earlier exception	474
+main	475	jA	packages/excalidraw/hooks/useOutsideClick.ts	1		Earlier exception	475
+main	476	HA	packages/excalidraw/hooks/useStable.ts	1		Earlier exception	476
+main	477	FA	packages/excalidraw/components/EyeDropper.tsx	232		Earlier exception	477
+main	478	Ki	packages/excalidraw/components/ColorPicker/ColorInput.tsx	69		Earlier exception	478
+main	479	YA	packages/excalidraw/components/PropertiesPopover.tsx	1		Earlier exception	479
+main	480	GA	packages/excalidraw/components/Island.tsx	3		Earlier exception	480
+main	481	$A	packages/excalidraw/components/Island.tsx	15		Earlier exception	481
+main	482	Oc	packages/excalidraw/components/PropertiesPopover.tsx	43		Earlier exception	482
+main	483	wa	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	81		Earlier exception	483
+main	484	ds	packages/excalidraw/components/IconPicker.tsx	2		Earlier exception	484
+main	485	XA	packages/excalidraw/components/InlineIcon.tsx	3		Earlier exception	485
+main	486	Ul	packages/excalidraw/components/Stats/Collapsible.tsx	23		Earlier exception	486
+main	487	Pn	packages/excalidraw/components/IconPicker.tsx	118		Earlier exception	487
+main	488	$c	packages/excalidraw/components/FontPicker/FontPicker.tsx	1		Earlier exception	488
+main	489	Ot	packages/excalidraw/components/FontPicker/FontPickerList.tsx	2		Earlier exception	489
+main	490	ZA	packages/excalidraw/components/QuickSearch.tsx	2		Earlier exception	490
+main	491	gg	packages/excalidraw/components/QuickSearch.tsx	16		Earlier exception	491
+main	492	qA	packages/excalidraw/components/ScrollableList.tsx	2		Earlier exception	492
+main	493	bx	packages/excalidraw/components/ScrollableList.tsx	21		Earlier exception	493
+main	494	bg	packages/excalidraw/components/dropdownMenu/DropdownMenuGroup.tsx	15		Earlier exception	494
+main	495	vg	packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	2		Earlier exception	495
+main	496	yg	packages/excalidraw/components/dropdownMenu/common.ts	1		Earlier exception	496
+main	497	Rl	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContent.tsx	17		Earlier exception	497
+main	498	Wf	packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	60		Earlier exception	498
+main	499	Ir	packages/excalidraw/components/FontPicker/FontPickerList.tsx	196		Earlier exception	499
+main	500	nD	packages/excalidraw/components/FontPicker/FontPickerTrigger.tsx	2		Earlier exception	500
+main	501	$f	packages/excalidraw/components/FontPicker/FontPickerTrigger.tsx	25		Earlier exception	501
+main	502	Il	packages/excalidraw/components/FontPicker/FontPicker.tsx	82		Earlier exception	502
+main	503	vm	packages/excalidraw/components/Range.tsx	1		Earlier exception	503
+main	504	ts	packages/excalidraw/components/Range.tsx	44		Earlier exception	504
+main	505	J	packages/excalidraw/actions/actionProperties.tsx	310		Earlier exception	505
+main	506	lD	packages/excalidraw/components/Tooltip.tsx	3		Earlier exception	506
+main	507	oD	packages/excalidraw/components/Tooltip.tsx	101		Earlier exception	507
+main	508	fs	packages/excalidraw/actions/actionCanvas.tsx	65		Earlier exception	508
+main	509	cD	packages/excalidraw/actions/actionFinalize.tsx	212		Earlier exception	509
+main	510	dD	packages/excalidraw/components/ProjectName.tsx	3		Earlier exception	510
+main	511	ym	packages/excalidraw/components/ProjectName.tsx	42		Earlier exception	511
+main	512	Dc	packages/excalidraw/components/DarkModeToggle.tsx	22		Earlier exception	512
+main	513	xm	packages/excalidraw/components/CheckboxItem.tsx	14		Earlier exception	513
+main	514	Ka	packages/excalidraw/actions/actionExport.tsx	35		Earlier exception	514
+main	515	Wx	packages/excalidraw/actions/actionMenu.tsx	21		Earlier exception	515
+main	516	as	packages/excalidraw/actions/actionGroup.tsx	76		Earlier exception	516
+main	517	fD	packages/excalidraw/components/Avatar.tsx	3		Earlier exception	517
+main	518	xx	packages/excalidraw/components/Avatar.tsx	29		Earlier exception	518
+main	519	ba	packages/excalidraw/actions/actionNavigate.tsx	64		Earlier exception	519
+main	520	gs	packages/excalidraw/actions/actionAlign.tsx	81		Earlier exception	520
+main	521	ew	packages/excalidraw/actions/actionDistribute.tsx	69		Earlier exception	521
+main	522	Gn	packages/excalidraw/components/hyperlink/Hyperlink.tsx	18		Earlier exception	522
+main	523	Xi	packages/excalidraw/components/hyperlink/Hyperlink.tsx	247		Earlier exception	523
+main	524	wD	packages/excalidraw/actions/actionLink.tsx	41		Earlier exception	524
+main	525	jn	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	1		Earlier exception	525
+main	526	Cg	packages/excalidraw/components/Dialog.tsx	2		Earlier exception	526
+main	527	Tg	packages/excalidraw/hooks/useCallbackRefState.ts	1		Earlier exception	527
+main	528	SD	packages/excalidraw/components/Modal.tsx	3		Earlier exception	528
+main	529	CD	packages/excalidraw/components/Modal.tsx	8		Earlier exception	529
+main	530	wm	packages/excalidraw/components/Modal.tsx	41		Earlier exception	530
+main	531	Kt	packages/excalidraw/components/LibraryMenu.tsx	1		Earlier exception	531
+main	532	TD	packages/excalidraw/data/library.ts	16		Earlier exception	532
+main	533	_g	packages/excalidraw/hooks/useLibraryItemSvg.ts	1		Earlier exception	533
+main	534	ya	packages/excalidraw/components/LibraryMenuItems.tsx	1		Earlier exception	534
+main	535	aw	packages/excalidraw/components/Stack.tsx	3		Earlier exception	535
+main	536	nw	packages/excalidraw/components/Stack.tsx	21		Earlier exception	536
+main	537	AD	packages/excalidraw/components/LibraryMenuBrowseButton.tsx	17		Earlier exception	537
+main	538	kg	packages/excalidraw/components/LibraryMenuControlButtons.tsx	21		Earlier exception	538
+main	539	zc	packages/excalidraw/components/LibraryMenuHeaderContent.tsx	1		Earlier exception	539
+main	540	Sm	packages/excalidraw/components/Trans.tsx	1		Earlier exception	540
+main	541	_x	packages/excalidraw/components/ConfirmDialog.tsx	1		Earlier exception	541
+main	542	Wo	packages/excalidraw/components/DialogActionButton.tsx	26		Earlier exception	542
+main	543	Fc	packages/excalidraw/components/ConfirmDialog.tsx	40		Earlier exception	543
+main	544	hn	packages/excalidraw/components/PublishLibrary.tsx	2		Earlier exception	544
+main	545	ee	packages/excalidraw/components/PublishLibrary.tsx	145		Earlier exception	545
+main	546	ND	packages/excalidraw/components/dropdownMenu/DropdownMenuTrigger.tsx	25		Earlier exception	546
+main	547	RD	packages/excalidraw/components/dropdownMenu/DropdownMenuSeparator.tsx	4		Earlier exception	547
+main	548	Mg	packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx	5		Earlier exception	548
+main	549	dm	packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx	72		Earlier exception	549
+main	550	kx	packages/excalidraw/components/dropdownMenu/DropdownMenuItemLink.tsx	41		Earlier exception	550
+main	551	UD	packages/excalidraw/components/dropdownMenu/DropdownMenuItemCustom.tsx	14		Earlier exception	551
+main	552	Cm	packages/excalidraw/components/dropdownMenu/dropdownMenuUtils.ts	1		Earlier exception	552
+main	553	Ag	packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	26		Earlier exception	553
+main	554	Tt	packages/excalidraw/components/LibraryMenuHeaderContent.tsx	80		Earlier exception	554
+main	555	Xc	packages/excalidraw/components/LibraryMenuSection.tsx	2		Earlier exception	555
+main	556	Hl	packages/excalidraw/components/LibraryUnit.tsx	2		Earlier exception	556
+main	557	is	packages/excalidraw/components/LibraryUnit.tsx	53		Earlier exception	557
+main	558	Dg	packages/excalidraw/hooks/useTransition.ts	1		Earlier exception	558
+main	559	rs	packages/excalidraw/components/LibraryMenuSection.tsx	32		Earlier exception	559
+main	560	PD	packages/excalidraw/hooks/useScrollPosition.ts	1		Earlier exception	560
+main	561	jD	packages/excalidraw/hooks/useScrollPosition.ts	3		Earlier exception	561
+main	562	We	packages/excalidraw/components/LibraryMenuItems.tsx	218		Earlier exception	562
+main	563	zn	packages/excalidraw/components/LibraryMenu.tsx	48		Earlier exception	563
+main	564	Dl	packages/excalidraw/components/Dialog.tsx	113		Earlier exception	564
+main	565	Ji	packages/excalidraw/components/TextField.tsx	2		Earlier exception	565
+main	566	HD	packages/excalidraw/components/Button.tsx	33		Earlier exception	566
+main	567	ls	packages/excalidraw/components/TextField.tsx	74		Earlier exception	567
+main	568	FD	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	31		Earlier exception	568
+main	569	YD	packages/excalidraw/components/Actions.tsx	1		Earlier exception	569
+main	570	Ig	packages/excalidraw/context/tunnels.ts	1		Earlier exception	570
+main	587	te	packages/excalidraw/components/Actions.tsx	144		Earlier exception	587
+main	588	KD	packages/excalidraw/hooks/useStableCallback.ts	1		Earlier exception	588
+main	589	Ng	packages/excalidraw/components/ActiveConfirmDialog.tsx	21		Earlier exception	589
+main	590	je	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	105		Earlier exception	590
+main	591	JD	packages/excalidraw/actions/actionLinearEditor.tsx	68		Earlier exception	591
+main	592	t8	packages/excalidraw/actions/actionCropEditor.tsx	46		Earlier exception	592
+main	593	Rg	packages/excalidraw/hooks/useEmitter.ts	1		Earlier exception	593
+main	594	lw	packages/excalidraw/actions/actionHistory.tsx	77		Earlier exception	594
+main	595	i8	packages/excalidraw/actions/manager.tsx	171		Earlier exception	595
+main	596	Pl	packages/excalidraw/components/Popover.tsx	1		Earlier exception	596
+main	597	r8	packages/excalidraw/components/Popover.tsx	3		Earlier exception	597
+main	598	l8	packages/excalidraw/components/Popover.tsx	148		Earlier exception	598
+main	599	o8	packages/excalidraw/components/ContextMenu.tsx	12		Earlier exception	599
+main	600	Ar	packages/excalidraw/components/ContextMenu.tsx	75		Earlier exception	600
+main	601	s8	packages/excalidraw/components/LayerUI.tsx	2		Earlier exception	601
+main	602	Og	packages/excalidraw/components/ErrorDialog.tsx	1		Earlier exception	602
+main	603	Bc	packages/excalidraw/components/ErrorDialog.tsx	28		Earlier exception	603
+main	604	Za	packages/excalidraw/components/ImageExportDialog.tsx	1		Earlier exception	604
+main	605	Tm	packages/excalidraw/components/RadioGroup.tsx	26		Earlier exception	605
+main	606	Mx	packages/excalidraw/components/Switch.tsx	22		Earlier exception	606
+main	607	zg	packages/excalidraw/components/FilledButton.tsx	1		Earlier exception	607
+main	608	Jo	packages/excalidraw/components/FilledButton.tsx	96		Earlier exception	608
+main	609	Zc	packages/excalidraw/hooks/useCopiedIndicator.ts	1		Earlier exception	609
+main	610	ge	packages/excalidraw/components/ImageExportDialog.tsx	46		Earlier exception	610
+main	611	d8	packages/excalidraw/components/FixedSideContainer.tsx	17		Earlier exception	611
+main	612	Ix	packages/excalidraw/components/HintViewer.tsx	191		Earlier exception	612
+main	613	_m	packages/excalidraw/components/LockButton.tsx	24		Earlier exception	613
+main	614	hs	packages/excalidraw/components/Section.tsx	12		Earlier exception	614
+main	615	Mm	packages/excalidraw/components/PenModeButton.tsx	25		Earlier exception	615
+main	616	b8	packages/excalidraw/components/HandButton.tsx	18		Earlier exception	616
+main	617	Me	packages/excalidraw/components/MobileMenu.tsx	77		Earlier exception	617
+main	618	Fl	packages/excalidraw/components/PasteChartDialog.tsx	2		Earlier exception	618
+main	619	Ol	packages/excalidraw/components/PasteChartDialog.tsx	79		Earlier exception	619
+main	620	y8	packages/excalidraw/components/HelpDialog.tsx	2		Earlier exception	620
+main	621	F	packages/excalidraw/components/HelpDialog.tsx	15		Earlier exception	621
+main	622	es	packages/excalidraw/components/UserList.tsx	3		Earlier exception	622
+main	623	Zt	packages/excalidraw/components/UserList.tsx	42		Earlier exception	623
+main	624	w8	packages/excalidraw/components/JSONExportDialog.tsx	1		Earlier exception	624
+main	625	E8	packages/excalidraw/components/Card.tsx	10		Earlier exception	625
+main	626	zt	packages/excalidraw/components/JSONExportDialog.tsx	48		Earlier exception	626
+main	627	S8	packages/excalidraw/components/HelpButton.tsx	11		Earlier exception	627
+main	628	Ra	packages/excalidraw/components/footer/Footer.tsx	46		Earlier exception	628
+main	629	kt	packages/excalidraw/components/Sidebar/Sidebar.tsx	1		Earlier exception	629
+main	630	T8	packages/excalidraw/components/Sidebar/common.ts	2		Earlier exception	630
+main	631	k8	packages/excalidraw/components/Sidebar/SidebarHeader.tsx	2		Earlier exception	631
+main	632	os	packages/excalidraw/components/Sidebar/SidebarHeader.tsx	30		Earlier exception	632
+main	633	ss	packages/excalidraw/components/Sidebar/SidebarTrigger.tsx	23		Earlier exception	633
+main	714	D8	packages/excalidraw/components/Sidebar/SidebarTabTriggers.tsx	11		Earlier exception	714
+main	715	Nx	packages/excalidraw/components/Sidebar/SidebarTabTrigger.tsx	16		Earlier exception	715
+main	716	L8	packages/excalidraw/components/Sidebar/SidebarTabs.tsx	21		Earlier exception	716
+main	717	O8	packages/excalidraw/components/Sidebar/SidebarTab.tsx	13		Earlier exception	717
+main	718	Lx	packages/excalidraw/components/Sidebar/Sidebar.tsx	141		Earlier exception	718
+main	719	B8	packages/excalidraw/components/Sidebar/Sidebar.tsx	202		Earlier exception	719
+main	720	Lr	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx	28		Earlier exception	720
+main	721	et	packages/excalidraw/components/main-menu/DefaultItems.tsx	65		Earlier exception	721
+main	722	Bg	packages/excalidraw/components/hoc/withInternalFallback.tsx	1		Earlier exception	722
+main	723	eI	packages/excalidraw/components/hoc/withInternalFallback.tsx	69		Earlier exception	723
+main	724	Nr	packages/excalidraw/components/main-menu/MainMenu.tsx	39		Earlier exception	724
+main	725	Rr	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmActions.tsx	22		Earlier exception	725
+main	726	On	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirm.tsx	45		Earlier exception	726
+main	727	ea	packages/excalidraw/components/SearchMenu.tsx	1		Earlier exception	727
+main	728	tI	packages/excalidraw/components/SearchMenu.tsx	6		Earlier exception	728
+main	729	ht	packages/excalidraw/components/SearchMenu.tsx	306		Earlier exception	729
+main	730	Oa	packages/excalidraw/components/DefaultSidebar.tsx	29		Earlier exception	730
+main	731	nI	packages/excalidraw/components/DefaultSidebar.tsx	74		Earlier exception	731
+main	732	Am	packages/excalidraw/components/LaserPointerButton.tsx	19		Earlier exception	732
+main	733	Ei	packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx	1		Earlier exception	733
+main	734	sI	packages/excalidraw/components/TTDDialog/TTDDialogPanels.tsx	4		Earlier exception	734
+main	735	Zi	packages/excalidraw/components/TTDDialog/TTDDialogPanel.tsx	33		Earlier exception	735
+main	736	Dm	packages/excalidraw/components/TTDDialog/TTDDialogInput.tsx	2		Earlier exception	736
+main	737	dI	packages/excalidraw/components/TTDDialog/TTDDialogInput.tsx	44		Earlier exception	737
+main	738	zl	packages/excalidraw/components/TTDDialog/TTDDialogOutput.tsx	5		Earlier exception	738
+main	739	Im	packages/excalidraw/components/TTDDialog/TTDDialogSubmitShortcut.tsx	5		Earlier exception	739
+main	740	va	packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx	83		Earlier exception	740
+main	741	Rx	packages/excalidraw/components/TTDDialog/TTDDialogTabs.tsx	3		Earlier exception	741
+main	742	pI	packages/excalidraw/components/TTDDialog/TTDDialogTabs.tsx	18		Earlier exception	742
+main	743	bi	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	6		Earlier exception	743
+main	744	gI	packages/excalidraw/components/TTDDialog/TTDDialogTabTriggers.tsx	8		Earlier exception	744
+main	745	Ox	packages/excalidraw/components/TTDDialog/TTDDialogTabTrigger.tsx	15		Earlier exception	745
+main	746	vI	packages/excalidraw/components/TTDDialog/TTDDialogTab.tsx	12		Earlier exception	746
+main	747	Je	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	71		Earlier exception	747
+main	748	wi	packages/excalidraw/components/Stats/index.tsx	1		Earlier exception	748
+main	749	yI	packages/excalidraw/components/Stats/index.tsx	12		Earlier exception	749
+main	750	Qi	packages/excalidraw/components/Stats/DragInput.tsx	1		Earlier exception	750
+main	751	jc	packages/excalidraw/components/Stats/DragInput.tsx	194		Earlier exception	751
+main	752	xI	packages/excalidraw/components/Stats/Dimension.tsx	259		Earlier exception	752
+main	753	wI	packages/excalidraw/components/Stats/Angle.tsx	81		Earlier exception	753
+main	754	EI	packages/excalidraw/components/Stats/FontSize.tsx	86		Earlier exception	754
+main	755	SI	packages/excalidraw/components/Stats/MultiDimension.tsx	1		Earlier exception	755
+main	756	CI	packages/excalidraw/components/Stats/MultiDimension.tsx	388		Earlier exception	756
+main	757	TI	packages/excalidraw/components/Stats/MultiAngle.tsx	122		Earlier exception	757
+main	758	_I	packages/excalidraw/components/Stats/MultiFontSize.tsx	150		Earlier exception	758
+main	759	kI	packages/excalidraw/components/Stats/Position.tsx	202		Earlier exception	759
+main	760	MI	packages/excalidraw/components/Stats/MultiPosition.tsx	12		Earlier exception	760
+main	761	AI	packages/excalidraw/components/Stats/MultiPosition.tsx	258		Earlier exception	761
+main	762	DI	packages/excalidraw/components/Stats/CanvasGrid.tsx	23		Earlier exception	762
+main	763	Q	packages/excalidraw/components/Stats/index.tsx	54		Earlier exception	763
+main	764	jl	packages/excalidraw/components/ElementLinkDialog.tsx	10		Earlier exception	764
+main	765	Bn	packages/excalidraw/components/ElementLinkDialog.tsx	110		Earlier exception	765
+main	766	q	packages/excalidraw/components/LayerUI.tsx	89		Earlier exception	766
+main	767	Kc	packages/excalidraw/components/Toast.tsx	2		Earlier exception	767
+main	768	Lm	packages/excalidraw/components/Toast.tsx	45		Earlier exception	768
+main	769	II	packages/excalidraw/components/App.tsx	329		Earlier exception	769
+main	770	ga	packages/excalidraw/components/BraveMeasureTextError.tsx	9		Earlier exception	770
+main	771	qc	packages/excalidraw/components/canvases/InteractiveCanvas.tsx	1		Earlier exception	771
+main	772	mw	packages/excalidraw/reactUtils.ts	5		Earlier exception	772
+main	773	LI	packages/excalidraw/reactUtils.ts	6		Earlier exception	773
+main	774	PI	packages/excalidraw/components/canvases/InteractiveCanvas.tsx	149		Earlier exception	774
+main	775	ps	packages/excalidraw/components/canvases/StaticCanvas.tsx	1		Earlier exception	775
+main	776	jI	packages/excalidraw/components/canvases/StaticCanvas.tsx	83		Earlier exception	776
+main	777	Ug	packages/excalidraw/components/SVGLayer.tsx	1		Earlier exception	777
+main	778	jx	packages/excalidraw/components/SVGLayer.tsx	30		Earlier exception	778
+main	779	HI	packages/excalidraw/element/ElementCanvasButtons.tsx	51		Earlier exception	779
+main	780	Rm	packages/excalidraw/components/MagicButton.tsx	18		Earlier exception	780
+main	781	cs	packages/excalidraw/components/FollowMode/FollowMode.tsx	21		Earlier exception	781
+main	800	Pg	packages/excalidraw/components/canvases/NewElementCanvas.tsx	1		Earlier exception	800
+main	801	YI	packages/excalidraw/components/canvases/NewElementCanvas.tsx	43		Earlier exception	801
+main	802	de	packages/excalidraw/components/App.tsx	1020		Earlier exception	802
+main	803	Fx	packages/excalidraw/components/footer/FooterCenter.tsx	11		Earlier exception	803
+main	804	Fn	packages/excalidraw/components/ExcalidrawLogo.tsx	10		Earlier exception	804
+main	805	ze	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	22		Earlier exception	805
+main	806	Si	packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	13		Earlier exception	806
+main	807	fi	packages/excalidraw/components/welcome-screen/WelcomeScreen.tsx	10		Earlier exception	807
+main	808	Hg	packages/excalidraw/components/live-collaboration/LiveCollaborationTrigger.tsx	23		Earlier exception	808
+main	809	qI	packages/excalidraw/data/reconcile.ts	1		Earlier exception	809
+main	810	Om	packages/excalidraw/components/TTDDialog/TTDDialogTrigger.tsx	22		Earlier exception	810
+main	811	UG	packages/excalidraw/components/DiagramToCodePlugin/DiagramToCodePlugin.tsx	1		Earlier exception	811
+main	812	qf	packages/excalidraw/index.tsx	113		Earlier exception	812
+main	813	hA	packages/excalidraw/editor-jotai.ts	5	jotai	Earlier exception	813
+main	814		packages/excalidraw/editor-jotai.ts	8		Earlier exception	814
+main	815	_U	packages/excalidraw/editor-jotai.ts	9	EditorJotaiProvider	Private dependency	813
+main	816	gi	packages/excalidraw/editor-jotai.ts	13	editorJotaiStore	Earlier exception	816
+main	820	Yx	packages/excalidraw/i18n.ts	18	languages	Earlier exception	820
+main	822		packages/excalidraw/i18n.ts	75	define_import_meta_env_default	Earlier exception	822
+main	823	Ac	packages/excalidraw/i18n.ts	86	currentLang	Imported binding write	825 writes 823
+main	824	Hf	packages/excalidraw/i18n.ts	87	currentLangData	Imported binding write	825 writes 824
+main	825	fA	packages/excalidraw/i18n.ts	89	setLanguage	Imported binding write	825 writes 823
+main	826	gm	packages/excalidraw/i18n.ts	108	getLanguage	Private dependency	823
+main	828	w	packages/excalidraw/i18n.ts	124	t	Private dependency	823,824
+main	829	gA	packages/excalidraw/i18n.ts	160	editorLangCodeAtom	Earlier exception	829
+main	830	Sa	packages/excalidraw/i18n.ts	166	useI18n	Private dependency	814,829,828
+main	831	AU	packages/excalidraw/components/Spinner.tsx	5	Spinner	Private dependency	71,72
+main	832	Or	packages/excalidraw/components/Spinner.tsx	43	Spinner_default	Private dependency	831
+main	833	vA	packages/excalidraw/components/LoadingMessage.tsx	8	LoadingMessage	Private dependency	70,73,832,828
+main	834	DU	packages/excalidraw/components/InitializeApp.tsx	14	InitializeApp	Private dependency	21,825,820,74,833
+main	835	he	packages/excalidraw/components/ToolButton.tsx	58	ToolButton	Earlier exception	835
+main	836		packages/excalidraw/components/ToolButton.tsx	206	ToolButton	Earlier exception	836
+main	839	wA	packages/excalidraw/actions/actionDeleteSelected.tsx	194	actionDeleteSelected	Earlier exception	839
+main	854	PU	packages/excalidraw/actions/actionZindex.tsx	20	actionSendBackward	Earlier exception	854
+main	855	jU	packages/excalidraw/actions/actionZindex.tsx	50	actionBringForward	Earlier exception	855
+main	856	HU	packages/excalidraw/actions/actionZindex.tsx	80	actionSendToBack	Earlier exception	856
+main	857	FU	packages/excalidraw/actions/actionZindex.tsx	117	actionBringToFront	Earlier exception	857
+main	858	YU	packages/excalidraw/actions/actionSelectAll.ts	11	actionSelectAll	Earlier exception	858
+main	862	XU	packages/excalidraw/actions/actionDuplicateSelection.tsx	47	actionDuplicateSelection	Earlier exception	862
+main	863	ZU	packages/excalidraw/actions/actionDuplicateSelection.tsx	104	duplicateElements	Earlier reader	862 reads 863
+main	864	KU	packages/excalidraw/analytics.ts	3	ALLOWED_CATEGORIES_TO_TRACK	Earlier exception	864
+main	865	Oe	packages/excalidraw/analytics.ts	5	trackEvent	Private dependency	864
+main	866	DA	packages/excalidraw/components/ButtonIcon.tsx	19	ButtonIcon	Earlier exception	866
+main	867	Wi	packages/excalidraw/components/ButtonIconSelect.tsx	6	ButtonIconSelect	Private dependency	85,866
+main	868	qU	packages/excalidraw/components/ColorPicker/TopPicks.tsx	16	TopPicks	Private dependency	86
+main	869	NA	packages/excalidraw/components/ButtonSeparator.tsx	1	ButtonSeparator	Private dependency	87
+main	871	fx	packages/excalidraw/components/ColorPicker/colorPickerUtils.ts	29	colorPickerHotkeyBindings	Earlier exception	871
+main	874	Gc	packages/excalidraw/components/ColorPicker/colorPickerUtils.ts	90	activeColorPickerSectionAtom	Earlier exception	874
+main	877	JU	packages/excalidraw/components/ColorPicker/HotkeyLabel.tsx	10	HotkeyLabel	Private dependency	90
+main	878	Gx	packages/excalidraw/components/ColorPicker/HotkeyLabel.tsx	29	HotkeyLabel_default	Private dependency	877
+main	879	eP	packages/excalidraw/components/ColorPicker/ShadeList.tsx	18	ShadeList	Private dependency	814,874,89,91,878,828
+main	880	tP	packages/excalidraw/components/ColorPicker/PickerColorList.tsx	22	PickerColorList	Private dependency	814,874,92,93,871,828,878
+main	881	aP	packages/excalidraw/components/ColorPicker/PickerColorList.tsx	91	PickerColorList_default	Private dependency	880
+main	882	nP	packages/excalidraw/components/ColorPicker/CustomColorList.tsx	14	CustomColorList	Private dependency	814,874,94,95,878
+main	884	iP	packages/excalidraw/components/ColorPicker/keyboardNavHandlers.ts	60	hotkeyHandler	Private dependency	871
+main	885	rP	packages/excalidraw/components/ColorPicker/keyboardNavHandlers.ts	124	colorPickerKeyNavHandler	Private dependency	884
+main	886	lP	packages/excalidraw/components/ColorPicker/PickerHeading.tsx	3	PickerHeading	Private dependency	96
+main	887	Gf	packages/excalidraw/components/ColorPicker/PickerHeading.tsx	7	PickerHeading_default	Private dependency	886
+main	888	oP	packages/excalidraw/components/ColorPicker/Picker.tsx	40	Picker	Private dependency	88,814,874,97,828,885,887,882,881,879
+main	889	UA	packages/excalidraw/context/ui-appState.ts	4	UIAppStateContext	Earlier exception	889
+main	890	ta	packages/excalidraw/context/ui-appState.ts	5	useUIAppState	Private dependency	473,889
+main	891	PA	packages/excalidraw/hooks/useCreatePortalContainer.ts	6	useCreatePortalContainer	Private dependency	474,1546,890,1547
+main	892	Vx	packages/excalidraw/hooks/useOutsideClick.ts	4	useOutsideClick	Private dependency	475
+main	893	hg	packages/excalidraw/hooks/useStable.ts	3	useStable	Private dependency	476
+main	894	pg	packages/excalidraw/components/EyeDropper.tsx	31	activeEyeDropperAtom	Earlier exception	894
+main	895	sP	packages/excalidraw/components/EyeDropper.tsx	33	EyeDropper	Private dependency	891,890,1548,1544,893,1547,471,892,472,477
+main	896	cP	packages/excalidraw/components/ColorPicker/ColorInput.tsx	21	ColorInput	Private dependency	1546,470,814,874,900,894,478,828
+main	897	xi	packages/excalidraw/components/Island.tsx	13	Island	Earlier exception	897
+main	898	VA	packages/excalidraw/components/PropertiesPopover.tsx	21	PropertiesPopover	Earlier exception	898
+main	900	dP	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	30	getColor	Earlier reader	896 reads 900
+main	901	uP	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	57	ColorPickerPopupContent	Private dependency	1547,814,874,894,483,887,828,896,469,898,888
+main	902	mP	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	173	ColorPickerTrigger	Private dependency	483,465,828
+main	903	Xx	packages/excalidraw/components/ColorPicker/ColorPicker.tsx	201	ColorPicker	Private dependency	483,868,869,464,902,901
+main	904	fg	packages/excalidraw/components/InlineIcon.tsx	1	InlineIcon	Private dependency	485
+main	905	hP	packages/excalidraw/components/Stats/Collapsible.tsx	15	Collapsible	Private dependency	486,904
+main	906	gx	packages/excalidraw/components/Stats/Collapsible.tsx	46	Collapsible_default	Private dependency	905
+main	907	pP	packages/excalidraw/components/IconPicker.tsx	13	moreOptionsAtom	Earlier exception	907
+main	908	fP	packages/excalidraw/components/IconPicker.tsx	22	Picker	Private dependency	1546,826,814,907,484,487,467,906,828
+main	909	lM	packages/excalidraw/components/IconPicker.tsx	188	IconPicker	Private dependency	484,487,464,465,908
+main	910	KA	packages/excalidraw/components/QuickSearch.tsx	13	QuickSearch	Earlier exception	910
+main	911	QA	packages/excalidraw/components/ScrollableList.tsx	12	ScrollableList	Private dependency	492,493
+main	912	WA	packages/excalidraw/components/dropdownMenu/DropdownMenuGroup.tsx	3	MenuGroup	Private dependency	494
+main	913	vx	packages/excalidraw/components/dropdownMenu/DropdownMenuGroup.tsx	22	DropdownMenuGroup_default	Private dependency	912
+main	914		packages/excalidraw/components/dropdownMenu/DropdownMenuGroup.tsx	23	MenuGroup	Earlier exception	914
+main	915	JA	packages/excalidraw/components/dropdownMenu/common.ts	5	DropdownMenuContentPropsContext	Earlier exception	915
+main	917	tD	packages/excalidraw/components/dropdownMenu/common.ts	20	useHandleDropdownMenuItemClick	Private dependency	496,915
+main	918	gP	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContent.tsx	4	MenuItemContent	Private dependency	1546,497
+main	919	aD	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContent.tsx	28	DropdownMenuItemContent_default	Private dependency	918
+main	920	Zx	packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	12	DropdownMenuItem	Private dependency	917,495,498,919
+main	921		packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	66	DropdownMenuItem	Earlier exception	921
+main	923	Kx	packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	74	DropDownMenuItemBadge	Private dependency	1549,498
+main	924		packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	119	DropDownMenuItemBadge	Earlier exception	924
+main	925		packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	121	DropdownMenuItem	Earlier exception	925
+main	926	$n	packages/excalidraw/components/dropdownMenu/DropdownMenuItem.tsx	123	DropdownMenuItem_default	Private dependency	920
+main	928	vP	packages/excalidraw/components/FontPicker/FontPickerList.tsx	48	FontPickerList	Earlier exception	928
+main	929	yP	packages/excalidraw/components/FontPicker/FontPickerTrigger.tsx	13	FontPickerTrigger	Private dependency	500,932,501,465,866,828
+main	930	iD	packages/excalidraw/components/FontPicker/FontPicker.tsx	19	DEFAULT_FONTS	Earlier exception	930
+main	931	xP	packages/excalidraw/components/FontPicker/FontPicker.tsx	40	defaultFontFamilies	Earlier exception	931
+main	932	wP	packages/excalidraw/components/FontPicker/FontPicker.tsx	42	isDefaultFont	Private dependency	931
+main	933	EP	packages/excalidraw/components/FontPicker/FontPicker.tsx	60	FontPicker	Earlier exception	933
+main	934	SP	packages/excalidraw/components/Range.tsx	13	Range	Private dependency	503,937,504,828
+main	937	Ba	packages/excalidraw/actions/actionProperties.tsx	151	getFormValue	Earlier reader	934 reads 937
+main	940	MW	packages/excalidraw/actions/actionProperties.tsx	280	actionChangeStrokeColor	Earlier exception	940
+main	941	AW	packages/excalidraw/actions/actionProperties.tsx	333	actionChangeBackgroundColor	Earlier exception	941
+main	942	DW	packages/excalidraw/actions/actionProperties.tsx	379	actionChangeFillStyle	Earlier exception	942
+main	943	IW	packages/excalidraw/actions/actionProperties.tsx	457	actionChangeStrokeWidth	Earlier exception	943
+main	944	NW	packages/excalidraw/actions/actionProperties.tsx	511	actionChangeSloppiness	Earlier exception	944
+main	945	LW	packages/excalidraw/actions/actionProperties.tsx	563	actionChangeStrokeStyle	Earlier exception	945
+main	946	RW	packages/excalidraw/actions/actionProperties.tsx	614	actionChangeOpacity	Earlier exception	946
+main	947	OW	packages/excalidraw/actions/actionProperties.tsx	643	actionChangeFontSize	Earlier exception	947
+main	948	oM	packages/excalidraw/actions/actionProperties.tsx	714	actionDecreaseFontSize	Earlier exception	948
+main	949	sM	packages/excalidraw/actions/actionProperties.tsx	738	actionIncreaseFontSize	Earlier exception	949
+main	950	zW	packages/excalidraw/actions/actionProperties.tsx	772	actionChangeFontFamily	Earlier exception	950
+main	951	BW	packages/excalidraw/actions/actionProperties.tsx	1148	actionChangeTextAlign	Earlier exception	951
+main	952	UW	packages/excalidraw/actions/actionProperties.tsx	1238	actionChangeVerticalAlign	Earlier exception	952
+main	953	PW	packages/excalidraw/actions/actionProperties.tsx	1328	actionChangeRoundness	Earlier exception	953
+main	954	cM	packages/excalidraw/actions/actionProperties.tsx	1401	getArrowheadOptions	Private dependency	828,505
+main	955	jW	packages/excalidraw/actions/actionProperties.tsx	1478	actionChangeArrowhead	Earlier exception	955
+main	956	HW	packages/excalidraw/actions/actionProperties.tsx	1562	actionChangeArrowType	Earlier exception	956
+main	961	us	packages/excalidraw/components/Tooltip.tsx	86	Tooltip	Private dependency	506,507
+main	962	FW	packages/excalidraw/actions/actionCanvas.tsx	43	actionChangeViewBackgroundColor	Earlier exception	962
+main	963	hm	packages/excalidraw/actions/actionCanvas.tsx	81	actionClearCanvas	Earlier exception	963
+main	964	dM	packages/excalidraw/actions/actionCanvas.tsx	123	actionZoomIn	Earlier exception	964
+main	965	uM	packages/excalidraw/actions/actionCanvas.tsx	164	actionZoomOut	Earlier exception	965
+main	966	mM	packages/excalidraw/actions/actionCanvas.tsx	205	actionResetZoom	Earlier exception	966
+main	970	YW	packages/excalidraw/actions/actionCanvas.tsx	383	actionZoomToFitSelectionInViewport	Earlier exception	970
+main	971	GW	packages/excalidraw/actions/actionCanvas.tsx	409	actionZoomToFitSelection	Earlier exception	971
+main	972	$W	packages/excalidraw/actions/actionCanvas.tsx	434	actionZoomToFit	Earlier exception	972
+main	973	Jf	packages/excalidraw/actions/actionCanvas.tsx	457	actionToggleTheme	Earlier exception	973
+main	974	VW	packages/excalidraw/actions/actionCanvas.tsx	484	actionToggleEraserTool	Earlier exception	974
+main	975	MP	packages/excalidraw/actions/actionCanvas.tsx	519	actionToggleHandTool	Earlier exception	975
+main	976	pi	packages/excalidraw/actions/actionFinalize.tsx	21	actionFinalize	Earlier exception	976
+main	977	AP	packages/excalidraw/components/ProjectName.tsx	17	ProjectName	Private dependency	1547,510,511
+main	978	DP	packages/excalidraw/components/DarkModeToggle.tsx	10	DarkModeToggle	Private dependency	828,512,835,979
+main	979	hM	packages/excalidraw/components/DarkModeToggle.tsx	35	ICONS	Earlier exception	979
+main	981	Eg	packages/excalidraw/data/index.ts	85	exportCanvas	Private dependency	828
+main	982	IP	packages/excalidraw/data/resave.ts	6	resaveAsImageWithScene	Private dependency	981
+main	983	Qx	packages/excalidraw/components/CheckboxItem.tsx	7	CheckboxItem	Private dependency	513
+main	984	NP	packages/excalidraw/actions/actionExport.tsx	24	actionChangeProjectName	Earlier exception	984
+main	985	LP	packages/excalidraw/actions/actionExport.tsx	44	actionChangeExportScale	Earlier exception	985
+main	986	RP	packages/excalidraw/actions/actionExport.tsx	94	actionChangeExportBackground	Earlier exception	986
+main	987	uD	packages/excalidraw/actions/actionExport.tsx	114	actionChangeExportEmbedScene	Earlier exception	987
+main	988	pM	packages/excalidraw/actions/actionExport.tsx	137	actionSaveToActiveFile	Earlier exception	988
+main	989	mD	packages/excalidraw/actions/actionExport.tsx	192	actionSaveFileToDisk	Earlier exception	989
+main	990	yx	packages/excalidraw/actions/actionExport.tsx	243	actionLoadScene	Earlier exception	990
+main	991	OP	packages/excalidraw/actions/actionExport.tsx	281	actionExportWithDarkMode	Earlier exception	991
+main	992	hD	packages/excalidraw/actions/actionStyles.ts	30	copiedStyles	Imported binding write	993 writes 992
+main	993	zP	packages/excalidraw/actions/actionStyles.ts	32	actionCopyStyles	Imported binding write	993 writes 992
+main	994	BP	packages/excalidraw/actions/actionStyles.ts	63	actionPasteStyles	Earlier exception	994
+main	995	ZW	packages/excalidraw/actions/actionMenu.tsx	9	actionToggleCanvasMenu	Earlier exception	995
+main	996	KW	packages/excalidraw/actions/actionMenu.tsx	31	actionToggleEditMenu	Earlier exception	996
+main	997	Jx	packages/excalidraw/actions/actionMenu.tsx	57	actionShortcuts	Earlier exception	997
+main	1000	PP	packages/excalidraw/actions/actionGroup.tsx	73	actionGroup	Earlier exception	1000
+main	1001	jP	packages/excalidraw/actions/actionGroup.tsx	201	actionUngroup	Earlier exception	1001
+main	1007	gM	packages/excalidraw/components/Avatar.tsx	15	Avatar	Private dependency	517,518
+main	1008	WW	packages/excalidraw/actions/actionNavigate.tsx	15	actionGoToCollaborator	Earlier exception	1008
+main	1009	GP	packages/excalidraw/actions/actionAddToLibrary.ts	8	actionAddToLibrary	Earlier exception	1009
+main	1014	JW	packages/excalidraw/actions/actionAlign.tsx	61	actionAlignTop	Earlier exception	1014
+main	1015	eJ	packages/excalidraw/actions/actionAlign.tsx	95	actionAlignBottom	Earlier exception	1015
+main	1016	tJ	packages/excalidraw/actions/actionAlign.tsx	129	actionAlignLeft	Earlier exception	1016
+main	1017	aJ	packages/excalidraw/actions/actionAlign.tsx	163	actionAlignRight	Earlier exception	1017
+main	1018	nJ	packages/excalidraw/actions/actionAlign.tsx	197	actionAlignVerticallyCentered	Earlier exception	1018
+main	1019	iJ	packages/excalidraw/actions/actionAlign.tsx	227	actionAlignHorizontallyCentered	Earlier exception	1019
+main	1023	rJ	packages/excalidraw/actions/actionDistribute.tsx	52	distributeHorizontally	Earlier exception	1023
+main	1024	lJ	packages/excalidraw/actions/actionDistribute.tsx	83	distributeVertically	Earlier exception	1024
+main	1025	ZP	packages/excalidraw/actions/actionFlip.ts	31	actionFlipHorizontal	Earlier exception	1025
+main	1026	KP	packages/excalidraw/actions/actionFlip.ts	56	actionFlipVertical	Earlier exception	1026
+main	1027	vD	packages/excalidraw/actions/actionFlip.ts	82	flipSelectedElements	Private dependency	1028
+main	1028	qP	packages/excalidraw/actions/actionFlip.ts	113	flipElements	Earlier reader	1027 reads 1028
+main	1029	Vf	packages/excalidraw/actions/actionClipboard.tsx	19	actionCopy	Earlier exception	1029
+main	1030	bM	packages/excalidraw/actions/actionClipboard.tsx	51	actionPaste	Earlier exception	1030
+main	1031	vM	packages/excalidraw/actions/actionClipboard.tsx	108	actionCut	Earlier exception	1031
+main	1032	yM	packages/excalidraw/actions/actionClipboard.tsx	120	actionCopyAsSvg	Earlier exception	1032
+main	1033	xM	packages/excalidraw/actions/actionClipboard.tsx	188	actionCopyAsPng	Earlier exception	1033
+main	1034	wM	packages/excalidraw/actions/actionClipboard.tsx	250	copyText	Earlier exception	1034
+main	1035	EM	packages/excalidraw/actions/actionToggleGridMode.tsx	7	actionToggleGridMode	Earlier exception	1035
+main	1036	wx	packages/excalidraw/actions/actionToggleZenMode.tsx	6	actionToggleZenMode	Earlier exception	1036
+main	1037	QP	packages/excalidraw/actions/actionToggleObjectsSnapMode.tsx	6	actionToggleObjectsSnapMode	Earlier exception	1037
+main	1038	Ex	packages/excalidraw/actions/actionToggleStats.tsx	6	actionToggleStats	Earlier exception	1038
+main	1039	WP	packages/excalidraw/actions/actionBoundText.tsx	39	actionUnbindText	Earlier exception	1039
+main	1040	JP	packages/excalidraw/actions/actionBoundText.tsx	94	actionBindText	Earlier exception	1040
+main	1041	ej	packages/excalidraw/actions/actionBoundText.tsx	171	pushTextAboveContainer	Earlier reader	1040 reads 1041
+main	1043	aj	packages/excalidraw/actions/actionBoundText.tsx	211	actionWrapTextInContainer	Earlier exception	1043
+main	1049	Cx	packages/excalidraw/components/hyperlink/Hyperlink.tsx	48	IS_HYPERLINK_TOOLTIP_VISIBLE	Imported binding write	1056 writes 1049
+main	1051	rj	packages/excalidraw/components/hyperlink/Hyperlink.tsx	55	Hyperlink	Private dependency	1549,1545,1546,522,865,828,1058,1052,523,835
+main	1052	xD	packages/excalidraw/components/hyperlink/Hyperlink.tsx	341	getCoordsForPopover	Earlier reader	1051 reads 1052
+main	1054	pm	packages/excalidraw/components/hyperlink/Hyperlink.tsx	369	HYPERLINK_TOOLTIP_TIMEOUT_ID	Imported binding write	1055 writes 1054
+main	1055	lj	packages/excalidraw/components/hyperlink/Hyperlink.tsx	370	showHyperlinkTooltip	Imported binding write	1055 writes 1054
+main	1056	oj	packages/excalidraw/components/hyperlink/Hyperlink.tsx	384	renderTooltip	Imported binding write	1056 writes 1049
+main	1057	CM	packages/excalidraw/components/hyperlink/Hyperlink.tsx	428	hideHyperlinkToolip	Imported binding write	1057 writes 1049
+main	1058	sj	packages/excalidraw/components/hyperlink/Hyperlink.tsx	438	shouldHideLinkPopup	Private dependency	1052
+main	1059	ED	packages/excalidraw/actions/actionLink.tsx	12	actionLink	Earlier exception	1059
+main	1061	cj	packages/excalidraw/actions/actionElementLock.ts	14	actionToggleElementLock	Earlier exception	1061
+main	1062	dj	packages/excalidraw/actions/actionElementLock.ts	86	actionUnlockAllElements	Earlier exception	1062
+main	1063	uj	packages/excalidraw/hooks/useCallbackRefState.ts	3	useCallbackRefState	Private dependency	527
+main	1064	mj	packages/excalidraw/components/Modal.tsx	10	Modal	Private dependency	891,529,528,530
+main	1065	_D	packages/excalidraw/hooks/useLibraryItemSvg.ts	9	libraryItemSvgsCache	Earlier exception	1065
+main	1067	hj	packages/excalidraw/hooks/useLibraryItemSvg.ts	24	useLibraryItemSvg	Private dependency	533
+main	1068	kD	packages/excalidraw/hooks/useLibraryItemSvg.ts	65	useLibraryCache	Private dependency	814,1065
+main	1070	fj	packages/excalidraw/data/library.ts	63	onLibraryUpdateEmitter	Earlier exception	1070
+main	1071	Em	packages/excalidraw/data/library.ts	99	libraryItemsAtom	Earlier exception	1071
+main	1076	yj	packages/excalidraw/data/library.ts	184	Library	Private dependency	816,1071,1070,1065,828
+main	1077	xj	packages/excalidraw/data/library.ts	389	library_default	Private dependency	1076
+main	1080		packages/excalidraw/data/library.ts	532	__publicField	Earlier exception	1080
+main	1081	wj	packages/excalidraw/components/Stack.tsx	15	RowStack	Earlier exception	1081
+main	1082	Ej	packages/excalidraw/components/Stack.tsx	37	ColStack	Earlier exception	1082
+main	1083	Hn	packages/excalidraw/components/Stack.tsx	59	Stack_default	Private dependency	1081,1082
+main	1084	Sj	packages/excalidraw/components/LibraryMenuBrowseButton.tsx	5	LibraryMenuBrowseButton	Private dependency	537,828
+main	1085	Cj	packages/excalidraw/components/LibraryMenuBrowseButton.tsx	31	LibraryMenuBrowseButton_default	Private dependency	1084
+main	1086	DD	packages/excalidraw/components/LibraryMenuControlButtons.tsx	5	LibraryMenuControlButtons	Private dependency	538,1085
+main	1091	Aj	packages/excalidraw/components/Trans.tsx	19	getTransChildren	Private dependency	540
+main	1092	Dj	packages/excalidraw/components/Trans.tsx	152	Trans	Private dependency	830,540,1091
+main	1093	qi	packages/excalidraw/components/Trans.tsx	170	Trans_default	Private dependency	1092
+main	1094	Ij	packages/excalidraw/components/DialogActionButton.tsx	13	DialogActionButton	Private dependency	542,832
+main	1095	Hc	packages/excalidraw/components/DialogActionButton.tsx	46	DialogActionButton_default	Private dependency	1094
+main	1096	Nj	packages/excalidraw/components/ConfirmDialog.tsx	18	ConfirmDialog	Private dependency	828,1550,814,1144,1547,543,1151,1095,541
+main	1097	ID	packages/excalidraw/components/ConfirmDialog.tsx	78	ConfirmDialog_default	Private dependency	1096
+main	1099		packages/excalidraw/data/EditorLocalStorage.ts	29	__publicField	Earlier exception	1099
+main	1101	Rj	packages/excalidraw/components/PublishLibrary.tsx	106	SingleLibraryItem	Private dependency	544,545,828,835
+main	1102	Oj	packages/excalidraw/components/PublishLibrary.tsx	200	PublishLibrary	Private dependency	544,828,545,1101,1151,1093,1095
+main	1103	zj	packages/excalidraw/components/PublishLibrary.tsx	540	PublishLibrary_default	Private dependency	1102
+main	1104	LD	packages/excalidraw/components/dropdownMenu/DropdownMenuTrigger.tsx	4	MenuTrigger	Private dependency	1546,546
+main	1105	Bj	packages/excalidraw/components/dropdownMenu/DropdownMenuTrigger.tsx	39	DropdownMenuTrigger_default	Private dependency	1104
+main	1106		packages/excalidraw/components/dropdownMenu/DropdownMenuTrigger.tsx	40	MenuTrigger	Earlier exception	1106
+main	1107	OD	packages/excalidraw/components/dropdownMenu/DropdownMenuSeparator.tsx	3	MenuSeparator	Private dependency	547
+main	1108	Uj	packages/excalidraw/components/dropdownMenu/DropdownMenuSeparator.tsx	13	DropdownMenuSeparator_default	Private dependency	1107
+main	1109		packages/excalidraw/components/dropdownMenu/DropdownMenuSeparator.tsx	14	MenuSeparator	Earlier exception	1109
+main	1110	zD	packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx	12	MenuContent	Private dependency	1546,548,893,892,549,915,1083,897
+main	1111		packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx	86	MenuContent	Earlier exception	1111
+main	1112	Pj	packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx	88	DropdownMenuContent_default	Private dependency	1110
+main	1113	BD	packages/excalidraw/components/dropdownMenu/DropdownMenuItemLink.tsx	9	DropdownMenuItemLink	Private dependency	917,550,919
+main	1114	Xf	packages/excalidraw/components/dropdownMenu/DropdownMenuItemLink.tsx	48	DropdownMenuItemLink_default	Private dependency	1113
+main	1115		packages/excalidraw/components/dropdownMenu/DropdownMenuItemLink.tsx	49	DropdownMenuItemLink	Earlier exception	1115
+main	1116	jj	packages/excalidraw/components/dropdownMenu/DropdownMenuItemCustom.tsx	3	DropdownMenuItemCustom	Private dependency	551
+main	1117	Hj	packages/excalidraw/components/dropdownMenu/DropdownMenuItemCustom.tsx	25	DropdownMenuItemCustom_default	Private dependency	1116
+main	1118	Fj	packages/excalidraw/components/dropdownMenu/dropdownMenuUtils.ts	3	getMenuTriggerComponent	Private dependency	552
+main	1119	Yj	packages/excalidraw/components/dropdownMenu/dropdownMenuUtils.ts	20	getMenuContentComponent	Private dependency	552
+main	1120	Br	packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	16	DropdownMenu	Private dependency	1118,1119,553
+main	1121		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	33	DropdownMenu	Earlier exception	1121
+main	1122		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	34	DropdownMenu	Earlier exception	1122
+main	1123		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	35	DropdownMenu	Earlier exception	1123
+main	1124		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	36	DropdownMenu	Earlier exception	1124
+main	1125		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	37	DropdownMenu	Earlier exception	1125
+main	1126		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	38	DropdownMenu	Earlier exception	1126
+main	1127		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	39	DropdownMenu	Earlier exception	1127
+main	1128	Pe	packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	41	DropdownMenu_default	Private dependency	1120
+main	1129		packages/excalidraw/components/dropdownMenu/DropdownMenu.tsx	43	DropdownMenu	Earlier exception	1129
+main	1131	$j	packages/excalidraw/components/LibraryMenuHeaderContent.tsx	34	LibraryDropdownMenuButton	Private dependency	814,1071,1144,828,554,1097,539,1151,1093,835,1128,1103
+main	1132	_M	packages/excalidraw/components/LibraryMenuHeaderContent.tsx	273	LibraryDropdownMenu	Private dependency	1544,1068,890,1550,814,1071,828,554,1131
+main	1133	Vj	packages/excalidraw/components/LibraryUnit.tsx	11	LibraryUnit	Earlier exception	1133
+main	1134	Xj	packages/excalidraw/components/LibraryUnit.tsx	106	EmptyLibraryUnit	Private dependency	557
+main	1135	Zj	packages/excalidraw/hooks/useTransition.ts	4	useTransitionPolyfill	Private dependency	558
+main	1136	Kj	packages/excalidraw/hooks/useTransition.ts	9	useTransition	Earlier exception	1136
+main	1137	kM	packages/excalidraw/components/LibraryMenuSection.tsx	27	LibraryMenuSectionGrid	Private dependency	559
+main	1138	Jy	packages/excalidraw/components/LibraryMenuSection.tsx	35	LibraryMenuSection	Earlier exception	1138
+main	1139	qj	packages/excalidraw/hooks/useScrollPosition.ts	5	scrollPositionAtom	Earlier exception	1139
+main	1140	Qj	packages/excalidraw/hooks/useScrollPosition.ts	7	useScrollPosition	Private dependency	814,1139,560,561
+main	1143	eH	packages/excalidraw/components/LibraryMenuItems.tsx	39	LibraryMenuItems	Private dependency	534,1140,1068,562,1132,1083,828,832,1137,1138,1086
+main	1144	iw	packages/excalidraw/components/LibraryMenu.tsx	45	isLibraryMenuOpenAtom	Earlier exception	1144
+main	1145	MM	packages/excalidraw/components/LibraryMenu.tsx	47	LibraryMenuWrapper	Private dependency	563
+main	1146	tH	packages/excalidraw/components/LibraryMenu.tsx	51	LibraryMenuContent	Earlier exception	1146
+main	1148	aH	packages/excalidraw/components/LibraryMenu.tsx	178	usePendingElementsMemo	Private dependency	1548,531
+main	1149	nH	packages/excalidraw/components/LibraryMenu.tsx	251	LibraryMenu	Earlier exception	1149
+main	1151	Ci	packages/excalidraw/components/Dialog.tsx	47	Dialog	Private dependency	1063,526,1547,1546,1550,814,1144,564,1064,897,828
+main	1152	ms	packages/excalidraw/components/Button.tsx	24	Button	Private dependency	566
+main	1153	rw	packages/excalidraw/components/TextField.tsx	31	TextField	Earlier exception	1153
+main	1154	rH	packages/excalidraw/actions/shortcuts.ts	57	shortcutMap	Earlier exception	1154
+main	1155	Ea	packages/excalidraw/actions/shortcuts.ts	119	getShortcutFromShortcutName	Private dependency	1154
+main	1159	cH	packages/excalidraw/deburr.ts	7	rsComboRange	Non-local allocation	1159
+main	1160	dH	packages/excalidraw/deburr.ts	9	rsCombo	Private dependency	1159
+main	1161	uH	packages/excalidraw/deburr.ts	11	reComboMark	Earlier exception	1161
+main	1164	AM	packages/excalidraw/deburr.ts	87	deburr	Private dependency	1161
+main	1165	GD	packages/excalidraw/context/tunnels.ts	23	TunnelsContext	Earlier exception	1165
+main	1166	Ua	packages/excalidraw/context/tunnels.ts	25	useTunnels	Private dependency	570,1165
+main	1167	pH	packages/excalidraw/context/tunnels.ts	27	tunnelsJotai	Earlier exception	1167
+main	1168	fH	packages/excalidraw/context/tunnels.ts	29	useInitializeTunnels	Private dependency	570,586,1167
+main	1171	XD	packages/excalidraw/components/Actions.tsx	90	SelectedShapeActions	Private dependency	1546,587,828
+main	1172	ZD	packages/excalidraw/components/Actions.tsx	269	ShapesSwitcher	Private dependency	569,1166,587,828,835,865,1128
+main	1173	gH	packages/excalidraw/components/Actions.tsx	417	ZoomActions	Private dependency	587,1083
+main	1174	bH	packages/excalidraw/components/Actions.tsx	433	UndoRedoActions	Private dependency	587,961,828
+main	1175	vH	packages/excalidraw/components/Actions.tsx	450	ExitZenModeAction	Private dependency	587,1036,828
+main	1176	yH	packages/excalidraw/components/Actions.tsx	468	FinalizeAction	Private dependency	587
+main	1177	DM	packages/excalidraw/hooks/useStableCallback.ts	6	useStableCallback	Private dependency	588
+main	1178	Lg	packages/excalidraw/components/ActiveConfirmDialog.tsx	7	activeConfirmDialogAtom	Earlier exception	1178
+main	1179	xH	packages/excalidraw/components/ActiveConfirmDialog.tsx	9	ActiveConfirmDialog	Private dependency	814,1178,1551,589,1097,963,828
+main	1181		packages/excalidraw/components/CommandPalette/defaultCommandPaletteItems.ts	1	__export	Earlier exception	1181
+main	1182	wH	packages/excalidraw/components/CommandPalette/defaultCommandPaletteItems.ts	4	toggleTheme	Earlier exception	1182
+main	1183	QD	packages/excalidraw/actions/actionElementLink.ts	13	actionCopyElementLink	Earlier exception	1183
+main	1184	EH	packages/excalidraw/actions/actionElementLink.ts	70	actionLinkToElement	Earlier exception	1184
+main	1185	SH	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	63	lastUsedPaletteItem	Earlier exception	1185
+main	1188	Zf	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	93	CommandShortcutHint	Private dependency	590
+main	1190	CJ	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	131	CommandPalette	Earlier exception	1190
+main	1191	TH	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	177	CommandPaletteInner	Private dependency	1544,890,1550,1545,1551,814,1185,525,893,828,1155,1059,1183,1184,963,816,1178,1194,1164,1177,568,590,1151,1153,1188,1192
+main	1192	IM	packages/excalidraw/components/CommandPalette/CommandPalette.tsx	903	CommandItem	Private dependency	590,828,904,1188
+main	1193	_H	packages/excalidraw/actions/actionLinearEditor.tsx	11	actionToggleLinearEditor	Earlier exception	1193
+main	1194	e8	packages/excalidraw/actions/actionToggleSearchMenu.ts	8	actionToggleSearchMenu	Earlier exception	1194
+main	1195	kH	packages/excalidraw/actions/actionCropEditor.tsx	9	actionToggleCropEditor	Earlier exception	1195
+main	1199	a8	packages/excalidraw/hooks/useEmitter.ts	4	useEmitter	Private dependency	593
+main	1201	AH	packages/excalidraw/actions/actionHistory.tsx	51	createUndoAction	Private dependency	1199,594,835,828
+main	1202	DH	packages/excalidraw/actions/actionHistory.tsx	90	createRedoAction	Private dependency	1199,594,835,828
+main	1203	tx	packages/excalidraw/actions/manager.tsx	18	trackAction	Private dependency	865
+main	1204	IH	packages/excalidraw/actions/manager.tsx	46	ActionManager	Private dependency	1203,595
+main	1208	NH	packages/excalidraw/components/Popover.tsx	19	Popover	Private dependency	596,597,598
+main	1210	LH	packages/excalidraw/components/ContextMenu.tsx	28	ContextMenu	Earlier exception	1210
+main	1211	RH	packages/excalidraw/components/ErrorDialog.tsx	7	ErrorDialog	Private dependency	602,1547,603,1151,828
+main	1212	c8	packages/excalidraw/components/RadioGroup.tsx	17	RadioGroup	Private dependency	605
+main	1213	Uf	packages/excalidraw/components/Switch.tsx	13	Switch	Private dependency	606
+main	1214	fm	packages/excalidraw/components/FilledButton.tsx	35	FilledButton	Earlier exception	1214
+main	1216	zH	packages/excalidraw/hooks/useCopiedIndicator.ts	5	useCopyStatus	Private dependency	609
+main	1217	BH	packages/excalidraw/components/ImageExportDialog.tsx	40	supportsContextFilters	Earlier exception	1217
+main	1218	UH	packages/excalidraw/components/ImageExportDialog.tsx	43	ErrorCanvasPreview	Private dependency	610,828
+main	1219	PH	packages/excalidraw/components/ImageExportDialog.tsx	64	ImageExportModal	Private dependency	604,1216,828,610,1218,984,1220,1213,986,1217,991,987,1212,985,1214
+main	1220	im	packages/excalidraw/components/ImageExportDialog.tsx	343	ExportSetting	Private dependency	610,961
+main	1221	jH	packages/excalidraw/components/ImageExportDialog.tsx	369	ImageExportDialog	Private dependency	604,610,1151,1219
+main	1222	u8	packages/excalidraw/components/FixedSideContainer.tsx	12	FixedSideContainer	Private dependency	611
+main	1236	XH	packages/excalidraw/components/HintViewer.tsx	25	getHints	Private dependency	828
+main	1237	p8	packages/excalidraw/components/HintViewer.tsx	164	HintViewer	Private dependency	1236,612
+main	1239	BM	packages/excalidraw/components/LockButton.tsx	17	ICONS	Temporal dead zone	1239
+main	1240	f8	packages/excalidraw/components/LockButton.tsx	22	LockButton	Private dependency	613,1239
+main	1241	km	packages/excalidraw/components/Section.tsx	5	Section	Private dependency	1547,614,828
+main	1245	qH	packages/excalidraw/scene/scrollbars.ts	12	getScrollBars	Private dependency	826
+main	1248	g8	packages/excalidraw/components/PenModeButton.tsx	19	PenModeButton	Private dependency	615
+main	1249	v8	packages/excalidraw/components/HandButton.tsx	16	HandButton	Private dependency	616,835
+main	1250	WH	packages/excalidraw/components/MobileMenu.tsx	52	MobileMenu	Private dependency	1166,617,1222,1241,1083,897,1172,1248,828,1240,1249,1237,1171
+main	1251	PM	packages/excalidraw/components/PasteChartDialog.tsx	17	ChartPreviewBtn	Private dependency	618,619
+main	1252	JH	packages/excalidraw/components/PasteChartDialog.tsx	84	PasteChartDialog	Private dependency	1544,618,865,619,1151,828,1251
+main	1253	eF	packages/excalidraw/components/HelpDialog.tsx	13	Header	Private dependency	621,828
+main	1254	tF	packages/excalidraw/components/HelpDialog.tsx	54	Section	Private dependency	621
+main	1255	ax	packages/excalidraw/components/HelpDialog.tsx	61	ShortcutIsland	Private dependency	621
+main	1258	K	packages/excalidraw/components/HelpDialog.tsx	87	Shortcut	Private dependency	621,1259,828
+main	1259	iF	packages/excalidraw/components/HelpDialog.tsx	116	ShortcutKey	Private dependency	621
+main	1260	rF	packages/excalidraw/components/HelpDialog.tsx	120	HelpDialog	Private dependency	620,621,1151,828,1253,1254,1255,1258,1155
+main	1263	sF	packages/excalidraw/components/UserList.tsx	32	ConditionalTooltipWrapper	Private dependency	623,961
+main	1264	nx	packages/excalidraw/components/UserList.tsx	47	renderCollaborator	Private dependency	623,1263
+main	1266	x8	packages/excalidraw/components/UserList.tsx	109	UserList	Earlier exception	1266
+main	1267	jM	packages/excalidraw/components/Card.tsx	5	Card	Private dependency	625
+main	1268	dF	packages/excalidraw/components/JSONExportDialog.tsx	23	JSONExportModal	Private dependency	626,1267,828,835,989,865
+main	1269	uF	packages/excalidraw/components/JSONExportDialog.tsx	97	JSONExportDialog	Private dependency	624,626,1151,828,1268
+main	1270	mF	packages/excalidraw/components/HelpButton.tsx	10	HelpButton	Private dependency	627,828
+main	1271	C8	packages/excalidraw/components/footer/Footer.tsx	17	Footer	Private dependency	1166,1546,628,1083,1241,1173,1174,1176,1270,997,1175
+main	1272	hF	packages/excalidraw/components/footer/Footer.tsx	94	Footer_default	Private dependency	1271
+main	1273		packages/excalidraw/components/footer/Footer.tsx	95	Footer	Earlier exception	1273
+main	1274	_8	packages/excalidraw/components/Sidebar/common.ts	41	SidebarPropsContext	Earlier exception	1274
+main	1275	M8	packages/excalidraw/components/Sidebar/SidebarHeader.tsx	10	SidebarHeader	Private dependency	1546,631,1274,632,961,828,1152
+main	1276		packages/excalidraw/components/Sidebar/SidebarHeader.tsx	57	SidebarHeader	Earlier exception	1276
+main	1277	A8	packages/excalidraw/components/Sidebar/SidebarTrigger.tsx	8	SidebarTrigger	Private dependency	1550,890,633
+main	1278		packages/excalidraw/components/Sidebar/SidebarTrigger.tsx	45	SidebarTrigger	Earlier exception	1278
+main	1279	I8	packages/excalidraw/components/Sidebar/SidebarTabTriggers.tsx	3	SidebarTabTriggers	Private dependency	714,711
+main	1280		packages/excalidraw/components/Sidebar/SidebarTabTriggers.tsx	16	SidebarTabTriggers	Earlier exception	1280
+main	1281	N8	packages/excalidraw/components/Sidebar/SidebarTabTrigger.tsx	4	SidebarTabTrigger	Private dependency	715,712
+main	1282		packages/excalidraw/components/Sidebar/SidebarTabTrigger.tsx	26	SidebarTabTrigger	Earlier exception	1282
+main	1283	R8	packages/excalidraw/components/Sidebar/SidebarTabs.tsx	5	SidebarTabs	Private dependency	890,1550,716,710
+main	1284		packages/excalidraw/components/Sidebar/SidebarTabs.tsx	36	SidebarTabs	Earlier exception	1284
+main	1285	z8	packages/excalidraw/components/Sidebar/SidebarTab.tsx	4	SidebarTab	Private dependency	717,713
+main	1286		packages/excalidraw/components/Sidebar/SidebarTab.tsx	18	SidebarTab	Earlier exception	1286
+main	1287	ow	packages/excalidraw/components/Sidebar/Sidebar.tsx	38	isSidebarDockedAtom	Earlier exception	1287
+main	1288	U8	packages/excalidraw/components/Sidebar/Sidebar.tsx	40	SidebarInner	Earlier exception	1288
+main	1289		packages/excalidraw/components/Sidebar/Sidebar.tsx	148	SidebarInner	Earlier exception	1289
+main	1290	$i	packages/excalidraw/components/Sidebar/Sidebar.tsx	150	Sidebar	Earlier exception	1290
+main	1291		packages/excalidraw/components/Sidebar/Sidebar.tsx	213	Sidebar	Earlier exception	1291
+main	1293		packages/excalidraw/components/main-menu/DefaultItems.tsx	1	__export	Earlier exception	1293
+main	1294	j8	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmState.ts	18	overwriteConfirmStateAtom	Earlier exception	1294
+main	1295	pF	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmState.ts	22	openConfirmModal	Private dependency	816,1294
+main	1296	H8	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx	17	DropdownMenuItemContentRadio	Private dependency	1546,720,1212
+main	1297		packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx	49	DropdownMenuItemContentRadio	Earlier exception	1297
+main	1298	fF	packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx	51	DropdownMenuItemContentRadio_default	Private dependency	1296
+main	1299	F8	packages/excalidraw/components/main-menu/DefaultItems.tsx	46	LoadScene	Private dependency	830,1551,1548,990,721,926,1295,1093,1155
+main	1300		packages/excalidraw/components/main-menu/DefaultItems.tsx	87	LoadScene	Earlier exception	1300
+main	1301	Y8	packages/excalidraw/components/main-menu/DefaultItems.tsx	89	SaveToActiveFile	Private dependency	830,1551,988,721,926,1155
+main	1302		packages/excalidraw/components/main-menu/DefaultItems.tsx	107	SaveToActiveFile	Earlier exception	1302
+main	1303	G8	packages/excalidraw/components/main-menu/DefaultItems.tsx	109	SaveAsImage	Private dependency	1550,830,721,926,1155
+main	1304		packages/excalidraw/components/main-menu/DefaultItems.tsx	124	SaveAsImage	Earlier exception	1304
+main	1305	$8	packages/excalidraw/components/main-menu/DefaultItems.tsx	126	CommandPalette	Private dependency	1550,830,721,926,865,1155
+main	1306		packages/excalidraw/components/main-menu/DefaultItems.tsx	146	CommandPalette	Earlier exception	1306
+main	1307	V8	packages/excalidraw/components/main-menu/DefaultItems.tsx	148	SearchMenu	Private dependency	830,1551,721,926,1194,1155
+main	1308		packages/excalidraw/components/main-menu/DefaultItems.tsx	167	SearchMenu	Earlier exception	1308
+main	1309	X8	packages/excalidraw/components/main-menu/DefaultItems.tsx	169	Help	Private dependency	830,1551,721,926,997
+main	1310		packages/excalidraw/components/main-menu/DefaultItems.tsx	186	Help	Earlier exception	1310
+main	1311	Z8	packages/excalidraw/components/main-menu/DefaultItems.tsx	188	ClearCanvas	Private dependency	830,814,1178,1551,963,721,926
+main	1312		packages/excalidraw/components/main-menu/DefaultItems.tsx	209	ClearCanvas	Earlier exception	1312
+main	1313	K8	packages/excalidraw/components/main-menu/DefaultItems.tsx	211	ToggleTheme	Private dependency	830,890,1551,1155,973,721,1298,926
+main	1314		packages/excalidraw/components/main-menu/DefaultItems.tsx	290	ToggleTheme	Earlier exception	1314
+main	1315	q8	packages/excalidraw/components/main-menu/DefaultItems.tsx	292	ChangeCanvasBackground	Private dependency	830,890,1551,1545,721
+main	1316		packages/excalidraw/components/main-menu/DefaultItems.tsx	318	ChangeCanvasBackground	Earlier exception	1316
+main	1317	Q8	packages/excalidraw/components/main-menu/DefaultItems.tsx	320	Export	Private dependency	830,1550,721,926
+main	1318		packages/excalidraw/components/main-menu/DefaultItems.tsx	336	Export	Earlier exception	1318
+main	1319	W8	packages/excalidraw/components/main-menu/DefaultItems.tsx	338	Socials	Private dependency	830,721,1114
+main	1320		packages/excalidraw/components/main-menu/DefaultItems.tsx	367	Socials	Earlier exception	1320
+main	1321	J8	packages/excalidraw/components/main-menu/DefaultItems.tsx	369	LiveCollaborationTrigger	Private dependency	830,721,926
+main	1322		packages/excalidraw/components/main-menu/DefaultItems.tsx	391	LiveCollaborationTrigger	Earlier exception	1322
+main	1323	Bm	packages/excalidraw/components/hoc/withInternalFallback.tsx	5	withInternalFallback	Private dependency	1166,722,723
+main	1324	gF	packages/excalidraw/components/main-menu/MainMenu.tsx	15	MainMenu	Earlier exception	1324
+main	1325	Xa	packages/excalidraw/components/main-menu/MainMenu.tsx	84	MainMenu_default	Private dependency	1324
+main	1326	sw	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmActions.tsx	15	Action	Private dependency	725,1214
+main	1327	bF	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmActions.tsx	39	ExportToImage	Private dependency	830,1551,1550,725,1326,987
+main	1328	vF	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmActions.tsx	58	SaveToDisk	Private dependency	830,1551,725,1326,989
+main	1329	HM	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirmActions.tsx	75	Actions	Earlier exception	1329
+main	1330	ix	packages/excalidraw/components/OverwriteConfirm/OverwriteConfirm.tsx	18	OverwriteConfirmDialog	Earlier exception	1330
+main	1331	yF	packages/excalidraw/components/SearchMenu.tsx	24	searchQueryAtom	Earlier exception	1331
+main	1332	aI	packages/excalidraw/components/SearchMenu.tsx	25	searchItemInFocusAtom	Earlier exception	1332
+main	1334	wF	packages/excalidraw/components/SearchMenu.tsx	54	SearchMenu	Private dependency	1544,1550,727,814,1331,1332,1343,893,828,729,1153,1152,1338
+main	1335	EF	packages/excalidraw/components/SearchMenu.tsx	387	ListItem	Private dependency	729,727
+main	1336	SF	packages/excalidraw/components/SearchMenu.tsx	435	MatchListBase	Private dependency	729,1335
+main	1338	TF	packages/excalidraw/components/SearchMenu.tsx	458	MatchList	Earlier exception	1338
+main	1343	FM	packages/excalidraw/components/SearchMenu.tsx	659	handleSearch	Earlier exception	1343
+main	1344	iI	packages/excalidraw/components/DefaultSidebar.tsx	20	DefaultSidebarTrigger	Earlier exception	1344
+main	1345		packages/excalidraw/components/DefaultSidebar.tsx	38	DefaultSidebarTrigger	Earlier exception	1345
+main	1346	rI	packages/excalidraw/components/DefaultSidebar.tsx	40	DefaultTabTriggers	Private dependency	1166,730
+main	1347		packages/excalidraw/components/DefaultSidebar.tsx	48	DefaultTabTriggers	Earlier exception	1347
+main	1348	YM	packages/excalidraw/components/DefaultSidebar.tsx	50	DefaultSidebar	Earlier exception	1348
+main	1350	IF	packages/excalidraw/components/LaserPointerButton.tsx	17	LaserPointerButton	Private dependency	732
+main	1352	lI	packages/excalidraw/components/TTDDialog/common.ts	53	convertMermaidToExcalidraw	Private dependency	1466,828
+main	1355	cI	packages/excalidraw/components/TTDDialog/TTDDialogPanels.tsx	3	TTDDialogPanels	Private dependency	734
+main	1356	tg	packages/excalidraw/components/TTDDialog/TTDDialogPanel.tsx	21	TTDDialogPanel	Private dependency	735,1152,832
+main	1357	uI	packages/excalidraw/components/TTDDialog/TTDDialogInput.tsx	13	TTDDialogInput	Private dependency	736,737
+main	1358	LF	packages/excalidraw/components/TTDDialog/TTDDialogOutput.tsx	3	ErrorComp	Private dependency	738
+main	1359	mI	packages/excalidraw/components/TTDDialog/TTDDialogOutput.tsx	20	TTDDialogOutput	Private dependency	738,1358,832
+main	1360	hI	packages/excalidraw/components/TTDDialog/TTDDialogSubmitShortcut.tsx	3	TTDDialogSubmitShortcut	Private dependency	739
+main	1362	GM	packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx	27	debouncedSaveMermaidDefinition	Earlier exception	1362
+main	1363	OF	packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx	29	MermaidToExcalidraw	Private dependency	733,1544,1352,1362,740,1093,1355,1356,828,1357,1360,1359
+main	1364	zF	packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx	132	MermaidToExcalidraw_default	Private dependency	1363
+main	1365	fI	packages/excalidraw/components/TTDDialog/TTDDialogTabs.tsx	7	TTDDialogTabs	Private dependency	1550,741,742,710
+main	1366		packages/excalidraw/components/TTDDialog/TTDDialogTabs.tsx	53	TTDDialogTabs	Earlier exception	1366
+main	1367	BF	packages/excalidraw/components/TTDDialog/TTDDialogTabs.tsx	55	TTDDialogTabs_default	Private dependency	1365
+main	1368	bI	packages/excalidraw/components/TTDDialog/TTDDialogTabTriggers.tsx	3	TTDDialogTabTriggers	Private dependency	744,711
+main	1369		packages/excalidraw/components/TTDDialog/TTDDialogTabTriggers.tsx	13	TTDDialogTabTriggers	Earlier exception	1369
+main	1370	zx	packages/excalidraw/components/TTDDialog/TTDDialogTabTrigger.tsx	3	TTDDialogTabTrigger	Private dependency	745,712
+main	1371		packages/excalidraw/components/TTDDialog/TTDDialogTabTrigger.tsx	21	TTDDialogTabTrigger	Earlier exception	1371
+main	1372	Bx	packages/excalidraw/components/TTDDialog/TTDDialogTab.tsx	3	TTDDialogTab	Private dependency	746,713
+main	1373		packages/excalidraw/components/TTDDialog/TTDDialogTab.tsx	17	TTDDialogTab	Earlier exception	1373
+main	1376	UF	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	37	rateLimitsAtom	Earlier exception	1376
+main	1377	PF	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	42	ttdGenerationAtom	Earlier exception	1377
+main	1378	jF	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	58	TTDDialog	Private dependency	890,747,1379
+main	1379	HF	packages/excalidraw/components/TTDDialog/TTDDialog.tsx	77	TTDDialogBase	Module-relative import	-
+main	1387	YF	packages/excalidraw/components/Stats/DragInput.tsx	53	StatsDragInput	Private dependency	1544,750,751,904
+main	1388	Ur	packages/excalidraw/components/Stats/DragInput.tsx	355	DragInput_default	Private dependency	1387
+main	1392	VF	packages/excalidraw/components/Stats/Dimension.tsx	232	DimensionDragInput	Private dependency	752,1388
+main	1393	VM	packages/excalidraw/components/Stats/Dimension.tsx	272	Dimension_default	Private dependency	1392
+main	1396	KF	packages/excalidraw/components/Stats/Angle.tsx	79	Angle	Private dependency	753,1388
+main	1397	qF	packages/excalidraw/components/Stats/Angle.tsx	95	Angle_default	Private dependency	1396
+main	1401	JF	packages/excalidraw/components/Stats/FontSize.tsx	74	FontSize	Private dependency	754,1388
+main	1402	eY	packages/excalidraw/components/Stats/FontSize.tsx	99	FontSize_default	Private dependency	1401
+main	1408	iY	packages/excalidraw/components/Stats/MultiDimension.tsx	350	MultiDimension	Private dependency	755,756,1388
+main	1409	KM	packages/excalidraw/components/Stats/MultiDimension.tsx	401	MultiDimension_default	Private dependency	1408
+main	1412	oY	packages/excalidraw/components/Stats/MultiAngle.tsx	103	MultiAngle	Private dependency	757,1388
+main	1413	sY	packages/excalidraw/components/Stats/MultiAngle.tsx	136	MultiAngle_default	Private dependency	1412
+main	1418	mY	packages/excalidraw/components/Stats/MultiFontSize.tsx	130	MultiFontSize	Private dependency	758,1388
+main	1419	hY	packages/excalidraw/components/Stats/MultiFontSize.tsx	164	MultiFontSize_default	Private dependency	1418
+main	1422	fY	packages/excalidraw/components/Stats/Position.tsx	172	Position	Private dependency	759,1388
+main	1423	WM	packages/excalidraw/components/Stats/Position.tsx	214	Position_default	Private dependency	1422
+main	1428	xY	packages/excalidraw/components/Stats/MultiPosition.tsx	220	MultiPosition	Private dependency	760,761,1388
+main	1429	JM	packages/excalidraw/components/Stats/MultiPosition.tsx	270	MultiPosition_default	Private dependency	1428
+main	1431	wY	packages/excalidraw/components/Stats/CanvasGrid.tsx	16	CanvasGrid	Private dependency	762,1388
+main	1432	EY	packages/excalidraw/components/Stats/CanvasGrid.tsx	67	CanvasGrid_default	Private dependency	1431
+main	1434	uw	packages/excalidraw/components/Stats/index.tsx	44	Stats	Private dependency	1549,763,1441
+main	1435	Ge	packages/excalidraw/components/Stats/index.tsx	64	StatsRow	Private dependency	763
+main	1436		packages/excalidraw/components/Stats/index.tsx	87	StatsRow	Earlier exception	1436
+main	1437	ng	packages/excalidraw/components/Stats/index.tsx	89	StatsRows	Private dependency	763
+main	1438		packages/excalidraw/components/Stats/index.tsx	103	StatsRows	Earlier exception	1438
+main	1439		packages/excalidraw/components/Stats/index.tsx	105	Stats	Earlier exception	1439
+main	1440		packages/excalidraw/components/Stats/index.tsx	106	Stats	Earlier exception	1440
+main	1441	CY	packages/excalidraw/components/Stats/index.tsx	108	StatsInner	Earlier exception	1441
+main	1442	TY	packages/excalidraw/components/ElementLinkDialog.tsx	20	ElementLinkDialog	Private dependency	764,765,828,1153,835,1095
+main	1443	_Y	packages/excalidraw/components/ElementLinkDialog.tsx	174	ElementLinkDialog_default	Private dependency	1442
+main	1444	kY	packages/excalidraw/components/LayerUI.tsx	85	DefaultMainMenu	Private dependency	766,1325
+main	1445	MY	packages/excalidraw/components/LayerUI.tsx	112	DefaultOverwriteConfirmDialog	Private dependency	766,1330
+main	1446	AY	packages/excalidraw/components/LayerUI.tsx	121	LayerUI	Private dependency	1546,1168,814,894,766,1269,1221,1241,897,1171,1222,1083,1237,1248,828,1240,1249,1172,1350,1266,1434,1038,1348,865,814,1287,1444,1445,1378,833,1211,895,1260,1179,1443,1252,1250,1272,889,1165
+main	1449	IY	packages/excalidraw/components/LayerUI.tsx	607	LayerUI_default	Earlier exception	1449
+main	1451	LY	packages/excalidraw/components/Toast.tsx	9	Toast	Private dependency	767,768,835
+main	1452	aA	packages/excalidraw/actions/actionToggleViewMode.tsx	6	actionToggleViewMode	Earlier exception	1452
+main	1454	RY	packages/excalidraw/actions/actionFrame.ts	29	actionSelectAllElementsInFrame	Earlier exception	1454
+main	1455	OY	packages/excalidraw/actions/actionFrame.ts	66	actionRemoveAllElementsFromFrame	Earlier exception	1455
+main	1456	ZJ	packages/excalidraw/actions/actionFrame.ts	97	actionupdateFrameRendering	Earlier exception	1456
+main	1457	KJ	packages/excalidraw/actions/actionFrame.ts	118	actionSetFrameAsActiveTool	Earlier exception	1457
+main	1458	zY	packages/excalidraw/actions/actionFrame.ts	152	actionWrapSelectionInFrame	Earlier exception	1458
+main	1459	BY	packages/excalidraw/components/BraveMeasureTextError.tsx	3	BraveMeasureTextError	Private dependency	770,1093
+main	1460	UY	packages/excalidraw/components/BraveMeasureTextError.tsx	43	BraveMeasureTextError_default	Private dependency	1459
+main	1466	Px	packages/excalidraw/data/transform.ts	494	convertToExcalidrawElements	Earlier reader	1352 reads 1466
+main	1467	st	packages/excalidraw/reactUtils.ts	9	withBatchedUpdates	Private dependency	772
+main	1468	lx	packages/excalidraw/reactUtils.ts	22	withBatchedUpdatesThrottled	Private dependency	772
+main	1469	hw	packages/excalidraw/reactUtils.ts	33	isRenderThrottlingEnabled	Earlier exception	1469
+main	1474	YY	packages/excalidraw/renderer/renderSnaps.ts	11	renderSnaps	Private dependency	1476,1479,1475
+main	1475	GY	packages/excalidraw/renderer/renderSnaps.ts	61	drawPointsSnapLine	Private dependency	1478,1477
+main	1476	$Y	packages/excalidraw/renderer/renderSnaps.ts	78	drawPointerSnapLine	Private dependency	1477,1478
+main	1477	RI	packages/excalidraw/renderer/renderSnaps.ts	89	drawCross	Earlier reader	1475 reads 1477
+main	1478	Rn	packages/excalidraw/renderer/renderSnaps.ts	110	drawLine	Earlier reader	1475 reads 1478
+main	1479	VY	packages/excalidraw/renderer/renderSnaps.ts	121	drawGapLine	Private dependency	1478
+main	1497	BI	packages/excalidraw/renderer/interactiveScene.ts	761	_renderInteractiveScene	Private dependency	1474,1245
+main	1498	UI	packages/excalidraw/renderer/interactiveScene.ts	1206	renderInteractiveSceneThrottled	Earlier exception	1498
+main	1499	iG	packages/excalidraw/renderer/interactiveScene.ts	1218	renderInteractiveScene	Private dependency	1498,1497
+main	1500	rG	packages/excalidraw/components/canvases/InteractiveCanvas.tsx	65	InteractiveCanvas	Private dependency	771,1499,1469,774,828
+main	1503	oG	packages/excalidraw/components/canvases/InteractiveCanvas.tsx	240	InteractiveCanvas_default	Earlier exception	1503
+main	1504	sG	packages/excalidraw/components/canvases/StaticCanvas.tsx	29	StaticCanvas	Private dependency	775,1469,776
+main	1507	dG	packages/excalidraw/components/canvases/StaticCanvas.tsx	141	StaticCanvas_default	Earlier exception	1507
+main	1508	cA	packages/excalidraw/scene/Renderer.ts	16	Renderer	Private dependency	1498
+main	1509	uG	packages/excalidraw/components/SVGLayer.tsx	10	SVGLayer	Private dependency	777,778
+main	1512	dA	packages/excalidraw/element/ElementCanvasButtons.tsx	26	ElementCanvasButtons	Private dependency	1549,779
+main	1514	cx	packages/excalidraw/components/MagicButton.tsx	9	ElementCanvasButton	Private dependency	780
+main	1515	fG	packages/excalidraw/components/FollowMode/FollowMode.tsx	12	FollowMode	Private dependency	781
+main	1516	gG	packages/excalidraw/components/FollowMode/FollowMode.tsx	42	FollowMode_default	Private dependency	1515
+main	1518	Hx	packages/excalidraw/animated-trail.ts	22	AnimatedTrail	Private dependency	799
+main	1519	vG	packages/excalidraw/laser-trails.ts	11	LaserTrails	Private dependency	1518
+main	1521	xG	packages/excalidraw/element/textWysiwyg.tsx	75	textWysiwyg	Private dependency	964,965,966,948,949
+main	1522	wG	packages/excalidraw/actions/actionTextAutoResize.ts	10	actionTextAutoResize	Earlier exception	1522
+main	1525	SG	packages/excalidraw/renderer/renderNewElementScene.ts	49	renderNewElementSceneThrottled	Earlier exception	1525
+main	1526	CG	packages/excalidraw/renderer/renderNewElementScene.ts	56	renderNewElementScene	Private dependency	1525
+main	1527	TG	packages/excalidraw/components/canvases/NewElementCanvas.tsx	21	NewElementCanvas	Private dependency	800,1526,1469,801
+main	1528	_G	packages/excalidraw/components/canvases/NewElementCanvas.tsx	56	NewElementCanvas_default	Private dependency	1527
+main	1529	GI	packages/excalidraw/components/App.tsx	471	AppContext	Earlier exception	1529
+main	1530	$I	packages/excalidraw/components/App.tsx	472	AppPropsContext	Earlier exception	1530
+main	1532	pw	packages/excalidraw/components/App.tsx	485	DeviceContext	Earlier exception	1532
+main	1533		packages/excalidraw/components/App.tsx	486	DeviceContext	Earlier exception	1533
+main	1534	fw	packages/excalidraw/components/App.tsx	488	ExcalidrawContainerContext	Earlier exception	1534
+main	1535		packages/excalidraw/components/App.tsx	492	ExcalidrawContainerContext	Earlier exception	1535
+main	1536	gw	packages/excalidraw/components/App.tsx	494	ExcalidrawElementsContext	Earlier exception	1536
+main	1537		packages/excalidraw/components/App.tsx	497	ExcalidrawElementsContext	Earlier exception	1537
+main	1538	bw	packages/excalidraw/components/App.tsx	499	ExcalidrawAppStateContext	Earlier exception	1538
+main	1539		packages/excalidraw/components/App.tsx	506	ExcalidrawAppStateContext	Earlier exception	1539
+main	1540	vw	packages/excalidraw/components/App.tsx	508	ExcalidrawSetAppStateContext	Earlier exception	1540
+main	1541		packages/excalidraw/components/App.tsx	513	ExcalidrawSetAppStateContext	Earlier exception	1541
+main	1542	yw	packages/excalidraw/components/App.tsx	515	ExcalidrawActionManagerContext	Earlier exception	1542
+main	1543		packages/excalidraw/components/App.tsx	518	ExcalidrawActionManagerContext	Earlier exception	1543
+main	1544	er	packages/excalidraw/components/App.tsx	520	useApp	Private dependency	75,1529
+main	1545	Pm	packages/excalidraw/components/App.tsx	521	useAppProps	Private dependency	75,1530
+main	1546	Bt	packages/excalidraw/components/App.tsx	522	useDevice	Private dependency	75,1532
+main	1547	tr	packages/excalidraw/components/App.tsx	523	useExcalidrawContainer	Private dependency	75,1534
+main	1548	jg	packages/excalidraw/components/App.tsx	525	useExcalidrawElements	Private dependency	75,1536
+main	1549	jm	packages/excalidraw/components/App.tsx	527	useExcalidrawAppState	Private dependency	75,1538
+main	1550	Mt	packages/excalidraw/components/App.tsx	529	useExcalidrawSetAppState	Private dependency	75,1540
+main	1551	qa	packages/excalidraw/components/App.tsx	531	useExcalidrawActionManager	Private dependency	75,1542
+main	1552	rm	packages/excalidraw/components/App.tsx	534	didTapTwice	Imported binding write	1566 writes 1552
+main	1553	dx	packages/excalidraw/components/App.tsx	535	tappedTwiceTimer	Imported binding write	1566 writes 1553
+main	1554	qo	packages/excalidraw/components/App.tsx	536	isHoldingSpace	Imported binding write	1566 writes 1554
+main	1555	lm	packages/excalidraw/components/App.tsx	537	isPanning	Imported binding write	1566 writes 1555
+main	1556	ux	packages/excalidraw/components/App.tsx	538	isDraggingScrollBar	Imported binding write	1566 writes 1556
+main	1557	mx	packages/excalidraw/components/App.tsx	539	currentScrollBars	Imported binding write	1566 writes 1557
+main	1558	Ml	packages/excalidraw/components/App.tsx	540	touchTimeout	Imported binding write	1566 writes 1558
+main	1559	om	packages/excalidraw/components/App.tsx	541	invalidateContextMenu	Imported binding write	1566 writes 1559
+main	1561	jf	packages/excalidraw/components/App.tsx	551	IS_PLAIN_PASTE	Imported binding write	1566 writes 1561
+main	1562	uA	packages/excalidraw/components/App.tsx	552	IS_PLAIN_PASTE_TIMER	Imported binding write	1566 writes 1562
+main	1563	mA	packages/excalidraw/components/App.tsx	553	PLAIN_PASTE_TOAST_SHOWN	Imported binding write	1566 writes 1563
+main	1564	sm	packages/excalidraw/components/App.tsx	555	lastPointerUp	Imported binding write	1566 writes 1564
+main	1565	we	packages/excalidraw/components/App.tsx	556	gesture	Earlier exception	1565
+main	1566	kG	packages/excalidraw/components/App.tsx	563	App	Module-relative import	-
+main	1568		packages/excalidraw/components/App.tsx	11179	createTestHook	Earlier exception	1568
+main	1569	AG	packages/excalidraw/components/App.tsx	11180	App_default	Private dependency	1566
+main	1572	NG	packages/excalidraw/components/footer/FooterCenter.tsx	6	FooterCenter	Private dependency	1166,890,803
+main	1573		packages/excalidraw/components/footer/FooterCenter.tsx	24	FooterCenter	Earlier exception	1573
+main	1574	LG	packages/excalidraw/components/ExcalidrawLogo.tsx	3	LogoIcon	Private dependency	804
+main	1575	RG	packages/excalidraw/components/ExcalidrawLogo.tsx	17	LogoText	Private dependency	804
+main	1576	OG	packages/excalidraw/components/ExcalidrawLogo.tsx	58	ExcalidrawLogo	Private dependency	804,1574,1575
+main	1577	xw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	11	WelcomeScreenMenuItemContent	Private dependency	1546,805
+main	1578		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	31	WelcomeScreenMenuItemContent	Earlier exception	1578
+main	1579	Hm	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	33	WelcomeScreenMenuItem	Private dependency	805,1577
+main	1580		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	59	WelcomeScreenMenuItem	Earlier exception	1580
+main	1581	ZI	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	61	WelcomeScreenMenuItemLink	Private dependency	805,1577
+main	1582		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	88	WelcomeScreenMenuItemLink	Earlier exception	1582
+main	1583	Ti	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	90	Center	Private dependency	1166,805,1585,1587,828,1589,1593,1591
+main	1584		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	109	Center	Earlier exception	1584
+main	1585	ww	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	111	Logo	Private dependency	805,1576
+main	1586		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	118	Logo	Earlier exception	1586
+main	1587	Ew	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	120	Heading	Private dependency	805
+main	1588		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	127	Heading	Earlier exception	1588
+main	1589	Sw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	129	Menu	Private dependency	805
+main	1590		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	132	Menu	Earlier exception	1590
+main	1591	Cw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	134	MenuItemHelp	Private dependency	1551,805,1579,997,828
+main	1592		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	147	MenuItemHelp	Earlier exception	1592
+main	1593	Tw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	149	MenuItemLoadScene	Private dependency	890,1551,805,1579,990,1155,828
+main	1594		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	167	MenuItemLoadScene	Earlier exception	1594
+main	1595	KI	packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	169	MenuItemLiveCollaborationTrigger	Private dependency	830,805,1579
+main	1596		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	181	MenuItemLiveCollaborationTrigger	Earlier exception	1596
+main	1597		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	186	Center	Earlier exception	1597
+main	1598		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	187	Center	Earlier exception	1598
+main	1599		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	188	Center	Earlier exception	1599
+main	1600		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	189	Center	Earlier exception	1600
+main	1601		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	190	Center	Earlier exception	1601
+main	1602		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	191	Center	Earlier exception	1602
+main	1603		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	192	Center	Earlier exception	1603
+main	1604		packages/excalidraw/components/welcome-screen/WelcomeScreen.Center.tsx	193	Center	Earlier exception	1604
+main	1605	_w	packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	9	MenuHint	Private dependency	1166,806,828
+main	1606		packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	22	MenuHint	Earlier exception	1606
+main	1607	kw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	24	ToolbarHint	Private dependency	1166,806,828
+main	1608		packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	37	ToolbarHint	Earlier exception	1608
+main	1609	Mw	packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	39	HelpHint	Private dependency	1166,806,828
+main	1610		packages/excalidraw/components/welcome-screen/WelcomeScreen.Hints.tsx	50	HelpHint	Earlier exception	1610
+main	1611	Aw	packages/excalidraw/components/welcome-screen/WelcomeScreen.tsx	6	WelcomeScreen	Private dependency	807,1583,1605,1607,1609
+main	1612		packages/excalidraw/components/welcome-screen/WelcomeScreen.tsx	21	WelcomeScreen	Earlier exception	1612
+main	1613		packages/excalidraw/components/welcome-screen/WelcomeScreen.tsx	23	WelcomeScreen	Earlier exception	1613
+main	1614		packages/excalidraw/components/welcome-screen/WelcomeScreen.tsx	24	WelcomeScreen	Earlier exception	1614
+main	1615	zG	packages/excalidraw/components/live-collaboration/LiveCollaborationTrigger.tsx	10	LiveCollaborationTrigger	Private dependency	890,808,1152,828
+main	1616		packages/excalidraw/components/live-collaboration/LiveCollaborationTrigger.tsx	42	LiveCollaborationTrigger	Earlier exception	1616
+main	1617	tee	packages/excalidraw/data/reconcile.ts	42	validateIndicesThrottled	Earlier exception	1617
+main	1618	BG	packages/excalidraw/components/TTDDialog/TTDDialogTrigger.tsx	10	TTDDialogTrigger	Private dependency	1166,1550,810,1128,865,828
+main	1619		packages/excalidraw/components/TTDDialog/TTDDialogTrigger.tsx	35	TTDDialogTrigger	Earlier exception	1619
+main	1620		packages/excalidraw/index.tsx	20	polyfill_default	Earlier exception	1620
+main	1621	PG	packages/excalidraw/index.tsx	22	ExcalidrawBase	Private dependency	20,812,815,816,834,1569
+main	1623	Dw	packages/excalidraw/index.tsx	210	Excalidraw	Earlier exception	1623
+main	1624		packages/excalidraw/index.tsx	211	Excalidraw	Earlier exception	1624
+subset	1	CQ	packages/excalidraw/subset/woff2/woff2-wasm.ts	38	__toBinary	Unreachable chunk	-
+subset	2	QQ	packages/excalidraw/subset/woff2/woff2-wasm.ts	55	woff2_wasm_default	Unreachable chunk	-
+subset	3	BQ	packages/excalidraw/subset/woff2/woff2-bindings.ts	33	Module	Unreachable chunk	-
+subset	4	EQ	packages/excalidraw/subset/woff2/woff2-bindings.ts	4049	woff2_bindings_default	Unreachable chunk	-
+subset	5	Qg	packages/excalidraw/subset/woff2/woff2-loader.ts	18	loadedWasm	Unreachable chunk	-
+subset	6	ug	packages/excalidraw/subset/woff2/woff2-loader.ts	21	convertFromVecToUint8Array	Unreachable chunk	-
+subset	7	DQ	packages/excalidraw/subset/woff2/woff2-loader.ts	31	load	Unreachable chunk	-
+subset	8	wQ	packages/excalidraw/subset/woff2/woff2-loader.ts	70	woff2_loader_default	Unreachable chunk	-
+subset	9	iQ	packages/excalidraw/subset/harfbuzz/harfbuzz-wasm.ts	40	__toBinary	Unreachable chunk	-
+subset	10	GQ	packages/excalidraw/subset/harfbuzz/harfbuzz-wasm.ts	57	harfbuzz_wasm_default	Unreachable chunk	-
+subset	11	oQ	packages/excalidraw/subset/harfbuzz/harfbuzz-bindings.ts	48	subset	Unreachable chunk	-
+subset	12	hQ	packages/excalidraw/subset/harfbuzz/harfbuzz-bindings.ts	200	harfbuzz_bindings_default	Unreachable chunk	-
+subset	13	Bg	packages/excalidraw/subset/harfbuzz/harfbuzz-loader.ts	16	loadedWasm	Unreachable chunk	-
+subset	14	LQ	packages/excalidraw/subset/harfbuzz/harfbuzz-loader.ts	19	load	Unreachable chunk	-
+subset	15	FQ	packages/excalidraw/subset/harfbuzz/harfbuzz-loader.ts	51	harfbuzz_loader_default	Unreachable chunk	-
+subset	16	nQ	packages/excalidraw/subset/subset-shared.chunk.ts	16	Commands	Unreachable chunk	-
+subset	17	mQ	packages/excalidraw/subset/subset-shared.chunk.ts	25	subsetToBase64	Unreachable chunk	-
+subset	18	sQ	packages/excalidraw/subset/subset-shared.chunk.ts	44	subsetToBinary	Unreachable chunk	-
+subset	19	fg	packages/excalidraw/subset/subset-shared.chunk.ts	65	toBase64	Unreachable chunk	-
+subset-worker	4	i	packages/excalidraw/subset/subset-worker.chunk.ts	18	WorkerUrl	Unreachable chunk	-
+subset-worker	5		packages/excalidraw/subset/subset-worker.chunk.ts	23		Unreachable chunk	-

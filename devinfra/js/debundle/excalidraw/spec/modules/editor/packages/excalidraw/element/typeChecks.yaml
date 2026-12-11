@@ -105,12 +105,7 @@ source_matches:
     bindings:
       - local: selected
         name: isBindingElement
-
-  - match: |
-      var selected = (elementType) => elementType === "arrow";
-    bindings:
-      - local: selected
-        name: isBindingElementType
+      - isBindingElementType
 
   - match: |
       var selected = (element, includeLocked = !0) =>

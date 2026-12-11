@@ -69,6 +69,7 @@ NAMESPACE_ALLOWLIST = (
     "nvidia-device-plugin",
     "oci-cache",
     "ollama",
+    "piraeus-datastore",
     "props",
     "proxmox-proxy",
     "study-casino",

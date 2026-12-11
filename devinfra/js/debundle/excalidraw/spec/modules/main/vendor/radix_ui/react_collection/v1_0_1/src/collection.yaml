@@ -1,0 +1,11 @@
+source_matches:
+  - match: |
+      function mergeProps(name, childProps) {
+        let overrideProps = { ...childProps };
+        STMT_LIST;
+      }
+      function createCollection(name) {
+        STMT_LIST;
+      }
+      var idReact = toESM(requireReact());
+    bindings: [createCollection]

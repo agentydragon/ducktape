@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -15,7 +15,7 @@ import (
 )
 
 // An unattributed dispatch (historically, one attributed only to a ServiceAccount) is refused a
-// wake without consulting the lifecycle manager.
+// wake without consulting Environments.
 func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
@@ -53,28 +53,28 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	if err != nil {
 		t.Fatal("read refused dispatch:", err)
 	}
-	if stored.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_DENIED ||
-		stored.WakeAssessment.GetReason() != environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
+	if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
+		stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
 		len(wake.callers) != 0 {
 		t.Fatalf("unattributed dispatch gained wake authority: assessment=%+v wake calls=%v",
 			stored.WakeAssessment, wake.callers)
 	}
 }
 
-// identityWake records whom Dispatcher asks the lifecycle manager to wake for, and grants it.
+// identityWake records whom Dispatcher asks Environments to wake for, and grants it.
 type identityWake struct {
-	callers []lifecycle.WakeCaller
+	callers []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *identityWake) RequestWake(_ context.Context, _ *lifecycle.Target, caller lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
-	w.callers = append(w.callers, caller)
-	return &environmentpb.WakeAssessment{
-		State: environmentpb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
+func (w *identityWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	w.callers = append(w.callers, request)
+	return &environmentlifecyclepb.WakeAssessment{
+		State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
 	}, nil
 }
 
 // Queued input from an Identity's own workload wakes the suspended recipient Sandbox as that
-// Identity: the lifecycle manager is asked for the Identity.
+// Identity: Environments is asked for the Identity.
 func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	ctx := context.Background()
 	identity := &identitypb.Identity{Name: "identity-sender", Uid: uuid.NewString()}
@@ -103,11 +103,11 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	if err != nil || ready {
 		t.Fatalf("prepare the Identity sender's input: ready=%v error=%v", ready, err)
 	}
-	if len(wake.callers) != 1 || !sameWakeCaller(wake.callers[0], lifecycle.IdentityWakeCaller{Identity: identity}) {
-		t.Fatalf("lifecycle asked to wake for %+v, want the sender's Identity %v", wake.callers, identity)
+	if len(wake.callers) != 1 || !sameWakeCaller(wake.callers[0], identityRequester(identity)) {
+		t.Fatalf("Environments asked to wake for %+v, want the sender's Identity %v", wake.callers, identity)
 	}
 	stored, err := queueStore.GetDispatch(ctx, row.CommandID)
-	if err != nil || stored.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_REQUESTED || stored.WakeRequestedAt == nil {
+	if err != nil || stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || stored.WakeRequestedAt == nil {
 		t.Fatalf("queued input after the wake: %+v, %v; want a requested wake", stored, err)
 	}
 }

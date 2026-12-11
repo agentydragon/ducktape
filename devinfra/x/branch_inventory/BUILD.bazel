@@ -1,0 +1,85 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "github",
+    srcs = ["github.py"],
+)
+
+py_library(
+    name = "cleanup",
+    srcs = ["cleanup.py"],
+    deps = [
+        ":github",
+        "@pypi//rich",
+    ],
+)
+
+py_library(
+    name = "interactive",
+    srcs = ["interactive.py"],
+)
+
+py_library(
+    name = "inventory",
+    srcs = ["inventory.py"],
+    deps = [
+        ":cleanup",
+        ":github",
+        ":interactive",
+    ],
+)
+
+py_binary(
+    name = "inventory_bin",
+    main_module = "devinfra.x.branch_inventory.inventory",
+    visibility = ["//visibility:public"],
+    deps = [":inventory"],
+)
+
+py_test(
+    name = "test_snapshot",
+    srcs = ["test_snapshot.py"],
+    deps = [
+        ":cleanup",
+        ":github",
+        ":inventory",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_interactive",
+    srcs = ["test_interactive.py"],
+    deps = [
+        ":interactive",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_cleanup",
+    srcs = ["test_cleanup.py"],
+    deps = [
+        ":cleanup",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//rich",
+    ],
+)
+
+py_test(
+    name = "test_inventory",
+    srcs = ["test_inventory.py"],
+    deps = [
+        ":github",
+        ":inventory",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

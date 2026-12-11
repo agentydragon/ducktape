@@ -1,7 +1,7 @@
 # Thread, runner, and harness layering
 
 Status: **cross-layer design under review.** The app opens Sessions and submits commands through
-Session Dispatcher; History owns retained Session/Thread views; Runner Gateway owns runner
+Session Dispatcher; History owns retained Session/Thread views; Environments owns runner
 state observation and the authorized live Runner proxy. The materialized Thread projection and Electric-backed
 conversation sync described in [Thread view synchronization](thread_view_sync.md) are implemented;
 remaining acceptance gates are in [conversation acceptance](../debug/conversation_acceptance.md).
@@ -14,7 +14,7 @@ old-runner/data compatibility.
 
 The **Sandbox**, not an individual Thread or Session within it, is the security isolation
 boundary. Sessions co-resident in a Sandbox share filesystem, workspace, credentials and the
-Sandbox's ServiceAccount authority. Do not claim confidentiality or independent execution
+Sandbox's bound Identity and its granted authority. Do not claim confidentiality or independent execution
 permissions between them, even if their histories have different read labels or their harnesses
 run as different processes. Admit Sessions with incompatible trust or credential requirements
 only into separate Sandboxes. No sandboxing-within-a-Sandbox is planned; a future change to this
@@ -59,9 +59,9 @@ use it ([Journal and Thread](adr_journal_and_thread.md)).
 flowchart LR
     F[Frontend] -->|Command| A[App]
     A -->|openings and durable commands| SD[Session Dispatcher]
-    SD -->|runner operations through proxy| G[Runner Gateway]
-    A -->|placement and live checks| G
-    A -->|Sandbox desired state and lifecycle| K[Kubernetes Sandbox state]
+    SD -->|runner operations through proxy| G[Environments]
+    A -->|inventory and Runtime diagnostics| G
+    A -->|Sandbox lifecycle| G
     G -->|Runner gRPC| R[Runner journal and scheduler]
     R --> C[Claude adapter]
     R --> D[Codex adapter]
@@ -75,7 +75,6 @@ flowchart LR
     P -->|deterministic fold| V[History Service conversation read model]
     V -->|assembled, plus what an operator sets in the app| T[Thread]
     V -->|Electric snapshot and changes, through the app| F
-    K -->|operational snapshot| A
     A -->|operational snapshot| F
 ```
 
@@ -103,8 +102,8 @@ Raw evidence; the projection does not change runner Events or command admission.
 | Thread                               | Assembled from one Event log: the conversation view projected from its Events, under the log's id and stable URL, plus the name and archive state an operator sets | Its Event log's sequence, as the conversation view presents it                                 |
 | Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
 | Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
-| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID, bound to the pushing ServiceAccount, and persists the same `EventEntry`     | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox and bootstrap state          | Kubernetes desired/observed objects; bootstrap's own log                                                                                                           | Separate operational state, with its own provenance                                            |
+| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
+| Sandbox and bootstrap state          | Environments database record and Kubernetes workload observations; bootstrap's own log                                                                             | Separate operational state, with its own provenance                                            |
 | Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
 One Sandbox can host multiple Threads. A Thread may resume through several harness
@@ -255,10 +254,10 @@ History Service has.
 The Session Dispatcher is the sender-facing durable queue for Session creation and commands. The app server
 stores Thread presentation state; the browser keeps unconfirmed submissions locally. The app sends
 commands to Dispatcher and reads queued/delivering/admitted results. Dispatcher wakes an eligible
-suspended Sandbox, waits for `Ready`, and delivers through the Runner Gateway proxy. A queued
+suspended Sandbox, waits for `Ready`, and delivers through the Environments Runtime proxy. A queued
 `Dispatch`, a runner `CommandAdmitted`, a History observation and a native effect remain separate
-facts. The app has no second command queue; the Gateway has no independent command queue.
-See the [Runner Gateway](../session_dispatcher/README.md) and
+facts. The app has no second command queue; the Runtime proxy has no independent command queue.
+See the [Runtime proxy](../environments/runtimeproxy/SPEC.md) and
 [Session Dispatcher](../session_dispatcher/dispatcher/README.md) for current service ownership and callers.
 
 ### Message sketches used below
@@ -311,7 +310,7 @@ sequenceDiagram
     participant F as Frontend
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Runner Gateway proxy
+    participant G as Environments Runtime proxy
     participant R as Runner and journal
     participant HS as History Service
     participant E as Electric
@@ -323,7 +322,7 @@ sequenceDiagram
     A-->>F: HTTP 200, Dispatch M
     F->>A: GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=T&filter.commandIds=M
     SD->>G: ChangeModel for T
-    G->>R: ChangeModel over the control stream
+    G->>R: Forward to the bound Runtime
     R->>R: Persist M
     R-->>G: CommandAdmitted M
     G-->>SD: Admission M
@@ -375,7 +374,7 @@ delivery and ordering; the app does not maintain a second command queue.
 ## Session creation and command ownership
 
 Sandbox creation and Session creation are separate operations. The app proxies authenticated management
-requests to EnvironmentService in the Runner Gateway; `POST /sandboxes/{name}/sessions` sends a client-minted Session ID, the
+requests to EnvironmentService in Environments; `POST /sandboxes/{name}/sessions` sends a client-minted Session ID, the
 expected Sandbox UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
 the current Sandbox and commits a minimal Session resource with placement and materialization status;
 it delivers creation to the placement owner when the Sandbox is ready. A returned logical Session does
@@ -422,7 +421,7 @@ sequenceDiagram
     participant F as Frontend
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Runner Gateway proxy
+    participant G as Environments Runtime proxy
     participant R as Runner
     participant HS as History Service
     participant E as Electric
@@ -432,7 +431,7 @@ sequenceDiagram
     SD->>SD: Commit Dispatch C
     SD-->>A: Dispatch C
     SD->>G: runner operation for C after Sandbox is Ready
-    G->>R: C over the control stream
+    G->>R: Forward C to the bound Runtime
     R->>R: Persist C once
     R-->>G: CommandAdmitted C
     G-->>SD: Admission C
@@ -469,7 +468,8 @@ persisting it alone would skip history. Notifications are wakeups, never the aut
 ```mermaid
 sequenceDiagram
     participant A as App
-    participant G as Runner Gateway per-Sandbox proxy
+    participant SD as Session Dispatcher
+    participant G as Environments Runtime proxy
     participant HS as History Service
     participant R1 as Old runner
     participant S as Runner state volume
@@ -482,7 +482,8 @@ sequenceDiagram
     R2->>HS: Push {announce:Attached{last_cursor:N+loss-events}}
     HS-->>R2: Acknowledgement {cursor:K}
     R2->>HS: E(K+1) onward
-    A->>G: SubmitInput {session_id:T, command_id:C}
+    A->>SD: SubmitInput {session_id:T, command_id:C}
+    SD->>G: Deliver admitted command C
     G->>R2: Runner.SubmitInput {session_id:T, command_id:C}
     R2->>S: Durably admit C before native startup
     R2->>H: Claude argv --resume native-id, or<br/>Codex method:thread/resume, params:{threadId:native-id}

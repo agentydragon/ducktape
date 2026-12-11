@@ -12,8 +12,10 @@ Kubernetes access; no method attaches a Session or grants authorization.
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
 selected template and Session setup values, including workspace guidance, instructions, runtime
-choices, bootstrap, preset, and wake/idle-suspend policy. `observed_state` contains canonical
-controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts.
+choices, bootstrap, preset, wake/idle-suspend policy, desired running state, and the inbox tags
+mailbox sender grants match. `observed_state` contains canonical
+controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
+deletion was requested.
 `actions` contains caller-specific resume availability and the eligibility, generation, and token
 used to request an explicit resume. `kubernetes_diagnostics` retains the raw Sandbox status and
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
@@ -54,17 +56,17 @@ diagnostics while suspended.
   confer general management. The service records both the authenticated broker and launch origin
   in create intent, so an identical retry can recover the same Sandbox while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
-  successful write retains the UID acknowledged by Kubernetes even if the name is later replaced;
-  an uncertain write succeeds only after the same create intent is found in the live object.
+  successful write retains the UID assigned by the record store even if the name is later replaced;
+  an uncertain write succeeds only after the same create intent is found in the live record.
 - Suspend, delete, and policy changes require a complete namespace/name/UID handle and fence writes
-  on the live UID and Kubernetes resourceVersion. Delete requires reported suspension. Uncertain
+  on the live record UID and resourceVersion. Delete requires reported suspension. Uncertain
   outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
-  Kubernetes patch. The CRD's CEL admission rule is the only stopped-state gate: the current
-  Sandbox must report `stopStage: Stopped` (or have no first status report). Retained Sessions
-  do not prevent rebinding and keep their recorded Identity. Dispatcher rechecks the live Identity
+  write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
+  otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
+  keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
-  The selected Identity is revalidated by UID during the patch, but deletion and same-name recreation
+  The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
   after that read remain a cross-resource race because the Sandbox spec stores only a name.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
@@ -94,12 +96,12 @@ roles. The read has no wake or mutation effect.
 ## Snapshot reads and watches
 
 `GetEnvironment` returns the current descriptor without waiting for a condition.
-`GetEnvironmentIdentityRecord` reads the current Sandbox-owned WorkloadCredential on demand. It
-returns an Identity subject only when the credential has a matching controlling owner reference
-for the exact Sandbox UID. A missing credential, a retained legacy record without an Identity, or
-an unrelated owner gives an empty record; read failures are reported as unavailable. Credentials are revoked as workloads
+`GetEnvironmentIdentityRecord` reads the Sandbox's current registration from PolicyService on
+demand. It returns an Identity subject only when the registration's holder is the exact Sandbox
+UID. A missing registration, one without an Identity, or one held by another workload gives an
+empty record; read failures are reported as unavailable. Credentials are revoked as workloads
 stop, and no retained series is available, so this endpoint is not historical proof. The
-Environment watches do not subscribe to WorkloadCredential changes; clients refresh this read
+Environment watches do not subscribe to registration changes; clients refresh this read
 explicitly to see a later credential.
 `WatchEnvironment` sends an initial `WatchEnvironmentResponse.environment` and subsequent complete
 snapshots when descriptor facts change. Changes only to `observed_at` or unprojected Kubernetes
@@ -163,7 +165,7 @@ the stream; a successful review leaves it open. A stalled send is bounded by fiv
   `UNAVAILABLE`. Deleting environments remain visible to broad readers without resume eligibility
   or a token. Idle watches refresh caller-specific facts at the credential recheck interval.
 - Automatic wake eligibility remains a separate assessment using `wakeOnSend` and Environments'
-  configured wake-caller policy. Dispatcher configures its own policy for its in-process wake manager.
+  configured wake-caller policy. Dispatcher reserves budget for the requester before calling `WakeEnvironment`.
 - The descriptor's wake generation and opaque resume token bind an ordinary resume precondition to
   the observed Sandbox UID and generation. The token is not authority; the manager rechecks current
   identity, policy and state at mutation time.
@@ -185,7 +187,7 @@ callers page over visible Sandboxes with a lexical name cursor; it cannot grant 
 Sandbox. Broad readers can continue namespace pages; their grant permits seeing all names.
 
 Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGUMENT`. Object authorization failures fail
-`NOT_FOUND`. Kubernetes reads for the exact candidate or its live ownership fail closed with
+`NOT_FOUND`. Reads of the exact candidate or its live ownership fail closed with
 `UNAVAILABLE` rather than returning partial facts.
 
 ## CLI
@@ -210,6 +212,15 @@ explicitly resume, including a requested stop; delegated callers never inherit t
 `service_delegation` admits a service actor only for configured read methods and
 `ResumeEnvironment`, using the live effective Identity and its explicit resume grants. Delegation
 never supplies operator authority or waives the resume token. This service's `wake_service_callers`
-list grants automatic broker eligibility for EnvironmentService assessments only. Dispatcher has a
-separate list and owns service wake budgets keyed by exact SPIFFE ID. Create receipts retain the
+list grants automatic broker eligibility for EnvironmentService assessments and for service
+requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed
+by exact SPIFFE ID.
+
+`wake_executors` grants `WakeEnvironment` to exact direct service SVIDs. It is a brokered automatic-wake
+contract, not delegation: the request names the requester whose delivery waits, and only that
+requester's automatic-wake policy (`wakeOnSend`, the Identity's resume-policy opt-in, or a
+`wake_service_callers` entry) can permit the write. The executor reserves its budget for the next
+generation before calling, and the write is fenced on `expected_wake_generation`, so one reservation
+advances at most one generation. A refused or stale call may still have spent that reservation.
+Delegation cannot reach the method, and an executor grant implies no other role. Create receipts retain the
 typed service actor separately from the Action origin.

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.SingleModule
-import EsmSplit.CoreJS.Split
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Build-time link invariants for planner output. -/
 
@@ -50,10 +54,10 @@ initialization. The two scope equations use the same allocation frames.
 Modules may have different eager evaluation orders. -/
 theorem matching_hoist_link_with_frames {source candidate : Program} {w : World}
     (regions : source.regions = candidate.regions) (tops : source.tops = candidate.tops)
-    (scopes : HoistScopesAgree source candidate) (before : CheckedLink source w) :
+    (scopes : HoistScopesAgree source candidate) (before : CheckedLink source w display) :
     ∃ (start : State w) (frames : List (Nat × List (Name × Addr))) (allocated : State w) (after :
-      CheckedLink candidate w),
-      checkIdentities source.tops (initialState w source.regions) = .ok () start ∧
+      CheckedLink candidate w display),
+      checkIdentities source.tops (initialState w source.regions display) = .ok () start ∧
         declareTops source.tops start = .ok frames allocated ∧
         source.scopes frames source.loaded = .ok before.linked ∧
         candidate.scopes frames candidate.loaded = .ok after.linked ∧
@@ -66,7 +70,7 @@ theorem matching_hoist_link_with_frames {source candidate : Program} {w : World}
             initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.1 ≤ b.1))
             pure linked) :
           M w _)
-        (initialState w source.regions) =
+        (initialState w source.regions display) =
       .ok before.linked before.ready := by
     simpa [link, linkUsingScopes] using before.equation
   obtain ⟨checked, afterCheck, check, linked⟩ := bind_ok linked
@@ -84,7 +88,7 @@ theorem matching_hoist_link_with_frames {source candidate : Program} {w : World}
   have sourceLinked : L = before.linked := by injection returned
   have sameState : final = before.ready := by injection returned
   rw [initFunctions_same same] at initialized
-  have afterLink : link candidate (initialState w candidate.regions) = .ok L' before.ready := by
+  have afterLink : link candidate (initialState w candidate.regions display) = .ok L' before.ready := by
     rw [← regions]
     unfold link linkUsingScopes
     rw [← tops]
@@ -96,20 +100,19 @@ theorem matching_hoist_link_with_frames {source candidate : Program} {w : World}
         .ok L' before.ready
     rw [M.bind_apply, initialized, sameState]
     rfl
-  let after : CheckedLink candidate w := ⟨L', before.ready, afterLink⟩
+  let after : CheckedLink candidate w display := ⟨L', before.ready, afterLink⟩
   exact
     ⟨afterCheck, frames, afterDeclare, after, check, declared, sourceLinked ▸ sourceScope,
       candidateScope, rfl⟩
 
-#print axioms matching_hoist_link_with_frames
 
 /-- The source allocation frames are shared by the two ordered links. The
 caller can use them to prove that public names resolve to the same cells. -/
 theorem matching_link_with_frames {source candidate : Program} {w : World}
     (regions : source.regions = candidate.regions) (tops : source.tops = candidate.tops)
-    (scopes : ScopesAgree source candidate) (before : CheckedLink source w) :
+    (scopes : ScopesAgree source candidate) (before : CheckedLink source w display) :
     ∃ (start : State w) (frames : List (Nat × List (Name × Addr))) (allocated : State w) (after :
-      CheckedLink candidate w),
+      CheckedLink candidate w display),
       declareTops source.tops start = .ok frames allocated ∧
         source.scopes frames source.loaded = .ok before.linked ∧
         candidate.scopes frames candidate.loaded = .ok after.linked ∧
@@ -139,8 +142,8 @@ theorem matching_link_with_frames {source candidate : Program} {w : World}
 with exactly the same state after hoisting and the same captured schedule. -/
 theorem matching_link {source candidate : Program} {w : World}
     (regions : source.regions = candidate.regions) (tops : source.tops = candidate.tops)
-    (scopes : ScopesAgree source candidate) (before : CheckedLink source w) :
-    ∃ after : CheckedLink candidate w,
+    (scopes : ScopesAgree source candidate) (before : CheckedLink source w display) :
+    ∃ after : CheckedLink candidate w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         captureUnits (unitsOf before.linked) = captureUnits (unitsOf after.linked) := by
@@ -148,22 +151,21 @@ theorem matching_link {source candidate : Program} {w : World}
     matching_link_with_frames regions tops scopes before
   exact ⟨after, ready, same, captured⟩
 
-#print axioms matching_link_with_frames
 
 /-- The authored source/spec checks imply the actual links agree, and hence
 every bounded result agrees, including throws, unknowns and fuel exhaustion. -/
 theorem planned_link (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
-    (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World)
-    (before : CheckedLink (Program.single ss) w) :
-    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w,
+    (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World) (display : Display)
+    (before : CheckedLink (Program.single ss) w display) :
+    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         captureUnits (unitsOf before.linked) = captureUnits (unitsOf after.linked) ∧
         ∀ fuel,
-          runProgram w fuel (Program.single ss) =
-            runProgram w fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
+          runProgram w display fuel (Program.single ss) =
+            runProgram w display fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
   obtain ⟨after, ready, same, schedule⟩ :=
     matching_link (split_holds_statements (orderKept_perm ordered)).1
       (split_holds_statements (orderKept_perm ordered)).2
@@ -178,9 +180,9 @@ static validity and execution order. -/
 theorem planned_runs (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
-    (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World) (fuel : Nat) :
-    runProgram w fuel (Program.single ss) =
-      runProgram w fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) :=
+    (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel (Program.single ss) =
+      runProgram w display fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) :=
   run_same (split_holds_statements (orderKept_perm ordered)).1
     (split_holds_statements (orderKept_perm ordered)).2
     (planned_scopes ss bundle spec valid footprints ordered) fuel
@@ -192,10 +194,12 @@ theorem planned_runs_with_exports (ss : List Stmt) (bundle : EsmSplit.Bundle) (s
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (name : String)
-    (exports : List (String × String)) (w : World) (fuel : Nat) :
-    runProgram w fuel ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩ =
-      runProgram w fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
+    (exports : List (String × String)) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩ =
+      runProgram w display fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
   rw [runProgram_singleModuleMetadata _ (zip_range_sorted ss) name exports w fuel]
-  exact planned_runs ss bundle spec valid footprints ordered w fuel
+  exact planned_runs ss bundle spec valid footprints ordered w display fuel
 
 end CoreJS.OrderedRegion
+
+end

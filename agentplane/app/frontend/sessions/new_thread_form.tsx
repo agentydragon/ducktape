@@ -1,5 +1,5 @@
-import { Button, Group, Paper, Select, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
-import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { Button, Divider, Group, Paper, Select, Stack, Text, Textarea, TextInput, Title, Tooltip } from "@mantine/core";
+import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { create } from "@bufbuild/protobuf";
 
@@ -11,8 +11,6 @@ import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import { EnvironmentIdentity } from "./environment_identity";
-
-type LoadedPresetDefaults = { preset: string | null; defaults: Partial<SessionDefaults> | null };
 
 /**
  * What a new Thread is created with. It starts from the Sandbox's preset and the operator edits it
@@ -32,7 +30,8 @@ export function NewThreadForm({
   target: EnvironmentTarget | null;
   identityName: string | null | undefined;
   showIdentity: boolean;
-  presetName: string | null;
+  /** Undefined while the Sandbox observation is unavailable; null for a Sandbox with no preset. */
+  presetName: string | null | undefined;
   unavailableReason: ReactNode;
   creating: boolean;
   onCreate: (spec: SessionSpec, setupScript: string) => void;
@@ -44,7 +43,7 @@ export function NewThreadForm({
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");
   const [inheritsDefaults, setInheritsDefaults] = useState(false);
-  const [presetDefaults, setPresetDefaults] = useState<LoadedPresetDefaults | null>(null);
+  const appliedPreset = useRef<string | null | undefined>(undefined);
   // Create-form offerings; existing threads retain their harness and model.
   const [harness, setHarness] = useState<Harness>(Harness.CLAUDE);
   const [modelCatalog, setModelCatalog] = useState<ListModelsResponse | null>(null);
@@ -62,15 +61,26 @@ export function NewThreadForm({
     })();
   }, []);
 
+  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<SessionDefaults>) => {
+    appliedPreset.current = preset;
+    setInheritsDefaults(preset !== null);
+    setHarness(defaults.harness ?? Harness.CLAUDE);
+    setModel(defaults.model ?? null);
+    setEffort(defaults.reasoningEffort ?? "low");
+    setInstructions(defaults.instructions ?? "");
+    setCwdTemplate(defaults.cwd ?? "/state/workspaces/{session_id}");
+    setSetupScript(defaults.setupScript ?? "");
+  });
+
   useEffect(() => {
-    let cancelled = false;
+    // Mantine pauses tab effects while hidden and restarts them on reveal. Keep the draft
+    // when the same preset is observed again, including after a temporary watch outage.
+    if (presetName === undefined || appliedPreset.current === presetName) return;
     if (presetName === null) {
-      setPresetDefaults({ preset: null, defaults: {} });
-      return () => {
-        cancelled = true;
-      };
+      applyPresetDefaults(null, {});
+      return;
     }
-    setPresetDefaults(null);
+    let cancelled = false;
     void (async () => {
       try {
         const data = await listSandboxPresets();
@@ -78,10 +88,9 @@ export function NewThreadForm({
         const preset = data.find((candidate) => candidate.name === presetName);
         if (!preset) {
           reportError(`Sandbox preset ${presetName} is missing from the app configuration.`);
-          setPresetDefaults({ preset: presetName, defaults: null });
           return;
         }
-        setPresetDefaults({ preset: presetName, defaults: preset.sessionDefaults ?? null });
+        if (preset.sessionDefaults) applyPresetDefaults(presetName, preset.sessionDefaults);
       } catch (failure) {
         if (!cancelled) reportError(displayableError(failure));
       }
@@ -111,19 +120,6 @@ export function NewThreadForm({
     if (option && !reasoningEfforts.includes(effort)) setEffort(reasoningEfforts[0] ?? "");
   }, [effort, model, models]);
 
-  const applyPresetDefaults = useEffectEvent(() => {
-    if (!presetDefaults || presetDefaults.preset !== presetName || presetDefaults.defaults === null) return;
-    const defaults = presetDefaults.defaults;
-    setInheritsDefaults(presetName !== null);
-    setHarness(defaults.harness ?? Harness.CLAUDE);
-    setModel(defaults.model ?? null);
-    setEffort(defaults.reasoningEffort ?? "low");
-    setInstructions(defaults.instructions ?? "");
-    setCwdTemplate(defaults.cwd ?? "/state/workspaces/{session_id}");
-    setSetupScript(defaults.setupScript ?? "");
-  });
-  useEffect(() => applyPresetDefaults(), [presetName, presetDefaults]);
-
   const efforts = models.find((option) => option.model === model)?.reasoningEfforts ?? [];
   const disabledReason = creating
     ? "A thread is being created. Wait for this attempt to finish."
@@ -139,56 +135,64 @@ export function NewThreadForm({
   return (
     <Paper withBorder p="md" radius="md" role="group" aria-label="New thread">
       <Stack>
-        {showIdentity && <EnvironmentIdentity identityName={identityName} />}
-        <Group align="flex-end">
-          <Select
-            label="Harness"
-            data={harnessOptions(modelCatalog)}
-            value={String(harness)}
-            onChange={(value) => value && setHarness(Number(value) as Harness)}
-          />
-          <Select
-            label="Model"
-            data={models.map((option) => ({ value: option.model, label: option.displayName }))}
-            value={model}
-            onChange={setModel}
-          />
-          {efforts.length > 0 && (
-            <Select label="Reasoning effort" data={efforts} value={effort} onChange={(v) => v && setEffort(v)} />
-          )}
-        </Group>
-        <Disclosure summary="Standing instructions" keepMounted>
-          <DisclosureBody>
-            <Textarea
-              aria-label="Standing instructions"
-              description={
-                inheritsDefaults ? "From this Sandbox's configured preset; editable for this thread" : undefined
-              }
-              autosize
-              minRows={2}
-              value={instructions}
-              onChange={(event) => setInstructions(event.currentTarget.value)}
+        <Stack component="section" aria-label="Thread settings">
+          <Title order={5}>Thread settings</Title>
+          <Group align="flex-end">
+            <Select
+              label="Harness"
+              data={harnessOptions(modelCatalog)}
+              value={String(harness)}
+              onChange={(value) => value && setHarness(Number(value) as Harness)}
             />
-          </DisclosureBody>
-        </Disclosure>
-        <TextInput
-          label="Working directory"
-          description="{session_id} is replaced with this Thread's ID"
-          value={cwdTemplate}
-          onChange={(event) => setCwdTemplate(event.currentTarget.value)}
-        />
-        <Disclosure summary="Thread setup script" keepMounted>
-          <DisclosureBody>
-            <Textarea
-              aria-label="Thread setup script"
-              description="Runs once in the resolved working directory before the harness starts"
-              autosize
-              minRows={2}
-              value={setupScript}
-              onChange={(event) => setSetupScript(event.currentTarget.value)}
+            <Select
+              label="Model"
+              data={models.map((option) => ({ value: option.model, label: option.displayName }))}
+              value={model}
+              onChange={setModel}
             />
-          </DisclosureBody>
-        </Disclosure>
+            {efforts.length > 0 && (
+              <Select label="Reasoning effort" data={efforts} value={effort} onChange={(v) => v && setEffort(v)} />
+            )}
+          </Group>
+          <Disclosure summary="Standing instructions" keepMounted>
+            <DisclosureBody>
+              <Textarea
+                aria-label="Standing instructions"
+                description={
+                  inheritsDefaults ? "From this Sandbox's configured preset; editable for this thread" : undefined
+                }
+                autosize
+                minRows={2}
+                value={instructions}
+                onChange={(event) => setInstructions(event.currentTarget.value)}
+              />
+            </DisclosureBody>
+          </Disclosure>
+          <TextInput
+            label="Working directory"
+            description="{session_id} is replaced with this Thread's ID"
+            value={cwdTemplate}
+            onChange={(event) => setCwdTemplate(event.currentTarget.value)}
+          />
+          <Disclosure summary="Thread setup script" keepMounted>
+            <DisclosureBody>
+              <Textarea
+                aria-label="Thread setup script"
+                description="Runs once in the resolved working directory before the harness starts"
+                autosize
+                minRows={2}
+                value={setupScript}
+                onChange={(event) => setSetupScript(event.currentTarget.value)}
+              />
+            </DisclosureBody>
+          </Disclosure>
+        </Stack>
+        {showIdentity && (
+          <>
+            <Divider />
+            <EnvironmentIdentity identityName={identityName} />
+          </>
+        )}
         {disabledReason && (
           <Text component="div" role="status" hiddenFrom="sm" size="sm">
             {disabledReason}

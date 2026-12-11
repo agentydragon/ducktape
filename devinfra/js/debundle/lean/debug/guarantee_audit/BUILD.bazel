@@ -1,0 +1,72 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "vacuity",
+    srcs = ["GuaranteeAudit/Vacuity.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
+)
+
+lean_proof_test(
+    name = "vacuity_axioms_test",
+    allow_empty = True,
+    modules = ["GuaranteeAudit.Vacuity"],
+    required_theorems = [
+        "GuaranteeAudit.preserves_of_noVerdict",
+        "GuaranteeAudit.symbolFor_unknown",
+    ],
+    deps = [":vacuity"],
+)
+
+lean_library(
+    name = "probe_modules",
+    srcs = ["GuaranteeAudit/Probe.lean"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+    ],
+)
+
+lean_binary(
+    name = "probe",
+    deps = [":probe_modules"],
+)
+
+# Audit runner, not a regression test: prints verdicts and run endings.
+js_test(
+    name = "audit",
+    data = glob(["fixtures/**"]) + [
+        ":probe",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "audit.mjs",
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "PROBE": "$(rootpath :probe)",
+    },
+    tags = ["manual"],
+)
+
+# Where the CoreJS run of the pinned Excalidraw graph stops, lowering the
+# `main` and `editor` chunks as `operations_resolved` does.
+js_test(
+    name = "excalidraw_probe",
+    size = "large",
+    data = [
+        ":probe",
+        "//:node_modules/acorn",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+    ],
+    entry_point = "excalidraw_probe.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "PROBE": "$(rootpath :probe)",
+    },
+    tags = ["manual"],
+)

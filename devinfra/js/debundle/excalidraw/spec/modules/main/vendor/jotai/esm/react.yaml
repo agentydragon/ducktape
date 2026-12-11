@@ -1,0 +1,43 @@
+# Published module: jotai/esm/react.mjs.
+source_matches:
+  - match: |
+      var isPromiseLike = (x) => typeof x?.then == "function",
+        attachPromiseMeta = AST_CONTAINS_STRING("pending"),
+        use = EXPR,
+        continuablePromiseMap = new WeakMap(),
+        createContinuablePromise = AST_CONTAINS_STRING("onCancel");
+    bindings:
+      - local: isPromiseLike
+        name: jotaiIsPromiseLike
+      - attachPromiseMeta
+      - continuablePromiseMap
+      - createContinuablePromise
+
+  - match: |
+      var jotaiReact = toESM(requireReact(), 1);
+      var StoreContext = (0, jotaiReact.createContext)(void 0),
+        useStore = (options) => {
+          let store = (0, jotaiReact.useContext)(StoreContext);
+          return options?.store || store || getDefaultStore();
+        };
+    bindings: [jotaiReact, StoreContext, useStore]
+
+  - match: |
+      var isPromiseLike = EXPR,
+        attachPromiseMeta = AST_CONTAINS_STRING("pending"),
+        jotaiUse = AST_CONTAINS_STRING("fulfilled"),
+        continuablePromiseMap = new WeakMap(),
+        createContinuablePromise = AST_CONTAINS_STRING("onCancel");
+    bindings: [jotaiUse]
+
+  - match: |
+      function useAtomValue(atom, options) {
+        STMT_LIST;
+      }
+      function useSetAtom(atom, options) {
+        STMT_LIST;
+      }
+      function useAtom(atom, options) {
+        return [useAtomValue(atom, options), useSetAtom(atom, options)];
+      }
+    bindings: [useAtomValue, useSetAtom, useAtom]

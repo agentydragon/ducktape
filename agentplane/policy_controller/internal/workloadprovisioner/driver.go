@@ -22,22 +22,25 @@ type AuthorityRecords interface {
 }
 
 // Driver is a leader-elected inventory and retry loop. Each pass opens a new epoch-scoped
-// inventory. The configured interval discovers new or revoked rows and repairs missed changes;
-// when the issuer asks for an earlier retry, the next pass honors it.
+// inventory. A wakeup starts the next pass at once; the configured interval discovers rows changed
+// while no wakeup arrived and repairs missed changes. When the issuer asks for an earlier retry,
+// the next pass honors it.
 type Driver struct {
 	open  func(context.Context) (AuthorityRecords, error)
 	sweep func(context.Context, AuthorityRecords) (time.Duration, error)
 	every time.Duration
+	wake  <-chan struct{}
 }
 
 // NewDriver constructs a runnable for the existing Policy Controller leader election. The
-// source returns a nil inventory while PostgreSQL is not authoritative.
-func NewDriver(open func(context.Context) (AuthorityRecords, error), every time.Duration, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
+// source returns a nil inventory while PostgreSQL is not authoritative. wake signals a changed
+// registration row; nil leaves only the interval.
+func NewDriver(open func(context.Context) (AuthorityRecords, error), every time.Duration, wake <-chan struct{}, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
 	if open == nil || every <= 0 || len(namespaces) == 0 || objects == nil || reader == nil || clusterIssuer == "" {
 		return nil, errors.New("the registration issuer requires a source, sweep interval, namespaces, Kubernetes clients and its ClusterIssuer")
 	}
 	namespaces = slices.Clone(namespaces)
-	return &Driver{open: open, every: every, sweep: func(ctx context.Context, records AuthorityRecords) (time.Duration, error) {
+	return &Driver{open: open, every: every, wake: wake, sweep: func(ctx context.Context, records AuthorityRecords) (time.Duration, error) {
 		return reconcile(ctx, records, namespaces, objects, reader, clusterIssuer)
 	}}, nil
 }
@@ -68,6 +71,8 @@ func (d *Driver) Start(ctx context.Context) error {
 			timer.Stop()
 			return nil
 		case <-timer.C:
+		case <-d.wake:
+			timer.Stop()
 		}
 	}
 	return nil
@@ -95,7 +100,7 @@ func (w fencedWrites) Delete(ctx context.Context, obj client.Object, opts ...cli
 func reconcile(ctx context.Context, records AuthorityRecords, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (time.Duration, error) {
 	provisioner := issuer.Reconciler{
 		Client: fencedWrites{objects, records}, APIReader: reader, Issuer: clusterIssuer,
-		Registrations: records, AllowDetachedCertificates: true,
+		Registrations: records,
 	}
 	var retryAfter time.Duration
 	var failures []error
@@ -103,7 +108,7 @@ func reconcile(ctx context.Context, records AuthorityRecords, namespaces []strin
 		if err := ctx.Err(); err != nil {
 			return retryAfter, errors.Join(append(failures, err)...)
 		}
-		if err := provisioner.SweepDetachedCertificates(ctx, namespace); err != nil {
+		if err := provisioner.SweepRevoked(ctx, namespace); err != nil {
 			failures = append(failures, fmt.Errorf("collect workload artifacts in %s: %w", namespace, err))
 			continue
 		}

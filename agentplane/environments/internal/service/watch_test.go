@@ -2,16 +2,18 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -45,25 +47,31 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-			watchAPI = server
-			return nil
+	os.Exit(recordstoretesting.RunTests(func() int {
+		return policyservicetesting.RunTests(func() int {
+			return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+				watchAPI = server
+				return nil
+			})
 		})
 	}))
 }
 
 type watchFixture struct {
+	// objects serves every kind but Sandboxes, from the API server.
 	objects      client.WithWatch
+	db           *sql.DB
+	rows         *recordstore.Store
 	rpc          environmentpb.EnvironmentServiceClient
 	target       *identitypb.EnvironmentTarget
 	identityName string
 	identityUID  string
 	ctx          context.Context
-	metadataRead <-chan struct{}
-	readerCtx    context.Context
-	identities   *switchableIdentities
-	policy       *policyservicetesting.Fixture
+	// lookups counts the Identity lookups the service made: each descriptor read of the Sandbox makes some.
+	lookups    *atomic.Int64
+	readerCtx  context.Context
+	identities *switchableIdentities
+	policy     *policyservicetesting.Fixture
 }
 
 type switchableIdentities struct {
@@ -89,7 +97,11 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	var reads atomic.Int32
 	pods := watch.NewRaceFreeFake()
 	selected := make(chan struct{}, 2)
-	objects := kubefault.New(baseReader(t), kubefault.Hooks{
+	// Each re-read of the Sandbox reads its incarnation Pod from the API server.
+	sandbox := sandboxObject(sandboxUID)
+	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
+	base := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
+	objects := kubefault.New(base.objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
 			return source.Get(ctx, key, object, options...)
@@ -101,7 +113,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 			return watch.NewRaceFreeFake(), nil
 		},
 	})
-	rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
+	rpc, delegated := serveDiscoveryWithDelegation(t, base.reading(objects), runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	})
 	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, delegated))
@@ -142,10 +154,33 @@ func (r *switchableIdentities) GetIdentityUID(ctx context.Context, name string) 
 
 func newWatchFixture(t *testing.T) watchFixture {
 	t.Helper()
-	return newWatchFixtureWithReadHook(t, nil)
+	return newWatchFixtureWith(t, watchFixtureOptions{authInterval: 50 * time.Millisecond})
 }
 
-func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *policyservicetesting.Fixture, *identitycache.Cache) error) watchFixture {
+type watchFixtureOptions struct {
+	// afterLookup runs after each Identity lookup the service makes, which descriptor reads of a Sandbox make.
+	afterLookup func(name string, policy *policyservicetesting.Fixture, identities *identitycache.Cache)
+	// authInterval is how often idle watches revalidate their caller and re-read what they show.
+	authInterval time.Duration
+}
+
+// observedIdentities is an Identity view that counts its lookups and runs afterLookup after each.
+type observedIdentities struct {
+	inner       auth.IdentityUIDReader
+	lookups     atomic.Int64
+	afterLookup func(name string)
+}
+
+func (r *observedIdentities) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
+	uid, found, err := r.inner.GetIdentityUID(ctx, name)
+	r.lookups.Add(1)
+	if r.afterLookup != nil {
+		r.afterLookup(name)
+	}
+	return uid, found, err
+}
+
+func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
@@ -158,47 +193,39 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	if err != nil {
 		t.Fatal(err)
 	}
+	rows, db := recordstoretesting.Listening(t)
 	sandbox := sandboxObject("")
 	sandbox.Namespace = namespace
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "watch-identity"}
-	if err := objects.Create(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, db, sandbox)
 	account.OwnerReferences = executionAccountObject(sandbox.UID).OwnerReferences
 	if err := objects.Update(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	metadataRead := make(chan struct{})
-	var metadataOnce sync.Once
-	// The PolicyService view is built after the Identity exists and before reads can reach afterRead.
-	var policy *policyservicetesting.Fixture
-	var identities *identitycache.Cache
-	observedObjects := kubefault.New(objects, kubefault.Hooks{
-		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
-			err := source.Get(ctx, key, object, options...)
-			if err == nil && afterRead != nil {
-				err = afterRead(object, policy, identities)
-			}
-			if err == nil && object.GetAnnotations()["test.example/ignored"] == "changed" {
-				metadataOnce.Do(func() { close(metadataRead) })
-			}
-			return err
-		},
-	})
-	policy = policyservicetesting.New(t, observedObjects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
-	identities = policy.View()
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: observedObjects, Identities: identities})
+	identities := policy.View()
+	observed := &observedIdentities{inner: identities}
+	if setup.afterLookup != nil {
+		observed.afterLookup = func(name string) { setup.afterLookup(name, policy, identities) }
+	}
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects, Store: rows},
+		Identities: identities,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI)})
+	service, err := New(namespace, objects, observed, runtimeconfig.Catalog{}, manager, Options{
+		Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
+		Records: rows,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.collectionAuthInterval = 50 * time.Millisecond
+	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,30 +244,58 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	return watchFixture{
 		identities: revalidation, policy: policy,
 		readerCtx: grpcmethods.Caller(ctx, peertls.CentralSamplerURI),
-		objects:   objects, rpc: environmentpb.NewEnvironmentServiceClient(connection),
+		objects:   objects, db: db, rows: rows, rpc: environmentpb.NewEnvironmentServiceClient(connection),
 		target:       &identitypb.EnvironmentTarget{Namespace: namespace, Name: sandboxName, Uid: string(sandbox.UID)},
 		identityName: identity.Name, identityUID: identity.UID,
-		ctx:          grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), identity),
-		metadataRead: metadataRead,
+		ctx:     grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), identity),
+		lookups: &observed.lookups,
 	}
 }
 
+// sandbox is the named Sandbox's row; the fixture's own when name is empty.
 func (f watchFixture) sandbox(t *testing.T) *sandboxapi.Sandbox {
 	t.Helper()
-	var sandbox sandboxapi.Sandbox
-	if err := f.objects.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name}, &sandbox); err != nil {
+	sandbox, err := f.rows.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return &sandbox
+	return sandbox
+}
+
+// record writes sandbox as its row's next version, as another writer would, and sets its UID and resource version
+// to the row's.
+func (f watchFixture) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	sandbox.ResourceVersion = ""
+	recordstoretesting.Record(t, f.db, sandbox)
+}
+
+// forget deletes sandbox's row, as its removal does.
+func (f watchFixture) forget(t *testing.T, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	recordstoretesting.Forget(t, f.db, client.ObjectKeyFromObject(sandbox))
+}
+
+// recordAndAwaitRead records sandbox, then waits until the service has read it again: until it has made more
+// Identity lookups since than one descriptor read in flight at the write can account for.
+func (f watchFixture) recordAndAwaitRead(t *testing.T, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	before := f.lookups.Load()
+	f.record(t, sandbox)
+	for f.lookups.Load() <= before+2 {
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-f.ctx.Done():
+			t.Fatal("the service did not read the Sandbox again")
+		}
+	}
 }
 
 func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *testing.T) {
 	f := newWatchFixture(t)
 	sandbox := f.sandbox(t)
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	if err := f.objects.Status().Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{Target: f.target})
 	if err != nil || got.GetObservedState().GetOperatingMode() != environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED {
 		t.Fatalf("GetEnvironment on a suspended target = %v, %v", got, err)
@@ -262,22 +317,13 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	// A metadata-only change must not produce a duplicate snapshot just because observed_at changed.
 	sandbox = f.sandbox(t)
 	sandbox.Annotations = map[string]string{"test.example/ignored": "changed"}
-	if err := f.objects.Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-f.metadataRead:
-	case <-f.ctx.Done():
-		t.Fatal("watch did not reread the metadata-only update")
-	}
+	f.recordAndAwaitRead(t, sandbox)
 	sandbox = f.sandbox(t)
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
 	sandbox.Status.Conditions = []metav1.Condition{{
 		Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady", LastTransitionTime: metav1.Now(),
 	}}
-	if err := f.objects.Status().Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	ready, err := stream.Recv()
 	if err != nil || ready.GetEnvironment().GetObservedState().GetReadiness().GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		t.Fatalf("next snapshot = %v, %v, want Ready without an unchanged intermediate snapshot", ready, err)
@@ -308,9 +354,7 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	}
 	sandbox := f.sandbox(t)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
-	if err := f.objects.Status().Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
 	if err != nil {
 		t.Fatal(err)
@@ -372,15 +416,11 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 			}
 			switch change {
 			case "replace target", "delete target":
-				if err := f.objects.Delete(f.ctx, f.sandbox(t)); err != nil {
-					t.Fatal(err)
-				}
+				f.forget(t, f.sandbox(t))
 				if change == "replace target" {
 					replacement := sandboxObject("")
 					replacement.Namespace = f.target.Namespace
-					if err := f.objects.Create(f.ctx, replacement); err != nil {
-						t.Fatal(err)
-					}
+					f.record(t, replacement)
 				}
 			case "replace Identity", "delete Identity":
 				identity := auth.Identity{Name: f.identityName, UID: f.identityUID}
@@ -392,9 +432,7 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 			case "remove Identity binding":
 				sandbox := f.sandbox(t)
 				sandbox.Spec.Identity = nil
-				if err := f.objects.Update(f.ctx, sandbox); err != nil {
-					t.Fatal(err)
-				}
+				f.record(t, sandbox)
 			}
 			wantCode := codes.NotFound
 			if change == "replace Identity" || change == "delete Identity" {
@@ -411,25 +449,24 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
 			var armed atomic.Bool
-			f := newWatchFixtureWithReadHook(t, func(object client.Object, policy *policyservicetesting.Fixture, identities *identitycache.Cache) error {
-				sandbox, ok := object.(*sandboxapi.Sandbox)
-				if !ok || !armed.CompareAndSwap(true, false) {
-					return nil
+			f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: 50 * time.Millisecond, afterLookup: func(name string, policy *policyservicetesting.Fixture, identities *identitycache.Cache) {
+				if !armed.CompareAndSwap(true, false) {
+					return
 				}
 				// Revoke the admitted Identity after a descriptor read has started. This
 				// also covers a change after the periodic credential check succeeded. The helpers return once
 				// the PolicyService view has observed the revocation, as it was when Identities were read directly.
-				admitted, _, err := identities.Lookup(sandbox.Spec.Identity.Name)
+				admitted, _, err := identities.Lookup(name)
 				if err != nil {
-					return err
+					t.Error(err)
+					return
 				}
 				if replace {
 					policy.ReplaceIdentityAndWait(t, admitted)
 				} else {
 					policy.DeleteIdentityAndWait(t, admitted)
 				}
-				return nil
-			})
+			}})
 			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
 			if err != nil {
 				t.Fatal(err)
@@ -488,13 +525,14 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 	}
 }
 
-func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
-	for _, failure := range []string{"closed", "expired", "opening second watch"} {
+func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
+	for _, failure := range []string{"closed", "expired", "opening the Pod watch"} {
 		t.Run(failure, func(t *testing.T) {
 			sources := make(chan *watch.RaceFreeFakeWatcher, 3)
-			objects := kubefault.New(baseReader(t), kubefault.Hooks{
+			base := baseReader(t)
+			objects := kubefault.New(base.objects, kubefault.Hooks{
 				Watch: func(_ context.Context, _ client.WithWatch, object client.ObjectList, _ ...client.ListOption) (watch.Interface, error) {
-					if _, second := object.(*corev1.PodList); second && failure == "opening second watch" {
+					if _, pods := object.(*corev1.PodList); pods && failure == "opening the Pod watch" {
 						return nil, errors.New("injected source failure")
 					}
 					source := watch.NewRaceFreeFake()
@@ -502,7 +540,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 					return source, nil
 				},
 			})
-			rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
+			rpc, delegated := serveDiscoveryWithDelegation(t, base.reading(objects), runtimeconfig.Catalog{}, []string{
 				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 			})
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, delegated), 5*time.Second)
@@ -513,44 +551,32 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if failure == "opening second watch" {
+			if failure == "opening the Pod watch" {
 				if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
 					t.Fatalf("failed watch setup = %v, want Unavailable", err)
 				}
-			} else {
-				if _, err := stream.Recv(); err != nil {
-					t.Fatal(err)
-				}
+				return
 			}
-			wantSources := 2
-			if failure == "opening second watch" {
-				wantSources = 1
+			if _, err := stream.Recv(); err != nil {
+				t.Fatal(err)
 			}
-			opened := make([]*watch.RaceFreeFakeWatcher, 0, wantSources)
-			for i := 0; i < wantSources; i++ {
-				select {
-				case source := <-sources:
-					opened = append(opened, source)
-				case <-ctx.Done():
-					t.Fatalf("only %d Kubernetes watches were opened", len(opened))
-				}
+			var pods *watch.RaceFreeFakeWatcher
+			select {
+			case pods = <-sources:
+			case <-ctx.Done():
+				t.Fatal("the Pod watch was not opened")
 			}
-			first := opened[0]
 			switch failure {
 			case "closed":
-				first.Stop()
+				pods.Stop()
 			case "expired":
-				first.Error(&metav1.Status{Status: metav1.StatusFailure, Reason: metav1.StatusReasonExpired, Code: 410})
+				pods.Error(&metav1.Status{Status: metav1.StatusFailure, Reason: metav1.StatusReasonExpired, Code: 410})
 			}
-			if failure != "opening second watch" {
-				if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
-					t.Fatalf("lost watch = %v, want Unavailable", err)
-				}
+			if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+				t.Fatalf("lost watch = %v, want Unavailable", err)
 			}
-			for index, source := range opened {
-				if !source.IsStopped() {
-					t.Fatalf("source %d was not stopped when watch ended", index)
-				}
+			if !pods.IsStopped() {
+				t.Fatal("the Pod watch was not stopped when the watch ended")
 			}
 		})
 	}
@@ -580,9 +606,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	other := sandboxObject("")
 	other.Namespace = f.target.Namespace
 	other.Name = "other"
-	if err := f.objects.Create(f.ctx, other); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, other)
 	own, err := f.rpc.WatchEnvironments(f.ctx, &emptypb.Empty{})
 	if err != nil {
 		t.Fatal(err)
@@ -599,9 +623,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	if len(allRows) != 2 || allRows[0].GetTarget().GetName() != "other" || allRows[1].GetTarget().GetName() != sandboxName {
 		t.Fatalf("reader snapshot = %v", allRows)
 	}
-	if err := f.objects.Delete(f.ctx, other); err != nil {
-		t.Fatal(err)
-	}
+	f.forget(t, other)
 	after, err := all.Recv()
 	if err != nil || after.GetRemoved().GetName() != other.Name || after.GetRemoved().GetUid() != string(other.UID) {
 		t.Fatalf("after deletion = %v, %v; want UID-fenced removal", after, err)
@@ -618,33 +640,19 @@ func TestCollectionWatchUpsertsAndRemovesOnIdentityBindingLoss(t *testing.T) {
 	if len(initial) != 1 {
 		t.Fatalf("initial = %v", initial)
 	}
-	var metadataSandbox sandboxapi.Sandbox
-	if err := f.objects.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name}, &metadataSandbox); err != nil {
-		t.Fatal(err)
-	}
+	metadataSandbox := f.sandbox(t)
 	metadataSandbox.Annotations = map[string]string{"test.example/ignored": "changed"}
-	if err := f.objects.Update(f.ctx, &metadataSandbox); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-f.metadataRead:
-	case <-f.ctx.Done():
-		t.Fatal("collection watch did not reread the metadata-only update")
-	}
+	f.recordAndAwaitRead(t, metadataSandbox)
 	sandbox := f.sandbox(t)
 	sandbox.Spec.WakeOnSend = true
-	if err := f.objects.Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	changed, err := stream.Recv()
 	if err != nil || !changed.GetUpsert().GetConfiguration().GetWakeOnSend() {
 		t.Fatalf("upsert = %v, %v", changed, err)
 	}
 	sandbox = f.sandbox(t)
 	sandbox.Spec.Identity = nil
-	if err := f.objects.Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	removed, err := stream.Recv()
 	if err != nil || removed.GetRemoved().GetUid() != f.target.Uid {
 		t.Fatalf("Identity binding loss = %v, %v", removed, err)
@@ -734,9 +742,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	other := sandboxObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName}
-	if err := f.objects.Create(f.ctx, other); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {
 		t.Fatalf("stream did not remain open: %v, %v", frame, err)
@@ -764,9 +770,7 @@ func TestCollectionWatchTracksIncarnationPodChanges(t *testing.T) {
 	}
 	sandbox := f.sandbox(t)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
-	if err := f.objects.Status().Update(f.ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, sandbox)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetKubernetesDiagnostics().GetPod().GetUid() != string(pod.UID) {
 		t.Fatalf("incarnation upsert = %v, %v", frame, err)
@@ -789,18 +793,14 @@ func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 	}
 	receiveCollection(t, stream)
 	old := f.sandbox(t)
-	if err := f.objects.Delete(f.ctx, old); err != nil {
-		t.Fatal(err)
-	}
+	f.forget(t, old)
 	removed, err := stream.Recv()
 	if err != nil || removed.GetRemoved().GetUid() != string(old.UID) {
 		t.Fatalf("removed = %v, %v", removed, err)
 	}
 	replacement := sandboxObject("")
 	replacement.Namespace = f.target.Namespace
-	if err := f.objects.Create(f.ctx, replacement); err != nil {
-		t.Fatal(err)
-	}
+	f.record(t, replacement)
 	updated, err := stream.Recv()
 	if err != nil || updated.GetUpsert().GetTarget().GetUid() != string(replacement.UID) || replacement.UID == old.UID {
 		t.Fatalf("replacement = %v, %v (old uid %s)", updated, err, old.UID)

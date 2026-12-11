@@ -27,11 +27,10 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -40,26 +39,15 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 @pytest.fixture
 async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
-    runner, _ = await namespace.runner("runner-1")
-    await namespace.core_v1.create_namespaced_service_account(
-        namespace.name,
-        k8s_client.V1ServiceAccount(
-            metadata=k8s_client.V1ObjectMeta(
-                name="runner-1",
-                owner_references=[
-                    k8s_client.V1OwnerReference(
-                        api_version=SANDBOX_API_VERSION,
-                        kind=SANDBOX_KIND,
-                        name="runner-1",
-                        uid=runner["metadata"]["uid"],
-                        controller=True,
-                    )
-                ],
-            )
-        ),
-    )
-    await namespace.sandbox("shelved", running=False)
     policy = await policy_controllers.serving(namespace.name)
+    # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
+    for identity in ("test-live-runner-identity", "test-live-shelved-identity"):
+        await policy.create_identity(identity, "Test runner Identity")
+    await namespace.runner("runner-1", identity="test-live-runner-identity")
+    await namespace.core_v1.create_namespaced_service_account(
+        namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
+    )
+    await namespace.sandbox("shelved", identity="test-live-shelved-identity", running=False)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
@@ -107,8 +95,8 @@ async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     dispatcher_database_url: str,
-) -> AsyncIterator[GatewayProcess]:
-    async with run_gateway(
+) -> AsyncIterator[DispatcherProcess]:
+    async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
         policy_controller=await policy_controllers.serving(namespace.name),
@@ -238,10 +226,8 @@ async def test_thread_metadata_watch_follows_replica_commits(
             thread_id = await event_logs.seed("shelved", "test-global-thread")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
-            sandbox = await namespace.patch_status(SANDBOXES_PLURAL, "shelved", {"stopStage": "Stopped"})
-            await namespace.patch(
-                SANDBOXES_PLURAL, "shelved", {"spec": {"identity": {"name": "test-archive-identity"}}}
-            )
+            sandbox = await namespace.patch_sandbox_status("shelved", {"stopStage": "Stopped"})
+            await namespace.patch_sandbox_spec("shelved", {"identity": {"name": "test-archive-identity"}})
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(

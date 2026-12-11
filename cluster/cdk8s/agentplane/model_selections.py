@@ -11,6 +11,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     GPT6_RESPONSES_ROUTES,
+    OPENAI_API_ROUTES,
     TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     TABBYAPI_QWEN_STOCK,
@@ -51,11 +52,15 @@ def chat_completions_id(route: Route, responses_routes: tuple[Route, ...]) -> st
     return f"{route.id}-chat-completions" if route in responses_routes else route.id
 
 
+TABBY_FLASH_NEXT_CHAT_ROUTES = (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
+
+
 STAGING_APP_MODELS = HarnessRoutes(
-    central_sampler_chat=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED),
+    central_sampler_chat=TABBY_FLASH_NEXT_CHAT_ROUTES,
     claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
     codex=(
         *GPT6_RESPONSES_ROUTES,
+        *OPENAI_API_ROUTES,
         *_AGENTPLANE_ANTIGRAVITY_ROUTES,
         TABBYAPI_QWEN_STOCK,
         TABBYAPI_QWEN_318,
@@ -63,6 +68,7 @@ STAGING_APP_MODELS = HarnessRoutes(
     ),
     central_sampler=(
         *GPT6_RESPONSES_ROUTES,
+        *OPENAI_API_ROUTES,
         *_AGENTPLANE_ANTIGRAVITY_ROUTES,
         TABBYAPI_QWEN_STOCK,
         *ANTHROPIC_API_ROUTES,

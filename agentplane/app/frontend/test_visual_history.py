@@ -221,6 +221,114 @@ async def test_reported_rollout_overview(reported_rollout: VisualPage) -> None:
     await reported_rollout.capture()
 
 
+@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
+async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    composer = page.get_by_role("textbox", name="Message", exact=True)
+    drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
+    if viewport.has_touch:
+        settings = page.get_by_role("button", name=re.compile(r"^Model and effort: Harness Claude Model"))
+        await expect(settings).to_be_enabled()
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_count(0)
+    else:
+        await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+    await composer.fill("Compare the rollout plans, including a restart mid-deploy.")
+    await expect(drafts).to_have_accessible_name(re.compile(r"^Drafts(?::|$)"))
+    await drafts.click()
+    await expect(page.get_by_role("menuitem", name=re.compile("Compare the rollout plans.*Open here"))).to_be_visible()
+    await page.get_by_role("menuitem", name="+ New draft").click()
+    await composer.fill("Check the staging logs before we merge.")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
+    count = drafts.locator(".mantine-Indicator-indicator").filter(has_text="1")
+    await expect(count).to_be_visible()
+    assert await count.evaluate("""badge => {
+        const bounds = badge.getBoundingClientRect();
+        for (let parent = badge.parentElement; parent; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            const box = parent.getBoundingClientRect();
+            if (style.overflowX !== 'visible' && (bounds.left < box.left || bounds.right > box.right)) return false;
+            if (style.overflowY !== 'visible' && (bounds.top < box.top || bounds.bottom > box.bottom)) return false;
+        }
+        return true;
+    }""")
+    synced_box = await drafts.bounding_box()
+    assert synced_box
+    await view.capture("composer")
+
+    if viewport.has_touch:
+        send = page.get_by_role("button", name="Send", exact=True)
+        for control in [settings, drafts, send]:
+            await expect(control).to_be_in_viewport(ratio=1)
+        bounds = [await control.bounding_box() for control in [settings, drafts, send]]
+        field = await composer.bounding_box()
+        assert field
+        assert all(bounds)
+        centers = [box["y"] + box["height"] / 2 for box in bounds if box]
+        assert max(centers) - min(centers) <= 1
+        assert all(center > field["y"] + field["height"] for center in centers)
+
+        await settings.tap()
+        dialog = page.get_by_role("dialog", name="Model and effort")
+        await expect(dialog.get_by_role("combobox", name="Model", exact=True)).to_have_value("Harness Claude Model")
+        effort = dialog.get_by_role("combobox", name="Reasoning effort", exact=True)
+        await expect(effort).to_be_enabled()
+        await view.capture("model_and_effort")
+        await effort.tap()
+        await expect(page.get_by_role("option", name="low", exact=True)).to_be_in_viewport(ratio=1)
+        high = page.get_by_role("option", name="high", exact=True)
+        await expect(high).to_be_in_viewport(ratio=1)
+        await view.capture("effort_options")
+        await dialog.get_by_role("button", name="Close model settings").tap()
+        await expect(composer).to_have_value("Check the staging logs before we merge.")
+
+    await drafts.click()
+    await expect(page.get_by_role("menuitem", name=re.compile("Check the staging logs.*Open here"))).to_be_visible()
+    await view.capture("picker")
+    await page.get_by_role("menuitem", name=re.compile("Compare the rollout")).click()
+    await expect(composer).to_have_value("Compare the rollout plans, including a restart mid-deploy.")
+    synced_editor = await composer.bounding_box()
+    assert synced_editor
+
+    offline_status = "Draft sync unavailable · Saved on this device · waiting to sync"
+    # The capture pipeline can reset browser network emulation between screenshots.
+    # Pin the signal read by this fixture's draft endpoint through the captures.
+    await page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
+    try:
+        await composer.fill("Preserve this offline edit to the rollout draft.")
+        await expect(drafts).to_have_accessible_name(f"Drafts (1): {offline_status}")
+        await expect(drafts).to_have_attribute("title", offline_status)
+        pending_box = await drafts.bounding_box()
+        assert pending_box
+        assert pending_box["width"] == synced_box["width"]
+        offline_editor = await composer.bounding_box()
+        assert offline_editor
+        assert offline_editor["y"] == pytest.approx(synced_editor["y"], abs=1)
+        await view.capture("offline")
+        await drafts.click()
+        await expect(page.get_by_role("menu").get_by_text(offline_status, exact=True)).to_be_visible()
+        await view.capture("offline_menu")
+        await page.keyboard.press("Escape")
+        await composer.press("Control+A")
+        await composer.press("Backspace")
+        await expect(composer).to_have_value("")
+        await expect(page.get_by_text("Draft discarded", exact=True)).to_have_count(0)
+        await expect(drafts).to_have_accessible_name(f"Drafts (1): {offline_status}")
+        await view.capture("cleared")
+        await composer.press("Control+Z")
+        await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
+    finally:
+        await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))")
+
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
+    await app.mount_thread(RUNNING_THREAD)
+    await expect(composer).to_have_value("")
+    await app.mount_thread(IDLE_THREAD)
+    await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
+
+
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
@@ -644,6 +752,17 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 
 
 @DESKTOP_AND_MOBILE
+async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.mount_thread(RUNNING_THREAD)
+    status = view.page.get_by_role("status").filter(has_text="History sync failed: HTTP 503; retrying")
+    await expect(status).to_be_visible()
+    await view.capture()
+    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED, on=False)
+    await expect(status).to_have_count(0, timeout=15000)
+
+
+@DESKTOP_AND_MOBILE
 async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.remember_dispatch()
     await app.set_flag(Flag.DISPATCH_WATCH_UNAVAILABLE)
@@ -957,7 +1076,7 @@ async def test_detail_of_a_short_message_stays_on_the_page(
         await indicator.hover()
     tooltip = row.get_by_role("tooltip")
     await expect(tooltip).to_be_visible()
-    await expect(tooltip).to_contain_text("cannot update resource")
+    await expect(tooltip).to_contain_text("could not wake the Sandbox")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     assert await view.page.evaluate(
         "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"

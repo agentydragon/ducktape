@@ -1,5 +1,35 @@
 # CI TODOs
 
+## Reduce required feedback on ordinary PRs
+
+Find a conservative, demand-driven Bazel selection path for inputs with provable
+ownership. Resolve the exact base and candidate and retain the full selector for
+ambiguous inputs. In shadow, compare affected labels and selected tests against
+the full selector and check known gaps against configured actions, including
+removed edges, `package(features)`, scalar `select`, generated inputs and external
+resolution. Measure the required-gate maximum across normal PR classes. See the
+[selection profiles](debug/bazel_diff_selection_latency.md) and
+[known Starlark gaps](debug/bazel_diff_starlark.md).
+
+Measure the independent lint and artifact/import paths in the same cohort.
+[Pinned lint tooling #22123](https://github.com/agentydragon/ducktape/issues/22123)
+tracks the design discussion for CI, Nix devshells and Nix-free agent pods.
+
+## Recover automatically from lost publication evidence
+
+Pin sync retains pins when its selected source's BuildBuddy evidence is lost;
+recovery currently requires rerunning that push CI run. Add structured failure
+classification before requesting automatic revalidation, with durable per-source
+coalescing and bounded backoff. Service/authentication failures and provenance
+mismatches must not trigger expensive CI loops. Preserve the push event's release
+gates, and test source advancement, partial reruns and retry suppression.
+
+Also recover when the planner skips a release that pruning removes before pin
+sync can select it. A rerun of the selected push CI can recreate an absent
+release. A remaining Git tag can still refer to the original source, and a
+published release with missing assets can still trigger the publisher's skip
+check. Classify and handle those states before triggering automatic recovery.
+
 ## Fetch publication artifacts explicitly from BuildBuddy
 
 Image publication and the release-artifact action still rely on `bb remote build`'s
@@ -46,3 +76,19 @@ Decide whether Bazel can supply the Galaxy roles and collections needed by the
 [full ansible-lint check](../docs/linting.md#ci-boundaries) and whether moving the
 check is worth maintaining their Bazel inputs. Record the decision in the linting
 guide.
+
+## Validate the combined PR result before merging
+
+The active `default-branch-protection` ruleset sets
+`strict_required_status_checks_policy = false`; independently green PRs based
+on the same old `devel` can therefore merge into a failing combined result.
+Evaluate a merge train that checks each candidate against current `devel` and
+earlier queued PRs before landing it.
+
+GitHub documents native queues for public organization-owned repositories and
+private organization-owned repositories on Enterprise Cloud. `ducktape` is
+public but user-owned, so it falls outside that documented scope; GitHub's
+authenticated user API does not expose the account plan. If ownership changes,
+add `merge_group` triggers to the required workflows before enabling a queue;
+otherwise evaluate a self-managed train. See [GitHub merge queue docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+and the [managed ruleset](../../tf/gitops/github-branch-protection/main.tf).

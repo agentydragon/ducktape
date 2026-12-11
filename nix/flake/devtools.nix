@@ -48,7 +48,6 @@ let
     pkgs.tflint
     checkov
     rustToolchain.rustfmt
-    pkgs.ansible
   ];
 
   # Shared developer tool core used by `.#devtools` and Claude Code web's
@@ -61,6 +60,7 @@ let
   # See devinfra/claude/docs/devtools-closure-size.md for details.
   # Packages only needed by local development or cluster operations.
   localOnlyPackages = [
+    ducktapePkgs.ducktape-clone-config
     # cargo-fmt is included with rustfmt but requires cargo on PATH.
     rustToolchain.cargo
     # Anthropic CLI (`ant`): Claude API / Managed Agents control plane, for
@@ -98,6 +98,7 @@ let
     # include a guaranteed Python runtime with pyyaml for that path.
     (pkgs.python314.withPackages (ps: [ ps.pyyaml ]))
     # Infrastructure tools
+    pkgs.ansible
     pkgs.gh
     pkgs.kubectl
     pkgsUnstable.kubectl-cnpg

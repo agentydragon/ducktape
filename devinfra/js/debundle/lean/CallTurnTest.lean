@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.PropertyTurn
+module
+
+import CoreJSResearch.PropertyTurn
 import EsmSplit.CoreJS.StateMatch
+
+public section
 
 open CoreJS
 
@@ -20,15 +24,15 @@ private def assertQueue (turn : Turn W) : IO Unit := do
 a nested return or a nested throw. -/
 private def throughAlias (returns : Bool) : M World.probe Val := do
   let value := if returns then Stmt.ret (.str "value") else Stmt.throw (.str "value")
-  let inner ← makeFunc emptyEnv (.mk "inner" .normal false [] [log "inner", value])
+  let inner ← makeFunc emptyEnv (.mk (.fixed "inner") .normal false [] [log "inner", value])
   let env ← declare emptyEnv [("alias", ⟨some inner, false⟩)]
   makeFunc env
-      (.mk "caller" .normal false [] [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
+      (.mk (.fixed "caller") .normal false [] [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
 
 private def checkAlias (returns : Bool) : IO Unit := do
   let .ok callee state :=
     throughAlias returns
-      (initialState World.probe 0) | throw (IO.userError "could not install the alias fixture")
+      (initialState World.probe 0 []) | throw (IO.userError "could not install the alias fixture")
   let turn := ⟨state, jobs⟩
   match callFnTurn 48 callee .undef [] turn with
   | .ok (.str "value") final =>
@@ -50,23 +54,24 @@ private def callbackWorld (badHandle : Bool) : World where
     match told with
     | .run _ _ _ receiver _ _ =>
       (.call (if badHandle then .handle 50 else receiver) (.prim .undef) [], s + 10)
+    | .host fn .. => (.unknown s!"host function {fn} is called", s)
     | _ => (.unknown "opaque stopped after callback", s + 10)
 
 private def checkReentry (badHandle : Bool) : IO Unit := do
   let w := callbackWorld badHandle
   let setup : M w (Val × Val) := do
-    let wrapper ← makeOpaque 0 1 [] "opaque" 0 false
+    let wrapper ← makeOpaque 0 1 [] (.fixed "opaque") 0 false
     let callback ←
-      makeFunc emptyEnv (.mk "callback" .normal false [] [log "callback", .ret (.bool true)])
+      makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
-    setup (initialState w 0) | throw (IO.userError "could not install the callback fixture")
+    setup (initialState w 0 []) | throw (IO.userError "could not install the callback fixture")
   let .unknown why final :=
     callFnTurn 48 wrapper callback []
       ⟨state, jobs⟩ | throw (IO.userError "the host conversation should refuse")
   let expected :=
-    if badHandle then "the world names an object it was not handed"
-    else "opaque stopped after callback"
+    if badHandle then UnknownReason.model "the world names an object it was not handed"
+    else .world "opaque stopped after callback"
   unless
     why == expected && (show Nat from final.state.world.state) == (if badHandle then 10 else 20) &&
       final.state.out == (if badHandle then #[] else #["callback"]) &&
@@ -116,12 +121,12 @@ private def endingStmt : Ending → Stmt
 
 private def checkUpdatedBody (ending : Ending) : IO Unit := do
   let setup : M World.probe Val := do
-    let inner ← makeFunc emptyEnv (.mk "inner" .normal false [] [log "inner", endingStmt ending])
+    let inner ← makeFunc emptyEnv (.mk (.fixed "inner") .normal false [] [log "inner", endingStmt ending])
     let env ← declare emptyEnv [("alias", ⟨some inner, false⟩)]
     makeFunc env
-        (.mk "outer" .normal false []
+        (.mk (.fixed "outer") .normal false []
           [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
-  let .ok outer state := setup (initialState World.probe 0) | throw (IO.userError "setup failed")
+  let .ok outer state := setup (initialState World.probe 0 []) | throw (IO.userError "setup failed")
   let fuel := 48
   let run :=
     dispatchCall TurnM.lift
@@ -147,8 +152,8 @@ private def checkUpdatedBody (ending : Ending) : IO Unit := do
     unless ending == .throws && (StateMatch.probe legacy final.state).isSome do
       throw (IO.userError "wrong throw")
     assertExtended final #["inner", "finally"]
-  | .unknown "host function not modeled is called" final,
-    .unknown "host function not modeled is called" legacy =>
+  | .unknown (.world "host function not modeled is called") final,
+    .unknown (.world "host function not modeled is called") legacy =>
     unless ending == .refuses && (StateMatch.probe legacy final.state).isSome do
       throw (IO.userError "wrong refusal")
     assertExtended final #["inner"]
@@ -158,12 +163,12 @@ private def checkUpdatedBody (ending : Ending) : IO Unit := do
 private def checkUpdatedCallback : IO Unit := do
   let w := callbackWorld false
   let setup : M w (Val × Val) := do
-    let wrapper ← makeOpaque 0 1 [] "opaque" 0 false
+    let wrapper ← makeOpaque 0 1 [] (.fixed "opaque") 0 false
     let callback ←
-      makeFunc emptyEnv (.mk "callback" .normal false [] [log "callback", .ret (.bool true)])
+      makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
-    setup (initialState w 0) | throw (IO.userError "unable to build the callback fixture")
+    setup (initialState w 0 []) | throw (IO.userError "unable to build the callback fixture")
   let fuel := 48
   let run :=
     dispatchCall TurnM.lift
@@ -182,9 +187,9 @@ private def checkUpdatedCallback : IO Unit := do
                   other))
           (fun answer => TurnM.lift (converse (fuel - 2) code cells answer)) told)
       wrapper callback [] ⟨state, jobs⟩
-  let .unknown "opaque stopped after callback" final :=
+  let .unknown (.world "opaque stopped after callback") final :=
     run | throw (IO.userError "the second host step should refuse")
-  let .unknown "opaque stopped after callback" legacy :=
+  let .unknown (.world "opaque stopped after callback") legacy :=
     callFn fuel wrapper callback []
       state | throw (IO.userError "the legacy callback should refuse at the same fuel")
   letI : DecidableEq w.σ := by
@@ -200,7 +205,7 @@ private def getterSetup (ending : Ending) : M World.probe (Env × Addr × Addr) 
   let last := if ending == .returns then Stmt.ret .this else endingStmt ending
   let getter ←
     makeFunc emptyEnv
-        (.mk "get x" .normal false []
+        (.mk (.fixed "get x") .normal false []
           [.expr (.assign (.member .this (.str "seen")) (.str "mutated")), last])
   let proto ←
     alloc { proto := some objectProto, props := [(.str "x", .accessor getter .undef true true)] }
@@ -212,7 +217,7 @@ private def getterSetup (ending : Ending) : M World.probe (Env × Addr × Addr) 
 private def checkGetter (ending : Ending) : IO Unit := do
   let .ok (env, receiver, proto) state :=
     getterSetup ending
-      (initialState World.probe 0) | throw (IO.userError "unable to install inherited getter")
+      (initialState World.probe 0 []) | throw (IO.userError "unable to install inherited getter")
   let .ok handle state :=
     (toW (.obj receiver) : M World.probe WVal)
       state | throw (IO.userError "unable to hand the receiver to the modeled host")
@@ -254,7 +259,7 @@ private def checkGetter (ending : Ending) : IO Unit := do
     verify host oldHost
   | .unknown why first, .unknown oldWhy old, .unknown hostWhy host, .unknown oldHostWhy oldHost =>
     unless
-      ending == .refuses && why == "host function not modeled is called" && oldWhy == why &&
+      ending == .refuses && why == .world "host function not modeled is called" && oldWhy == why &&
         hostWhy == why &&
         oldHostWhy == why do
       throw (IO.userError "unexpected refusal")
@@ -276,24 +281,24 @@ private def checkGetter (ending : Ending) : IO Unit := do
   let .throw (.error .reference _) missing :=
     envRead (.var "absent") | throw (IO.userError "key expression must fail before lookup")
   untouched missing
-  let .unknown "an object is converted to a primitive" keyFailure :=
+  let .unknown (.model "an object is converted to a primitive") keyFailure :=
     envRead (.var "base") | throw (IO.userError "object key should still be refused")
   untouched keyFailure
-  let .unknown "the world names an object it was not handed" badHandle :=
+  let .unknown (.model "the world names an object it was not handed") badHandle :=
     requestGet TurnM.lift (getPropWith TurnM.lift (nestedCall fuel)) handle (.handle 50)
       ⟨state, jobs⟩ | throw (IO.userError "bad key handle should fail before lookup")
   untouched badHandle
 
 private def thenFixture (getterThrows : Bool) : M World.probe (Env × Env × Addr) := do
-  let callback ← makeFunc emptyEnv (.mk "callback" .arrow false [] [log "callback"])
+  let callback ← makeFunc emptyEnv (.mk (.fixed "callback") .arrow false [] [log "callback"])
   let closed ← declare emptyEnv [("cb", ⟨some callback, false⟩)]
   let argument ← makeFunc closed
-    (.mk "argument" .normal false [] [log "argument", .ret (.var "cb")])
-  let method ← makeFunc emptyEnv (.mk "replacement" .method false ["cb"] [
+    (.mk (.fixed "argument") .normal false [] [log "argument", .ret (.var "cb")])
+  let method ← makeFunc emptyEnv (.mk (.fixed "replacement") .method false ["cb"] [
     log "call", .expr (.assign (.member .this (.str "called")) (.bool true)),
     .expr (.call (.var "cb") []), .throw (.str "callee")])
   let captured ← declare emptyEnv [("method", ⟨some method, false⟩)]
-  let getter ← makeFunc captured (.mk "get then" .method false [] [
+  let getter ← makeFunc captured (.mk (.fixed "get then") .method false [] [
     log "lookup", .expr (.assign (.member .this (.str "observed")) (.bool true)),
     if getterThrows then .throw (.str "getter") else .ret (.var "method")])
   modifyObj promiseProto fun o =>
@@ -307,7 +312,7 @@ private def thenFixture (getterThrows : Bool) : M World.probe (Env × Env × Add
 
 private def checkThen (getterThrows : Bool) : IO Unit := do
   let .ok (source, emitted, receiver) state :=
-    thenFixture getterThrows (initialState World.probe 0) |
+    thenFixture getterThrows (initialState World.probe 0 []) |
       throw (IO.userError "could not install the Promise receiver")
   let invoke env := memberCallTurn 64 env (.var "promise") (.str "then")
     [.call (.var "argument") []] (callFnTurn 64) ⟨state, jobs⟩
@@ -340,16 +345,21 @@ def main : IO Unit := do
   checkReentry false
   checkReentry true
   let w := callbackWorld false
-  let turn := ⟨initialState w 0, jobs⟩
-  let .unknown "host stepped before refusing" supported :=
+  let turn := ⟨initialState w 0 [], jobs⟩
+  let .unknown (.world "host stepped before refusing") supported :=
     callFnTurn 1 (.host "parseInt") .undef [.str "1"]
       turn | throw (IO.userError "supported host call did not run")
   unless (show Nat from supported.state.world.state) == 1 do
     throw (IO.userError "host state lost on refusal")
   assertQueue supported
-  let .unknown "host function parseInt is called" refused :=
-    callFnTurn 1 (.host "parseInt") .undef [.obj objectProto]
-      turn | throw (IO.userError "host call with an object crossed the boundary")
+  -- The conversation takes one step of fuel.
+  let .unknown (.world "host function parseInt is called") refused :=
+    callFnTurn 2 (.host "parseInt") .undef [.obj objectProto]
+      turn | throw (IO.userError "host call with an object did not reach the world's conversation")
   unless (show Nat from refused.state.world.state) == 0 do
-    throw (IO.userError "host was stepped on refused arguments")
+    throw (IO.userError "host was stepped on an object argument")
+  unless refused.state.world.handed == #[objectProto] do
+    throw (IO.userError "the object argument was not handed to the world")
   assertQueue refused
+
+end

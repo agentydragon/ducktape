@@ -1,0 +1,21 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+
+exports_files(
+    ["contract_audit.md"],
+)
+
+py_library(
+    name = "gen_synth_corpus",
+    srcs = ["gen_synth_corpus.py"],
+)
+
+py_binary(
+    name = "gen_synth_corpus_bin",
+    main_module = "devinfra.js.debundle.rust_pipeline.perf.gen_synth_corpus",
+    deps = [":gen_synth_corpus"],
+)
+
+py_library(
+    name = "run_benchmark",
+    srcs = ["run_benchmark.py"],
+)

@@ -11,6 +11,7 @@ go_library(
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
         "//agentplane/egress/internal/decision",
+        "//agentplane/egress/internal/github_api",
         "//agentplane/egress/internal/presentation",
         "//agentplane/egress/resources",
         "//agentplane/policy/api/v1alpha1",

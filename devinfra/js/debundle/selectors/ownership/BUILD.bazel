@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+# Spec selectors to canonical source ownership; no Rust analysis pipeline deps.
+rust_library(
+    name = "selector_ownership",
+    srcs = glob(["*.rs"]),
+    crate_root = "lib.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/resolver:source_layout",
+        "//devinfra/js/debundle/resolver:spec_resolution",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)

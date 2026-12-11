@@ -5,17 +5,16 @@ go_library(
     srcs = [
         "config.go",
         "expiry_metrics.go",
-        "handoff_fixture_disabled.go",
-        "handoff_fixture_enabled.go",
         "main.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/cmd",
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/configfile",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/grpc/bearer",
         "//agentplane/grpc/graceful",
         "//agentplane/identity/auth",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/issuer",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
@@ -27,21 +26,15 @@ go_library(
         "//agentplane/policy_controller/internal/rpc",
         "//agentplane/policy_controller/internal/workloadprovisioner",
         "//agentplane/postgres/migrate",
-        "//agentplane/sandboxes/api",
         "@com_github_go_logr_logr//:logr",
         "@com_github_prometheus_client_golang//prometheus",
         "@com_github_prometheus_client_golang//prometheus/promhttp",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_api//rbac/v1:rbac",
-        "@io_k8s_apimachinery//pkg/api/equality",
-        "@io_k8s_apimachinery//pkg/api/errors",
-        "@io_k8s_apimachinery//pkg/api/meta",
         "@io_k8s_apimachinery//pkg/labels",
         "@io_k8s_apimachinery//pkg/runtime",
-        "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_apimachinery//pkg/util/validation",
         "@io_k8s_client_go//kubernetes/scheme",
-        "@io_k8s_client_go//rest",
         "@io_k8s_sigs_controller_runtime//:controller-runtime",
         "@io_k8s_sigs_controller_runtime//pkg/cache",
         "@io_k8s_sigs_controller_runtime//pkg/client",
@@ -62,15 +55,6 @@ go_binary(
         "//agentplane/policy_controller:__pkg__",
         "//agentplane/policy_controller/testing:__pkg__",
     ],
-)
-
-go_binary(
-    name = "workload_handoff_fixture",
-    testonly = True,
-    embed = [":cmd_lib"],
-    gotags = ["workload_handoff_fixture"],
-    pure = "on",
-    visibility = ["//agentplane/policy_controller:__pkg__"],
 )
 
 go_test(

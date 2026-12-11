@@ -3,15 +3,15 @@
 `agentplane` ([`cli/`](../cli/)) is a Go command an agent runs from its shell to call the generated
 Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service, Notification Service
 and Egress rules gRPC APIs. It adds no authority or state and no backend logic. What it takes off each agent
-is the part `curl` leaves to every model turn: JSON quoting, the idempotency and recovery protocol, long
-waits, telling an egress refusal from a service refusal, and exit status. `agentplane --help` is what an
+is the part `curl` leaves to every model turn: JSON quoting, idempotency keys, long
+waits, and exit status. `agentplane --help` is what an
 agent reads first; each command's `--help` says what it wraps and the exit codes that matter.
 For the end-to-end child Session workflow, read the Actions
 [Session delegation guide](../action_service/docs/agents/session_delegation.md) with
 `agentplane actions guide session_delegation` or MCP `get_guide(name="session_delegation")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
-authority (the Sandbox's ServiceAccount, through the proxy) and differ in what the caller has to write.
+authority (the Sandbox's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
 The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
 guides describe workflows; live service APIs determine available operations and schemas. The older
 hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
@@ -86,19 +86,16 @@ It never replays earlier input or exec.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get` Action
+`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
 command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; a Sandbox reads its own
 with `egress rules` (text `identity  NAME  UID`, or `--json | jq .identity`). The Dispatcher
-refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For composite Session reads and input
-observation, use `agentplane actions guide session_delegation`.
+refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For
+Session reads and turn waits, use `agentplane actions guide session_delegation`.
 
-Input observation retains the opaque Dispatcher watch cursor inside its caller-held observation token,
-including checkpoints received before a disconnect or wait deadline. A missing live receipt is looked
-up through the watch so retained deletion tombstones remain observable. If deletion coverage expired,
-the client clears the Dispatch cursor and takes a fresh snapshot; `dispatch.kind` remains `partial`
-with an `OUT_OF_RANGE` source error even after a successful resync. A fresh snapshot cannot recover a
-deletion whose tombstone was pruned.
+`sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
+deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
+delivered. Retained conversation answers separately through `history__read_turns`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History
@@ -114,8 +111,11 @@ and `nextPageToken`. Ordering is ascending Session UUID, with current reads rath
 snapshot. Deleted Session records remain absent even if History is retained. This does not discover
 environment-free central Sessions.
 
-Dispatcher authorizes callers against the retained Session principal. History separately scopes reads
-to the caller's exact Identity. The CLI supplies no additional grant or identity.
+Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
+to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
+outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+look for an offered service profile and `agentplane actions guide session_delegation` for the read workflow.
 
 Left out on purpose:
 
@@ -171,8 +171,8 @@ Left out on purpose:
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
   empty, except for `wait`, `result` and `submit --wait` ending in exit `3` ([Waiting](#waiting)). The
-  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, observation
-  snapshot, or cancellation result.
+  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, Action result,
+  or cancellation result.
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer
@@ -217,19 +217,20 @@ Credential scope:
   RPC. Sandbox SVID routes need no bearer. The CLI never
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
-- Authority is the Sandbox's ServiceAccount, substituted by the egress proxy or the direct sidecar route,
-  as appropriate ([workload authentication](workload_authentication.md)). `actions policy` names
-  that account in `subject`.
+- First-party service calls use the Sandbox's bound Identity via its workload SVID
+  ([workload authentication](workload_authentication.md)). `actions policy` reports that Identity.
+  A separately granted Kubernetes credential lets the egress proxy impersonate its named
+  ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.
 - Variable names avoid `TOKEN`, `KEY` and `SECRET`, which a harness that filters credential-looking
   names might drop.
 
 ## Errors and exit codes
 
-Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message. The central proxy sets
-`x-agentplane-egress` (`denied; reason=...`) and the Pod sidecar sets `x-agentplane-egress-sidecar`
-(`reason=...`) on their HTTP refusals ([egress spec](../egress/SPEC.md)). Error envelopes use the same
-gRPC status vocabulary; gRPC calls leave `http_status` null. They appear
+Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
+The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
+([egress spec](../egress/SPEC.md)). Error envelopes use the same
+gRPC status vocabulary. They appear
 as one line of JSON on stderr under `--json`:
 
 ```json
@@ -237,17 +238,17 @@ as one line of JSON on stderr under `--json`:
   "error": {
     "code": "NOT_FOUND",
     "message": "action request not found",
-    "source": "service",
-    "http_status": null,
-    "reason": null,
+    "source": "grpc",
     "retry_after_seconds": null
   }
 }
 ```
 
-`source` is `service`, `egress`, `sidecar` or `client` (the CLI itself: usage, configuration, or a lost
-connection). `reason` is the `reason=` token of an HTTP refusal header when there is one. In text mode
-the same fields print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
+`source` is `grpc` for gRPC failures, whose status and message may originate in the service or
+its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
+as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
+message. The CLI preserves that message. In text mode the same fields
+print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
 
@@ -285,15 +286,14 @@ A group defines outcome codes only for answers the caller must branch on, from `
 allocated once and never reused, so a script's `case` on an exit status means the same thing whichever
 group it called. `notifications` and `egress` define none. The `actions` outcomes:
 
-| Exit | Meaning                                                                     | Next step                              |
-| ---- | --------------------------------------------------------------------------- | -------------------------------------- |
-| `11` | Denied.                                                                     | Report the Decision note.              |
-| `12` | Failed without a result.                                                    | Report `execution.error`.              |
-| `13` | Cancelled.                                                                  |                                        |
-| `14` | `execution_unknown`.                                                        | Check the effects; never replay.       |
-| `15` | `submit`: the response was lost and a lookup by the same key found nothing. | Run `get --key` later; never resubmit. |
-| `16` | `cancel`: `too_late`; dispatch was already claimed.                         | Follow the original to its outcome.    |
-| `17` | `cancel`: `already_finished`.                                               | Read the original; do not repeat work. |
+| Exit | Meaning                                             | Next step                              |
+| ---- | --------------------------------------------------- | -------------------------------------- |
+| `11` | Denied.                                             | Report the Decision note.              |
+| `12` | Failed without a result.                            | Report `execution.error`.              |
+| `13` | Cancelled.                                          |                                        |
+| `14` | `execution_unknown`.                                | Check the effects; never replay.       |
+| `16` | `cancel`: `too_late`; dispatch was already claimed. | Follow the original to its outcome.    |
+| `17` | `cancel`: `already_finished`.                       | Read the original; do not repeat work. |
 
 `cancel` exits `0` only for `cancelled` and `already_cancelled`: exit `0` is the condition under which
 the [recovery guide](../action_service/docs/agents/recovery.md) allows an independent alternative.
@@ -303,18 +303,14 @@ the [recovery guide](../action_service/docs/agents/recovery.md) allows an indepe
 `--key` is optional. Absent, the CLI generates a random UUID and writes it to stderr before sending the
 `POST` (`idempotency key: KEY`, or `{"idempotency_key": "KEY"}` under `--json`), so a killed process
 leaves it in the captured stderr; the receipt on stdout carries it too. A repeated key is refused, so the
-key is the only handle on a request whose response is lost: a caller retrying a failed `submit` passes
-the printed key as `--key`, and a retry without it is a new request. The CLI never sends a second `POST`
+key is the handle on a request whose response is lost: use the printed key with `get --key`
+to investigate before considering another submission. The CLI never sends a second `POST`
 for a key.
 
-- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. The text says the key is in use and names
-  `get --key`.
-- After a failure that may have left the RPC committed (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, or an
-  unreadable response), the CLI makes **one** lookup by the same key, under its own 10 s budget because
-  the command deadline may be what lost the response. Found: it carries on as if the response had
-  arrived. A successful lookup with no request exits `15`; if the lookup itself fails, the CLI reports
-  a transient unknown outcome and tells the caller to check `get --key`. Admission may still be
-  running, so absence is not proof; the caller looks again later. The CLI does not resubmit.
+- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. Use `get --key` to inspect the existing request.
+- A failed submission returns its error without looking up the key or retrying. The caller can
+  use `get --key` to investigate; an absent request is not proof it will never arrive. The CLI does
+  not resubmit.
 - `--wait` submits once, then watches the returned receipt ID under the same command deadline. A receipt
   that already satisfies the condition is not watched again.
 

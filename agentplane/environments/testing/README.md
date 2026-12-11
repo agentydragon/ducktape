@@ -5,7 +5,8 @@ Kubernetes API server. App integration, browser, and Runtime tests use independe
 with the App SVID and Controller server identity. The fixture can enable the production Runtime proxy
 on those peers; it connects to each Sandbox Runtime with the `spiffe://agentplane/runtime-proxy` SVID.
 The Sessions fixture serves SessionDispatcher only, at a separate address. Each process owns its
-listener, policy watches and bounded shutdown.
+listener, policy watches and bounded shutdown, and reads templates from the Environments database its caller
+supplies, as in deployment; replicas of one deployment share it.
 
 The test binary omits the leader-only reconcilers: these tests set Sandbox status and run scripted
 Runtime processes themselves. It implements no replacement RPC handlers or authorization. The k3s

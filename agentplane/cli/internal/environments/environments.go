@@ -93,14 +93,9 @@ func resumeFailure(ctx context.Context, err error) error {
 					}
 					if typed.GetState() == environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN {
 						failure.Exit = invocation.ExitExecutionUnknown
-						failure.Message = "resume outcome is unknown; refresh the exact environment and use only its current resume token for any new explicit request"
 					}
 				}
 			}
-		}
-		if failure.Ambiguous() {
-			failure.Exit = invocation.ExitExecutionUnknown
-			failure.Message = "resume outcome is unknown; refresh the exact environment and use only its current resume token for any new explicit request"
 		}
 		if detailError != nil {
 			failure.Message += "; " + detailError.Error()
@@ -119,10 +114,9 @@ func (a *commands) listEnvironmentsCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "list [--limit N] [--after TOKEN]",
 		Short: "List one page of usable existing environments",
-		Long: `Lists only Sandboxes whose live, controller-owned ServiceAccount UID matches the authenticated caller.
-Use the complete target namespace/name/UID from a result with environments get. The current
-Sandbox-owned account lookup returns no continuation token. Workspace paths and runtime choices are
-deployment-configured offers; custom templates without a published mapping remain unavailable.`,
+		Long: `Lists current Sandboxes bound to the authenticated Identity. Follow the returned continuation using
+--after with the same Identity. An empty list can mean the target is outside this Identity's view.
+Use the complete namespace/name/UID from a result with environments get.`,
 		Args: cobra.NoArgs,
 		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, _ []string) error {
 			if limit < 1 || limit > maxEnvironmentPage {

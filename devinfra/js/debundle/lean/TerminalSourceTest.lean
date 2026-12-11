@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.InteriorExportNames
-import EsmSplit.CoreJS.TerminalSource
+import CoreJSResearch.TerminalSource
+
+public section
 
 open CoreJS CoreJS.TerminalSource
 
@@ -52,3 +56,5 @@ def main : IO Unit := do
       [("exposed", "seed")]⟩
   refused (⟨"entry.mjs", [sparse]⟩, [⟨1, sparse.exports⟩])
       "expected dense executable original IDs followed by one terminal metadata unit"
+
+end

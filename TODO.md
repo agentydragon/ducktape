@@ -60,7 +60,6 @@ Target granularity, dependency declarations, generated inputs, lint and tests co
       replaces fork checks only for `devel`; keep this deferred while `main` is unused.
 - [ ] Report `bb remote build`'s missing local BEP-file uploads upstream. Reproduction and prior review: <devinfra/buildbuddy/debug/bb_remote_peers_exhausted.md>. Publication-fetch migration: <devinfra/ci/TODO.md>.
 - [ ] Migrate all Python packages to Bazel monorepo style (colocated tests and flat package structure)
-- [ ] Remove `--per_file_copt=external/or-tools[+]/.*@-Wno-sign-compare` from `.bazelrc` once OR-Tools cleans up signed/unsigned comparisons in `external/or-tools+/`. Currently `or-tools 9.15`.
 - [ ] Pre-commit lint for <devinfra/ci/image_targets.json> completeness: fail if any in-cluster `oci_image` target lacks an entry, and warn on entries whose `target` label points at a non-existent target. Would have caught `airlock`/`fc-vm-pod`-style coverage gaps during the runner-side push rewrite (PR #1290). Easiest implementation: extend `//devinfra/ci:test_plan_image_pushes` to run `bazel query 'kind("oci_image_rule", //...)'` and diff it against `load_images`.
 - [ ] Decide whether to reuse, rotate, or delete `secrets/shared/gaffer-private-fetch-pat.yaml`.
       The [deployed private-cache path](nix/docs/private_flake_inputs.md) no longer uses it.
@@ -77,7 +76,6 @@ Target granularity, dependency declarations, generated inputs, lint and tests co
 
 ## Dependency patch retirement
 
-- [ ] Remove `pybind11_abseil_rename_pypi_hub.patch` and its `single_version_override` after a released pybind11_abseil version contains [upstream PR #73](https://github.com/pybind/pybind11_abseil/pull/73); bump the dependency and rerun the OR-Tools consumer build together.
 - [ ] Remove the two `rules_tf` provider-mirror exit-code patches after [rules_tf PR #28](https://github.com/yanndegat/rules_tf/pull/28) merges; retain `rules_tf_exclude_dotterraform.patch`, which is a separate source-packaging fix.
 - [ ] Retire the rugged Mutter patch after nixpkgs selects Mutter 51.0 or newer and rugged passes fresh-login, reboot, and external-monitor auto-rotate checks without the local patch. GNOME Mutter [MR !4962](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4962) merged to `main` on 2026-08-04 and its fix is in Mutter 51.0 (GNOME 51, released 2026-09-16). As of 2026-10-22, the lock selects 50.5 from stable and 50.4 from unstable/master; current nixpkgs branch definitions still select 50.5. Reconcile the overlapping patch hunks at the eventual bump before testing rugged.
 - [ ] On the next OpenClaw bump, re-audit the remaining local `2026.9.5` dist patch: retire it only after both images build and the corresponding Nix-mode, plugin, and startup contracts are proven against upstream.

@@ -135,8 +135,8 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 			if conversation.Owner == nil {
 				return ErrInterruptOwnerMissing
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn,result)
-				VALUES($1,$2,$3,$4,NULL)`, uuid.New(), conversation.ID, conversation.Generation, interrupt.GetTurnId()); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn)
+				VALUES($1,$2,$3,$4)`, uuid.New(), conversation.ID, conversation.Generation, interrupt.GetTurnId()); err != nil {
 				return err
 			}
 		}

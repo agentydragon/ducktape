@@ -1,0 +1,34 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "coordinator",
+    srcs = ["coordinator.py"],
+    deps = [
+        "//devinfra/buildbuddy/ci:bes",
+        "//devinfra/buildbuddy/ci:invocation_ids",
+        "//devinfra/ci:artifacts",
+        "//devinfra/ci:prune_releases",
+        "//devinfra/ci:publication_test_verdicts",
+        "//devinfra/ci:release_assets",
+        "//devinfra/ci:release_content_hash",
+    ],
+)
+
+py_test(
+    name = "test_coordinator",
+    srcs = ["test_coordinator.py"],
+    deps = [
+        ":coordinator",
+        "//:conftest",
+        "//devinfra/buildbuddy/ci:bes",
+        "//devinfra/buildbuddy/ci:invocation_ids",
+        "//devinfra/ci:artifacts",
+        "//devinfra/ci:plan_releases",
+        "//devinfra/ci:prune_releases",
+        "//devinfra/ci:publication_test_verdicts",
+        "//devinfra/ci:release_assets",
+        "//devinfra/ci:release_content_hash",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

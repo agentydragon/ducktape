@@ -1,5 +1,5 @@
 // Which syntax and which standard functions of some scripts ran? A count from V8 block coverage, to see how much of
-// the language start-up code uses ([`PLAN.md`](../PLAN.md) § Direction). Hand-run; it has no test.
+// the language start-up code uses ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). Hand-run; it has no test.
 //
 //   node executed_census.mjs <served.json> <coverage.json>... > census.json
 //

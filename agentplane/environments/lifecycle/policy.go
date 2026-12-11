@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -39,8 +39,11 @@ var (
 // Identities resolves the live incarnation of Identities in Namespace: Sandbox execution principals and
 // Identity callers.
 type Options struct {
-	Namespace              string
-	Objects                client.Client
+	Namespace string
+	// Objects reads the ServiceAccounts of callers.
+	Objects client.Client
+	// Records reads and writes the Sandboxes.
+	Records                Records
 	Identities             auth.IdentityUIDReader
 	WakeServiceCallers     []string
 	OperatorServiceCallers []string
@@ -48,8 +51,17 @@ type Options struct {
 	PolicyReady            func() error
 }
 
-// Policy shares permission checks and optimistic Sandbox writes between the explicit-resume
-// handler and Dispatcher wake executor. It owns neither RPC handling nor wake budgets.
+// Records reads and writes the Sandboxes, as the Environments record store's Records does.
+type Records interface {
+	// Reader reads the Sandboxes where the writes go, and every other kind.
+	Reader() client.Reader
+	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
+	// when the record changed since.
+	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
+}
+
+// Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
+// WakeEnvironment. It owns neither RPC handling nor wake budgets.
 // Objects must be an uncached API client so every authorization and patch uses
 // current target, caller and execution-principal facts. Identity grants use the policy reader
 // observation and readiness contract.
@@ -62,12 +74,13 @@ type Policy struct {
 	operatorServices sets.Set[string]
 	environmentRules *reader.Index[access.Rule]
 	policyReady      func() error
+	records          Records
 }
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
 func NewPolicy(options Options) (*Policy, error) {
-	if options.Namespace == "" || options.Objects == nil || options.Identities == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes client and Identity reader are required")
+	if options.Namespace == "" || options.Objects == nil || options.Records == nil || options.Identities == nil {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes client, Sandbox records and Identity reader are required")
 	}
 	if err := auth.ValidateServiceCallers(options.WakeServiceCallers); err != nil {
 		return nil, fmt.Errorf("wake service callers: %w", err)
@@ -75,13 +88,13 @@ func NewPolicy(options Options) (*Policy, error) {
 	if err := auth.ValidateServiceCallers(options.OperatorServiceCallers); err != nil {
 		return nil, fmt.Errorf("operator service callers: %w", err)
 	}
-	sandboxes, err := sandboxreader.New(options.Namespace, options.Objects, options.Identities)
+	sandboxes, err := sandboxreader.New(options.Namespace, options.Records.Reader(), options.Identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Policy{
 		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, sandboxes: sandboxes,
-		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady,
+		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: options.Records,
 		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
 }
@@ -128,7 +141,6 @@ func (s *Policy) applyResume(
 	resumeToken string,
 	operator bool,
 	automatic bool,
-	reserve func(context.Context, int64) (time.Duration, error),
 ) *environmentlifecyclepb.WakeAssessment {
 	for attempt := 0; attempt < maxPatchAttempts; attempt++ {
 		view, err := s.ReadTarget(ctx, target)
@@ -172,19 +184,10 @@ func (s *Policy) applyResume(
 		}
 
 		nextGeneration := view.Spec.WakeGeneration + 1
-		if automatic {
-			delay, err := reserve(ctx, nextGeneration)
-			if err != nil {
-				return failureAssessment(codes.Unavailable, "shared wake budget is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, view.Spec.WakeGeneration)
-			}
-			if delay > 0 {
-				return rateLimited(delay, view.Spec.WakeGeneration)
-			}
-		}
-		updated := view.DeepCopy()
-		updated.Spec.Running = true
-		updated.Spec.WakeGeneration = nextGeneration
-		err = s.objects.Patch(ctx, updated, client.MergeFromWithOptions(view, client.MergeFromWithOptimisticLock{}))
+		err = s.records.WriteSpec(ctx, view.DeepCopy(), func(spec *sandboxapi.SandboxSpec) {
+			spec.Running = true
+			spec.WakeGeneration = nextGeneration
+		})
 		if apierrors.IsConflict(err) {
 			continue
 		}
@@ -313,7 +316,11 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: types.UID(caller.GetUid())}
-	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", view)
+	environment := access.Environment{Name: view.Name, UID: view.UID}
+	if view.Spec.Identity != nil {
+		environment.Identity = &view.Spec.Identity.Name
+	}
+	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
 	granted := grant != access.Denied
 	if grant == access.GrantedViaBoundIdentity {
 		bound, found, err := s.sandboxes.ExecutionIdentity(ctx, &sandboxreader.Identity{
@@ -446,7 +453,7 @@ func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*sandboxapi.Sa
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	}
 	var object sandboxapi.Sandbox
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
+	if err := s.records.Reader().Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	} else if err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox state is unavailable")
@@ -536,14 +543,6 @@ func unknownAssessment(generation int64) *environmentlifecyclepb.WakeAssessment 
 	return result
 }
 
-func rateLimited(delay time.Duration, generation int64) *environmentlifecyclepb.WakeAssessment {
-	result := AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED, environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED, generation)
-	if delay > 0 {
-		result.RetryAt = timestamppb.New(time.Now().Add(delay).UTC())
-	}
-	return result
-}
-
 func permissionDenied(eligibility *environmentlifecyclepb.ResumeEligibility) error {
 	result := status.New(codes.PermissionDenied, "caller is not authorized to resume this Sandbox")
 	withDetails, err := result.WithDetails(eligibility)
@@ -556,23 +555,25 @@ func permissionDenied(eligibility *environmentlifecyclepb.ResumeEligibility) err
 // ApplyExplicitResume reauthorizes an admitted caller on every guarded write attempt. The caller
 // must capture the token before this operation, including tokenless operator requests.
 func (s *Policy) ApplyExplicitResume(ctx context.Context, target *Target, caller WakeCaller, token string, operator bool) *environmentlifecyclepb.WakeAssessment {
-	return s.applyResume(ctx, target, caller, token, operator, false, nil)
+	return s.applyResume(ctx, target, caller, token, operator, false)
 }
 
-// ApplyAutomaticWake applies automatic policy and invokes the Dispatcher reservation immediately
-// before each optimistic patch. A reservation is required; unknown patch outcomes are not replayed.
-func (s *Policy) ApplyAutomaticWake(ctx context.Context, target *Target, caller WakeCaller, reserve func(context.Context, int64) (time.Duration, error)) (*environmentlifecyclepb.WakeAssessment, error) {
+// ApplyReservedWake applies automatic policy for a wake executor that already reserved its budget
+// for expectedGeneration+1. It writes only while the wake generation still equals
+// expectedGeneration, so the reserved attempt is the only one this call can spend; a later
+// generation returns NOT_EVALUATED with TARGET_CHANGED. Unknown patch outcomes are not replayed.
+func (s *Policy) ApplyReservedWake(ctx context.Context, target *Target, caller WakeCaller, expectedGeneration int64) (*environmentlifecyclepb.WakeAssessment, error) {
 	if !ValidTarget(target) {
 		return nil, errInvalidTarget
 	}
 	if !validWakeCaller(caller) {
 		return nil, errInvalidCaller
 	}
-	if reserve == nil {
-		return nil, errors.New("automatic wake reservation is required")
+	if expectedGeneration < 0 {
+		return nil, errors.New("expected wake generation must not be negative")
 	}
 	if target.Namespace != s.namespace {
 		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil), nil
 	}
-	return s.applyResume(ctx, target, caller, "", false, true, reserve), nil
+	return s.applyResume(ctx, target, caller, NewResumeToken(target, expectedGeneration), false, true), nil
 }

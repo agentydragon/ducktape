@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
@@ -55,18 +56,18 @@ func (r *Reconciler) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandb
 	}
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).
-			WithLabels(map[string]string{sandboxapi.SandboxLabel: sandbox.Name}).
+			WithLabels(sandboxLabels(sandbox)).
 			WithData(map[string]string{LaunchFile: string(content)}), "ConfigMapConflict")
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.
-func withLaunch(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, spec *corev1.PodSpec) *unready {
+func withLaunch(sandbox *sandboxapi.Sandbox, template *recordstore.Template, spec *corev1.PodSpec) *unready {
 	i := slices.IndexFunc(spec.Containers, func(c corev1.Container) bool { return c.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
 	}
 	if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == launchVolume }) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the launch volume %s itself", template.Name, launchVolume)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the launch volume %s itself", template.Name, launchVolume)}
 	}
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
 		Name: launchVolume,
@@ -82,10 +83,10 @@ func withLaunch(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplat
 
 // withLaunchDisk attaches the Sandbox's launch ConfigMap to the VM as a disk the guest finds by
 // serial.
-func withLaunchDisk(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
+func withLaunchDisk(sandbox *sandboxapi.Sandbox, template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
 	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == launchVolume }) ||
 		slices.ContainsFunc(instance.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == launchVolume || d.Serial == LaunchDiskSerial }) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the launch volume %s itself", template.Name, launchVolume)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the launch volume %s itself", template.Name, launchVolume)}
 	}
 	instance.Volumes = append(instance.Volumes, kubevirtv1.Volume{
 		Name: launchVolume,

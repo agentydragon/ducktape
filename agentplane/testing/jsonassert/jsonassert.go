@@ -22,6 +22,14 @@ func Equal(t testing.TB, got, want []byte) bool {
 	return reflect.DeepEqual(parse(got), parse(want))
 }
 
+// RequireEqual compares JSON documents with exact number spellings and stops on a mismatch.
+func RequireEqual(t testing.TB, got, want []byte) {
+	t.Helper()
+	if !Equal(t, got, want) {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
 // SameValue fails the test unless got and want decode to the same JSON value. Numbers decode as float64.
 func SameValue(t testing.TB, got, want json.RawMessage) {
 	t.Helper()

@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../TestSupport/observe_module.mjs";
+
+function run(entry, ops) {
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  return { out, result };
+}
+
+function split(source, units) {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(entry, source);
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  return { entry, ...run(entry, ops) };
+}
+
+// Getters and iterators log each step, so the output pins evaluation order.
+const iterable =
+  "const log = []; const items = { [Symbol.iterator]() { let i = 0; return { next() { log.push(`next ${i}`); return { value: i, done: i++ > 3 }; }, return() { log.push('return'); return {}; } }; } };";
+const getters =
+  "const log = []; const source = { get a() { log.push('a'); return 1; }, get b() { log.push('b'); return 2; } };";
+
+for (const [name, source, units] of [
+  [
+    "an object pattern with a rename and a default",
+    "const a = 2; const { x, y: renamed, z = a + 1 } = { x: a, y: [a] }; console.log(x, renamed, z); export { x, renamed, z };",
+    [0, 1],
+  ],
+  [
+    "an array pattern with a hole and a rest element over an observable iterator",
+    `${iterable} let [p, , q, ...rest] = items; console.log(p, q, rest, log); export { p, q, rest };`,
+    [0, 1, 2],
+  ],
+  [
+    "an array pattern that closes its iterator early",
+    `${iterable} const [p, , q] = items; console.log(p, q, log); export { p, q };`,
+    [0, 1, 2],
+  ],
+  [
+    "getters read in pattern order with an effect after them",
+    `${getters} const { b, a } = source; log.push('after'); console.log(log, a, b); export { a, b };`,
+    [0, 1, 2],
+  ],
+  [
+    "a default that writes to its source",
+    "const o = { x: 1 }; const { x, z = (o.x = 5) } = o; console.log(x, z, o.x); export { x, z };",
+    [0, 1],
+  ],
+  [
+    "one declarator list mixing patterns and a name",
+    "const o = { x: 1, y: [2, 3] }; const { x } = o, [p, r] = o.y, s = x + 1; console.log(x, p, r, s); export { x, p, s };",
+    [0, 1],
+  ],
+]) {
+  test(`move ${name}`, () => {
+    const { entry, out, result } = split(source, units);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  });
+}
+
+for (const [name, source, units, reason] of [
+  [
+    "getter reads moved ahead of an effect",
+    `${getters} log.push('before'); const { b, a } = source; console.log(log); export { a, b };`,
+    [0, 1, 3],
+    /cannot exchange units 2 and 3/,
+  ],
+  [
+    "a destructured name moved away from its writer",
+    "let [a, b] = [1, 2]; a = 5; console.log(a, b); export { a };",
+    [0],
+    /assignment to imported binding a/,
+  ],
+]) {
+  test(`refuse ${name}`, () => {
+    const { out, result } = split(source, units);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(JSON.parse(result.stdout).reason, reason);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("a consumer imports several names a moved pattern binds", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "destructuring");
+  const { out, result } = run(path.join(fixture, "consumer.mjs"), path.join(fixture, "operations.json"));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["bindings.mjs", "consumer.mjs", "provider.mjs"]);
+  const original = observeModule(path.join(fixture, "consumer.mjs"));
+  assert.deepEqual(original, { output: "1 2 3 11 pair,first,provider done\n", exports: {} });
+  assert.deepEqual(readFileSync(path.join(out, "consumer.mjs")), readFileSync(path.join(fixture, "consumer.mjs")));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+});

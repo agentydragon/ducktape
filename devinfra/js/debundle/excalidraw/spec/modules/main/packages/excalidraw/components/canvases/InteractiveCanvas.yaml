@@ -1,0 +1,18 @@
+# Upstream owner: packages/excalidraw/components/canvases/InteractiveCanvas.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getInteractiveCanvasAppStateProps = (appState) => ({
+        zoom: appState.zoom,
+        ANYTHING,
+        editingLinearElement: appState.editingLinearElement,
+        ANYTHING,
+        searchMatches: appState.searchMatches
+      });
+    bindings:
+      - getInteractiveCanvasAppStateProps
+
+  - match: |
+      var areInteractiveCanvasPropsEqual = (previous, next) => EXPR ? !1
+        : EXPR(getInteractiveCanvasAppStateProps(previous.appState), getInteractiveCanvasAppStateProps(next.appState));
+    bindings:
+      - areInteractiveCanvasPropsEqual

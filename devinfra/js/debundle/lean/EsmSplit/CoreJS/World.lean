@@ -1,0 +1,206 @@
+module
+
+public import EsmSplit.CoreJS.ObjectModel
+
+@[expose] public section
+
+/-! The host interface, including observations and conversations with JavaScript. -/
+
+namespace CoreJS
+
+/-- What the world holds of a value: an object only as its position in the list of the objects it was handed
+(`Host.handed`), so the world can name no other object. -/
+inductive WVal where
+  | prim (p : Primitive)
+  | wellKnownSymbol (symbol : WellKnownSymbol)
+  | handle (k : Nat)
+  | error (kind : ErrorKind) (msg : String)
+  | host (name : String)
+
+/-- What the model tells the world: run part `part` of the opaque code `code` (part 0 is a statement, another part a
+function the world made or a statement declared), as a call of `callee` with `this` and `args`; call the host value
+`fn`; or how the last request ended. -/
+inductive Told where
+  | run (code part : Nat) (callee this : WVal) (args : List WVal) (construct : Bool)
+  /-- A call (`construct`: a `new`) of the host value `fn` that `hostCall` does not answer. What it does is the
+  world's, which may make requests about the objects it is handed. -/
+  | host (fn : String) (this : WVal) (args : List WVal) (construct : Bool)
+  | value (v : WVal)
+  | threw (v : WVal)
+  | keys (ks : List String)
+  | numbers (values : List Float)
+  | setEntry (value : Option Primitive)
+
+/-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
+its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
+inductive Request where
+  /-- The code ends with this value, or throws it. -/
+  | done (v : WVal)
+  | throw (v : WVal)
+  /-- The world does not define what the code does. -/
+  | unknown (why : String)
+  | readVar (i : Nat)
+  | writeVar (i : Nat) (v : WVal)
+  | initVar (i : Nat) (v : WVal)
+  | get (o k : WVal)
+  | set (o k v : WVal)
+  | delete (o k : WVal)
+  | has (k o : WVal)
+  /-- The names of the own properties of an object, in order. -/
+  | keys (o : WVal)
+  /-- The string own keys of an object in enumeration order, ignoring symbol keys. -/
+  | stringKeys (o : WVal)
+  /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
+  | numericArray (o : WVal)
+  /-- Read the primitive Set's current entry at an insertion-order index.
+  A missing entry ends traversal. The value `undefined` is an entry. -/
+  | setEntry (receiver : WVal) (index : Nat)
+  | call (f this : WVal) (args : List WVal)
+  | construct (f : WVal) (args : List WVal)
+  /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
+  | newObject (proto : Option WVal)
+  /-- A view with the fixed prototype of the observed native constructor. -/
+  | newIntegerView (kind backing : String) (length : Nat) (target : WVal)
+  /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
+  | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
+  | prim (p : Prim) (args : List WVal)
+
+/-- How a call of a host function ends. The world can also report an unrepresentable result. -/
+inductive HostResult where
+  | ret (v : Primitive)
+  | throw (v : Primitive)
+  | error (kind : ErrorKind) (msg : String)
+  | unknown (why : String)
+
+/-- Ambient bindings and properties of opaque host objects are distinct observations. -/
+inductive HostRef where
+  | binding (name : String)
+  | property (receiver key : String)
+  /-- `import.meta.<key>`: one observation for every module, so lowering it is
+  faithful only under a promise that makes every module's read agree
+  (`HostPromise.importMetaAbsent`). -/
+  | importMeta (key : String)
+  deriving DecidableEq, Repr
+
+/-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
+inductive TypeofTag where
+  | undefined | object | boolean | number | string | symbol | function | bigint
+  deriving DecidableEq
+
+def TypeofTag.text : TypeofTag → String
+  | .undefined => "undefined"
+  | .object => "object"
+  | .boolean => "boolean"
+  | .number => "number"
+  | .string => "string"
+  | .symbol => "symbol"
+  | .function => "function"
+  | .bigint => "bigint"
+
+/-- A direct host read can return an opaque identity or the exact bits of a Number.
+Neither result grants a handle to a CoreJS heap object. -/
+inductive HostValue where
+  | identity (name : String)
+  | number (bits : UInt64)
+  | undef
+  deriving DecidableEq
+
+def HostValue.val : HostValue → Val
+  | .identity name => .host name
+  | .number bits => .num (Float.ofBits bits)
+  | .undef => .undef
+
+/-- An object owned by the host, distinct from objects in the CoreJS heap.
+Handles for the same object share a canonical identity and the same HTMLDDA
+classification. HTML's `document.all` is the HTMLDDA object. -/
+structure HostObjectIdentity where
+  identity : String
+  htmlDda : Bool := false
+
+/-- A supported initial snapshot for the host Error and DOMException constructors. -/
+inductive ErrorRealmSnapshot where
+  | chromium
+
+/-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
+and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
+state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
+(`worldFunction`); any other call of a host value is a conversation (`talk`, `Told.host`). Everything proved about the
+model holds for every world. -/
+structure World where
+  σ : Type
+  init : σ
+  step : (fn : String) → (this : Primitive) → (args : List Primitive) → σ → HostResult × σ
+  /-- An ambient `typeof` observation may fail, throw, or change host state. -/
+  globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
+  /-- Read a host-owned identity and the resulting state. -/
+  hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
+  /-- Classify a host object handle without running JavaScript or changing state.
+  Return `none` when the handle's value is unknown or is not a host-owned object. -/
+  hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Snapshot a previously allocated view's in-bounds integer element.
+  This reads private bytes, without invoking JavaScript. -/
+  integerElement : String → Nat → σ → Float := fun _ _ _ => 0
+  /-- Assign a primitive to a string property of a host-owned identity. -/
+  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
+  /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
+  next request. It sees the program's objects only through what it was handed, and its own state. -/
+  talk : Told → σ → Request × σ
+  /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
+  the promise a modification breaks (`writeObj`). -/
+  sealed : List (Nat × String) := []
+  /-- Keys promised absent from the null-prototype ordinary-object root. Each
+  entry carries the promise id to report if a write would break the condition. -/
+  absentRootKeys : List (PropertyKey × String) := []
+  /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
+  type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
+  hostTypeof : String → Option String := fun _ => none
+  /-- Identities whose host property presence the world models. A predicate also classifies
+  identities allocated during evaluation. -/
+  hostInObject : String → Bool := fun _ => false
+  /-- The actual `in` result and next private host state for a classified object.
+  An absent answer is unknown; it does not mean the property is absent. -/
+  hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
+  /-- Store a handed object in a string property of a host-owned object. The
+  handle is canonical and the flag records whether the object is callable. -/
+  hostSetHandle : String → String → Nat → Bool → σ → Option (HostResult × σ) := fun _ _ _ _ _ => none
+  /-- Observe a host property that may contain a handed object. Used when the
+  ordinary ambient-reference observation has no answer. -/
+  hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
+  /-- `%Error%` and `%DOMException%` observations name the constructors of
+  the same realm, with the initial own properties and prototype links of
+  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  heap for property operations and still delegate calls and construction. -/
+  errorRealm : Option ErrorRealmSnapshot := none
+
+/-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
+def World.sealedBy (W : World) (a : Addr) : Option String :=
+  if a.region = 0 then W.sealed.lookup a.index else none
+
+theorem World.sealedBy_of_region {W : World} {a : Addr} (h : a.region ≠ 0) : W.sealedBy a = none := by
+  simp [World.sealedBy, h]
+
+/-- The concrete world the linker check runs in. `LinkWorld` transports a checked
+link to every world. -/
+def World.probe : World where
+  σ := Unit
+  init := ()
+  step := fun _ _ _ st => (.ret .undef, st)
+  talk := fun
+    | .host fn _ _ false, st => (.unknown s!"host function {fn} is called", st)
+    | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
+    | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
+
+/-- A direct observation takes precedence. Only a property read can fall
+back to a represented value from the world. -/
+def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
+    Option ((HostValue ⊕ WVal) × w.σ) :=
+  match w.hostRef ref state with
+  | some (value, next) => some (.inl value, next)
+  | none =>
+    match ref with
+    | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
+    | _ => none
+
+end CoreJS
+
+end

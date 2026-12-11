@@ -1,0 +1,328 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+rust_library(
+    name = "graph_compatibility",
+    srcs = ["graph_compatibility.rs"],
+    crate_root = "graph_compatibility.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline:anonymous_resolution",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "@crates//:anyhow",
+    ],
+)
+
+# Graph-backed claim and realizability checks shared by the spec edit verbs.
+rust_library(
+    name = "edit_gate",
+    srcs = ["edit_gate.rs"],
+    crate_root = "edit_gate.rs",
+    edition = "2024",
+    deps = [
+        ":graph_compatibility",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
+        "//devinfra/js/debundle/rust_pipeline:anonymous_resolution",
+        "//devinfra/js/debundle/rust_pipeline:command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/esm_schedule",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/rust_pipeline/peel",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "//devinfra/js/debundle/spec:yaml_edit",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+# The shared JSON/text outcome of a spec-mutating verb.
+rust_library(
+    name = "outcome",
+    srcs = ["outcome.rs"],
+    crate_root = "outcome.rs",
+    edition = "2024",
+    deps = [
+        ":edit_gate",
+        "//devinfra/js/debundle/rust_pipeline:command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline:command_output",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline/peel",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:strum",
+    ],
+)
+
+rust_library(
+    name = "candidate_assessment",
+    srcs = ["candidate_assessment.rs"],
+    crate_root = "candidate_assessment.rs",
+    edition = "2024",
+    deps = [
+        ":edit_gate",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "//devinfra/js/debundle/rust_pipeline:command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline:pipeline",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+    ],
+)
+
+# The assess → check → write transaction shared by graph-backed ownership edits.
+rust_library(
+    name = "graph_edit",
+    srcs = ["graph_edit.rs"],
+    crate_root = "graph_edit.rs",
+    edition = "2024",
+    deps = [
+        ":candidate_assessment",
+        ":edit_gate",
+        ":outcome",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline:pipeline",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "@crates//:anyhow",
+    ],
+)
+
+rust_library(
+    name = "binding",
+    srcs = ["binding.rs"],
+    crate_root = "binding.rs",
+    edition = "2024",
+    deps = [
+        ":candidate_assessment",
+        ":edit_gate",
+        ":graph_edit",
+        ":outcome",
+        "//devinfra/js/debundle/rust_pipeline:command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:yaml_edit",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:shlex",
+    ],
+)
+
+rust_test(
+    name = "binding_test",
+    crate = ":binding",
+    edition = "2024",
+)
+
+rust_library(
+    name = "comment",
+    srcs = ["comment.rs"],
+    crate_root = "comment.rs",
+    edition = "2024",
+    deps = [
+        ":binding",
+        "//devinfra/js/debundle/rust_pipeline:command_output",
+        "//devinfra/js/debundle/rust_pipeline/peel",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:yaml_edit",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
+    ],
+)
+
+rust_library(
+    name = "module",
+    srcs = ["module.rs"],
+    crate_root = "module.rs",
+    edition = "2024",
+    deps = [
+        ":candidate_assessment",
+        ":edit_gate",
+        ":graph_edit",
+        ":outcome",
+        "//devinfra/js/debundle/rust_pipeline:command_output",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:yaml_edit",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_test(
+    name = "module_test",
+    crate = ":module",
+    edition = "2024",
+)
+
+rust_library(
+    name = "invocation",
+    srcs = ["invocation.rs"],
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "//devinfra/js/debundle/rust_pipeline:command_output",
+        "//devinfra/js/debundle/rust_pipeline/peel:output_format",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:shlex",
+    ],
+)
+
+rust_test(
+    name = "invocation_test",
+    crate = ":invocation",
+    edition = "2024",
+)
+
+rust_library(
+    name = "run_args",
+    srcs = ["run_args.rs"],
+    edition = "2024",
+    deps = [
+        ":invocation",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "//devinfra/js/debundle/rust_pipeline:transform_command",
+        "//devinfra/js/debundle/rust_pipeline/lowering",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_test(
+    name = "run_args_test",
+    crate = ":run_args",
+    edition = "2024",
+)
+
+rust_library(
+    name = "cli",
+    srcs = [
+        "bindings_commands.rs",
+        "contract_audit.rs",
+        "gate.rs",
+        "inspection_commands.rs",
+        "integrity_explanation.rs",
+        "mod.rs",
+        "module_apply.rs",
+        "module_proposals.rs",
+        "modules_commands.rs",
+        "propose_commutations.rs",
+        "scc_cluster.rs",
+        "selected_view_apply.rs",
+        "selector_explanation.rs",
+        "selector_input.rs",
+        "snapshot.rs",
+        "source_unit_apply.rs",
+        "spec_commands.rs",
+        "spec_lint.rs",
+        "static_imports.rs",
+        "validate.rs",
+    ],
+    crate_name = "debundle_cli",
+    crate_root = "mod.rs",
+    edition = "2024",
+    deps = [
+        ":binding",
+        ":candidate_assessment",
+        ":comment",
+        ":edit_gate",
+        ":graph_compatibility",
+        ":graph_edit",
+        ":invocation",
+        ":module",
+        ":outcome",
+        ":run_args",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/resolver:ownership_subset",
+        "//devinfra/js/debundle/resolver:package_args",
+        "//devinfra/js/debundle/resolver:resolved_placement",
+        "//devinfra/js/debundle/resolver:spec_resolution",
+        "//devinfra/js/debundle/resolver:transform_inputs",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
+        "//devinfra/js/debundle/rust_pipeline:analyze_command",
+        "//devinfra/js/debundle/rust_pipeline:anonymous_resolution",
+        "//devinfra/js/debundle/rust_pipeline:command_diagnostics",
+        "//devinfra/js/debundle/rust_pipeline:command_output",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline:pipeline",
+        "//devinfra/js/debundle/rust_pipeline:prepare_chunks",
+        "//devinfra/js/debundle/rust_pipeline:source_inspection",
+        "//devinfra/js/debundle/rust_pipeline:transform_command",
+        "//devinfra/js/debundle/rust_pipeline/analysis_domain",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:artifact",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/rust_pipeline/lowering",
+        "//devinfra/js/debundle/rust_pipeline/peel",
+        "//devinfra/js/debundle/selectors/authoring:match_selector",
+        "//devinfra/js/debundle/selectors/authoring:selector_codemod",
+        "//devinfra/js/debundle/selectors/authoring:source_input",
+        "//devinfra/js/debundle/selectors/authoring:synthesis_failure",
+        "//devinfra/js/debundle/selectors/diagnostics:selector_debt",
+        "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/selectors/matching/source_match_diagnostics",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:spec_stats",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "//devinfra/js/debundle/spec:yaml_edit",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:nix",
+        "@crates//:petgraph",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:shlex",
+        "@crates//:strum",
+        "@crates//:swc_atoms",
+        "@crates//:tempfile",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_test(
+    name = "cli_test",
+    crate = ":cli",
+    edition = "2024",
+)

@@ -1,0 +1,16 @@
+logical_modules:
+  static/app:
+    init:
+      members:
+        - { name: marker, selector: { binding: { name: marker } } }
+      source_matches:
+        - match: |-
+            if (true) {
+              STMT_SETUP;
+              console.log("done");
+            }
+          claim_statement: true
+import_order:
+  static/app: [init]
+unassigned_mode:
+  static/app: { kind: catchall_file }

@@ -6,8 +6,8 @@ package(
 )
 
 py_library(
-    name = "gateway_process",
-    srcs = ["gateway_process.py"],
+    name = "dispatcher_process",
+    srcs = ["dispatcher_process.py"],
     data = ["//agentplane/session_dispatcher/cmd:sessions"],
     deps = [
         "//agentplane/environments/testing:environment_service_process",

@@ -1,7 +1,6 @@
 """Kubernetes resource models and parsing utilities.
 
 `parse_k8s_resources` selects typed views for resources inspected by validation checks.
-SandboxTemplate dispatch also uses the API group because the two groups have different shapes.
 Other resources use the generic `K8sResource` base.
 """
 
@@ -133,22 +132,29 @@ class FirecrackerTemplateSpec(CamelCaseModel):
     runner_image: str | None = None
 
 
-class AgentplaneSandboxTemplateSpec(BaseModel):
+class EnvironmentTemplateParameters(BaseModel):
     pod: PodTemplateSpec | None = None
     vm: PodTemplateWorkloadSpec | None = None
     firecracker: FirecrackerTemplateSpec | None = None
 
 
-class AgentplaneSandboxTemplateResource(K8sResource):
-    spec: AgentplaneSandboxTemplateSpec = Field(default_factory=AgentplaneSandboxTemplateSpec)
+class EnvironmentTemplateSpec(CamelCaseModel):
+    for_provider: EnvironmentTemplateParameters = Field(default_factory=EnvironmentTemplateParameters)
+
+
+class EnvironmentTemplateResource(K8sResource):
+    """A template the Crossplane provider writes to Environments, which starts Sandboxes from it."""
+
+    spec: EnvironmentTemplateSpec = Field(default_factory=EnvironmentTemplateSpec)
 
     @property
     def images(self) -> list[str]:
-        if self.spec.pod is not None:
-            return self.spec.pod.spec.images
-        if self.spec.vm is not None:
-            return self.spec.vm.template.spec.images
-        if firecracker := self.spec.firecracker:
+        template = self.spec.for_provider
+        if template.pod is not None:
+            return template.pod.spec.images
+        if template.vm is not None:
+            return template.vm.template.spec.images
+        if firecracker := template.firecracker:
             # The controller mounts these as OCI image volumes on the launcher Pod.
             volumes = [image for image in (firecracker.boot_image, firecracker.runner_image) if image]
             return [*firecracker.pod.spec.images, *volumes]
@@ -334,7 +340,7 @@ _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("infra.contrib.fluxcd.io", "Terraform"): FluxControllerResource,
     ("agentplane.m.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
     ("agentplane.m.allegedly.works", "KubernetesRoleSet"): AgentplaneKubernetesRoleSetResource,
-    ("agentplane.allegedly.works", "SandboxTemplate"): AgentplaneSandboxTemplateResource,
+    ("agentplane.m.allegedly.works", "EnvironmentTemplate"): EnvironmentTemplateResource,
     ("extensions.agents.x-k8s.io", "SandboxTemplate"): SandboxTemplateResource,
 }
 

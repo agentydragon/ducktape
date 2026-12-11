@@ -1,0 +1,40 @@
+spec.yaml:
+  accept:
+    entry: static/app
+    exports:
+      static/app/modules/delegators.js:
+        include: [isMeetingTranscriptionProvider, transcriptionScore]
+      static/app/modules/anchors.js: { include: [isTranscriptionProvider] }
+    source:
+      static/app/modules/delegators.js:
+        contains:
+          [
+            "import { isTranscriptionProvider }",
+            "function isMeetingTranscriptionProvider",
+            "return isTranscriptionProvider(",
+            "function transcriptionScore",
+            "return isMeetingTranscriptionProvider(",
+          ]
+        excludes: [AST_CONTAINS_BINDING]
+    stdout: "42 42\n"
+    check_all_js: true
+resolved_anchor_order.spec.yaml:
+  accept:
+    entry: static/app
+    exports:
+      static/app/modules/anchors.js: { include: [isTranscriptionProvider] }
+      static/app/modules/delegators.js:
+        include: [isMeetingTranscriptionProvider, transcriptionScore]
+    source:
+      static/app/modules/delegators.js:
+        contains: ["import { isTranscriptionProvider }", "return isMeetingTranscriptionProvider("]
+    stdout: "42 42\n"
+    check_all_js: true
+unsettled_anchor.spec.yaml:
+  reject:
+    entry: static/app
+    stderr_contains_all: [AST_CONTAINS_BINDING, isTranscriptionProvider]
+unknown_anchor.spec.yaml:
+  reject:
+    entry: static/app
+    stderr_contains_all: [AST_CONTAINS_BINDING, noSuchAnchor]

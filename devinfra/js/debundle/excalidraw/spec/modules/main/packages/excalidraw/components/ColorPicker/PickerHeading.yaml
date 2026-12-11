@@ -1,8 +1,16 @@
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING,
-        PickerHeading = ({ children: ANYTHING }) =>
-          ANYTHING("div", { className: "color-picker__heading", ANYTHING }),
-        ANYTHING = ANYTHING;
+      var customColorListReact = toESM(requireReact()), customColorListJsx = toESM(requireJsx()), pickerHeadingJsx = toESM(requireJsx()), pickerJsx = toESM(requireJsx());
+    bindings: [pickerHeadingJsx]
+
+  - match: |
+      var lP = ({children:e}) => AST_CONTAINS_STRING("color-picker__heading");
     bindings:
-      - PickerHeading
+      - local: lP
+        name: PickerHeading
+
+  - match: |
+      var Gf = AST_CONTAINS_BINDING(PickerHeading);
+    bindings:
+      - local: Gf
+        name: PickerHeading_default

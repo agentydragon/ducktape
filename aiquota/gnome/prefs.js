@@ -13,5 +13,19 @@ export default class QuotaPreferences extends ExtensionPreferences {
     group.add(row);
     page.add(group);
     window.add(page);
+
+    const popupPage = new Adw.PreferencesPage({ title: "Popup", icon_name: "view-list-symbolic" });
+    const popupGroup = new Adw.PreferencesGroup({ title: "Quota windows" });
+    const exhaustion = new Adw.SwitchRow({
+      title: "Use 📉 for exhaustion forecasts",
+      subtitle: "On: 📉 ~2d 17h · Off: 0% left in ~2d 17h",
+    });
+    settings.bind("popup-use-exhaustion-icon", exhaustion, "active", Gio.SettingsBindFlags.DEFAULT);
+    popupGroup.add(exhaustion);
+    const reset = new Adw.SwitchRow({ title: "Show “in” before reset", subtitle: "On: ↻ in 4d 2h · Off: ↻ 4d 2h" });
+    settings.bind("popup-show-reset-in", reset, "active", Gio.SettingsBindFlags.DEFAULT);
+    popupGroup.add(reset);
+    popupPage.add(popupGroup);
+    window.add(popupPage);
   }
 }

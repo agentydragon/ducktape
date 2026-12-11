@@ -78,6 +78,22 @@ profile archive digest:
 (`bazel_ci.py` SHA256 `dfae35cdf173deabd56207cdbb40f99ad0a37fe4f0d087a436ea9eefd247fa3a`),
 with Bazel 9.2.0 and the source-pinned runner/tool configuration.
 
+## 5 December 2026 follow-up
+
+On bazel-diff 81 after [#22125](https://github.com/agentydragon/ducktape/pull/22125),
+a precomputed local base JSON saved about 3–4 s in selection after restarting the
+server with repositories retained, and about 8–9 s across the retained-server
+driver on the tested inputs. The treatment excludes publishing and fetching the
+JSON. Keep the cross-run cache deferred.
+
+Hash artifacts also depend on the resolved repository state. Reusing the same
+absolute output-base path with fresh contents yielded 6,687 and 1,258 affected
+build and test labels respectively on an input whose valid selections had 84 and 45. Regenerating the
+base hashes restored 84 and 45. An output-base pathname alone cannot validate a
+hit. A future implementation needs differential checks across repository
+restores and proof of the full identity before reusing a base.
+[Matched replay](https://app.buildbuddy.io/invocation/843eba0e-c45d-481d-991b-f48196cb7f99).
+
 ## Conditions for revisiting
 
 - Show a changed mechanism: substantially larger repeated graph loading/hashing,

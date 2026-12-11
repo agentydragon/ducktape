@@ -9,8 +9,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 REPOSITORY = "agentydragon/ducktape"
-CONTEXTS = ("bazel-ci / Test & Build", "Pre-commit checks", "Build artifacts + imports check")
-WORKFLOWS = ("CI", "Pre-commit checks", "Nix wheel check")
+CONTEXTS = ("bazel-ci / Test & Build", "Lint and syntax checks", "Build artifacts + imports check")
+WORKFLOWS = ("CI", "Lint and syntax checks", "Nix wheel check")
 
 
 def _write(
@@ -242,12 +242,15 @@ def assert_unknown_histories(connection: psycopg.Connection, now: datetime) -> N
                 (now - timedelta(seconds=1), Jsonb({"customData": {"ci_policy": policy}}), str(uuid4())),
             )
             rows = connection.execute(
-                "SELECT state, first_red_at, first_green_at FROM cdviz.ci_feedback(%s, %s)",
+                "SELECT pr, state, red_seconds, green_seconds, superseded_at FROM cdviz.ci_feedback(%s, %s)",
                 (now - timedelta(hours=3), now),
             ).fetchall()
             assert rows
-            assert all(row == ("unknown", None, None) for row in rows)
-            assert_equivalent(connection, now)
+            assert all(state == "unknown" for _, state, _, _, replaced in rows if replaced is None)
+            assert ("201", "unknown", None, 240, None) in rows
+            assert ("202", "unknown", 120, 720, None) in rows
+            assert ("209", "unknown", None, None, None) in rows
+            assert ("205", "superseded", None, None, now - timedelta(minutes=50)) in rows
 
     # GitHub source clocks have finite precision. Two different revisions at
     # the same instant cannot acquire an invented order from their SHA sort.
@@ -355,3 +358,80 @@ def assert_fork_head(connection: psycopg.Connection, now: datetime) -> None:
         # Before the skipped run completes it may still produce the gate.
         assert state(at + timedelta(seconds=30)) == ("pending", None)
         assert state(now) == ("green", 240)
+
+
+def assert_policy_history(connection: psycopg.Connection, now: datetime) -> None:
+    arrival = now - timedelta(hours=6)
+    switched = arrival + timedelta(minutes=5)
+    refreshed = arrival + timedelta(minutes=7)
+    old_lint = "Pre-commit checks"
+    new_lint = CONTEXTS[1]
+    old_contexts = (CONTEXTS[0], old_lint, CONTEXTS[2])
+
+    def policy(at: datetime, contexts: tuple[str, ...]) -> None:
+        _write(
+            connection,
+            at,
+            {},
+            policy={"repository": REPOSITORY, "branch": "devel", "contexts": contexts, "supported": True},
+        )
+
+    def head(number: int, at: datetime, jobs: tuple[tuple[str, int, str], ...]) -> None:
+        sha = hashlib.sha256(f"policy/{number}".encode()).hexdigest()[:40]
+        _write(
+            connection,
+            at,
+            {
+                "action": "opened",
+                "pull_request": {
+                    "number": number,
+                    "head": {"sha": sha, "ref": f"feedback-{number}"},
+                    "created_at": at.isoformat(),
+                },
+            },
+        )
+        for index, (name, minute, conclusion) in enumerate(jobs):
+            completed = at + timedelta(minutes=minute)
+            _write(
+                connection,
+                completed,
+                {
+                    "workflow_job": {
+                        "id": number * 10 + index,
+                        "run_id": number * 10 + index,
+                        "run_attempt": 1,
+                        "head_sha": sha,
+                        "name": name,
+                        "workflow_name": name,
+                        "started_at": at.isoformat(),
+                        "completed_at": completed.isoformat(),
+                        "conclusion": conclusion,
+                    }
+                },
+            )
+
+    shared_jobs = ((CONTEXTS[0], 1, "success"), (CONTEXTS[2], 2, "success"))
+    with connection.transaction(force_rollback=True):
+        policy(arrival - timedelta(minutes=1), old_contexts)
+        policy(switched, CONTEXTS)
+        policy(refreshed, CONTEXTS[::-1])
+        head(214, arrival, (*shared_jobs, (old_lint, 3, "success")))
+        head(215, arrival, (*shared_jobs, (old_lint, 3, "failure"), (new_lint, 6, "success")))
+        head(216, refreshed, (*shared_jobs, (new_lint, 3, "success")))
+        # A transition can produce green using an already-finished job.
+        head(217, arrival, (*shared_jobs, (new_lint, 3, "success"), (old_lint, 4, "failure")))
+        # Results from before the first observed policy cannot establish a past verdict.
+        early = arrival - timedelta(minutes=3)
+        head(218, early, ((old_lint, 1, "failure"),))
+        rows = connection.execute(
+            "SELECT pr, state, red_seconds, green_seconds, policy_observed_at, missing_gates "
+            "FROM cdviz.ci_feedback(%s, %s) WHERE pr::integer BETWEEN 214 AND 218 ORDER BY pr",
+            (early, refreshed + timedelta(minutes=5)),
+        ).fetchall()
+        assert rows == [
+            ("214", "pending", None, 180, refreshed, new_lint),
+            ("215", "green", 180, 360, refreshed, None),
+            ("216", "green", None, 180, refreshed, None),
+            ("217", "green", 240, 300, refreshed, None),
+            ("218", "pending", 120, None, refreshed, ", ".join(sorted(CONTEXTS))),
+        ]

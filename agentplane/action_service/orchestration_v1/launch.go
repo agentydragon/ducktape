@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -22,12 +21,10 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // Launched is the result of launch_sandbox.
@@ -43,9 +40,6 @@ type Launched struct {
 func (e *Executor) launch(ctx context.Context, caller store.Caller, args contract.LaunchArgs) (Launched, error) {
 	for _, list := range [][]string{args.PolicySets, args.InboxTags, args.LauncherGrants} {
 		slices.Sort(list)
-	}
-	if e.environment == nil {
-		return Launched{}, fmt.Errorf("%w: EnvironmentService is unavailable", worker.ErrOutcomeUnknown)
 	}
 	origin, launcher, err := e.launchCaller(ctx, caller)
 	if err != nil {
@@ -80,21 +74,31 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if target.GetNamespace() != e.binding.Namespace || target.GetName() != args.Name || target.GetUid() == "" {
 		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := e.kube.Get(ctx, client.ObjectKey{Namespace: target.GetNamespace(), Name: target.GetName()}, &sandbox); err != nil {
+	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+	switch {
+	case status.Code(err) == codes.NotFound || err == nil && deleting(created):
+		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)
+	case err != nil:
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
 	}
-	if string(sandbox.UID) != target.GetUid() || sandbox.DeletionTimestamp != nil {
-		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)
-	}
-	if err := e.grant(ctx, caller, &sandbox, args.LauncherGrants); err != nil {
+	if err := e.grant(ctx, caller, target, args.LauncherGrants); err != nil {
 		var refused *refusal
 		if errors.As(err, &refused) {
-			refused.message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", sandbox.Name, refused.message)
+			refused.message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.message)
 		}
 		return Launched{}, err
 	}
-	return Launched{Sandbox: contract.SandboxRef{Name: sandbox.Name, UID: sandbox.UID}, LauncherGrants: append([]string{}, args.LauncherGrants...)}, nil
+	return Launched{Sandbox: contract.SandboxRef{Name: target.GetName(), UID: types.UID(target.GetUid())}, LauncherGrants: append([]string{}, args.LauncherGrants...)}, nil
+}
+
+// deleting is whether environment is in a deletion phase. A suspend's quiescing stage also reads as QUIESCING, so an
+// adopting launch that meets one ends with its outcome unknown, and a retry after the suspend completes it.
+func deleting(environment *environmentpb.EnvironmentDescriptor) bool {
+	switch environment.GetObservedState().GetPhase() {
+	case environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING, environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN:
+		return true
+	}
+	return false
 }
 
 // launchCaller preserves the authenticated effective caller separately from the Action Service actor.
@@ -191,15 +195,15 @@ func (e *Executor) requireBindablePolicySets(ctx context.Context, names []string
 func (e *Executor) deleteLaunchIdentity(ctx context.Context, identity *policypb.PolicyResourceIdentity) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.readBudget)
 	defer cancel()
-	var sandboxes sandboxapi.SandboxList
-	if err := e.kube.List(cleanup, &sandboxes, client.InNamespace(identity.GetNamespace())); err != nil {
+	// Another attempt at this launch can adopt this Identity and win creation before this refusal.
+	named, err := e.anyEnvironment(cleanup, func(environment *environmentpb.EnvironmentDescriptor) bool {
+		return environment.GetIdentityName() == identity.GetName()
+	})
+	if err != nil {
 		slog.WarnContext(ctx, "orchestration_v1 could not check a refused launch's Identity references", "identity", identity.GetName(), "error", err)
 		return
 	}
-	// Another attempt at this launch can adopt this Identity and win creation before this refusal.
-	if slices.ContainsFunc(sandboxes.Items, func(sandbox sandboxapi.Sandbox) bool {
-		return sandbox.Spec.Identity != nil && sandbox.Spec.Identity.Name == identity.GetName()
-	}) {
+	if named {
 		return
 	}
 	if _, err := e.policy.DeleteIdentity(cleanup, &policypb.DeleteIdentityRequest{
@@ -217,21 +221,18 @@ func launchError(err error) error {
 	if result.Code() == codes.InvalidArgument {
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", result.Message())
 	}
-	if result.Code() == codes.PermissionDenied || result.Code() == codes.Unauthenticated {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "%s", result.Message())
-	}
-	return fmt.Errorf("%w: EnvironmentService create: %w", worker.ErrOutcomeUnknown, err)
+	return environmentError("EnvironmentService create", err)
 }
 
-// grant writes the launcher grants on sandbox for caller, when there are any: a PolicySet of their rules and a
+// grant writes the launcher grants on target for caller, when there are any: a PolicySet of their rules and a
 // PolicyBinding of it to caller. The Sandbox owns both; an Identity caller also owns its binding by
 // label, which pins that incarnation and has PolicyService delete the binding with the Identity.
-func (e *Executor) grant(ctx context.Context, caller store.Caller, sandbox *sandboxapi.Sandbox, grants []string) error {
+func (e *Executor) grant(ctx context.Context, caller store.Caller, target *identitypb.EnvironmentTarget, grants []string) error {
 	if len(grants) == 0 {
 		return nil
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: sandbox.Name, SandboxUid: string(sandbox.UID), Grants: grants,
+		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants,
 	}
 	switch caller := caller.(type) {
 	case store.ServiceAccountCaller:
@@ -243,22 +244,9 @@ func (e *Executor) grant(ctx context.Context, caller store.Caller, sandbox *sand
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown")
 	}
 	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {
-		return policyError("writing launcher grants for "+sandbox.Name, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
+		return policyError("writing launcher grants for "+target.GetName(), err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
 	}
 	return nil
-}
-
-// kubeError is err from the API server as the attempt's outcome. A request the API server refused had no effect, and
-// is a refusal; any other failure leaves the attempt's outcome unknown, even a read's, as an attempt that has written
-// can stop at a later read.
-func kubeError(doing string, err error) error {
-	var failed apierrors.APIStatus
-	if errors.As(err, &failed) {
-		if code := failed.Status().Code; code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests {
-			return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_KUBERNETES_REFUSED, "%s: %s", doing, failed.Status().Message)
-		}
-	}
-	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }
 
 // policyError is err from PolicyService as the attempt's outcome. A refusal PolicyService answers before any effect is

@@ -1,0 +1,248 @@
+package recordstore
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"testing"
+	"time"
+
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/google/uuid"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+func create(t *testing.T, store *Store, name string) *sandboxapi.Sandbox {
+	t.Helper()
+	sandbox := testSandbox(name, "", "test-template", "")
+	if err := store.Create(t.Context(), sandbox); err != nil {
+		t.Fatal(err)
+	}
+	return sandbox
+}
+
+func get(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
+	t.Helper()
+	current, err := store.Get(t.Context(), client.ObjectKeyFromObject(sandbox))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return current
+}
+
+func version(t *testing.T, sandbox *sandboxapi.Sandbox) uint64 {
+	t.Helper()
+	parsed, err := strconv.ParseUint(sandbox.ResourceVersion, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-box", firstUID, "test-template", "7")
+	sandbox.Generation = 5
+	sandbox.Labels = map[string]string{"test.example/label": "x"}
+	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	deleted := metav1.Now()
+	sandbox.DeletionTimestamp = &deleted
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uuid.Parse(string(sandbox.UID)); err != nil || sandbox.UID == firstUID {
+		t.Fatalf("created UID %q, want a new UUID", sandbox.UID)
+	}
+	if sandbox.Generation != 1 || sandbox.CreationTimestamp.IsZero() || sandbox.DeletionTimestamp != nil ||
+		sandbox.Status.OperatingMode != "" || sandbox.ResourceVersion == "7" || sandbox.Labels["test.example/label"] != "x" {
+		t.Fatalf("created %+v, want generation 1, a creation time, a new version, the label and no status or deletion", sandbox)
+	}
+	if got := get(t, store, sandbox); got.ResourceVersion != sandbox.ResourceVersion || got.UID != sandbox.UID ||
+		!got.CreationTimestamp.Equal(&sandbox.CreationTimestamp) {
+		t.Fatalf("read %+v after creating %+v", got, sandbox)
+	}
+	if err := store.Create(ctx, testSandbox("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("creating a taken name returned %v", err)
+	}
+}
+
+func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	sandbox := create(t, store, "test-box")
+	stale := sandbox.DeepCopy()
+	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	if err := store.WriteStatus(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	otherUID := sandbox.DeepCopy()
+	otherUID.UID = secondUID
+	missing := testSandbox("test-box-missing", thirdUID, "test-template", "1")
+	for _, write := range []struct {
+		name  string
+		write func(context.Context, *sandboxapi.Sandbox) error
+	}{
+		{"spec", store.WriteSpec}, {"status", store.WriteStatus}, {"deletion request", store.RequestDeletion}, {"removal", store.Remove},
+	} {
+		if err := write.write(ctx, stale.DeepCopy()); !errors.Is(err, ErrChanged) {
+			t.Errorf("%s write at a stale version returned %v", write.name, err)
+		}
+		if err := write.write(ctx, otherUID.DeepCopy()); !errors.Is(err, ErrChanged) {
+			t.Errorf("%s write of another incarnation returned %v", write.name, err)
+		}
+		if err := write.write(ctx, missing.DeepCopy()); !apierrors.IsNotFound(err) {
+			t.Errorf("%s write without a record returned %v", write.name, err)
+		}
+	}
+	if got := get(t, store, sandbox); got.ResourceVersion != sandbox.ResourceVersion {
+		t.Fatalf("refused writes moved the version from %s to %s", sandbox.ResourceVersion, got.ResourceVersion)
+	}
+}
+
+func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	sandbox := create(t, store, "test-box")
+	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	if err := store.WriteStatus(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	before := version(t, sandbox)
+	stopped := sandbox.DeepCopy()
+	stopped.Spec.Running = false
+	stopped.Labels = map[string]string{"test.example/label": "x"}
+	stopped.Status.OperatingMode = sandboxapi.OperatingModeSuspended
+	if err := store.WriteSpec(ctx, stopped); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, store, sandbox)
+	if got.Spec.Running || got.Generation != 2 || len(got.Labels) != 0 || got.Status.OperatingMode != sandboxapi.OperatingModeRunning ||
+		version(t, got) <= before || got.ResourceVersion != stopped.ResourceVersion {
+		t.Fatalf("after a spec change read %+v, want the spec, generation 2, the stored status and a newer version", got)
+	}
+
+	unchanged := got.DeepCopy()
+	if err := store.WriteSpec(ctx, unchanged); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.ResourceVersion != got.ResourceVersion || unchanged.Generation != 2 {
+		t.Fatalf("a spec write that changed nothing made version %s, generation %d", unchanged.ResourceVersion, unchanged.Generation)
+	}
+}
+
+func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
+	store, _ := openMigrated(t)
+	sandbox := create(t, store, "test-box")
+	changed := sandbox.DeepCopy()
+	changed.Spec.Template = "test-template-other"
+	changed.Labels = map[string]string{"test.example/label": "x"}
+	changed.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	if err := store.WriteStatus(t.Context(), changed); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, store, sandbox)
+	if got.Spec.Template != "test-template" || len(got.Labels) != 0 || got.Generation != 1 ||
+		got.Status.OperatingMode != sandboxapi.OperatingModeRunning {
+		t.Fatalf("after a status write read %+v, want only the status changed", got)
+	}
+}
+
+func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	sandbox := create(t, store, "test-box")
+	if err := store.Remove(ctx, sandbox.DeepCopy()); !errors.Is(err, ErrNotDeleting) {
+		t.Fatalf("removing a Sandbox nobody deleted returned %v", err)
+	}
+	if err := store.RequestDeletion(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	marked := get(t, store, sandbox)
+	if marked.DeletionTimestamp == nil || marked.Generation != 2 {
+		t.Fatalf("a Sandbox whose deletion was requested read %+v, want it marked with the next generation", marked)
+	}
+	again := marked.DeepCopy()
+	if err := store.RequestDeletion(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	if again.ResourceVersion != marked.ResourceVersion {
+		t.Fatal("requesting the deletion again changed the record")
+	}
+	if err := store.Create(ctx, testSandbox("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("creating the name of a deleting Sandbox returned %v", err)
+	}
+
+	if err := store.Remove(ctx, marked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Get(ctx, client.ObjectKeyFromObject(sandbox)); !apierrors.IsNotFound(err) {
+		t.Fatalf("a removed Sandbox read %v", err)
+	}
+	if recreated := create(t, store, "test-box"); recreated.UID == sandbox.UID {
+		t.Fatal("a Sandbox created under a removed one's name took its UID")
+	}
+}
+
+func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
+	store, _ := openMigrated(t)
+	put(t, store, testSandbox("test-box", firstUID, "test-template", "900000"))
+	sandbox := get(t, store, testSandbox("test-box", firstUID, "", ""))
+	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	if err := store.WriteStatus(t.Context(), sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if version(t, sandbox) <= 900000 {
+		t.Fatalf("version %s does not follow the mirrored 900000", sandbox.ResourceVersion)
+	}
+}
+
+func TestWritesNotifyTheirName(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	store, _ := openMigrated(t)
+	if err := store.Listen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	names := make(chan types.NamespacedName, 8)
+	_, stop, err := store.SubscribeNames(func(name types.NamespacedName) { names <- name })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+
+	sandbox := create(t, store, "test-box")
+	if got := received(t, ctx, names, "create"); got.Name != "test-box" {
+		t.Fatalf("create named %v", got)
+	}
+	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
+	if err := store.WriteStatus(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "status write"); got.Name != "test-box" {
+		t.Fatalf("status write named %v", got)
+	}
+	// A write that changes nothing writes nothing, so the next name is the next write's.
+	if err := store.WriteSpec(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	create(t, store, "test-box-other")
+	if got := received(t, ctx, names, "second create"); got.Name != "test-box-other" {
+		t.Fatalf("after a write that changed nothing, the next change named %v", got)
+	}
+	if err := store.RequestDeletion(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "deletion request"); got.Name != "test-box" {
+		t.Fatalf("deletion request named %v", got)
+	}
+	if err := store.Remove(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "removal"); got.Name != "test-box" {
+		t.Fatalf("removal named %v", got)
+	}
+}

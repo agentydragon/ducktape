@@ -9,9 +9,9 @@ from typing import Any
 from cluster.cdk8s.cilium_rule_sections import enforces_nothing
 from cluster.validation.cluster import ParsedCluster
 from cluster.validation.k8s import (
-    AgentplaneSandboxTemplateResource,
     CiliumPolicyResource,
     ClusterExternalSecretResource,
+    EnvironmentTemplateResource,
     ExternalSecretResource,
     K8sResource,
     PodTemplateWorkloadResource,
@@ -22,11 +22,7 @@ from cluster.validation.k8s import (
 
 _FORGEJO_REGISTRY = "git.allegedly.works"
 _FORGEJO_CREDENTIAL_SECRET = "forgejo-images-creds"
-_FORGEJO_IMAGE_WORKLOAD_TYPES = (
-    PodTemplateWorkloadResource,
-    SandboxTemplateResource,
-    AgentplaneSandboxTemplateResource,
-)
+_FORGEJO_IMAGE_WORKLOAD_TYPES = (PodTemplateWorkloadResource, SandboxTemplateResource, EnvironmentTemplateResource)
 # These inputs are intentionally stored without a deploy Kustomization reference:
 # Dreo is retained for future Home Assistant provisioning (see homeassistant/TODO.md).
 _INTENTIONALLY_STORED_ONLY_FILES = {Path("cluster/k8s/external-creds/dreo-account.sops.yaml")}

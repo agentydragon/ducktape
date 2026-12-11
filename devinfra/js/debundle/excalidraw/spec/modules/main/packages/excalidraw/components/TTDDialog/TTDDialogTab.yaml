@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var TTDDialogTab = ({ tab: tab, children: children, ...rest }) =>
+        (0, jsx.jsx)(tabsContentAlias, { ...rest, value: tab, children: children });
+    bindings: [TTDDialogTab]

@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.BindingMoves
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.BindingMoves
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Exact commutation for declarations with literal initializers. -/
 
@@ -45,7 +49,7 @@ theorem eval_logical_literal {W : World} (n : Nat) (env : Env) (op : LogOp) (lef
           pure left.value
         else
           evalExpr (n + 1) env right) := by
-  cases left <;> simp only [Literal.expr, Literal.value, evalExpr, M.pure_bind]
+  cases left <;> cases op <;> simp only [Literal.expr, Literal.value, evalExpr, pure_bind] <;> rfl
 
 /-- When the literal short-circuits, the original right-hand syntax cannot
 read a binding, throw, allocate or make a world request. -/
@@ -53,7 +57,7 @@ theorem eval_logical_literal_skipped {W : World} (n : Nat) (env : Env) (op : Log
     (right : Expr) (skips : shortCircuits op left.value = .ok true) :
     evalExpr (W := W) (n + 2) env (.logical op left.expr right) = pure left.value := by
   rw [eval_logical_literal, skips]
-  simp only [lift, M.pure_bind, ↓reduceIte]
+  simp only [lift, pure_bind, ↓reduceIte]
 
 /-- When the literal selects the right operand, its effects, failures and
 fuel use are exactly those of evaluating that operand at the remaining fuel. -/
@@ -61,7 +65,7 @@ theorem eval_logical_literal_selected {W : World} (n : Nat) (env : Env) (op : Lo
     (left : Literal) (right : Expr) (selects : shortCircuits op left.value = .ok false) :
     evalExpr (W := W) (n + 2) env (.logical op left.expr right) = evalExpr (n + 1) env right := by
   rw [eval_logical_literal, selects]
-  simp only [lift, M.pure_bind, Bool.false_eq_true, ↓reduceIte]
+  simp only [lift, pure_bind, Bool.false_eq_true, ↓reduceIte]
 
 /-- At insufficient fuel neither operand produces an outcome. -/
 theorem eval_logical_literal_low_fuel {W : World} (env : Env) (op : LogOp) (left : Literal)
@@ -258,6 +262,7 @@ theorem swap_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) (name1 na
     | throw value state => rfl
     | unknown why state => rfl
     | fuel => rfl
+    | violated _ => rfl
 
 /-- Lift the literal/function swap through any shared earlier units. -/
 theorem swap_function_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) (name : Name)
@@ -275,6 +280,7 @@ theorem swap_function_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) 
     | throw value state => rfl
     | unknown why state => rfl
     | fuel => rfl
+    | violated _ => rfl
 
 /-- A finite sequence of independently justified adjacent swaps. -/
 inductive SafeReorder : List LinkedUnit → List LinkedUnit → Prop where
@@ -310,12 +316,12 @@ theorem reorder_exact {W : World} (fuel : Nat) {before after : List LinkedUnit}
 plan. The witnesses describe the real links, common initial state, and scope
 agreement; no execution result or equivalence is assumed. -/
 theorem preserve_plan {W : World} {source : Program} {ss : List Stmt} {bundle : EsmSplit.Bundle}
-    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink source W)
-    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W)
+    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink source W display)
+    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W display)
     (initial : before.ready = after.ready) (middle : List LinkedUnit)
     (moves : SafeReorder (unitsOf before.linked) middle)
     (scopes : SameUnits middle (unitsOf after.linked)) :
-    runProgram W fuel source = runProgram W fuel (splitProgram ss bundle plan) := by
+    runProgram W display fuel source = runProgram W display fuel (splitProgram ss bundle plan) := by
   rw [LinkedBehavior.run_after_link fuel before, LinkedBehavior.run_after_link fuel after, ←
     initial]
   exact
@@ -364,8 +370,8 @@ initialization state, and the free-name scopes (including the function capture)
 have been established. The caller still has to establish those link facts for
 its source and plan; this does not compare their candidate executions. -/
 theorem resolvedPlan {W : World} {original : Program} {ss : List Stmt} {bundle : EsmSplit.Bundle}
-    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink original W)
-    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W)
+    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink original W display)
+    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W display)
     (initial : before.ready = after.ready) (env : Env) (fn : Func) (c0 c1 : Addr)
     (h0 : env.vars.lookup "ignoredBefore" = some c0) (h1 : env.vars.lookup "runtimeFirst" = some c1)
     (distinct : c0 ≠ c1) (tail : List LinkedUnit)
@@ -374,178 +380,13 @@ theorem resolvedPlan {W : World} {original : Program} {ss : List Stmt} {bundle :
     (scopes :
       SameUnits ((1, first, env) :: (2, .funDecl fn, env) :: (0, ignored, env) :: tail)
         (unitsOf after.linked)) :
-    runProgram W fuel original = runProgram W fuel (splitProgram ss bundle plan) := by
+    runProgram W display fuel original = runProgram W display fuel (splitProgram ss bundle plan) := by
   apply preserve_plan fuel before after initial _ ?_ scopes
   rw [sourceUnits]
   exact resolvedMoves env fn c0 c1 h0 h1 distinct tail
 
 end CorpusCrossing
 
-namespace AuthoredFixture
-
-/-- The authored placement of public fixture 8ccb05394d872465. -/
-def spec : EsmSplit.Spec :=
-  { entry := "entry.mjs"
-    modules := [("entry.mjs", [.stmt 2]), ("left.mjs", [.stmt 0]), ("right.mjs", [.stmt 1])]
-    order := ["right.mjs", "left.mjs"]
-    sequential := true }
-
-def bundle : EsmSplit.Bundle :=
-  [{ src := "", defs := ["a"] }, { src := "", defs := ["b"] },
-    { src := "", defs := ["result"], eager := ["a"], exports := [("result", some "result")] }]
-
-def stmts (a b : Literal) : List Stmt :=
-  [decl "a" a, decl "b" b, .decl .const "result" (.var "a")]
-
-def source (a b : Literal) : Program :=
-  ⟨"entry.mjs",
-    [⟨"entry.mjs", [], [(0, decl "a" a), (1, decl "b" b), (2, .decl .const "result" (.var "a"))],
-        [("result", "result")]⟩]⟩
-
-def plan : EsmSplit.Plan :=
-  EsmSplit.mkPlan bundle spec
-
-def output (a b : Literal) : Program :=
-  splitProgram (stmts a b) bundle plan
-
-private def sourceEnv : Env :=
-  ⟨[("a", ⟨1, 0⟩), ("b", ⟨2, 0⟩), ("result", ⟨3, 0⟩)], .undef, none⟩
-
-private def rightEnv : Env :=
-  ⟨[("b", ⟨2, 0⟩)], .undef, none⟩
-
-private def leftEnv : Env :=
-  ⟨[("a", ⟨1, 0⟩)], .undef, none⟩
-
-private def entryEnv : Env :=
-  ⟨[("result", ⟨3, 0⟩), ("a", ⟨1, 0⟩)], .undef, none⟩
-
-private def ready (w : World) : State w :=
-  let frame : Array Binding := #[⟨none, false⟩]
-  { initialState w 3 with cells := #[#[], frame, frame, frame] }
-
-private def sourceLinked (a b : Literal) : List (Module × Env) :=
-  [(⟨"entry.mjs", [], [(0, decl "a" a), (1, decl "b" b), (2, .decl .const "result" (.var "a"))],
-        [("result", "result")]⟩,
-      sourceEnv)]
-
-private def outputLinked (a b : Literal) : List (Module × Env) :=
-  [(⟨"right.mjs", [], [(1, decl "b" b)], []⟩, rightEnv),
-    (⟨"left.mjs", [], [(0, decl "a" a)], [("a", "a")]⟩, leftEnv),
-    (⟨"entry.mjs", [⟨"right.mjs", []⟩, ⟨"left.mjs", [("a", "a")]⟩],
-        [(2, .decl .const "result" (.var "a"))], [("result", "result")]⟩,
-      entryEnv)]
-
-private def sourceLink (w : World) (a b : Literal) : LinkedBehavior.CheckedLink (source a b) w :=
-  ⟨sourceLinked a b, ready w, by cbv⟩
-
-private def outputLink (w : World) (a b : Literal) : LinkedBehavior.CheckedLink (output a b) w :=
-  ⟨outputLinked a b, ready w, by cbv⟩
-
-private theorem leftAgree (a : Literal) : Agree (decl "a" a).free sourceEnv leftEnv := by
-  refine ⟨rfl, rfl, ?_⟩
-  simp [decl, Stmt.free, literal_closed, sourceEnv, leftEnv] <;> decide
-
-private theorem rightAgree (b : Literal) : Agree (decl "b" b).free sourceEnv rightEnv := by
-  refine ⟨rfl, rfl, ?_⟩
-  simp [decl, Stmt.free, literal_closed, sourceEnv, rightEnv] <;> decide
-
-private theorem entryAgree :
-    Agree (Stmt.decl .const "result" (.var "a")).free sourceEnv entryEnv := by
-  refine ⟨rfl, rfl, ?_⟩
-  simp [Stmt.free, Expr.free, sourceEnv, entryEnv] <;> decide
-
-/-- The actual requested planner reverses the two independent units. -/
-theorem authoredOrder :
-    plan.execOrder = [1, 0, 2] ∧ plan.evalOrder = ["right.mjs", "left.mjs", "entry.mjs"] := by
-  constructor <;> decide
-
-/-- The planner preserves the authored owner for each source unit. -/
-theorem authoredPlacement (a b : Literal) :
-    (output a b).modules.map (fun m => (m.name, m.body.map Prod.fst)) =
-      [("entry.mjs", [2]), ("left.mjs", [0]), ("right.mjs", [1])] := by
-  rfl
-
-/-- The constructed plan preserves the complete bounded outcome for every world. -/
-theorem authoredAllOutcomes (a b : Literal) (w : World) (fuel : Nat) :
-    runProgram w fuel (source a b) = runProgram w fuel (output a b) := by
-  have schedule :
-    SafeReorder (unitsOf (sourceLink w a b).linked)
-      [(1, decl "b" b, sourceEnv), (0, decl "a" a, sourceEnv),
-        (2, .decl .const "result" (.var "a"), sourceEnv)] := by
-    exact
-      .swap [] [(2, .decl .const "result" (.var "a"), sourceEnv)] 0 1 sourceEnv sourceEnv "a" "b" a
-        b ⟨1, 0⟩ ⟨2, 0⟩ rfl rfl (by decide)
-  have scopes :
-    SameUnits
-      [(1, decl "b" b, sourceEnv), (0, decl "a" a, sourceEnv),
-        (2, .decl .const "result" (.var "a"), sourceEnv)]
-      (unitsOf (outputLink w a b).linked) := by
-    exact
-      .cons ⟨rfl, rfl, rightAgree b⟩
-        (.cons ⟨rfl, rfl, leftAgree a⟩ (.cons ⟨rfl, rfl, entryAgree⟩ .nil))
-  exact preserve_plan fuel (sourceLink w a b) (outputLink w a b) rfl _ schedule scopes
-
-/-- The public result resolves to the same live cell. -/
-theorem sameExports (a b : Literal) : LinkedBehavior.SameExports (source a b) (output a b) := by
-  intro w
-  refine ⟨[("result", ⟨3, 0⟩)], [("result", ⟨3, 0⟩)], ?_, ?_, List.Perm.refl _⟩
-  · unfold LinkedBehavior.exports
-    rw [(sourceLink w a b).equation]
-    rfl
-  · unfold LinkedBehavior.exports
-    rw [(outputLink w a b).equation]
-    rfl
-
-private def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
-  match r with
-  | .throw value state =>
-    some (value, (state.cellAt ⟨1, 0⟩).bind (·.value), (state.cellAt ⟨2, 0⟩).bind (·.value))
-  | _ => none
-
-/-- A later throw retains both initialized cells and the thrown value in either order. -/
-theorem throw_after_swap :
-    thrownCells
-          (runUnits 16
-            [(0, decl "a" (.bool true), sourceEnv), (1, decl "b" (.bool false), sourceEnv),
-              (2, .throw (.str "stop"), sourceEnv)]
-            (ready World.probe)) =
-        some (.str "stop", some (.bool true), some (.bool false)) ∧
-      thrownCells
-          (runUnits 16
-            [(1, decl "b" (.bool false), sourceEnv), (0, decl "a" (.bool true), sourceEnv),
-              (2, .throw (.str "stop"), sourceEnv)]
-            (ready World.probe)) =
-        some (.str "stop", some (.bool true), some (.bool false)) := by
-  constructor <;> cbv
-
-/-- A read of the crossed binding is not a literal initializer. -/
-theorem read_not_admitted (value : Literal) : decl "b" value ≠ .decl .const "b" (.var "a") := by
-  cases value <;> simp [decl, Literal.expr]
-
-private def ending (r : Res World.probe Unit) : String :=
-  match r with
-  | .ok .. => "normal"
-  | .throw (.error .reference message) _ => message
-  | .throw .. => "other throw"
-  | .unknown .. => "unknown"
-  | .fuel => "fuel"
-
-/-- Moving a read ahead of its initializing declaration changes a normal
-completion into a TDZ throw, so it cannot use the literal swap rule. -/
-theorem read_before_initialization :
-    ending
-          (runUnits 16
-            [(0, decl "a" (.bool true), sourceEnv), (1, .decl .const "b" (.var "a"), sourceEnv)]
-            (ready World.probe)) =
-        "normal" ∧
-      ending
-          (runUnits 16
-            [(1, .decl .const "b" (.var "a"), sourceEnv), (0, decl "a" (.bool true), sourceEnv)]
-            (ready World.probe)) =
-        "cannot access 'a' before initialization" := by
-  constructor <;> cbv
-
-end AuthoredFixture
-
 end CoreJS.ExactLiteralMove
+
+end

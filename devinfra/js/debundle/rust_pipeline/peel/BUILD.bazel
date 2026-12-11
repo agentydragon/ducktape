@@ -1,0 +1,57 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+rust_library(
+    name = "peel",
+    srcs = [
+        "assignment.rs",
+        "baseline_insertion.rs",
+        "explain.rs",
+        "mod.rs",
+        "patch_plan.rs",
+        "placement.rs",
+        "plan.rs",
+        "search.rs",
+        "selection.rs",
+    ],
+    crate_root = "mod.rs",
+    edition = "2024",
+    deps = [
+        ":output_format",
+        "//devinfra/js/debundle/artifacts:report_io",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
+        "//devinfra/js/debundle/rust_pipeline:anonymous_resolution",
+        "//devinfra/js/debundle/rust_pipeline:gate",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/esm_schedule",
+        "//devinfra/js/debundle/rust_pipeline/graph",
+        "//devinfra/js/debundle/source:graph_provenance",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
+        "//devinfra/js/debundle/spec",
+        "//devinfra/js/debundle/spec:spec_modules",
+        "//devinfra/js/debundle/spec:spec_tree",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:petgraph",
+        "@crates//:serde",
+        "@crates//:strum",
+        "@crates//:thiserror",
+    ],
+)
+
+rust_library(
+    name = "output_format",
+    srcs = ["output_format.rs"],
+    edition = "2024",
+    deps = ["@crates//:clap"],
+)
+
+rust_test(
+    name = "peel_test",
+    crate = ":peel",
+    edition = "2024",
+    deps = ["@crates//:proptest"],
+)

@@ -1,7 +1,7 @@
 name: Commit and push as the automation App
 description: |
   Commit the listed paths as the ducktape-automation App and push them to a branch,
-  rebasing onto its latest tip first. Pair it with mint-automation-token: only the App
+  rebasing onto its latest tip by default. Pair it with mint-automation-token: only the App
   is a bypass actor for the main-protection ruleset, so `GITHUB_TOKEN` pushes of
   machine-made commits fail there.
 
@@ -22,14 +22,18 @@ inputs:
     description: Commit message; leave out [skip ci] when the push must run CI
     required: true
   branch:
-    description: Branch to rebase onto and push
+    description: Branch to push
     required: false
     default: ${{ github.ref_name }}
+  rebase:
+    description: Set to "false" to reject a concurrent branch advance instead of rebasing
+    required: false
+    default: "true"
 
 runs:
   using: composite
   steps:
-    - name: Commit, rebase, and push
+    - name: Commit and push
       shell: bash
       env:
         APP_TOKEN: ${{ inputs.token }}
@@ -38,6 +42,7 @@ runs:
         PATHS: ${{ inputs.paths }}
         MESSAGE: ${{ inputs.message }}
         BRANCH: ${{ inputs.branch }}
+        REBASE_BEFORE_PUSH: ${{ inputs.rebase }}
       run: |
         set -euo pipefail
         read -r -a paths <<< "$PATHS"
@@ -49,7 +54,7 @@ runs:
           exit 0
         fi
         git commit -m "$MESSAGE"
-        if ! git pull --rebase origin "$BRANCH"; then
+        if [[ "$REBASE_BEFORE_PUSH" == "true" ]] && ! git pull --rebase origin "$BRANCH"; then
           echo "::error::Rebase onto ${BRANCH} failed"
           git status
           exit 1

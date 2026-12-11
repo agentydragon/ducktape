@@ -120,6 +120,75 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
+func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		allowedProfileIDs []string
+		policyProfileID   *string
+		directProfileID   *string
+		wantListed        bool
+	}{
+		{name: "unprofiled rule matches unprofiled Action", wantListed: true},
+		{name: "profile rule does not match unprofiled Action", policyProfileID: new("service")},
+		{name: "exact profile rule matches sole implicit profile", allowedProfileIDs: []string{"service"}, policyProfileID: new("service"), wantListed: true},
+		{name: "unprofiled rule does not match sole implicit profile", allowedProfileIDs: []string{"service"}},
+		{name: "multiple profiles have no implicit direct selection", allowedProfileIDs: []string{"caller", "service"}, policyProfileID: new("service")},
+		{name: "caller tool with caller rule", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("caller"), wantListed: true},
+		{name: "service rule cannot list caller tool", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("service")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := proto.Clone(directCatalog).(*pb.ListActionGroupsResponse)
+			catalog.ActionGroups[0].Actions[0].AllowedProfileIds = slices.Clone(tc.allowedProfileIDs)
+			catalog.ActionGroups[0].Actions[0].DirectToolProfileId = tc.directProfileID
+			approval := &pb.AutoApprovalCandidate{Group: "test-mcp", Name: "alpha", ExecutionProfileId: tc.policyProfileID}
+			core := &recordingCore{}
+			session := newHarness(t, core.core(map[string]proto.Message{
+				"ListActionGroups": catalog,
+				"GetActionPolicy":  &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{AutoApprovalCandidates: []*pb.AutoApprovalCandidate{approval}}},
+			}, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+			listed, err := session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "test-mcp__alpha" })
+			if got != tc.wantListed {
+				t.Errorf("profiled direct tool listed=%t, want %t", got, tc.wantListed)
+			}
+		})
+	}
+}
+
+func TestProfileAndPolicyViewsExposeOnlyTheCurrentContract(t *testing.T) {
+	profile := decoded(t, profileView(&pb.ExecutionProfile{
+		Id: "service", Description: "Use the Action Service identity.",
+		Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+	}))
+	if len(profile) != 3 || profile["id"] != "service" || profile["mode"] != "action_service" ||
+		profile["description"] != "Use the Action Service identity." {
+		t.Fatalf("execution profile view = %v, want id, mode, and description only", profile)
+	}
+
+	profileID := "service"
+	decoder := &viewDecoder{}
+	rule := decoded(t, decoder.ruleView(&pb.Policy{
+		ExecutionProfileId: &profileID,
+		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
+			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
+		}},
+	}))
+	if decoder.err != nil || rule["execution_profile_id"] != "service" {
+		t.Fatalf("profile-specific policy view = %v, decode error %v", rule, decoder.err)
+	}
+	unprofiled := decoded(t, (&viewDecoder{}).ruleView(&pb.Policy{
+		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
+			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
+		}},
+	}))
+	if _, ok := unprofiled["execution_profile_id"]; ok {
+		t.Fatalf("unprofiled policy view unexpectedly has a profile selector: %v", unprofiled)
+	}
+}
+
 func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
 	session := newHarness(t, (&recordingCore{}).core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
 	listed, err := session.ListTools(t.Context(), nil)
@@ -193,7 +262,7 @@ func TestDirectToolCatalogIsCompleteThroughTheSDKClient(t *testing.T) {
 	catalog := &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{group}}
 	policy := &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{}}
 	for _, name := range group.DirectTools {
-		policy.ActionPolicy.AutoApprovable = append(policy.ActionPolicy.AutoApprovable, &pb.ActionIdentity{Group: group.Key, Name: name})
+		policy.ActionPolicy.AutoApprovalCandidates = append(policy.ActionPolicy.AutoApprovalCandidates, &pb.AutoApprovalCandidate{Group: group.Key, Name: name})
 	}
 	recorder := &recordingCore{}
 	session := newHarness(t, recorder.core(map[string]proto.Message{
@@ -217,6 +286,10 @@ func TestDirectToolCatalogIsCompleteThroughTheSDKClient(t *testing.T) {
 }
 
 func TestAHiddenDirectToolStillReachesTheCoreDecidedOnlyCheck(t *testing.T) {
+	catalog := proto.CloneOf(directCatalog)
+	action := catalog.ActionGroups[0].Actions[0]
+	action.AllowedProfileIds = []string{"caller", "service"}
+	action.DirectToolProfileId = new("caller")
 	var submission *pb.SubmitActionRequestRequest
 	recorder := &recordingCore{}
 	core := &fakeCore{
@@ -224,7 +297,7 @@ func TestAHiddenDirectToolStillReachesTheCoreDecidedOnlyCheck(t *testing.T) {
 			recorder.record(ctx, rpc)
 			switch rpc {
 			case "ListActionGroups":
-				return directCatalog, nil
+				return catalog, nil
 			case "GetActionPolicy":
 				return &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{Synced: true}}, nil
 			case "SubmitActionRequest":
@@ -248,7 +321,7 @@ func TestAHiddenDirectToolStillReachesTheCoreDecidedOnlyCheck(t *testing.T) {
 	if !result.IsError || !strings.Contains(text(t, result), "nothing was submitted") {
 		t.Errorf("answer = %q (error %v), want the core's decided-only refusal", text(t, result), result.IsError)
 	}
-	if submission == nil || !submission.DecidedOnly {
+	if submission == nil || !submission.DecidedOnly || submission.GetExecutionProfileId() != "caller" || submission.RequireUnprofiled {
 		t.Errorf("core submission = %v, want DecidedOnly true", submission)
 	}
 }

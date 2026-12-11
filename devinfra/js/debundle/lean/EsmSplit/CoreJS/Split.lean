@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Fuel
 public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.Plan
 
 @[expose] public section
@@ -28,48 +29,13 @@ namespace CoreJS
 
 variable {W : World} {β : Type}
 
-/-- The same statement under the same identity, in two scopes that agree on the names it mentions. -/
-def SameUnit (u u' : LinkedUnit) : Prop :=
-  u.id = u'.id ∧ u.stmt = u'.stmt ∧ Agree u.stmt.free u.env u'.env
-
-/-- Two lists of statements with their scopes that are the same place by place. -/
-inductive SameUnits : List LinkedUnit → List LinkedUnit → Prop
-  | nil : SameUnits [] []
-  |
-  cons {u u' : LinkedUnit} {us us' : List LinkedUnit} :
-    SameUnit u u' → SameUnits us us' → SameUnits (u :: us) (u' :: us')
-
-/-- The units of a list execute in order, propagating any abrupt result from the prefix. -/
-theorem runUnits_append (fuel : Nat) (pre suffix : List LinkedUnit) :
-    (runUnits fuel (pre ++ suffix) : M W Unit) =
-      (runUnits fuel pre >>= fun _ => runUnits fuel suffix) := by
-  induction pre with
-  | nil => rfl
-  | cons unit rest ih =>
-    obtain ⟨id, stmt, env⟩ := unit
-    simp only [List.cons_append, runUnits, ih, M.bind_assoc]
-
-theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us') :
-    (runUnits n us : M W Unit) = runUnits n us' := by
-  induction h with
-  | nil => rfl
-  | @cons u u' us us' hu _ ih =>
-    obtain ⟨id, s, env⟩ := u
-    obtain ⟨id', s', env'⟩ := u'
-    obtain ⟨hid, hs, hagree⟩ := hu
-    dsimp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at hid hs hagree
-    subst hid
-    subst hs
-    unfold runUnits
-    rw [runUnit_agree hagree, ih]
-
 theorem initOpaque_agree (code : Nat) (cells : List (Option Addr)) {env env' : Env} :
     ∀ (funs : List OpaqueHoist) (part : Nat),
       (∀ x ∈ funs.map (·.1), env.vars.lookup x = env'.vars.lookup x) →
         (initOpaque code cells env funs part : M W Unit) = initOpaque code cells env' funs part
   | [], _, _ => rfl
   | (x, length, kind) :: rest, part, h => by
-    cases kind <;> unfold initOpaque <;>
+    cases kind <;> unfold initOpaque initOpaqueWith <;>
       exact
         M.bind_congr rfl fun v =>
           M.bind_congr (initVar_agree (h x (by simp)) v) fun _ =>
@@ -111,12 +77,6 @@ theorem initFunctions_same {us us' : List LinkedUnit} (h : SameUnits us us') :
                   simp only [Stmt.free, opaqueNames];
                   exact List.mem_append_right _ (List.mem_append_left _ hx)))
     | _ => rfl
-
-theorem sameUnit_ids {us us' : List LinkedUnit} (h : SameUnits us us') :
-    us.map (·.1) = us'.map (·.1) := by
-  induction h with
-  | nil => rfl
-  | cons hu _ ih => simp [hu.1, ih]
 
 /-- What `declareTops` gives: for each statement, in order, its identity and a frame with the names it declares. -/
 def FramesOf (tops : List (Nat × Stmt)) (frames : List (Nat × List (Name × Addr))) : Prop :=
@@ -165,7 +125,7 @@ theorem link_bind (P : Program) (k : List (Module × Env) → M W β) :
             initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.1 ≤ b.1)) >>= fun _ =>
               k linked := by
   unfold link linkUsingScopes
-  simp only [M.bind_assoc]
+  simp only [bind_assoc]
   rfl
 
 theorem sorted_units {us : List LinkedUnit} (h : us.Pairwise fun a b => a.1 ≤ b.1) :
@@ -174,7 +134,7 @@ theorem sorted_units {us : List LinkedUnit} (h : us.Pairwise fun a b => a.1 ≤ 
 
 /-- Two programs whose scopes agree run the same way, for every bound on the depth and every world. -/
 theorem run_same {P P' : Program} (hregions : P.regions = P'.regions) (htops : P.tops = P'.tops)
-    (hscopes : ScopesAgree P P') (n : Nat) : runProgram W n P = runProgram W n P' := by
+    (hscopes : ScopesAgree P P') (n : Nat) : runProgram W display n P = runProgram W display n P' := by
   unfold runProgram
   rw [← hregions]
   refine congrFun (?_ : _ = _) _
@@ -200,7 +160,7 @@ same identities (`htops`, with `hregions`) and whose scopes agree end the same w
 the other does, `r` being how the run ended and the whole state it ended in. For every world. -/
 theorem order_kept_preserves {P P' : Program} (hregions : P.regions = P'.regions)
     (htops : P.tops = P'.tops) (hscopes : ScopesAgree P P') :
-    (∀ r, Ends W P r → Ends W P' r) ∧ (∀ r, Ends W P' r → Ends W P r) :=
+    (∀ r, Ends W display P r → Ends W display P' r) ∧ (∀ r, Ends W display P' r → Ends W display P r) :=
   ⟨fun _ ⟨n, hn, hr⟩ => ⟨n, run_same hregions htops hscopes n ▸ hn, hr⟩, fun _ ⟨n, hn, hr⟩ =>
     ⟨n, (run_same hregions htops hscopes n).symm ▸ hn, hr⟩⟩
 
@@ -295,7 +255,7 @@ def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.Bundle) : Prop :=
         (∀ x, x ∈ (B.stmt i).defs ↔ x ∈ s.bindings.map (·.1)) ∧
           ∀ x ∈ s.free, x ∈ (B.stmt i).defs ∨ x ∈ (B.stmt i).eager ++ (B.stmt i).lazy
 
-/-- `FootprintsOfSyntax` statement by statement, which Lean can decide: the verdict of `lowersplit` decides it. -/
+/-- A decidable, statement-by-statement characterization of `FootprintsOfSyntax`. -/
 theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.Bundle) :
     FootprintsOfSyntax ss B ↔
       B.length = ss.length ∧
@@ -1117,8 +1077,8 @@ footprints say what the text says. -/
 theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfootprints : FootprintsOfSyntax ss B) (horder : OrderKept ss P) :
-    (∀ r, Ends W (Program.single ss) r → Ends W (splitProgram ss B P) r) ∧
-      (∀ r, Ends W (splitProgram ss B P) r → Ends W (Program.single ss) r) :=
+    (∀ r, Ends W display (Program.single ss) r → Ends W display (splitProgram ss B P) r) ∧
+      (∀ r, Ends W display (splitProgram ss B P) r → Ends W display (Program.single ss) r) :=
   order_kept_preserves (split_holds_statements (orderKept_perm horder)).1
     (split_holds_statements (orderKept_perm horder)).2
     (split_scopes_agree hvalid hfootprints horder)

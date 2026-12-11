@@ -994,8 +994,7 @@ def copy_lean_project(dest: pathlib.Path) -> None:
         shutil.copy2(ROOT / name, dest)
     for source in ROOT.glob("*.lean"):
         shutil.copy2(source, dest)
-    for name in ("EsmSplit", "Experiments"):
-        shutil.copytree(ROOT / name, dest / name, symlinks=True)
+    shutil.copytree(ROOT / "EsmSplit", dest / "EsmSplit", symlinks=True)
 
 
 def main():

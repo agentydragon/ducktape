@@ -13,6 +13,83 @@ Run `agentplane egress guide` or `agentplane egress guide credentials` inside a 
 bbr test //agentplane/egress/...
 ```
 
+## Experimental Git and GitHub routes
+
+The proxy enforces the `gitSmartHttp` and `githubApi` egress rule types alongside ordinary HTTP
+rules. Both protocol gates default to off. Enable them independently in the proxy deployment
+settings:
+
+```yaml
+feature_gates:
+  git_smart_http: true
+  github_api: false
+github_author_timeout_seconds: 5
+```
+
+Rules in a bound PolicySet specify destinations and operations and reference an ordinary
+`EgressCredential`. The same credential can be referenced by another rule for a different
+operation. An ordinary HTTP rule that grants substitution on the same endpoint does not enforce
+the typed rule's ref or PR restrictions; don't grant such an overlapping route to callers who
+should be restricted.
+
+Git smart HTTP can target any configured HTTPS Git server with an Authorization Basic password
+target. It forwards uncompressed and gzip upload-pack requests for clone and fetch; partial
+clones also need filter support on the Git server. Receive-pack requests must be uncompressed so
+the proxy can check each requested ref update. The proxy accepts Git's receive-pack probe for
+large pushes and streams the pack after checking the complete command section. For
+`git push --atomic`, the proxy checks every ref before forwarding the request; the upstream Git
+server must advertise and enforce atomic updates.
+
+GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
+For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
+account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
+
+### GitHub CLI draft operations
+
+An editor can use GitHub CLI 2.106.1 to run `gh pr ready NUMBER --repo OWNER/REPO`
+or add `--undo` to convert the PR to draft. Use an explicit PR number and repository.
+The proxy allows the CLI's exact PR-by-number document for repositories with PR
+read permission, and its two draft mutations for PRs authored by the credential
+principal. It resolves each mutation's node ID through a credentialed lookup and
+checks the repository before forwarding the original GraphQL request.
+
+The supported documents are the [PR lookup](internal/proxy/testdata/github_cli/lookup.json),
+[ready-for-review mutation](internal/proxy/testdata/github_cli/ready.json),
+and [convert-to-draft mutation](internal/proxy/testdata/github_cli/undo.json).
+The proxy returns a JSON diagnostic for refused GraphQL requests that match a scoped
+rule. GitHub CLI displays its message, including the link to this section.
+
+### GitHub native stacks
+
+GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
+`unstack` separately. Stack writes require an explicit member selector and the rule's
+`credentialPrincipalId`:
+
+```yaml
+stacks:
+  read: true
+  create: true
+  append: true
+  unstack: true
+  memberPullRequests:
+    author: credentialPrincipal
+    headRefs: ["refs/heads/agent/*"]
+```
+
+The selector applies to every affected PR, including existing stack members for append and
+unstack. Each must have the configured author and a matching head branch in the same repository,
+and have auto-merge disabled. Create and append also require all PRs to be open. Unstack removes
+PRs from the stack without deleting the PRs or branches. Read access does not use the selector.
+GitHub's append and unstack APIs have no expected-membership precondition; avoid editing the
+same stack concurrently across identities.
+
+The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) does not expose stack
+reorder or rebase operations. The proxy does not forward undocumented endpoints or any merge
+operation.
+
+TODO: Give agents a read-only way to discover which feature gates affect their available routes,
+for example in `agentplane egress rules`. A gate is not a grant.
+
 ## Layout
 
 The Go implementation is split into public boundary packages and `internal/` runtime packages:
@@ -225,7 +302,7 @@ with synchronous replication according to the server configuration.
 
 The admission write has a two-second budget including time waiting for a connection from the shared
 two-connection pool. An error, deadline or lost commit acknowledgement returns `502` with
-`x-agentplane-egress: denied; reason=unavailable`; the proxy does not send that attempt upstream or
+`X-Agentplane-Egress: {"source":"egress","reason":"unavailable"}`; the proxy does not send that attempt upstream or
 retry it. The record may still exist if the commit succeeded but its acknowledgement was lost, or
 if the proxy stopped after the commit. A record describes admission and is not proof of forwarding.
 

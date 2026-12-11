@@ -1,0 +1,29 @@
+import data from "./data.json" with { type: "json" };
+export { data as "raw data" };
+export * as namespace from "./provider.mjs";
+export class Example extends Base {
+  #slot = 1n;
+  static values = [];
+  static {
+    this.values.push(data);
+  }
+  get slot() {
+    return this.#slot;
+  }
+  hasSlot(object) {
+    return #slot in object;
+  }
+}
+export const optional = data?.values?.[0]?.() ?? false;
+export const url = import.meta.url;
+const importOptions = { with: { type: "json" } };
+export const lazy = () => import("./data.json", importOptions);
+const __proto__ = 1;
+const object = { __proto__, __proto__: null, ["__proto__"]: 2, __proto__() {} };
+export { object as example, object as "second name" };
+export async function* values(iterable) {
+  for await (const value of iterable) yield value;
+}
+export const build = () => new import.meta.factory();
+export const construct = () => new (import("./loader.js"))();
+export class Factory extends Base { make() { return new super.factory(); } }

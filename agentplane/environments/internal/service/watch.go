@@ -9,13 +9,13 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -40,11 +40,12 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		}
 		return err
 	}
-	sandboxes, err := s.watchCollection(ctx, &api.SandboxList{}, target.GetNamespace(), target.GetName())
+	// sandboxChanged signals after the Sandbox's row changed or the change listener reconnected.
+	sandboxChanged, stopSandboxes, err := s.records.SubscribeName(types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()})
 	if err != nil {
-		return err
+		return watchFailure(ctx, err)
 	}
-	defer sandboxes.Stop()
+	defer stopSandboxes()
 	var accountEvents <-chan watch.Event
 	if broad {
 		accounts, err := s.watchCollection(ctx, &corev1.ServiceAccountList{}, target.GetNamespace(), target.GetName())
@@ -102,7 +103,8 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 					return err
 				}
 				break waitForChange
-			case event, open = <-sandboxes.ResultChan():
+			case <-sandboxChanged:
+				break waitForChange
 			case event, open = <-accountEvents:
 			case event, open = <-pods.ResultChan():
 				podEvent = true

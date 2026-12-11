@@ -18,7 +18,6 @@ litellm_url: http://127.0.0.1:8100/prefix
 log_llm_requests: true
 rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, auth: [{mode: spiffe, ca_file: /tls/ca}]}
 codex_model_catalog_file: /yaml/codex_models.json
-kubeconfig: /yaml/kubeconfig
 log_levels: {root: INFO}
 models:
   - model: test/model
@@ -51,7 +50,6 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 		t, validSettings,
 		"AGENTPLANE_LLM_INGRESS_LITELLM_URL=http://env.invalid",
 		"AGENTPLANE_LLM_INGRESS_LOG_LLM_REQUESTS=false",
-		"AGENTPLANE_LLM_INGRESS_KUBECONFIG=/env/kubeconfig",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -59,22 +57,22 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 	if c.RPC.ListenAddress != "127.0.0.1:6060" || c.LiteLLMKey != testLiteLLMKey || !c.LogLLMRequests ||
 		len(c.AllowedServiceAccountNamespaces) != 1 || c.AllowedServiceAccountNamespaces[0] != "yaml-namespace" ||
 		c.LiteLLMURL != "http://127.0.0.1:8100/prefix" || len(c.Models) != 1 || c.Models[0].TotalContextBudgetTokens != 8192 ||
-		c.CodexModelCatalogFile != "/yaml/codex_models.json" || c.Kubeconfig != "/yaml/kubeconfig" ||
+		c.CodexModelCatalogFile != "/yaml/codex_models.json" ||
 		c.LogLevels["root"] != "INFO" {
 		t.Fatalf("unexpected file settings: %+v", c)
 	}
 }
 
-func TestPolicyServiceWorkloadLookupRequiresTheFileSetting(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		settings := validSettings
-		if enabled {
-			settings += "\nresolve_workloads_via_policy_service: true\n"
-		}
-		c, err := loadSettings(t, settings, "AGENTPLANE_LLM_INGRESS_RESOLVE_WORKLOADS_VIA_POLICY_SERVICE=true")
-		if err != nil || c.ResolveWorkloadsViaPolicyService != enabled {
-			t.Fatalf("file setting %v produced %v, %v", enabled, c.ResolveWorkloadsViaPolicyService, err)
-		}
+func TestRetiredReaderSettingsAreRejected(t *testing.T) {
+	for key, setting := range map[string]string{
+		"resolve_workloads_via_policy_service": "resolve_workloads_via_policy_service: true\n",
+		"kubeconfig":                           "kubeconfig: /run/legacy/kubeconfig\n",
+	} {
+		t.Run(key, func(t *testing.T) {
+			if _, err := loadSettings(t, validSettings+setting); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("accepted retired setting or omitted its key from the error: %v", err)
+			}
+		})
 	}
 }
 
@@ -153,7 +151,7 @@ func TestAttributionConfig(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownKeys(t *testing.T) {
+func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownAuthKeys(t *testing.T) {
 	for _, value := range []string{`"not-a-budget"`, "null", "0", "-1"} {
 		t.Run(value, func(t *testing.T) {
 			settings := strings.Replace(validSettings, "total_context_budget_tokens: 8192", "total_context_budget_tokens: "+value, 1)
@@ -163,7 +161,6 @@ func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownKeys(t *testing.T) {
 		})
 	}
 	for name, settings := range map[string]string{
-		"top level":       validSettings + "unknown_setting: secret-value\n",
 		"nested listener": strings.Replace(validSettings, "auth: [{mode: spiffe, ca_file: /tls/ca}]", "auth: [{mode: spiffe, ca_file: /tls/ca, ignored: secret-value}]", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -212,7 +209,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
 		{"another server", block("policy-controller:8443", ingress, peertls.ActionsURI), false},
 		{"missing", "", false},
 		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /tls/ca\n    server_uri: " + policy + "\n", false},
-		{"unknown key", block("policy-controller:8443", ingress, policy) + "  surprise: true\n", false},
+		{"future key", block("policy-controller:8443", ingress, policy) + "  surprise: true\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := loadSettings(t, settingsWithoutPolicyService+tc.settings)
@@ -223,5 +220,11 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
 				t.Fatal("loadConfig accepted an incomplete policy_service")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadSettings(t, validSettings+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

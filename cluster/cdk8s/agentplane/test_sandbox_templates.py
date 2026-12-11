@@ -1,4 +1,4 @@
-"""The runner SandboxTemplates: shared execution paths, the Codex executor, sidecar tokens and routes."""
+"""The runner templates: shared execution paths, the Codex executor, sidecar tokens and routes."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 from more_itertools import one
 
-from agentplane.crd_group import GROUP
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE, CodexReadiness, EnvironmentVariables
 from agentplane.net.peertls.config import LLM_INGRESS_URI
@@ -25,14 +24,19 @@ from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 
 def _templates(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Our SandboxTemplates that start Pods; a VM template has no `pod`."""
-    return [doc for doc in docs if workload_kind(doc) == (GROUP, "SandboxTemplate") and "pod" in doc["spec"]]
+    """Our templates that start Pods; a VM template has no `pod`."""
+    return [
+        doc
+        for doc in docs
+        if workload_kind(doc) == ("agentplane.m.allegedly.works", "EnvironmentTemplate")
+        and "pod" in doc["spec"]["forProvider"]
+    ]
 
 
 @pytest.fixture(scope="module")
 def staging_runner_pod(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    template = find_resource(staging_manifests, "SandboxTemplate", staging.POD_TEMPLATE)
-    return cast(dict[str, Any], template["spec"]["pod"]["spec"])
+    template = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)
+    return cast(dict[str, Any], template["spec"]["forProvider"]["pod"]["spec"])
 
 
 def _runner_configuration(docs: list[dict[str, Any]], pod: dict[str, Any]) -> dict[str, Any]:
@@ -65,7 +69,7 @@ def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict
     templates = _templates(staging_manifests)
     assert templates
     for template in templates:
-        pod = template["spec"]["pod"]["spec"]
+        pod = template["spec"]["forProvider"]["pod"]["spec"]
         workload = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
         workload_environment = {item["name"] for item in workload["env"]}
         config = _runner_configuration(staging_manifests, pod)
@@ -76,8 +80,8 @@ def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict
 
 
 def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
-    hdd = find_resource(staging_manifests, "SandboxTemplate", staging.POD_TEMPLATE)["spec"]
-    ssd = find_resource(staging_manifests, "SandboxTemplate", staging.SSD_POD_TEMPLATE)["spec"]
+    hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
+    ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]
     for volume in ("stateVolume", "workspaceVolume"):
         assert hdd[volume]["claim"]["storageClassName"] == "piraeus-hdd-local"
         assert ssd[volume] == {
@@ -105,6 +109,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     config = _runner_configuration(staging_manifests, pod)
     assert config["environment"]["supervision"] == "pid1"
     assert config["environment"]["executor"]["implementation"] == "native"
+    assert config["environment"]["executor"]["shell"] == {"name": "bash", "path": "/bin/bash"}
     assert config["environment"]["executor"]["placement"] == "direct"
     assert config["environment"]["executor"]["owner"]["kind"] == "companion"
     assert executor["command"] == ["/run/agentplane/environment/bin/agentplane-execution-service"]

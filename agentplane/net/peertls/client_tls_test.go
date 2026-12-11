@@ -19,6 +19,7 @@ func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
 		peertls.LLMIngressURI,
 		peertls.SessionDispatcherURI,
 		peertls.ActionsURI,
+		peertls.DocsURI,
 		peertls.PolicyControllerURI,
 		peertls.CentralSamplerURI,
 	} {

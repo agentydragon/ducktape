@@ -92,7 +92,7 @@ func loadConfig() (config, error) {
 	if path == "" {
 		return config{}, errors.New("MCP edge settings file path is required")
 	}
-	if err := configfile.DecodeKnownFieldsFile(path, &c); err != nil {
+	if err := configfile.DecodeFile(path, &c); err != nil {
 		var readError *os.PathError
 		if errors.As(err, &readError) {
 			return config{}, errors.New("could not read MCP edge settings file")

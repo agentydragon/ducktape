@@ -1,6 +1,5 @@
-// Package kubeapiserver runs a real Kubernetes API server and etcd for Go component tests, with
-// Agentplane's CRDs installed and no scheduler, controllers or kubelet, and mints the Pod-bound
-// ServiceAccount tokens workloads present. Its Python counterpart is
+// Package kubeapiserver runs a real Kubernetes API server and etcd for Go component tests, with no
+// scheduler, controllers or kubelet, and mints the Pod-bound ServiceAccount tokens workloads present. Its Python counterpart is
 // agentplane/testing/kubernetes_apiserver.py.
 package kubeapiserver
 
@@ -30,8 +29,8 @@ import (
 // User is who UserToken authenticates: a user that is no ServiceAccount.
 const User = "test-user"
 
-// The BUILD target supplies runfiles paths for the tree artifacts it packages.
-var crdsRlocation, envtestRlocation string
+// The BUILD target supplies the runfiles path of the envtest assets it packages.
+var envtestRlocation string
 
 // Server is a running control plane.
 type Server struct {
@@ -55,7 +54,7 @@ func WithAPIServerFlag(name string, values ...string) Option {
 	}
 }
 
-// WithCRDs also installs the CRDs at paths, files or directories, such as cert-manager's.
+// WithCRDs installs the CRDs at paths, files or directories, such as cert-manager's.
 func WithCRDs(paths ...string) Option {
 	return func(environment *envtest.Environment) {
 		environment.CRDDirectoryPaths = append(environment.CRDDirectoryPaths, paths...)
@@ -68,10 +67,6 @@ func Start(options ...Option) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("locate envtest assets: %w", err)
 	}
-	crds, err := runfiles.Rlocation(crdsRlocation)
-	if err != nil {
-		return nil, fmt.Errorf("locate Agentplane's CRDs: %w", err)
-	}
 	directory, err := os.MkdirTemp("", "kubeapiserver-")
 	if err != nil {
 		return nil, fmt.Errorf("create the API server's token directory: %w", err)
@@ -83,7 +78,6 @@ func Start(options ...Option) (*Server, error) {
 	}
 	environment := &envtest.Environment{
 		BinaryAssetsDirectory: assets,
-		CRDDirectoryPaths:     []string{crds},
 		ErrorIfCRDPathMissing: true,
 		UseExistingCluster:    new(false),
 	}

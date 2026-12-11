@@ -60,6 +60,10 @@ go_proto_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/v1",
     proto = ":environment_service_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",

@@ -14,6 +14,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 )
 
+// RegistrationsChannel is notified when a registration row changes, so the provisioner issues
+// without waiting for its sweep.
+const RegistrationsChannel = "workload_registration_changes"
+
 var (
 	ErrRegistrationNotFound = errors.New("workload registration not found")
 	ErrRegistrationChanged  = errors.New("workload registration changed")
@@ -148,7 +152,7 @@ func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.Wor
 		return RegistrationVersion{}, err
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO workload_registration (namespace,name,uid,object,revoked)
-		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, record.Namespace, record.Name, uid, data, !record.DeletionTimestamp.IsZero())
+		VALUES ($1,$2,$3,$4,false) ON CONFLICT DO NOTHING`, record.Namespace, record.Name, uid, data)
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
@@ -160,45 +164,7 @@ func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.Wor
 	if err := rememberRegistrationURI(ctx, tx, record.Status.URI, uid); err != nil {
 		return RegistrationVersion{}, err
 	}
-	return RegistrationVersion{UID: uid, Revision: 1}, nil
-}
-
-// ImportFrozenWorkloadRegistrations switches an empty store to one complete, consistent Kubernetes
-// snapshot. Its caller must prove that the Kubernetes fence is in force, including for deletion and
-// the status subresource. SourceRevision identifies that export; it is not itself the fence.
-// No process calls this function on startup or watches Kubernetes to keep a second copy up to date.
-func (s *Store) ImportFrozenWorkloadRegistrations(ctx context.Context, epoch int64, sourceRevision string, records []*workloadapi.WorkloadCredential) error {
-	if epoch <= 0 || sourceRevision == "" {
-		return ErrRegistrationFenced
-	}
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR UPDATE", "kubernetes", epoch); err != nil {
-			return err
-		}
-		for i, record := range records {
-			if record == nil {
-				return fmt.Errorf("snapshot row %d: missing workload registration", i+1)
-			}
-			if _, err := insertRegistration(ctx, tx, record); err != nil {
-				return fmt.Errorf("snapshot row %d: %w", i+1, err)
-			}
-			// If a workload left its accepted binding before the snapshot, remember its
-			// URI but start with no acceptance. Restoring the spec cannot revive that leaf.
-			if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, record.Spec.Binding) && record.DeletionTimestamp.IsZero() {
-				invalidated := record.DeepCopy()
-				invalidateRegistration(invalidated)
-				uid, data, err := encodeRegistration(invalidated)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `UPDATE workload_registration SET object=$2 WHERE uid=$1`, uid, data); err != nil {
-					return err
-				}
-			}
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision=$1`, sourceRevision)
-		return err
-	})
+	return RegistrationVersion{UID: uid, Revision: 1}, postgres.Notify(ctx, tx, RegistrationsChannel, "")
 }
 
 // CreateWorkloadRegistration creates an unissued registration with a newly allocated UID. Owner and
@@ -308,9 +274,11 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 			return err
 		}
 		if old.Status.URI != current.Record.Status.URI {
-			return rememberRegistrationURI(ctx, tx, current.Record.Status.URI, uid)
+			if err := rememberRegistrationURI(ctx, tx, current.Record.Status.URI, uid); err != nil {
+				return err
+			}
 		}
-		return nil
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
 	})
 }
 
@@ -318,8 +286,48 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, exp
 	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE workload_registration SET revoked=true, revision=revision+1
 			WHERE uid=$1 AND revision=$2 AND NOT revoked`, expected.UID, expected.Revision)
-		return checkRegistrationWrite(result, err)
+		if err := checkRegistrationWrite(result, err); err != nil {
+			return err
+		}
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
 	})
+}
+
+// StartPostgresWorkloadRegistrations makes PostgreSQL authoritative with no imported records: the
+// existing native registrations are abandoned, and their workloads must request new ones. It is
+// idempotent, and refuses a store that already holds registrations from another authority path.
+func (s *Store) StartPostgresWorkloadRegistrations(ctx context.Context) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		var phase string
+		if err := tx.QueryRowContext(ctx, `SELECT phase FROM workload_registration_authority FOR UPDATE`).Scan(&phase); err != nil {
+			return err
+		}
+		switch phase {
+		case "postgres":
+			return nil
+		case "kubernetes":
+		default:
+			return ErrRegistrationFenced
+		}
+		var rows int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workload_registration`).Scan(&rows); err != nil {
+			return err
+		}
+		if rows != 0 {
+			return fmt.Errorf("a Kubernetes-authoritative registration store already holds %d rows", rows)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision=''`)
+		return err
+	})
+}
+
+// SubscribeRegistrations wakes after a registration row changed in any replica, or the LISTEN
+// connection was re-established.
+func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
+	if s.changes == nil {
+		return nil, nil, errors.New("registration store is not listening")
+	}
+	return s.changes.Subscribe(RegistrationsChannel)
 }
 
 func checkRegistrationWrite(result sql.Result, err error) error {
@@ -331,57 +339,6 @@ func checkRegistrationWrite(result sql.Result, err error) error {
 		return ErrRegistrationChanged
 	}
 	return err
-}
-
-// FreezeWorkloadRegistrations closes admissions and writes before exporting current rows for a
-// reverse migration. It waits for in-flight DB transactions. This stage does not switch back to
-// Kubernetes: an old CRD inventory may still contain revoked or replaced registrations.
-func (s *Store) FreezeWorkloadRegistrations(ctx context.Context, epoch int64) ([]Registration, error) {
-	if epoch <= 0 {
-		return nil, ErrRegistrationFenced
-	}
-	var active []Registration
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR UPDATE", "postgres", epoch); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT uid, revision, object FROM workload_registration WHERE NOT revoked ORDER BY namespace,name`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			row, err := scanRegistration(rows)
-			if err != nil {
-				return err
-			}
-			active = append(active, row)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='frozen', epoch=epoch+1`)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return active, nil
-}
-
-// ResumeWorkloadRegistrations aborts a reversal while Kubernetes is still fenced. It opens only
-// PostgreSQL, with a new epoch; no stale writer lease or Kubernetes snapshot can be replayed.
-func (s *Store) ResumeWorkloadRegistrations(ctx context.Context, epoch int64) error {
-	if epoch <= 0 {
-		return ErrRegistrationFenced
-	}
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR UPDATE", "frozen", epoch); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1`)
-		return err
-	})
 }
 
 func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloadapi.Subject) error {
@@ -406,18 +363,6 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 }
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	var phase string
-	if err := tx.QueryRowContext(ctx, `SELECT phase FROM workload_registration_authority FOR SHARE`).Scan(&phase); err != nil {
-		return err
-	}
-	switch phase {
-	case "kubernetes":
-		return nil // The service owns the native guard in this phase.
-	case "postgres", "frozen":
-		// PostgreSQL owns the registration references even while workload admission is paused.
-	default:
-		return ErrRegistrationFenced
-	}
 	rows, err := tx.QueryContext(ctx, `SELECT namespace || '/' || name FROM workload_registration
 		WHERE NOT revoked AND object #>> '{spec,subject,identity,name}' = $1
 		AND COALESCE(object #>> '{spec,subject,identity,uid}', '') IN ('', $2)
@@ -443,24 +388,14 @@ func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, 
 	return nil
 }
 
-// WithNativeWorkloadAuthority lets a PolicyService replica finish one native operation before a
-// cutover commits. It does not fence direct Kubernetes callers; admission must do that.
-func (s *Store) WithNativeWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
-	return s.withWorkloadAuthority(ctx, "kubernetes", epoch, operation)
-}
-
-// WithPostgresWorkloadAuthority fences one Kubernetes provisioning mutation against a
-// concurrent database freeze. The callback must not read or write the registration store.
+// WithPostgresWorkloadAuthority fences one Kubernetes provisioning mutation to the authority epoch
+// it read. The callback must not read or write the registration store.
 func (s *Store) WithPostgresWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
-	return s.withWorkloadAuthority(ctx, "postgres", epoch, operation)
-}
-
-func (s *Store) withWorkloadAuthority(ctx context.Context, phase string, epoch int64, operation func() error) error {
 	if epoch <= 0 {
 		return ErrRegistrationFenced
 	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", phase, epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
 			return err
 		}
 		return operation()

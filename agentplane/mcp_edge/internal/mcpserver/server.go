@@ -110,6 +110,8 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	addTool(server, known["list_actions"], logger, t.listActions)
 	addTool(server, known["get_action_group"], logger, t.getActionGroup)
 	addTool(server, known["get_action"], logger, t.getAction)
+	addTool(server, known["list_execution_profiles"], logger, t.listExecutionProfiles)
+	addTool(server, known["get_execution_profile"], logger, t.getExecutionProfile)
 	addTool(server, known["get_action_policy"], logger, t.getActionPolicy)
 	addTool(server, known["request_action"], logger, t.requestAction)
 	addTool(server, known["get_action_request"], logger, t.getActionRequest)

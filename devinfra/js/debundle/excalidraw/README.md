@@ -1,9 +1,8 @@
 # Excalidraw debundle corpus
 
 A public, Bazel-built production bundle of the [Excalidraw](https://github.com/excalidraw/excalidraw)
-editor that the debundler runs against in open CI, so realistic acceptance,
-regression and performance signals and public bug reproductions do not depend on
-private corpora.
+editor used by the Lean Operations integration and by source-level regression
+checks in public CI.
 
 ## What it is
 
@@ -26,42 +25,30 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 ## Spec
 
-`:debundle` runs the spec; `:analysis` selects its saved analysis.
+[`spec/`](spec) is the Lean spec. `:operations_split` resolves it and checks
+moves against the production bundle. It requires exact CoreJS equivalence and
+a complete modeled startup. The current full layout still falls short of that
+gate. Build `:operations_split` explicitly while it has the `manual` tag.
+`operations_publication_test` checks the gate on the complete authored spec in
+CI. Remove the tag when the spec passes with a normal startup certificate.
+`:operations_placement_preview` supplies the test-only layout for browser replay. `:spec_placements` and
+`:selected_deployment_placements` expose Rust resolver output for the explicit
+selector oracle and its placement-subset test.
 
 The [module specs](spec/modules) use structural source selectors and mirror
 original paths in the pinned
 [`v0.18.1` source tree](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages).
-Chunk directories identify bundle inputs; paths inside them identify upstream
-source homes. [Vendor marks](spec/vendor_marks.yaml) configure package swaps.
+Chunk directories identify bundle inputs. Paths inside them identify upstream
+source homes.
 
-The spec is partial: unmatched code stays in each entry in source order.
-Acceptance of the whole tree does not measure readable extraction coverage.
-Generated `reports/output.json` records named-module size fractions;
-`reports/tree/<chunk>/modules.json` records the actual claimed members. The
-[extraction investigation](../debug/excalidraw_extraction/README.md) records the
-open boundary probes and a dated November 13 coverage checkpoint.
+The [Lean integration](../lean/integration/excalidraw/README.md) explains the
+placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
+loads the emitted editor and checks startup and browser behavior.
 
-`test_debundle_tree` verifies complete accepted output and resolvable static
-chunk imports. `spec_output_test` checks the spec's emitted contracts through
-the e2e helpers. `test_smoke` loads the emitted tree in Chromium, draws a
-rectangle, exercises undo/redo and runs behavior probes for recovered modules.
+For the 970 executable units still in editor and main, see the
+[blocker report and proposed checker features](remaining_startup_blockers.md).
 
-The browser harness serves Excalidraw's fonts from the pinned package and
-builds its import map from `reports/vendor_swaps.json`. Startup and drawing do
-not load every lazy locale, font-subsetting or file-system chunk.
-
-Candidates the gate or vendor strip rejected, kept out of the spec:
-`APP_STATE_STORAGE_CONF` and `KEYS`/`isDarwin` (impure initializers on the
-editor chunk's side-effect chain), welcome-screen components (each
-`X.displayName = …` write chains them with their neighbours), nanoid and roughjs
-`partial_swap`s (residual editor code shares their implementation; roughjs also
-exports three subpaths), and open-color (a JSON default).
-
-`:canonical_summary` reduces the accepted tree to per-chunk gate and
-translation-validation verdicts and emitted-file hashes, so an engine change can
-be diffed against its base.
-
-## Shape and cost
+## Bundle shape
 
 Measured at `@excalidraw/excalidraw` 0.18.1 (2026-11-10):
 
@@ -72,16 +59,6 @@ Measured at `@excalidraw/excalidraw` 0.18.1 (2026-11-10):
   two entry stubs; five small shared chunks; and 67 chunks reached only by
   `import()` (54 locales, font subsetting, image, file-system and pica
   helpers).
-- Gate-accepted and translation-validated for all 79 chunks; input-chunk
-  admission (A1/A3/A5) refuses none, so the spec carries no
-  `admission_overrides`.
-- `DebundleAnalyze` on RBE: 39.5–43.6 s wall / 59.5–64.9 s CPU / 927–988 MiB
-  peak RSS, and 48.6 s / 50.2 s / 808 MiB with `analysis_threads = 1`. With roughjs inlined
-  in the editor chunk it took about 305 s (<../perf/analysis_serial_phases.md#workloads>).
-  `DebundlePipeline` 10.9–24.5 s.
-
-That is cheap enough to run on every pull request whose affected set includes
-it, so no target here is tagged `postsubmit`.
 
 ## What it represents, and what it does not
 
@@ -104,12 +81,10 @@ text-to-diagram dialog loads, so that dialog cannot load in this build.
 2. Build `//devinfra/js/debundle/excalidraw:bundle` once; it fails after the
    managed lockfile update, then build again and commit `pnpm-lock.yaml`
    (<../../../docs/lockfiles.md>). Never run `pnpm install`.
-3. Build `:debundle` and re-measure. Update `spec/`: aliases whose module moved
-   chunks, the clsx chunk's export name in `vendor_marks.yaml`, vendor versions
-   in `package.json` matching the ones Excalidraw resolves, and any selector the
-   new source no longer matches, validating the new source/spec pair as one.
-   If the pin introduces a `named_from_default`, `named_from_module_default` or
-   `named_from_json_default` vendor wrapper, exercise it in the spec and browser smoke.
+3. Update any `spec/` aliases, selectors and vendor export names affected by the
+   new bundle. Keep the vendor versions in `package.json` aligned with those
+   Excalidraw resolves. Build `//devinfra/js/debundle/excalidraw:operations_split`
+   and run `//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke`.
 
 ## License
 

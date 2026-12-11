@@ -308,7 +308,11 @@ func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, [
 	if request.GetImplementation() == backend.ImplementationCodex {
 		binary = s.config.CodexBinary
 	}
-	command, err := backend.Command(request.GetImplementation(), binary, endpoint, request.GetLimitsJson())
+	var shell *backend.Shell
+	if request.GetShellName() != "" || request.GetShellPath() != "" {
+		shell = &backend.Shell{Name: request.GetShellName(), Path: request.GetShellPath()}
+	}
+	command, err := backend.Command(request.GetImplementation(), binary, endpoint, request.GetLimitsJson(), shell)
 	if err != nil {
 		for _, file := range files {
 			_ = file.Close()

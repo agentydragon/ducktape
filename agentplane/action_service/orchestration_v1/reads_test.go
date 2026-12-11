@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -26,7 +27,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var testEpoch = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -46,16 +46,11 @@ func summaryOf(f fixture, sessionID string, sandbox contract.SandboxRef, first *
 func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 	f := newFixture(t)
 	launched := f.launch(t, "test-worker")
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: launched.Name}, &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox := f.sandbox(t, launched.Name)
 	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
 		Type: sandboxapi.ConditionReady, Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message",
 	})
-	if err := kube.Status().Update(t.Context(), &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.records.WriteStatus(t, sandbox)
 	session := uuid.NewString()
 	at := timestamppb.New(testEpoch)
 	f.dispatcher.hold(&dispatcherpb.Session{
@@ -85,9 +80,9 @@ func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 		return stream.Send(&historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 	}
 
-	state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession,
+	state := executortest.Result[SessionState](f.attempt(t, f.caller, contract.ActionGetSession,
 		fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q}`, launched.Name, launched.UID, session)))
-	if ready := state.SandboxReady; ready == nil || ready.Status != metav1.ConditionFalse || ready.Reason != "TestStarting" {
+	if ready := state.SandboxReady; ready != (Readiness{Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message"}) {
 		t.Errorf("sandbox_ready = %+v, want the Sandbox's Ready condition", ready)
 	}
 	if status := state.Status; status == nil || status.Materialization != "SESSION_MATERIALIZATION_ACCEPTED" {
@@ -138,12 +133,12 @@ func TestGetSessionRefusesASessionItCannotTieToTheIncarnation(t *testing.T) {
 			attempt := f.attempt(t, f.caller, contract.ActionGetSession,
 				fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q}`, launched.Name, launched.UID, session))
 			if !test.found {
-				if kind := attempt.failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND {
+				if kind := attempt.Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND {
 					t.Errorf("get_session failed %q, want session_not_found", kind)
 				}
 				return
 			}
-			resultOf[SessionState](attempt)
+			executortest.Result[SessionState](attempt)
 		})
 	}
 }
@@ -165,7 +160,7 @@ func TestListSessionsListsTheIncarnationsSessionsNewestFirst(t *testing.T) {
 	)
 
 	sandbox := fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}}`, launched.Name, launched.UID)
-	listed := resultOf[SessionList](f.attempt(t, f.caller, contract.ActionListSessions, sandbox)).Sessions
+	listed := executortest.Result[SessionList](f.attempt(t, f.caller, contract.ActionListSessions, sandbox)).Sessions
 	if len(listed) != summaryBatch+1 {
 		t.Fatalf("list_sessions listed %d Sessions, want the incarnation's %d", len(listed), summaryBatch+1)
 	}
@@ -175,7 +170,7 @@ func TestListSessionsListsTheIncarnationsSessionsNewestFirst(t *testing.T) {
 	}
 
 	f.history.refuse(status.Error(codes.Unavailable, "history or authentication unavailable"))
-	if kind := f.attempt(t, f.caller, contract.ActionListSessions, sandbox).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+	if kind := f.attempt(t, f.caller, contract.ActionListSessions, sandbox).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 		t.Errorf("a refused read failed %q, want read_failed", kind)
 	}
 }
@@ -222,7 +217,7 @@ func TestGetSessionReportsHistorySeparatelyFromDispatcherState(t *testing.T) {
 		}
 		return stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 100, Frame: &historypb.FollowSessionResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 	}
-	state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
+	state := executortest.Result[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
 	want := map[string]*CommandHistory{
 		ids[0]: {Outcome: "confirmed", TurnID: new("test-turn")},
 		ids[1]: {Outcome: "confirmed", TurnID: new("test-turn")},
@@ -267,7 +262,7 @@ func TestGetSessionHistoryStartCoversListedAdmissionsAndIngestLag(t *testing.T) 
 				}
 				return stream.Send(&historypb.FollowSessionResponse{ThroughCursor: 100, Frame: &historypb.FollowSessionResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 			}
-			state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
+			state := executortest.Result[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
 			for _, dispatch := range state.Dispatches {
 				if dispatch.History != nil {
 					t.Errorf("unobserved history = %+v", dispatch.History)
@@ -286,7 +281,7 @@ func TestGetSessionDoesNotMaskHistoryReadFailure(t *testing.T) {
 	f.history.follow = func(_ *historypb.FollowSessionRequest, _ grpc.ServerStreamingServer[historypb.FollowSessionResponse]) error {
 		return status.Error(codes.DeadlineExceeded, "test History read timeout")
 	}
-	if kind := f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+	if kind := f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 		t.Errorf("read failure = %s", kind)
 	}
 }
@@ -297,12 +292,12 @@ func TestGetSessionBeforeHistoryHasArrived(t *testing.T) {
 	session := uuid.NewString()
 	f.dispatcher.hold(&dispatcherpb.Session{SessionId: session, Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING}, Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: string(sandbox.UID)}}}}},
 		&dispatcherpb.Dispatch{CommandId: "test-pending-command", SessionId: session, State: dispatcherpb.DeliveryState_DELIVERY_STATE_DELIVERING_TO_RUNNER})
-	state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
+	state := executortest.Result[SessionState](f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)))
 	if state.Session != nil || len(state.Dispatches) != 1 || state.Dispatches[0].History != nil || state.Dispatches[0].State != "DELIVERY_STATE_DELIVERING_TO_RUNNER" {
 		t.Fatalf("opening-only Session = %+v", state)
 	}
 	f.dispatcher.openings[session].Status = nil
-	if kind := f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+	if kind := f.attempt(t, f.caller, contract.ActionGetSession, turnArguments(t, sandbox, session, nil)).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 		t.Errorf("missing Session status = %s, want read_failed", kind)
 	}
 }

@@ -12,10 +12,6 @@ js_library(
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/translation:__pkg__",
     ],
-    deps = [
-        "//devinfra/js/debundle/lean/translation:node_modules/acorn",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
-    ],
 )
 
 js_library(
@@ -24,15 +20,6 @@ js_library(
     deps = [
         "//devinfra/js/debundle/lean:seeded_random",
         "//devinfra/js/debundle/lean/translation:node_modules/astring",
-    ],
-)
-
-js_library(
-    name = "check_translation",
-    srcs = ["check_translation.mjs"],
-    deps = [
-        "//devinfra/js/debundle/lean/translation:frontend",
-        "//devinfra/js/debundle/lean/translation:pair",
     ],
 )
 

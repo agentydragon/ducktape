@@ -14,7 +14,7 @@ import (
 
 func newDatabaseFixture(t *testing.T) *backendFixture {
 	t.Helper()
-	return newBackendFixture(t, newKubeClient(t), integrationDatabase.Clone(t))
+	return newBackendFixture(t, integrationDatabase.Clone(t))
 }
 
 func (f *backendFixture) claim(t *testing.T, kind ClaimOwnerKind, identity *policypb.Identity, key string) {

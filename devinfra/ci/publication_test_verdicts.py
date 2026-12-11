@@ -20,7 +20,7 @@ from devinfra.buildbuddy.ci.bes import Invocation, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 
 _LABEL = re.compile(r"//[^:\s]+:[^:\s]+\Z")
-_RBE_PIN_ERRORS = (OSError, ValueError, KeyError, TypeError)
+_RBE_PIN_ERRORS = (ValueError, KeyError, TypeError)
 
 
 def effective_rbe_image(override: str) -> str | None:
@@ -28,7 +28,15 @@ def effective_rbe_image(override: str) -> str | None:
     if override:
         return override
     try:
-        pins = json.loads(Path("devinfra/image_pins.json").read_text())
+        return rbe_image_from_json(Path("devinfra/image_pins.json").read_text())
+    except OSError:
+        return None
+
+
+def rbe_image_from_json(image_pins_json: str) -> str | None:
+    """Resolve the RBE image from one source revision's pin snapshot."""
+    try:
+        pins = json.loads(image_pins_json)
         image = pins["rbe_container"]["image"]
         digest = pins["rbe_container"]["digest"]
     except _RBE_PIN_ERRORS:
@@ -116,6 +124,17 @@ class TestGate(Enum):
     BLOCK = auto()
 
 
+class TestEvidenceStatus(Enum):
+    """Whether invocation provenance and terminal status were verified.
+
+    VERIFIED does not imply that every test passed or that summaries were
+    complete enough to attribute failures to a release selector.
+    """
+
+    UNKNOWN = "unknown"
+    VERIFIED = "verified"
+
+
 @dataclasses.dataclass(frozen=True)
 class TestEvidence:
     """Verified failures and reusable passes from one unmerged push-CI invocation."""
@@ -123,6 +142,7 @@ class TestEvidence:
     problem: str | None
     summaries: Mapping[str, list[TestSummary]] = dataclasses.field(default_factory=dict)
     failed_labels: frozenset[str] = frozenset()
+    status: TestEvidenceStatus = TestEvidenceStatus.UNKNOWN
 
     def publication_gate(
         self, artifact: str, selector: str | None, *, action: str, uses_default_config: bool = True
@@ -212,14 +232,15 @@ def verify(
         return TestEvidence(problem=problem)
     if not invocation.finished:
         return TestEvidence(problem="test invocation has no terminal BuildFinished event")
-    failures = frozenset(
-        summary.label for summary in invocation.test_summaries if summary.status in _REPEATABLE_FAILURES
-    )
-    if not invocation.successful:
-        return TestEvidence(
-            problem="test invocation has no successful terminal BuildFinished event", failed_labels=failures
-        )
     summaries: dict[str, list[TestSummary]] = defaultdict(list)
     for summary in invocation.test_summaries:
         summaries[summary.label].append(summary)
-    return TestEvidence(problem=None, summaries=summaries, failed_labels=failures)
+    failures = frozenset(
+        summary.label for summary in invocation.test_summaries if summary.status in _REPEATABLE_FAILURES
+    )
+    return TestEvidence(
+        problem=None if invocation.successful else "test invocation has no successful terminal BuildFinished event",
+        summaries=summaries,
+        failed_labels=failures,
+        status=TestEvidenceStatus.VERIFIED,
+    )

@@ -255,3 +255,67 @@ class PolicyClient:
         except ServiceError as error:
             if error.code != grpc.StatusCode.NOT_FOUND:
                 raise
+
+    async def ensure_workload_registration(
+        self, request: policy_service_pb2.EnsureWorkloadRegistrationRequest
+    ) -> policy_service_pb2.EnsureWorkloadRegistrationResponse:
+        return await call_unary(self._service.EnsureWorkloadRegistration, request, timeout_s=self._timeout_s)
+
+    async def inspect_workload_registration(
+        self, owner: policy_service_pb2.WorkloadRegistrationOwner
+    ) -> policy_service_pb2.InspectWorkloadRegistrationResponse | None:
+        try:
+            return await call_unary(
+                self._service.InspectWorkloadRegistration,
+                policy_service_pb2.InspectWorkloadRegistrationRequest(owner=owner),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+            return None
+
+    async def revoke_workload_registration(
+        self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, record_uid: str
+    ) -> None:
+        await call_unary(
+            self._service.RevokeWorkloadRegistration,
+            policy_service_pb2.RevokeWorkloadRegistrationRequest(owner=owner, record_uid=record_uid),
+            timeout_s=self._timeout_s,
+        )
+
+    async def revoke_action_box_registration(
+        self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, record_uid: str, pod_uid: str, credential_id: str
+    ) -> None:
+        """Revoke an Action box's registration as the Action Service's dispose does, keeping its Pod."""
+        await call_unary(
+            self._service.RevokeActionBoxWorkloadRegistration,
+            policy_service_pb2.RevokeActionBoxWorkloadRegistrationRequest(
+                owner=owner, record_uid=record_uid, pod_uid=pod_uid, credential_id=credential_id
+            ),
+            timeout_s=self._timeout_s,
+        )
+
+    async def ensure_standing_registration(
+        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, identity_name: str
+    ) -> policy_service_pb2.PolicyResourceIdentity:
+        response = await call_unary(
+            self._service.EnsureStandingWorkloadRegistration,
+            policy_service_pb2.EnsureStandingWorkloadRegistrationRequest(owner=owner, identity_name=identity_name),
+            timeout_s=self._timeout_s,
+        )
+        return response.registration
+
+    async def get_standing_registration(
+        self, owner: policy_service_pb2.StandingWorkloadRegistration
+    ) -> policy_service_pb2.StandingWorkloadRegistrationView:
+        return await call_unary(self._service.GetStandingWorkloadRegistration, owner, timeout_s=self._timeout_s)
+
+    async def revoke_standing_registration(
+        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, record_uid: str
+    ) -> None:
+        await call_unary(
+            self._service.RevokeStandingWorkloadRegistration,
+            policy_service_pb2.RevokeStandingWorkloadRegistrationRequest(owner=owner, record_uid=record_uid),
+            timeout_s=self._timeout_s,
+        )

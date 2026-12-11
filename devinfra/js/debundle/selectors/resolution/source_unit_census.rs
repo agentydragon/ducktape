@@ -1,18 +1,15 @@
-//! The selector resolver's own per-source-unit census: what each unit is,
-//! what it declares and which of the chunk's top-level bindings it names.
-//!
-//! TODO(option C, <devinfra/js/debundle/TODO.md> § Selector reference census):
-//! retire the reference census once `cross_ref` and `intrinsic_alias` are gone.
+//! Per-source-unit declarations for selector resolution, plus optional
+//! binding references for placement views.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use analysis_domain::item_views::{
-    StatementKind, classify_item, collect_declared_names, top_level_item_views,
-};
-use analysis_domain::lazy_boundary::{LazyBoundary, LazyPosition};
-use analysis_domain::{impl_lazy_callable_visits, impl_lazy_class_visits};
 use binding_targets::{
     TargetAccessRecorder, record_assign_target, record_pat_write, record_update_target,
+};
+use js_ast::{StatementKind, classify_item};
+use js_ast::{collect_declared_names, top_level_item_views};
+use lazy_boundary::{
+    LazyBoundary, LazyPosition, impl_lazy_callable_visits, impl_lazy_class_visits,
 };
 use source_identity::SourceUnitOrdinal;
 use swc_ecma_ast::*;
@@ -22,46 +19,48 @@ pub struct SourceUnit {
     pub ordinal: SourceUnitOrdinal,
     pub kind: StatementKind,
     pub declared: BTreeSet<Id>,
-    /// Top-level bindings of this chunk that the unit reads or rebinds
-    /// anywhere, eagerly or inside deferred code. Includes its own.
-    pub referenced: BTreeSet<Id>,
 }
 
 /// One entry per post-split source unit, in source order.
 pub fn source_unit_census(body: &[ModuleItem]) -> Vec<SourceUnit> {
-    let views = top_level_item_views(body);
-    let mut units = views
+    top_level_item_views(body)
         .iter()
         .enumerate()
         .map(|(ordinal, view)| {
             let item = view.as_module_item();
-            let mut names = NamedBindings::default();
-            item.visit_with(&mut names);
-            (
-                SourceUnit {
-                    ordinal: SourceUnitOrdinal(ordinal),
-                    kind: classify_item(item),
-                    declared: collect_declared_names(item),
-                    referenced: BTreeSet::new(),
-                },
-                names.ids,
-            )
+            SourceUnit {
+                ordinal: SourceUnitOrdinal(ordinal),
+                kind: classify_item(item),
+                declared: collect_declared_names(item),
+            }
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// Top-level bindings each source unit in `body` reads or rebinds anywhere,
+/// including inside deferred code. `units` is the census for the same body.
+pub fn collect_source_unit_references(
+    body: &[ModuleItem],
+    units: &[SourceUnit],
+) -> Vec<BTreeSet<Id>> {
     let top_level = units
         .iter()
-        .flat_map(|(unit, _)| unit.declared.iter().cloned())
+        .flat_map(|unit| unit.declared.iter().cloned())
         .collect::<BTreeSet<_>>();
-    for (unit, names) in &mut units {
-        unit.referenced = names.intersection(&top_level).cloned().collect();
-    }
-    units.into_iter().map(|(unit, _)| unit).collect()
+    top_level_item_views(body)
+        .iter()
+        .map(|view| {
+            let mut names = NamedBindings::default();
+            view.as_module_item().visit_with(&mut names);
+            names.ids.intersection(&top_level).cloned().collect()
+        })
+        .collect()
 }
 
 /// Every identifier a unit reads or rebinds. Walks exactly the syntax the
 /// analysis statement-facts collector walks (the shared lazy-boundary
 /// traversal), ignoring where in that syntax each name sits: the equivalence
-/// test in `//devinfra/js/debundle:source_unit_census_equivalence_test`
+/// test in `//devinfra/js/debundle/rust_pipeline:source_unit_census_equivalence_test`
 /// holds the two to the same set.
 #[derive(Default)]
 struct NamedBindings {
@@ -166,16 +165,4 @@ impl Visit for NamedBindings {
 
     impl_lazy_callable_visits!();
     impl_lazy_class_visits!();
-}
-
-/// The first unit, in source order, declaring each top-level binding. A
-/// repeated `var` is one binding with several declaration sites.
-pub fn first_declaring_units(census: &[SourceUnit]) -> BTreeMap<&Id, SourceUnitOrdinal> {
-    let mut first = BTreeMap::new();
-    for unit in census {
-        for binding in &unit.declared {
-            first.entry(binding).or_insert(unit.ordinal);
-        }
-    }
-    first
 }

@@ -2,18 +2,16 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator, Sequence
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
 
-from agentplane.grpc.calls import dial
 from agentplane.history_service.testing.go_service import WRITER
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
+from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
@@ -22,14 +20,6 @@ DISPATCHER_AUDIENCE = "test-dispatcher"
 GATEWAY_AUDIENCE = "test-gateway"
 # The app calls the Dispatcher and the Runner proxy.
 APP = ServiceAccountRef(namespace="test-app-namespace", name="test-app")
-
-
-@pytest.fixture
-async def sandbox(
-    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
-) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server, policy_controllers) as started:
-        yield started
 
 
 @pytest.fixture
@@ -50,8 +40,8 @@ async def gateway_service(
     policy_controllers: PolicyControllers,
     sandbox: SandboxCluster,
     dispatcher_database_url: str,
-) -> AsyncIterator[GatewayProcess]:
-    async with run_gateway(
+) -> AsyncIterator[DispatcherProcess]:
+    async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
         policy_controller=await policy_controllers.serving(sandbox.namespace),
@@ -70,20 +60,15 @@ async def app_token_file(api_server: KubernetesApiServer, tmp_path: Path) -> Pat
 
 
 @pytest.fixture
-def sandbox_control(gateway_service: GatewayProcess) -> SandboxControlClient:
+def sandbox_control(gateway_service: DispatcherProcess) -> SandboxControlClient:
     return gateway_service.environment_runtime_client()
 
 
-@asynccontextmanager
-async def session_dispatcher_client(gateway: GatewayProcess) -> AsyncIterator[SessionDispatcherClient]:
-    """A replica's own Dispatcher client, connected to the Gateway listener."""
-    async with dial(
-        gateway.target, channel_credentials=gateway.service_credentials("spiffe://agentplane/app")
-    ) as channel:
-        yield SessionDispatcherClient(channel, request_timeout_s=10)
-
-
 @pytest.fixture
-async def session_dispatcher(gateway_service: GatewayProcess) -> AsyncIterator[SessionDispatcherClient]:
-    async with session_dispatcher_client(gateway_service) as client:
+async def session_dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[SessionDispatcherClient]:
+    async with SessionDispatcherClient.connect(
+        gateway_service.target,
+        request_timeout_s=10,
+        channel_credentials=gateway_service.service_credentials("spiffe://agentplane/app"),
+    ) as client:
         yield client

@@ -10,6 +10,7 @@
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/bazel-cache.nix
     ../modules/forgejo-ssh.nix
     ../modules/no-screensaver.nix
@@ -17,12 +18,13 @@
     ../modules/talosconfig.nix
     ../modules/discord-minimized-autostart.nix
     ../modules/karere.nix
-    ./wyrm2-opencode.nix
   ];
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/wyrm2-forgejo.sops.key;
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
+
+  ducktape.atlasInference.machine = "wyrm2";
 
   ducktape.sessionBackup = {
     enable = true;

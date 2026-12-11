@@ -331,6 +331,25 @@ export const moduleCases = [
     },
   },
   {
+    // The registry is shared by every module: whichever module registers a key first, all agree.
+    name: "modules registering one Symbol.for key in either order get the same symbol",
+    end: "normal",
+    files: {
+      "main.mjs": `
+        import { late, register } from "./late.mjs";
+        import { early, own } from "./early.mjs";
+        const mine = Symbol.for("shared");
+        console.log(early === mine, late === undefined, register() === mine, late === mine, own === mine);
+        console.log(Symbol.keyFor(early), Symbol.keyFor(own), Symbol.keyFor(late));
+      `,
+      "early.mjs": `export const early = Symbol.for("shared"); export const own = Symbol("shared");`,
+      "late.mjs": `
+        export let late;
+        export function register() { late = Symbol.for("shared"); return late; }
+      `,
+    },
+  },
+  {
     name: "this is undefined in every module, and each module has its own names",
     files: {
       "main.mjs": `

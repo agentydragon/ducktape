@@ -8,8 +8,7 @@ the [task DAG](task_dag.md) is authoritative for status and dependencies.
 operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
 
 Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
-The operator listed the directions without ranking them. The DAG also tracks the current
-[staging archive and deletion failure](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover).
+The operator listed the directions without ranking them.
 
 ## Open plans and gates
 
@@ -17,6 +16,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
   credentials, background compaction, dynamic tools and optional Langfuse export
 - [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
   regressions and remaining delegation usability/exposure, followed by Codex feature candidates
+- [Service and storage boundary review](service_and_storage_boundaries.md) — which records need
+  a common authority, which capabilities can run alone, and where a process boundary earns its cost
 - [Architecture overview](architecture_overview.md) — four whole directions for where Agentplane's
   objects and data live, the operator's workflows through each, what Agentplane borrows from
   Kubernetes and what each direction keeps or replaces, what is right under every direction, and the
@@ -24,7 +25,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
   in its current map
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
-  environments without Kubernetes, moving the record store); no direction chosen
+  environments without Kubernetes, moving the record store). A useful cluster-free workflow is
+  required. Database-backed Sandbox records are agreed and their shape is under review.
 - [Identity ownership](identity_ownership.md) — how Sessions and Sandboxes bind to an Identity, where
   its record lives, when it may be deleted, and the agent teardown order; the PostgreSQL store and
   Crossplane declaration path are implemented, while binding and teardown questions remain open
@@ -51,10 +53,12 @@ The operator listed the directions without ranking them. The DAG also tracks the
   Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
   versus Runtime translation with where a shared commands layer would live; Runtime translation
   stays by default, no migration planned
-- [Claude RemoteIO transport](claude_remote_io.md) — evaluate an optional `--sdk-url` bridge through Agentplane egress, including compaction-summary value and recovery gates
+- [Claude RemoteIO transport](claude_remote_io.md) — a reference to Claude’s optional `--sdk-url` transport and the recorded wire evidence
 - [Identities, workload authentication and Kubernetes accounts](identity_and_kubernetes_accounts.md) —
   the deployed target (one `Identity`, three credential forms), identity-lifetime rules and open
   questions
+- [Agent pushes to gaffer-private](gaffer_private_push.md) — repo-scoped GitHub App token via
+  egress, rulesets limiting pushes to `agent/**`; awaiting operator App creation and decisions
 - [Remaining `environment` rule operations](environment_rules.md) — `read`, `suspend` and `delete`
   grants, Session creation without an environment, and the positions on #15436
 - [Cross-agent communication and authorization](multiagent_communication.md) — broader
@@ -94,6 +98,9 @@ The operator listed the directions without ranking them. The DAG also tracks the
   store and harness-identity decisions
 - [Session and Environment model](session_environment_model.md) — selected placement baseline and
   open zero-environment Session, attachment, authority and lifetime decisions
+- [Session lifecycle](session_lifecycle.md) — today's Session states, stopped Sessions that can or
+  cannot restart, and what stopping does to subscriptions, archive, Crossplane declarations and
+  Sandbox deletion
 - [Session command authority](session_send_authority.md) — retained outcomes, revocation and
   cross-principal inbox sends
 - [Credential destination transport](../egress/plans/credential_transport.md) — historical source

@@ -47,6 +47,20 @@ describe("Action presentation slots", () => {
     }
   });
 
+  it("shows the Environment page token without exposing its opaque cursor", async () => {
+    const action = identity("environments", "list");
+    const preview = await mount(appActionRendering.renderPaneOpened(action, { limit: 10, page_token: "cursor-1" }));
+    expect(preview.textContent).toContain("next page");
+    expect(preview.textContent).not.toContain("cursor");
+
+    const renderedResult = await mount(
+      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+    );
+    expect(renderedResult.textContent).toContain("No eligible environments.");
+    expect(renderedResult.textContent).toContain("More environments available.");
+    expect(renderedResult.textContent).not.toContain("cursor-2");
+  });
+
   it("summarizes supported Home Assistant service calls using the target and effect", async () => {
     const action = identity("home_assistant", "ha_call_service");
     const fan = { domain: "fan", service: "set_percentage", entity_id: "fan.greenhouse", data: { percentage: 35 } };
@@ -1684,8 +1698,11 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
-    ["sessions", "get", { session_id: "session-1" }],
-    ["sessions", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
+    ["sessions", "get_session", { session_id: "session-1" }],
+    ["sessions", "get_dispatch", { command_id: "command-1" }],
+    ["history", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
+    ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
+    ["history", "get_session_summary", { session_id: "session-1" }],
     ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],
     ["orchestration_v1", "list_sessions", { sandbox: { name: "review-box", uid: "uid-1" } }],
     [

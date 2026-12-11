@@ -1,4 +1,0 @@
-spec.yaml:
-  reject:
-    entry: static/app
-    stderr_contains_all: [reads_member, shared]

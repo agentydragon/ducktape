@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -35,10 +35,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const authoritySandboxUID = "00000000-0000-4000-8000-000000009013"
@@ -47,7 +44,7 @@ type authorityInventory struct {
 	mu              sync.Mutex
 	sandbox         SandboxSnapshot
 	identity        *identitypb.Identity
-	environment     *sandboxapi.Sandbox
+	environment     *environmentpb.EnvironmentDescriptor
 	identityMissing bool
 	sandboxErr      error
 }
@@ -76,27 +73,27 @@ func (i *authorityInventory) GetExecutionIdentity(_ context.Context, sandbox San
 	return i.identity, true, nil
 }
 
-func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSnapshot) (*sandboxapi.Sandbox, bool, error) {
+func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if sandbox.Name != i.sandbox.Name || sandbox.UID != i.sandbox.UID {
 		return nil, false, nil
 	}
 	if i.environment != nil {
-		return i.environment.DeepCopy(), true, nil
+		return proto.CloneOf(i.environment), true, nil
 	}
-	resource := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: i.sandbox.Namespace, Name: i.sandbox.Name, UID: types.UID(i.sandbox.UID),
-	}}
+	environment := &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: i.sandbox.Namespace, Name: i.sandbox.Name, Uid: i.sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+	}
 	identity := i.identity
 	if identity == nil && !i.identityMissing {
 		identity = &identitypb.Identity{Name: "authority-test-identity", Uid: "00000000-0000-4000-8000-00000000a001"}
 	}
 	if identity != nil {
-		resource.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.GetName()}
+		environment.IdentityName = new(identity.GetName())
 	}
-	resource.Spec.Running = true
-	return resource, true, nil
+	return environment, true, nil
 }
 
 func (i *authorityInventory) failSandboxRead(err error) {
@@ -119,10 +116,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
 	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
-	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := sameNamed.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	rule, err := auth.AnySubject(svids).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -209,13 +203,12 @@ type authoritySVIDServer struct {
 
 func serveAuthoritySVIDServer(
 	t *testing.T,
-	objects client.WithWatch,
 	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
+	svids, err := auth.NewSVIDResolverWithRecords(policy.WorkloadResolver(t, []string{caller.Namespace}, policy.View()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +275,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
@@ -325,7 +318,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()

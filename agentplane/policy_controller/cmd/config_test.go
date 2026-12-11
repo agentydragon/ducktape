@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"gopkg.in/yaml.v3"
 )
@@ -17,7 +18,15 @@ func requiredSettings() map[string]any {
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
+		"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
 	}
+}
+
+func environmentServicePeer(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
+	return map[string]any{"target": "environments.test.invalid:8082", "request_timeout_s": timeoutSeconds, "tls": map[string]any{
+		"ca_file": "/run/test-ca/ca.crt", "server_uri": serverURI, "cert_file": "/run/test-svid/tls.crt",
+		"key_file": "/run/test-svid/tls.key", "client_uri": clientURI,
+	}}
 }
 
 func writeSettings(t *testing.T, settings map[string]any) {
@@ -48,6 +57,36 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
 		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
+	}
+}
+
+// Kubernetes mode requires it: its owner checks read EnvironmentService.
+func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *testing.T) {
+	for name, test := range map[string]struct {
+		peer map[string]any
+		ok   bool
+	}{
+		"Environments":        {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
+		"another server":      {environmentServicePeer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
+		"another client SVID": {environmentServicePeer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
+		"no request timeout":  {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+		"absent":              {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["environment_service"] = test.peer
+			if test.peer == nil {
+				delete(settings, "environment_service")
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if (err == nil) != test.ok {
+				t.Fatalf("loadConfig() error = %v, want accepted %t", err, test.ok)
+			}
+			if test.ok && (c.EnvironmentService == nil || c.EnvironmentService.Target != "environments.test.invalid:8082") {
+				t.Fatalf("environment_service = %+v", c.EnvironmentService)
+			}
+		})
 	}
 }
 
@@ -130,15 +169,6 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted a workload ID in the service caller allowlist")
-	}
-}
-
-func TestRetiredWorkloadReaderServicesSettingIsRejected(t *testing.T) {
-	settings := requiredSettings()
-	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted the retired workload_reader_services setting")
 	}
 }
 
@@ -290,21 +320,12 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	}
 }
 
-func TestUnknownSettingIsRefused(t *testing.T) {
+func TestSettingsIgnoreAdditions(t *testing.T) {
 	settings := requiredSettings()
 	settings["unknown"] = "value"
 	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("started with an unknown settings key")
-	}
-}
-
-func TestRetiredIdentityStoreSettingIsRefused(t *testing.T) {
-	settings := requiredSettings()
-	settings["identity_store"] = "database"
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("started with the retired identity_store setting")
+	if _, err := loadConfig(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -351,6 +372,8 @@ func TestAPIOnlySettings(t *testing.T) {
 	settings["kubernetes_enabled"] = false
 	delete(settings, "subject_namespaces")
 	delete(settings, "accounts_namespace")
+	// Without EnvironmentService its Sandbox checks fail.
+	delete(settings, "environment_service")
 	writeSettings(t, settings)
 	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
 		t.Fatalf("API-only settings = %+v, error %v", c, err)

@@ -37,9 +37,17 @@ def test_policy_service_is_required() -> None:
         Settings.model_validate(source)
 
 
-def test_settings_reject_runtime_secrets() -> None:
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("database_url", "postgresql://secret.invalid/history"),
+        ("kubeconfig", "/run/legacy/kubeconfig"),
+        ("resolve_workloads_via_policy_service", False),
+    ],
+)
+def test_settings_reject_extra_keys(key: str, value: str | bool) -> None:
     source = _settings_source()
-    source["database_url"] = "postgresql://secret.invalid/history"
+    source[key] = value
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         Settings.model_validate(source)
 

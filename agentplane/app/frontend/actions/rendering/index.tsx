@@ -13,7 +13,11 @@ import { grocyPresentationGroup } from "./grocy";
 import { tanaPresentationGroup } from "./tana";
 import { sandboxPresentationGroup } from "./sandbox";
 import { orchestrationPresentationGroup } from "./orchestration";
-import { environmentsPresentationGroup, sessionsPresentationGroup } from "./session_delegation";
+import {
+  environmentsPresentationGroup,
+  historyPresentationGroup,
+  sessionsPresentationGroup,
+} from "./session_delegation";
 import { sshPresentationGroup } from "./ssh/index";
 
 // Maps avoid prototype-key lookups for group and Action names.
@@ -28,6 +32,7 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   sandboxPresentationGroup,
   environmentsPresentationGroup,
   sessionsPresentationGroup,
+  historyPresentationGroup,
   orchestrationPresentationGroup,
   sshPresentationGroup,
 ]);

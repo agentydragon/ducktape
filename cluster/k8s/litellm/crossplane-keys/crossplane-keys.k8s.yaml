@@ -457,6 +457,10 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.2-sol
+      - openai/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6-luna
       - anthropic-max20/ant-messages/claude-opus-5-5
       - anthropic-max20/ant-messages/claude-sonnet-5-5
       - anthropic-max20/ant-messages/claude-fable-5-2
@@ -926,6 +930,130 @@ spec:
       - antigravity/ant-messages/gpt-oss-120b-medium
     teamIdRef:
       name: team-antigravity-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-wyrm2
+  namespace: litellm
+stringData:
+  consumer: wyrm2-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-wyrm2
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-wyrm2
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-wyrm2
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-wyrm2
+    models:
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
+      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-rugged
+  namespace: litellm
+stringData:
+  consumer: rugged-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-rugged
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-rugged
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-rugged
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-rugged
+    models:
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
+      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-iguana
+  namespace: litellm
+stringData:
+  consumer: iguana-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-iguana
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-iguana
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-iguana
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-iguana
+    models:
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
+      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-atlas
+  namespace: litellm
+stringData:
+  consumer: atlas-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-atlas
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-atlas
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-atlas
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-atlas
+    models:
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
+      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
+      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
   providerConfigRef:
     kind: ProviderConfig
     name: default

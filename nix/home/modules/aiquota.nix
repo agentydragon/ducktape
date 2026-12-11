@@ -34,7 +34,11 @@ in
       { package = ducktapePackages.aiquota; }
     ];
 
-    dconf.settings."org/gnome/shell/extensions/aiquota".panel-show-pace-unit = false;
+    dconf.settings."org/gnome/shell/extensions/aiquota" = {
+      panel-show-pace-unit = false;
+      popup-use-exhaustion-icon = true;
+      popup-show-reset-in = false;
+    };
 
     sops.secrets.aiquota_api_bearer = lib.mkIf cfg.remoteApi.enable {
       sopsFile = cfg.remoteApi.sopsFile;

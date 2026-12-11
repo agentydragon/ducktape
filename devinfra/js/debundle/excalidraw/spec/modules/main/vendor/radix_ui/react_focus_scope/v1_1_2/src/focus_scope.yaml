@@ -1,0 +1,96 @@
+# Source: @radix-ui/react-focus-scope/src/focus-scope.tsx (1.1.2).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        AUTOFOCUS_ON_MOUNT = "focusScope.autoFocusOnMount",
+        AUTOFOCUS_ON_UNMOUNT = "focusScope.autoFocusOnUnmount",
+        EVENT_OPTIONS = { bubbles: !1, cancelable: !0 },
+        FOCUS_SCOPE_NAME = "FocusScope",
+        FocusScope = EXPR;
+    bindings:
+      - AUTOFOCUS_ON_MOUNT
+      - AUTOFOCUS_ON_UNMOUNT
+      - local: EVENT_OPTIONS
+        name: radixReactFocusScopeV1_1_2EVENT_OPTIONS
+      - FOCUS_SCOPE_NAME
+
+  - match: |
+      function focusFirst(candidates, { select: select = !1 } = {}) {
+        let previouslyFocusedElement = document.activeElement;
+        STMT_LIST;
+      }
+      function getTabbableEdges(container) {
+        let candidates = getTabbableCandidates(container),
+          first = findVisible(candidates, container),
+          last = findVisible(candidates.reverse(), container);
+        return [first, last];
+      }
+      function getTabbableCandidates(container) {
+        STMT_LIST;
+      }
+      function findVisible(elements, container) {
+        for (let element of elements) if (!isHidden(element, { upTo: container })) return element;
+      }
+      function isHidden(node, { upTo: upTo }) {
+        if (getComputedStyle(node).visibility === "hidden") return !0;
+        STMT_LIST;
+      }
+      function isSelectableInput(element) {
+        return element instanceof HTMLInputElement && "select" in element;
+      }
+    bindings:
+      - local: focusFirst
+        name: radixReactFocusScopeV1_1_2FocusFirst
+      - getTabbableEdges
+      - getTabbableCandidates
+      - findVisible
+      - isHidden
+      - isSelectableInput
+
+  - match: |
+      function externalIsSelectableInput(element) {
+        return element instanceof HTMLInputElement && "select" in element;
+      }
+      function focus(element, { select: select = !1 } = {}) {
+        STMT_LIST;
+      }
+    bindings:
+      - focus
+
+  - match: |
+      function createFocusScopesStack() {
+        let stack = [];
+        STMT_LIST;
+      }
+      function arrayRemove(array, item) {
+        let updatedArray = [...array],
+          index = updatedArray.indexOf(item);
+        return (index !== -1 && updatedArray.splice(index, 1), updatedArray);
+      }
+      function removeLinks(items) {
+        return items.filter((item) => item.tagName !== "A");
+      }
+    bindings:
+      - createFocusScopesStack
+      - arrayRemove
+      - removeLinks
+
+  - match: |
+      var focusScopeReact = toESM(requireReact(), 1);
+      var focusScopeJsx = toESM(requireJsx(), 1),
+        AUTOFOCUS_ON_MOUNT = "focusScope.autoFocusOnMount",
+        AUTOFOCUS_ON_UNMOUNT = "focusScope.autoFocusOnUnmount",
+        eventOptions = EXPR, FOCUS_SCOPE_NAME = "FocusScope", FocusScope = EXPR;
+    bindings: [focusScopeReact, focusScopeJsx, FocusScope]
+
+  - match: |
+      FocusScope.displayName = FOCUS_SCOPE_NAME;
+    claim_statement: true
+
+  - match: |
+      var focusScopesStack = createFocusScopesStack();
+      function createFocusScopesStack() {
+        let stack = [];
+        STMT_LIST;
+      }
+    bindings: [focusScopesStack]

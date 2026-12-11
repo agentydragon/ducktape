@@ -52,7 +52,7 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 func TestUpRejectsUnknownAndPartialSchemas(t *testing.T) {
 	t.Run("unmarked partial app schema", func(t *testing.T) {
 		db := openDatabase(t)
-		exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
+		postgres.Exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
 		if err := Up(t.Context(), db); err == nil {
 			t.Fatal("Up accepted a partial unmarked app schema")
 		}
@@ -101,12 +101,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4, 5, 6) AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4, 5, 6, 7) AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 4 {
-		t.Fatalf("expected Goose versions 3 through 6 applied once, got %d rows", applied)
+	if applied != 5 {
+		t.Fatalf("expected Goose versions 3 through 7 applied once, got %d rows", applied)
 	}
 }
 
@@ -131,12 +131,5 @@ func assertNotCreated(t *testing.T, db *sql.DB, table string) {
 	}
 	if exists {
 		t.Fatalf("unexpected table %s exists", table)
-	}
-}
-
-func exec(t *testing.T, db *sql.DB, query string) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query); err != nil {
-		t.Fatal(err)
 	}
 }

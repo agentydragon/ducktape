@@ -21,24 +21,6 @@ variable {W : World} {α β γ : Type}
 
 /-! ## Sequences -/
 
-theorem M.bind_apply (m : M W α) (f : α → M W β) (s : State W) :
-    (m >>= f) s =
-      match m s with
-      | .ok a s' => f a s'
-      | .throw v s' => .throw v s'
-      | .unknown why s' => .unknown why s'
-      | .fuel => .fuel :=
-  rfl
-
-theorem M.pure_bind (a : α) (f : α → M W β) : (pure a >>= f) = f a :=
-  rfl
-
-theorem M.bind_assoc (m : M W α) (f : α → M W β) (g : β → M W γ) :
-    m >>= f >>= g = m >>= fun a => f a >>= g := by
-  funext s
-  simp only [M.bind_apply]
-  cases m s <;> rfl
-
 theorem M.bind_congr {m m' : M W α} {f f' : α → M W β} (hm : m = m') (hf : ∀ a, f a = f' a) :
     m >>= f = m' >>= f' := by
   subst hm
@@ -198,7 +180,7 @@ theorem declare_bind (env : Env) (bs : List (Name × Binding)) (k : Env → M W 
     declare env bs >>= k =
       newCells bs >>= fun frame => k { env with vars := frame ++ env.vars } := by
   unfold declare
-  rw [M.bind_assoc]
+  rw [bind_assoc]
   rfl
 
 /-- A scope entered from two scopes that agree on `N`: what follows may assume they agree on `N'`, the names of `N`
@@ -233,7 +215,7 @@ theorem initSelf_agree {env env' : Env} (self : Bool) {name : Name} (v : Val)
 
 /-- A function made in two scopes that agree on its free names is the same object. -/
 theorem makeFunc_agree {env env' : Env} {f : Func} (h : Agree f.free env env')
-    (displayName : String := f.name) :
+    (displayName : DisplayName := f.display) :
     (makeFunc env f displayName : M W Val) = makeFunc env' f displayName := by
   unfold makeFunc
   refine selfScope_congr (N' := f.closes) f.self f.name h (fun x hx => ?_) fun env1 env1' h1 => ?_
@@ -254,7 +236,7 @@ theorem makeClassMethod_agree {env env' : Env} {f : Func} (h : Agree f.free env 
   cases key with
   | str => exact makeFunc_agree (h.withHome (some home)) _
   | wellKnownSymbol => exact makeFunc_agree (h.withHome (some home)) _
-  | symbol => rfl
+  | symbol | registeredSymbol => rfl
 
 theorem boundCells_agree (s : State W) {env env' : Env} {names : List Name}
     (h : ∀ x ∈ names, env.vars.lookup x = env'.vars.lookup x) :
@@ -267,7 +249,7 @@ theorem copyBindings_congr {N : List Name} {env env' : Env} (names : List Name) 
     (hk : ∀ env1 env1', Agree N env1 env1' → k env1 = k' env1') :
     copyBindings env names >>= k = copyBindings env' names >>= k' := by
   unfold copyBindings
-  rw [M.bind_assoc, M.bind_assoc]
+  rw [bind_assoc, bind_assoc]
   refine M.bind_congr rfl fun s => ?_
   rw [boundCells_agree s fun x hx => h.vars x (hnames x hx)]
   exact declare_congr _ h (fun x hx => Or.inl hx) hk
@@ -306,13 +288,13 @@ theorem enterBlock_congr {N N' : List Name} {env env' : Env} (ss : List Stmt) {k
     (hk : ∀ env1 env1', Agree N' env1 env1' → k env1 = k' env1') :
     enterBlock env ss >>= k = enterBlock env' ss >>= k' := by
   unfold enterBlock
-  rw [M.bind_assoc, M.bind_assoc]
+  rw [bind_assoc, bind_assoc]
   refine declare_congr (N' := N' ++ lexNames ss) _ h (fun x hx => ?_) fun env1 env1' h1 => ?_
   · rw [lexBindings_names]
     rcases List.mem_append.1 hx with h' | h'
     · exact sub x h'
     · exact Or.inr h'
-  · rw [M.bind_assoc, M.bind_assoc]
+  · rw [bind_assoc, bind_assoc]
     refine M.bind_congr (forM_congr _ fun f hf => ?_) fun _ => ?_
     · exact
         M.bind_congr (makeFunc_agree (h1.mono fun x hx => List.mem_append_left _ (hfuns f hf x hx)))
@@ -389,18 +371,18 @@ macro_rules
     `(tactic|
       ( intro x hx
         first
-        | ( simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free, freeExprs,
+        | ( simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free, freeExprs,
               freeProps, freeMembers, freeStmts, BindingPattern.free, freeObjectBindings,
               freeArrayBindings, List.flatMap_cons, List.mem_append, List.mem_cons,
               List.not_mem_nil, or_false] at hx
             done)
         | ( try
-              simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free,
+              simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free,
                 freeExprs, freeProps, freeMembers, freeStmts, BindingPattern.free,
                 freeObjectBindings, freeArrayBindings, List.flatMap_cons, List.mem_append,
                 List.mem_cons, List.not_mem_nil, or_false] at hx
             try
-              simp only [Expr.free, Target.free, PropDef.free, ClassMember.free, Stmt.free,
+              simp only [Expr.free, freeChain, Target.free, PropDef.free, ClassMember.free, Stmt.free,
                 freeExprs, freeProps, freeMembers, freeStmts, BindingPattern.free,
                 freeObjectBindings, freeArrayBindings, List.flatMap_cons, List.mem_append,
                 List.mem_cons, List.not_mem_nil, or_false]
@@ -560,28 +542,28 @@ theorem Same.assign_like {env env' : Env} {t : Target} {N : List Name} (hN : Agr
     M.bind_congr_ok fun s r s' hr => by
       rw [hk r (hN.mono fun x hx => ht x (evalTarget_names hr x hx))]
 
-theorem Same.cls_succ (env env' : Env) (name : String) (self : Bool) (ctor : Func)
+theorem Same.cls_succ (env env' : Env) (name : DisplayName) (self : Bool) (ctor : Func)
     (members : List ClassMember) (hN : Agree (Expr.cls name self ctor members).free env env') :
     (evalExpr (n + 1) env (.cls name self ctor members) : M W _) =
       evalExpr (n + 1) env' (.cls name self ctor members) := by
   unfold evalExpr
   refine
-    selfScope_congr (N' := (if self then [name] else []) ++ (ctor.free ++ freeMembers members)) self
-      name hN (fun x hx => ?_) fun env1 env1' h1 => ?_
+    selfScope_congr (N' := (if self then [name.spelling] else []) ++ (ctor.free ++ freeMembers members)) self
+      name.spelling hN (fun x hx => ?_) fun env1 env1' h1 => ?_
   · rcases List.mem_append.1 hx with hx | hx
     · cases self <;> simp at hx
       exact Or.inr ⟨rfl, hx⟩
-    · by_cases hc : (self && x == name) = true
+    · by_cases hc : (self && x == name.spelling) = true
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         exact Or.inr hc
       · exact
           Or.inl
             (by
               simp only [Expr.free, List.mem_filter]
-              exact ⟨hx, by cases h : (self && x == name) <;> simp_all⟩)
+              exact ⟨hx, by cases h : (self && x == name.spelling) <;> simp_all⟩)
   · have h2 : Agree (ctor.free ++ freeMembers members) env1 env1' :=
       h1.mono fun x hx => List.mem_append_right _ hx
-    dsimp only
+    dsimp only [buildBaseClass]
     refine M.bind_congr rfl fun proto => ?_
     rw [capture_agree (h2.withHome (some proto))]
     refine M.bind_congr rfl fun c => M.bind_congr rfl fun _ => ?_
@@ -589,7 +571,7 @@ theorem Same.cls_succ (env env' : Env) (name : String) (self : Bool) (ctor : Fun
       M.bind_congr (ih.members _ _ _ _ _ (h2.mono fun x hx => List.mem_append_right _ hx))
         fun keys => ?_
     refine M.bind_congr rfl fun _ => M.bind_congr ?_ fun _ => M.bind_congr ?_ fun _ => rfl
-    · exact initSelf_agree self (.obj c) fun hs => h1.vars name (by simp [hs])
+    · exact initSelf_agree self (.obj c) fun hs => h1.vars name.spelling (by simp [hs])
     · apply evalStaticInitializers_eq
       intro step hstep
       exact
@@ -597,7 +579,7 @@ theorem Same.cls_succ (env env' : Env) (name : String) (self : Bool) (ctor : Fun
           (((h2.withThis (.obj c)).withHome (some c)).mono fun x hx =>
             List.mem_append_right _ (staticInitializers_free members keys step hstep x hx))
 
-theorem Same.derived_succ (env env' : Env) (name : String) (self : Bool) (parent : Expr)
+theorem Same.derived_succ (env env' : Env) (name : DisplayName) (self : Bool) (parent : Expr)
     (members : List ClassMember) (ctor : Option (List Stmt × SuperCall × Func))
     (hN : Agree (Expr.derived name self parent members ctor).free env env') :
     (evalExpr (n + 1) env (.derived name self parent members ctor) : M W _) =
@@ -605,20 +587,20 @@ theorem Same.derived_succ (env env' : Env) (name : String) (self : Bool) (parent
   simp only [evalExpr]
   refine
     selfScope_congr (N' :=
-      (if self then [name] else []) ++
+      (if self then [name.spelling] else []) ++
         ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor))
-      self name hN (fun x hx => ?_) fun env1 env1' h1 => ?_
+      self name.spelling hN (fun x hx => ?_) fun env1 env1' h1 => ?_
   · rcases List.mem_append.1 hx with hx | hx
     · cases self <;> simp at hx
       exact Or.inr ⟨rfl, hx⟩
-    · by_cases hc : (self && x == name) = true
+    · by_cases hc : (self && x == name.spelling) = true
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         exact Or.inr hc
       · exact
           Or.inl
             (by
               simp only [Expr.free, List.mem_filter]
-              exact ⟨hx, by cases h : (self && x == name) <;> simp_all⟩)
+              exact ⟨hx, by cases h : (self && x == name.spelling) <;> simp_all⟩)
   · have both : Agree ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor) env1 env1' :=
       h1.mono fun x hx => List.mem_append_right _ hx
     have h2 :=
@@ -655,7 +637,7 @@ theorem Same.derived_succ (env env' : Env) (name : String) (self : Bool) (parent
         cases static <;> simp at hsome
         obtain ⟨rfl, rfl⟩ := hsome
         exact fieldInits_free members _ (List.of_mem_zip hzip).2 x hx
-    have hself := initSelf_agree (W := W) self (.obj c) fun hs => h1.vars name (by simp [hs])
+    have hself := initSelf_agree (W := W) self (.obj c) fun hs => h1.vars name.spelling (by simp [hs])
     rw [hcode, hself]
     refine M.bind_congr rfl fun _ => M.bind_congr rfl fun _ => M.bind_congr ?_ fun _ => rfl
     apply evalStaticInitializers_eq
@@ -664,6 +646,20 @@ theorem Same.derived_succ (env env' : Env) (name : String) (self : Bool) (parent
       ih.expr _ _ _
         (((h2.withThis (.obj c)).withHome (some c)).mono fun x hx =>
           List.mem_append_right _ (staticInitializers_free members keys step hstep x hx))
+
+private theorem Same.chain (env env' : Env) (steps : List (ChainStep Expr))
+    (value receiver : Val) (skipped : Bool) (hN : Agree (freeChain steps) env env') :
+    (evalChain (evalExpr n env) (evalArgs n env) (callFn n) steps value receiver skipped : M W _) =
+      evalChain (evalExpr n env') (evalArgs n env') (callFn n) steps value receiver skipped := by
+  induction steps generalizing value receiver skipped with
+  | nil => rfl
+  | cons step rest next =>
+    cases step <;> cases skipped <;> simp only [evalChain]
+    all_goals
+      repeat' first
+        | with_reducible exact next _ _ _ (hN.mono (by free_mem))
+        | same_part ih hN
+        | same_step
 
 set_option maxHeartbeats 1000000 in
 theorem Same.expr_succ (env env' : Env) (e : Expr) (hN : Agree e.free env env') :
@@ -676,7 +672,11 @@ theorem Same.expr_succ (env env' : Env) (e : Expr) (hN : Agree e.free env env') 
     unfold evalExpr
     rw [hN.home, hN.this]
     same ih hN
-  | callOptionalCallee _ _ _ property => cases property <;> unfold evalExpr <;> same ih hN
+  | chain base steps superReceiver =>
+    unfold evalExpr
+    rw [hN.this]
+    refine M.bind_congr (ih.expr _ _ _ (hN.mono (by free_mem))) fun value => ?_
+    exact ih.chain _ _ _ _ _ _ (hN.mono (by free_mem))
   | assign t rhs =>
     unfold evalExpr
     refine ih.assign_like hN (by free_mem) fun r hr => ?_

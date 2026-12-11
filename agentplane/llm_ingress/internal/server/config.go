@@ -75,19 +75,15 @@ type config struct {
 	CentralSamplerIdentityCallers   bool     `mapstructure:"central_sampler_identity_callers"`
 	AllowedServiceAccountNamespaces []string `mapstructure:"allowed_service_account_namespaces"`
 	// PolicyService supplies Identities through PolicyService.WatchIdentities.
-	PolicyService identitycache.Peer `mapstructure:"policy_service"`
-	// ResolveWorkloadsViaPolicyService is retained so settings authored for the previous release
-	// remain decodable during rollback. The standalone ingress always uses PolicyService.
-	ResolveWorkloadsViaPolicyService bool              `mapstructure:"resolve_workloads_via_policy_service"`
-	LogLLMRequests                   bool              `mapstructure:"log_llm_requests"`
-	Models                           []modelConfig     `mapstructure:"models"`
-	Attribution                      attributionConfig `mapstructure:"attribution"`
-	CodexModelCatalogFile            string            `mapstructure:"codex_model_catalog_file"`
-	LiteLLMURL                       string            `mapstructure:"litellm_url"`
-	LiteLLMKey                       string            `mapstructure:"-"`
-	LogLevels                        map[string]string `mapstructure:"log_levels"`
-	RPC                              listener.Config   `mapstructure:"rpc"`
-	Kubeconfig                       string            `mapstructure:"kubeconfig"`
+	PolicyService         identitycache.Peer `mapstructure:"policy_service"`
+	LogLLMRequests        bool               `mapstructure:"log_llm_requests"`
+	Models                []modelConfig      `mapstructure:"models"`
+	Attribution           attributionConfig  `mapstructure:"attribution"`
+	CodexModelCatalogFile string             `mapstructure:"codex_model_catalog_file"`
+	LiteLLMURL            string             `mapstructure:"litellm_url"`
+	LiteLLMKey            string             `mapstructure:"-"`
+	LogLevels             map[string]string  `mapstructure:"log_levels"`
+	RPC                   listener.Config    `mapstructure:"rpc"`
 }
 
 func defaultConfig() config {
@@ -103,6 +99,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "kubeconfig", "litellm_key"},
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode LLM ingress settings file: %w", err)

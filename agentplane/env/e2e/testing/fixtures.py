@@ -23,6 +23,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -80,6 +81,7 @@ def history_writer_namespaces(sandbox: SandboxCluster) -> Sequence[str]:
 async def history_service(
     service_history_db_url: str,
     api_server: KubernetesApiServer,
+    history_certificate_crd: None,
     history_writer_namespaces: Sequence[str],
     runner_gateway: Gateway,
     policy_controllers: PolicyControllers,
@@ -88,7 +90,12 @@ async def history_service(
     async with go_history_service(
         service_history_db_url,
         api=api_server,
-        policy_controller=await policy_controllers.serving(runner_gateway.sandbox.namespace),
+        policy_controller=await policy_controllers.serving(
+            runner_gateway.sandbox.namespace,
+            workload_readers=frozenset({HISTORY_SERVICE_URI}),
+            workload_reader_namespaces={HISTORY_SERVICE_URI: set(history_writer_namespaces)},
+        ),
+        policy_controllers=policy_controllers,
         directory=tmp_path,
         writer_namespaces=history_writer_namespaces,
         svid_ca=runner_gateway.ca,

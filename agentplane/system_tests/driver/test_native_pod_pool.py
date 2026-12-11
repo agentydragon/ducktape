@@ -14,7 +14,7 @@ from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import native_pod_pool
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
-from agentplane.system_tests.driver.native_platform import NativePlatformClients
+from agentplane.system_tests.driver.native_platform import NativeSandboxClients
 from agentplane.system_tests.driver.sandbox import Sandboxes
 
 # gazelle:include_dep @pypi//protobuf
@@ -46,7 +46,7 @@ async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativePlatformClients, instance=True)
+    platform = create_autospec(NativeSandboxClients, instance=True)
     # Dataclass fields without defaults are instance attributes, absent from the class autospec.
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
     created: list[environment_service_pb2.EnvironmentDescriptor] = []
@@ -57,7 +57,7 @@ async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(
     cleanup_should_fail = False
 
     @asynccontextmanager
-    async def scope(_cluster: Cluster, _platform: NativePlatformClients) -> AsyncIterator[Sandboxes]:
+    async def scope(_cluster: Cluster, _platform: NativeSandboxClients) -> AsyncIterator[Sandboxes]:
         owned: list[str] = []
 
         async def create(name: str, *, template: str) -> environment_service_pb2.EnvironmentDescriptor:
@@ -99,7 +99,7 @@ async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(
     platform.environment.get_environment.side_effect = observed
     platform.ready_runner.side_effect = ready_runner
     monkeypatch.setattr(native_pod_pool, "native_sandbox_scope", scope)
-    async with native_pod_pool.shared_pod(cluster, cast(NativePlatformClients, platform)) as borrow:
+    async with native_pod_pool.shared_pod(cluster, cast(NativeSandboxClients, platform)) as borrow:
         async with borrow() as first:
             first_uid = first.target.uid
         async with borrow() as second:
@@ -136,14 +136,14 @@ async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(
 
 async def test_outer_failure_remains_primary_when_pool_cleanup_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativePlatformClients, instance=True)
+    platform = create_autospec(NativeSandboxClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
     created: list[environment_service_pb2.EnvironmentDescriptor] = []
     deleted: list[str] = []
     cleanup_should_fail = False
 
     @asynccontextmanager
-    async def scope(_cluster: Cluster, _platform: NativePlatformClients) -> AsyncIterator[Sandboxes]:
+    async def scope(_cluster: Cluster, _platform: NativeSandboxClients) -> AsyncIterator[Sandboxes]:
         owned: list[str] = []
 
         async def create(name: str, *, template: str) -> environment_service_pb2.EnvironmentDescriptor:
@@ -171,7 +171,7 @@ async def test_outer_failure_remains_primary_when_pool_cleanup_fails(monkeypatch
     original = AssertionError("outer scenario failed")
 
     async def fail_outer() -> None:
-        async with native_pod_pool.shared_pod(cluster, cast(NativePlatformClients, platform)) as borrow:
+        async with native_pod_pool.shared_pod(cluster, cast(NativeSandboxClients, platform)) as borrow:
             async with borrow():
                 pass
             raise original

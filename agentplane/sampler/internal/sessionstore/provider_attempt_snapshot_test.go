@@ -394,7 +394,7 @@ func TestPreparedSamplingFinishFences(t *testing.T) {
 func assertOpenSnapshotFixture(t *testing.T, store *Store, sessionID, id string, cursor uint64) {
 	t.Helper()
 	var open bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result IS NULL FROM sampler_intent WHERE id=$1`, id).Scan(&open); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json IS NULL FROM sampler_intent WHERE id=$1`, id).Scan(&open); err != nil {
 		t.Fatal(err)
 	}
 	if got := snapshotFixtureCursor(t, store, sessionID); !open || got != cursor {

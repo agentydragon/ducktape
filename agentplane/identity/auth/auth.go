@@ -45,10 +45,6 @@ type Principal struct {
 	PodUID            string
 }
 
-// IsPodBound reports whether the resolver proved the singular Pod binding required by
-// destinations that preserve an explicit Pod-bound backend caller path.
-func (p Principal) IsPodBound() bool { return p.PodName != "" && p.PodUID != "" }
-
 // Identity is an Identity in the policy namespace, as the incarnation the caller's workload
 // credential names.
 type Identity struct {

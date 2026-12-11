@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// An astral character before declarations checks that retained offsets count UTF-16 code units. 🐉
+const 𝒙 = 12
+const quotient = 𝒙 / /[\/]/u.source.length
+if (quotient) /x/.test("x")
+if (!quotient) { /* body */ }
+/y[/]/.test("y/")
+while (false) /z/.test("z")
+const object = { numerator: 𝒙 }
+const divided = (object.numerator) / 3
+function returns() {
+  return
+    /next/.test("next")
+}
+let increment = 1
+increment
+++increment
+const escaped = `head\n${`nested${increment}`}\u{1F409}`
+const cooked = tag`raw\u{not-hex}${quotient}\u{d800}`
+const lone = "\ud800"
+export { quotient, divided, returns, escaped, cooked, lone }

@@ -1,8 +1,8 @@
 """Run the built Go History Service for consumer tests.
 
 The service initializes its database before serving. A consumer reads it through the Python
-`HistoryServiceClient` and writes it as a runner does, by pushing a journal to the ingress. A real
-API server resolves the writers' WorkloadCredential records, while fixture readers and writers use
+`HistoryServiceClient` and writes it as a runner does, by pushing a journal to the ingress. The fixture
+Policy Controller resolves the writers' workload registrations, while fixture readers and writers use
 workload SVIDs.
 """
 
@@ -12,7 +12,7 @@ import asyncio
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -34,13 +34,23 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
     ClientTLS,
     PolicyServicePeer,
 )
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.proto import event_log_pb2, session_pb2
+from agentplane.policy.v1 import policy_service_pb2
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
+from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
+from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
+from agentplane.testing.go_process import (
+    GoProcess,
+    GrpcHealth,
+    RestartGoProcess,
+    WhileStopped,
+    go_process,
+    restartable_go_process,
+)
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -117,6 +127,14 @@ def migrated_history_template(admin_url: str, template_name: str) -> Iterator[Po
 
 
 @dataclass(frozen=True)
+class _WriterCredential:
+    owner: policy_service_pb2.WorkloadRegistrationOwner
+    cert_file: Path
+    key_file: Path
+    channel_credentials: grpc.ChannelCredentials
+
+
+@dataclass
 class GoHistoryService:
     database_url: str
     read_target: str
@@ -130,24 +148,68 @@ class GoHistoryService:
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
-    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
+    # Each writer's Sandbox is registered through the Policy Controller of its namespace, whose EnvironmentService
+    # serves it.
+    policy_controllers: PolicyControllers
+    _restart: RestartGoProcess
+    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
     )
+
+    async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """Replace History while retaining its address, credentials and database."""
+        self.process = await self._restart(while_stopped)
+
+    async def writer_certificate(
+        self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str
+    ) -> tuple[Path, Path]:
+        """The live workload SVID's certificate and key for another real client."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.cert_file, credential.key_file
 
     async def writer_channel_credentials(
         self, writer: ServiceAccountRef, *, identity_name: str | None = None, identity_uid: str | None = None
     ) -> grpc.ChannelCredentials:
         """A live Identity workload SVID the ingress resolves through the test API server."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.channel_credentials
+
+    async def _writer_credential(
+        self, writer: ServiceAccountRef, *, identity_name: str | None, identity_uid: str | None
+    ) -> _WriterCredential:
         key = (writer, identity_name, identity_uid)
-        if key in self._writer_credentials:
-            return self._writer_credentials[key]
+        if (existing := self._writer_credentials.get(key)) is not None:
+            return existing
 
         writer_id = uuid4().hex
-        credential_id = uuid4().hex
-        workload_name = f"history-{writer_id}"
-        identity_name = identity_name or f"history-{writer_id}"
-        pod_uid = str(uuid4())
-        custom = k8s_client.CustomObjectsApi(self.api.api)
+        owner, uri = await self._registered_writer(
+            writer, writer_id, identity_name=identity_name, identity_uid=identity_uid
+        )
+        leaf_directory = self.directory / "history-writers" / writer_id
+        leaf_directory.mkdir(parents=True, exist_ok=True)
+        cert_file, key_file = issue_workload_leaf(self.svid_ca, uri, leaf_directory, dns_name="localhost")
+        credential = _WriterCredential(
+            owner=owner,
+            cert_file=cert_file,
+            key_file=key_file,
+            channel_credentials=grpc.ssl_channel_credentials(
+                root_certificates=self.svid_ca.cert_pem,
+                private_key=key_file.read_bytes(),
+                certificate_chain=cert_file.read_bytes(),
+            ),
+        )
+        self._writer_credentials[key] = credential
+        return credential
+
+    async def _registered_writer(
+        self, writer: ServiceAccountRef, writer_id: str, *, identity_name: str | None, identity_uid: str | None
+    ) -> tuple[policy_service_pb2.WorkloadRegistrationOwner, str]:
+        """The registration `writer`'s runner writes as, and its URI.
+
+        A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for, and is
+        registered for a runner Pod when it has none and names that Identity. Otherwise a Sandbox of the writer's own,
+        running as the Identity, is registered for a runner Pod.
+        """
         core = k8s_client.CoreV1Api(self.api.api)
         for namespace in {writer.namespace, self.policy_controller.namespace}:
             try:
@@ -155,19 +217,39 @@ class GoHistoryService:
             except k8s_client.ApiException as error:
                 if error.status != 409:
                     raise
-
-        try:
-            sandbox = await custom.get_namespaced_custom_object(
-                "agentplane.allegedly.works", "v1alpha1", writer.namespace, "sandboxes", writer.name
+        records = self.policy_controllers.sandbox_records
+        if (sandbox := await records.get(writer.namespace, writer.name)) is not None:
+            owner = policy_service_pb2.WorkloadRegistrationOwner(
+                namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
             )
-        except k8s_client.ApiException as error:
-            if error.status != 404:
-                raise
-            sandbox_uid = str(uuid4())
-        else:
-            sandbox_uid = sandbox["metadata"]["uid"]
+            async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                current = await policy.inspect_workload_registration(owner)
+            named = sandbox["spec"].get("identity", {}).get("name")
+            if current is None and named is not None and identity_name in {None, named}:
+                # A Sandbox no controller registered, as the app tests' runners are. PolicyService registers a
+                # Sandbox only for the Identity it names.
+                owner.subject.CopyFrom(await self._writer_identity(writer, named, identity_uid))
+                return owner, await self._register(owner, pod_name=writer.name)
+            if current is not None and identity_name in {None, current.subject.name}:
+                if identity_uid not in {None, current.subject.uid}:
+                    raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
+                owner.subject.CopyFrom(current.subject)
+                return owner, workload_uri(writer.namespace, writer.name, current.credential_id)
 
-        api_version = "agentplane.allegedly.works/v1alpha1"
+        identity = await self._writer_identity(writer, identity_name or f"history-{writer_id}", identity_uid)
+        name = f"history-{writer_id}"
+        sandbox = await records.create(
+            writer.namespace, name, {"template": "test-template", "running": True, "identity": {"name": identity.name}}
+        )
+        owner = policy_service_pb2.WorkloadRegistrationOwner(
+            namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity
+        )
+        return owner, await self._register(owner, pod_name=name)
+
+    async def _writer_identity(
+        self, writer: ServiceAccountRef, identity_name: str, identity_uid: str | None
+    ) -> identity_pb2.Identity:
+        """`identity_name`, created unless `identity_uid` names the incarnation that must already exist."""
         if identity_uid is None:
             identity = await self.policy_controller.ensure_identity(
                 identity_name, f"History test writer {writer.namespace}/{writer.name}"
@@ -179,56 +261,28 @@ class GoHistoryService:
             identity = existing
         if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
-        uri = workload_uri(writer.namespace, workload_name, credential_id)
-        binding = {"podUID": pod_uid}
-        record = await custom.create_namespaced_custom_object(
-            "agentplane.allegedly.works",
-            "v1alpha1",
-            writer.namespace,
-            "workloadcredentials",
-            {
-                "apiVersion": api_version,
-                "kind": "WorkloadCredential",
-                "metadata": {
-                    "name": workload_name,
-                    "ownerReferences": [
-                        {
-                            "apiVersion": api_version,
-                            "kind": "Sandbox",
-                            "name": writer.name,
-                            "uid": sandbox_uid,
-                            "controller": True,
-                        }
-                    ],
-                },
-                "spec": {
-                    "subject": {"identity": {"name": identity_name, "uid": identity.identity.uid}},
-                    "binding": binding,
-                    "pod": {"name": f"history-{writer_id[:12]}", "uid": pod_uid},
-                },
-            },
-        )
-        record["status"] = {
-            "observedGeneration": record["metadata"].get("generation", 1),
-            "credentialID": credential_id,
-            "uri": uri,
-            "secretName": f"history-{writer_id}",
-            "acceptedBinding": binding,
-        }
-        await custom.replace_namespaced_custom_object_status(
-            "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name, record
-        )
+        return identity_pb2.Identity(name=identity_name, uid=identity.identity.uid)
 
-        leaf_directory = self.directory / "history-writers" / writer_id
-        leaf_directory.mkdir(parents=True, exist_ok=True)
-        cert_file, key_file = issue_workload_leaf(self.svid_ca, uri, leaf_directory, dns_name="localhost")
-        credentials = grpc.ssl_channel_credentials(
-            root_certificates=self.svid_ca.cert_pem,
-            private_key=key_file.read_bytes(),
-            certificate_chain=cert_file.read_bytes(),
+    async def _register(self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, pod_name: str) -> str:
+        """Register `owner` for a runner Pod as the Sandbox Controller does, returning its URI."""
+        controller = await self.policy_controllers.serving(owner.namespace, workload_registrations=True)
+        unbound = await request_registration(
+            controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
         )
-        self._writer_credentials[key] = credentials
-        return credentials
+        bound = await request_registration(
+            controller,
+            self.api,
+            policy_service_pb2.EnsureWorkloadRegistrationRequest(
+                owner=owner, pod_uid=str(uuid4()), pod_name=pod_name, expected_credential_id=unbound.credential_id
+            ),
+        )
+        return bound.uri
+
+    async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
+        """Remove the workload registration before deleting its Identity."""
+        key = (writer, identity_name, identity_uid)
+        await revoke_registration(self.policy_controller, self._writer_credentials[key].owner)
+        del self._writer_credentials[key]
 
     async def push(
         self,
@@ -351,6 +405,7 @@ async def go_history_service(
     *,
     api: KubernetesApiServer,
     policy_controller: PolicyController,
+    policy_controllers: PolicyControllers,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
@@ -359,11 +414,9 @@ async def go_history_service(
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
 
-    It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
+    It resolves Identities through `policy_controller`, one of `policy_controllers`, which register writers' Sandboxes.
     """
-    async with AsyncExitStack() as services:
-        listeners = services.enter_context(ExitStack())
-        reader_listener = listeners.enter_context(listen_tcp())
+    with listen_tcp() as reader_listener:
         svid_ca = svid_ca or make_ca("history test services")
         policy_service = policy_controller.peer(HISTORY_SERVICE_URI)
         config = directory / "history-service.yaml"
@@ -406,7 +459,6 @@ async def go_history_service(
             policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,
-            kubeconfig=api.kubeconfig,
             ingress=IngressSettings(
                 writer_namespaces=frozenset(writer_namespaces),
                 sampler_service_actor=sampler_service_actor,
@@ -418,15 +470,19 @@ async def go_history_service(
             watch_lease_s=watch_lease_s,
         )
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
-        async with go_process(
-            _SERVICE,
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
-            stderr=undeclared_outputs_dir() / f"history-service-{uuid4().hex}.log",
-            readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
-            grace_s=_GRACE_SECONDS,
-            pass_fds=(reader_fd,),
-        ) as process:
-            listeners.close()
+        log_id = uuid4().hex
+
+        def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
+            return go_process(
+                _SERVICE,
+                env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+                stderr=undeclared_outputs_dir() / f"history-service-{log_id}-{generation}.log",
+                readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
+                grace_s=_GRACE_SECONDS,
+                pass_fds=(reader_fd,),
+            )
+
+        async with restartable_go_process(process_context) as (process, restart):
             read_target = f"localhost:{reader_listener.port}"
             service = GoHistoryService(
                 database_url=database_url,
@@ -437,6 +493,7 @@ async def go_history_service(
                 ),
                 api=api,
                 process=process,
+                _restart=restart,
                 history_tls=history_tls,
                 reader_tls=ClientTLS(
                     ca_file=ca_file,
@@ -448,6 +505,7 @@ async def go_history_service(
                 svid_ca=svid_ca,
                 directory=directory,
                 policy_controller=policy_controller,
+                policy_controllers=policy_controllers,
             )
             async with service.reader:
                 yield service

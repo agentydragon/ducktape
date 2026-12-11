@@ -81,7 +81,7 @@ credentials, or accept the weaker guarantee everywhere.
 Deferred design question from the workload identity cutover (2026-11-12); revisit if credential
 lookup latency is measured as a cost. Each accepted binding gets a fresh `WorkloadCredential` ID, so
 a replacement cannot reuse credentials left on a terminating Pod, VM disk or Firecracker snapshot
-([credential IDs](../docs/workload_authentication.md#workloadcredentials)). Decide whether the
+([credential IDs](../docs/workload_authentication.md#workload-registrations)). Decide whether the
 binding checks alone make that redundant, or whether a stable ID with a Pod-binding check is
 preferable.
 
@@ -204,7 +204,7 @@ or silently discard accepted messages.
 
 Operator, 2026-10-17: not v1; revisit when inbox growth or retention cost is material. Retention
 already purges expired payloads and retired inboxes. A vacuum of other inboxes keeps the sender
-[receipt](../notification_service/docs/api.md#messages) honest: a removed record answers not
+[receipt](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) honest: a removed record answers not
 found, meaning no record and never "not delivered". The design states what a sender's idempotent
 retry does once its message record is gone.
 
@@ -311,10 +311,6 @@ When Agentplane needs accurate item history for Codex workspace viewing. Model t
 ### `HARNESS_MANUAL_COMPACTION` — user-triggered compaction from the frontend
 
 On requested native compaction controls. Preserve durable transcript history and distinguish request/admission/completion for supported harnesses.
-
-### `CLAUDE_REMOTE_IO_EVAL` — compare with stream-json
-
-On a concrete benefit over stream-json. [RemoteIO plan](claude_remote_io.md); do not promote research into a mandatory transport rewrite.
 
 ### `HARNESS_INTERACTIVE_CONTROLS` — durable park, answer, recovery
 

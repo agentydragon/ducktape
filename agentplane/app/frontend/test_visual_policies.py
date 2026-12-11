@@ -893,10 +893,13 @@ async def test_external_caller_grants(view: VisualPage, app: AgentplaneFixture) 
     grants = page.get_by_role("region", name="Grants for personal")
     await expect(grants.get_by_role("heading", name="Bindings", exact=True)).to_be_visible()
     await expect(grants.get_by_role("button", name="Revoke", exact=True)).to_have_count(0)
-    await expect(grants.get_by_role("button", name="Rules", exact=True).first).to_be_visible()
-    await grants.get_by_role("button", name="Rules", exact=True).first.click()
-    assert await page.locator(".mantine-Modal-content").evaluate("el => el.scrollWidth <= el.clientWidth")
-    await view.capture(target=page.locator(".mantine-Modal-content"))
+    policy_set = grants.get_by_role("button", name="kube-reader")
+    await expect(policy_set).to_be_visible()
+    await policy_set.click()
+    details = page.get_by_role("dialog", name="Policy set: kube-reader")
+    await expect(details).to_be_visible()
+    assert await details.evaluate("el => el.scrollWidth <= el.clientWidth")
+    await view.capture(target=details)
 
 
 @DESKTOP_AND_MOBILE
@@ -1281,20 +1284,12 @@ async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFi
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy&rules=ready-sandbox-github-public")
-    await expect(view.page.get_by_text(re.compile("GitHub API access"))).to_be_visible()
-    await view.capture("credential", target=view.page.locator("#app"))
-    await view.check(context="fixture ready")
-    page = view.page
-    await page.get_by_role("button", name="Grant policy sets", exact=True).click()
-    await _open_select(page, label="Policy sets", available="pypi")
-    await page.get_by_role("option", name=re.compile("pypi")).click()
-    await expect(page.locator(".mantine-Pill-root", has_text="pypi")).to_be_visible()
-    await expect(page.get_by_role("option", name=re.compile("github-public"))).to_be_visible()
-    await expect(page.get_by_role("option", name=re.compile("pypi"))).to_have_count(0)
-    await page.mouse.move(0, 0)
-    await expect(page.get_by_role("tooltip")).to_have_count(0)
-    await wait_for_stable(page)
+    await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
+    await expect(view.page.get_by_role("link", name="Manage Identity bindings")).to_be_visible()
+    await view.capture("sandbox_identity", target=view.page.locator("#app"))
+    await view.page.get_by_role("link", name="Manage Identity bindings").click()
+    await expect(view.page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
+    await expect(view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 

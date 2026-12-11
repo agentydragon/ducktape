@@ -5,10 +5,15 @@ bucket layout. Overview: <../README.md>.
 
 ## Selecting the invocation
 
-The triggering CI run's test and build IDs are derived from its run ID and attempt
-(<../../buildbuddy/ci/invocation_ids.py>). The publisher uses the triggering run's
-test invocation for visual artifacts and both its test and build invocations for
-failure diagnostics. PR CI can select only affected tests, so its review covers those
+The test and build IDs use the run ID and the attempt that executed the
+`bazel-ci / Test & Build` job (<../../buildbuddy/ci/invocation_ids.py>).
+On a partial retry GitHub copies completed jobs into the new attempt with their
+original start time, finish time and conclusion. The publisher uses that job's
+original attempt for BuildBuddy and its conclusion for Bazel diagnostics. The
+visual check and comment still belong to the triggering workflow attempt.
+
+The publisher reads visuals from the test invocation and failure diagnostics from
+both the test and build invocations. PR CI can select only affected tests, so its review covers those
 tests, even if a separate full sweep exists for the same commit. The ID is known
 before Bazel starts; it does not guarantee that the invocation was created.
 
@@ -66,7 +71,7 @@ attempt leaves an already-completed check terminal.
 
 Completed CI runs, including runs whose tests failed, still wait for a confirmed
 complete test invocation before listing artifacts. Only their complete bundles
-can advance devel baseline pointers. A successful CI workflow with no test
+can advance devel baseline pointers. A successful Bazel job with no test
 invocation has no visual bundle; `bazel_ci.py` skips `bazel test` when no tests
 are selected.
 

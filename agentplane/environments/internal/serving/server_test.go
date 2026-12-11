@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
@@ -100,7 +102,9 @@ type replica struct {
 	stopErr  error
 }
 
-func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
+func TestMain(m *testing.M) {
+	os.Exit(recordstoretesting.RunTests(func() int { return policyservice.RunTests(m.Run) }))
+}
 
 func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	kube := kubeapiserver.StartForTest(t)
@@ -135,6 +139,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
+	// Each replica holds a store of its own over the one database.
+	stores, _ := recordstoretesting.Replicas(t, 2)
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{
@@ -142,7 +148,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			Identity: &sandboxapi.IdentityRef{Name: identityName},
 		},
 	}
-	if err := objects.Create(t.Context(), sandbox); err != nil {
+	if err := stores[0].Create(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
 	idle := sandboxapi.SuspendedByIdle
@@ -153,8 +159,16 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		SuspendedBy:               &idle,
 		SuspendedAtWakeGeneration: &suspendedAt,
 	}
-	if err := objects.Status().Update(t.Context(), sandbox); err != nil {
+	if err := stores[0].WriteStatus(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
+	}
+	read := func() *sandboxapi.Sandbox {
+		t.Helper()
+		current, err := stores[0].Get(t.Context(), client.ObjectKeyFromObject(sandbox))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return current
 	}
 
 	ca := peertlstesting.NewCA(t)
@@ -186,10 +200,10 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		},
 	}
 	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
-	startReplica := func() *replica {
+	startReplica := func(records *recordstore.Store) *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil)
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil, records)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +229,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		go func() { r.done <- manager.Start(ctx) }()
 		return r
 	}
-	first, second := startReplica(), startReplica()
+	first, second := startReplica(stores[0]), startReplica(stores[1])
 	stopReplica := func(r *replica) {
 		t.Helper()
 		r.stopOnce.Do(func() {
@@ -301,9 +315,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if requested != 1 || changed != 1 {
 		t.Fatalf("concurrent resume outcomes requested=%d state_changed=%d", requested, changed)
 	}
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox = read()
 	if !sandbox.Spec.Running || sandbox.Spec.WakeGeneration != initialGeneration+1 {
 		t.Fatalf("guarded resume state running=%t generation=%d", sandbox.Spec.Running, sandbox.Spec.WakeGeneration)
 	}
@@ -335,9 +347,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied || wrongMethod != nil {
 		t.Fatalf("operator read method = %v, %v; want PermissionDenied", wrongMethod, err)
 	}
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox = read()
 	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
 		t.Fatalf("denied requests changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
@@ -358,9 +368,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("delegated resume during policy failure returned %v, want Unavailable", err)
 	}
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox = read()
 	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
 		t.Fatalf("policy failure changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
@@ -370,9 +378,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
 	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.Name)
 	eventuallyRPCCode(t, delegatedClient, delegatedRequest, codes.PermissionDenied)
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox = read()
 	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
 		t.Fatalf("revoked delegated grant changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
@@ -526,10 +532,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
-	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
-	if err := objects.Update(t.Context(), workload.Sandbox); err != nil {
-		t.Fatal(err)
-	}
+	rows, db := recordstoretesting.Listening(t)
+	recordstoretesting.Record(t, db, workload.Sandbox)
 
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
 		PolicyServiceClient: policyFixture.Policy(),
@@ -568,7 +572,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 		},
 		PolicyNamespace: servingTestNamespace,
-	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows)
 	if err != nil {
 		t.Fatal(err)
 	}

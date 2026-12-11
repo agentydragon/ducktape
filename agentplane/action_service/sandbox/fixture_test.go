@@ -13,13 +13,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -35,8 +36,8 @@ var (
 )
 
 // TestMain runs one API server for every test; each test works in a namespace of its own. No kubelet runs, so a box
-// never starts: a test writes the status Kubernetes would. Nor do the Policy Controller and cert-manager: a test
-// plays them for its namespace's credentials.
+// never starts: a test writes the status Kubernetes would. Each test serves its own PolicyService; nor do the Policy
+// Controller's provisioner and cert-manager run: a test plays them for its namespace's credentials.
 func TestMain(m *testing.M) {
 	certificates, err := workloadidentitytesting.CertificateCRD()
 	if err != nil {
@@ -47,7 +48,7 @@ func TestMain(m *testing.M) {
 		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
 			server = started
 			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
 				if err := add(scheme); err != nil {
 					return err
 				}
@@ -58,11 +59,13 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-// fixture is a namespace holding the test template and its delegated workload Identity.
+// fixture is a namespace holding the test template and its delegated workload Identity, and the PolicyService the
+// Action Service registers its boxes with.
 type fixture struct {
 	binding           catalog.PodBinding
 	identityNamespace string
-	// identities serves the policy namespace's Identities; tests change them only through its helpers.
+	// identities serves the policy namespace's Identities and the box namespace's registrations; tests change
+	// Identities only through its helpers.
 	identities *policyservicetesting.Fixture
 	caller     Identity
 	exec       *recordingExec
@@ -80,7 +83,7 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 			t.Fatal(err)
 		}
 	}
-	identities := policyservicetesting.New(t, objects, identityNamespace, peertls.ActionsURI)
+	identities := policyservicetesting.NewWithActionBoxes(t, objects, identityNamespace, nil, []string{namespace})
 	f := fixture{
 		binding: catalog.PodBinding{
 			Description: "test sandboxes", Namespace: namespace, Templates: map[string]string{testTemplate: "the test box"},
@@ -90,7 +93,7 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 		identities:        identities,
 		caller:            workloadIdentity(t, identities, "test-agent"),
 		exec:              &recordingExec{run: localExec},
-		issuance:          workloadidentitytesting.Issuance{Objects: objects, CA: transporttesting.NewCA(t), Namespace: namespace},
+		issuance:          identities.Issuance(objects, transporttesting.NewCA(t), namespace),
 	}
 	spec := corev1.PodSpec{
 		AutomountServiceAccountToken: new(false),
@@ -122,12 +125,19 @@ func workloadIdentity(t *testing.T, identities *policyservicetesting.Fixture, na
 	return Identity{Name: identity.Name, UID: identity.UID}
 }
 
-func (f fixture) inventory() *Inventory {
-	credentials, err := requester.New(objects, objects)
+func (f fixture) inventory() *Inventory { return f.inventoryWith(f.registrations()) }
+
+// registrations requests the Action Service's box registrations from PolicyService, as the service does.
+func (f fixture) registrations() requester.Lifecycle {
+	registrations, err := requester.NewPolicyService(f.identities.Policy())
 	if err != nil {
-		panic(err) // Both are given.
+		panic(err) // The client is given.
 	}
-	return NewInventory(f.binding, server.Clientset, f.exec.Exec, credentials, objects)
+	return registrations
+}
+
+func (f fixture) inventoryWith(credentials requester.Lifecycle) *Inventory {
+	return NewInventory(f.binding, server.Clientset, f.exec.Exec, credentials)
 }
 
 // created is what Create returned, with the box's credential issued as it waited.
@@ -146,7 +156,7 @@ func (f fixture) create(t *testing.T, inventory *Inventory, caller Identity, nam
 	return result.info, result.err
 }
 
-// leaf is the certificate the record's Secret holds.
+// leaf is the certificate the registration's Secret holds.
 func (f fixture) leaf(t *testing.T, record *workloadapi.WorkloadCredential) *x509.Certificate {
 	t.Helper()
 	secret, err := server.Clientset.CoreV1().Secrets(f.binding.Namespace).Get(t.Context(), record.Status.SecretName, metav1.GetOptions{})
@@ -179,14 +189,25 @@ func one[T any](t *testing.T, items []T, matches func(T) bool) T {
 	return found[0]
 }
 
-// record is the box's WorkloadCredential.
+// record is the box's registration.
 func (f fixture) record(t *testing.T, caller Identity, name string) *workloadapi.WorkloadCredential {
 	t.Helper()
-	var record workloadapi.WorkloadCredential
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: objectName(caller, name)}, &record); err != nil {
-		t.Fatal(err)
+	return f.identities.Workload(t, f.binding.Namespace, objectName(caller, name))
+}
+
+// revoked fails t unless the registration named name is gone.
+func (f fixture) revoked(t *testing.T, name string) {
+	t.Helper()
+	err := f.identities.WorkloadRecords().Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: name}, &workloadapi.WorkloadCredential{})
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("registration %s survived: %v", name, err)
 	}
-	return &record
+}
+
+// resolver resolves box credentials against the fixture's registrations and Identities.
+func (f fixture) resolver(t *testing.T) *resolver.Resolver {
+	t.Helper()
+	return f.identities.WorkloadResolver(t, []string{f.binding.Namespace}, f.identities.View())
 }
 
 func (f fixture) pod(t *testing.T, caller Identity, name string) *corev1.Pod {

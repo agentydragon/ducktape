@@ -175,11 +175,8 @@ function InboxDetails({
             case "delta":
               handlers.onFrame({
                 case: "delta",
-                value: { added: response.frame.value.upserted, removed: response.frame.value.removedIds },
+                value: { upserted: response.frame.value.upserted, removed: response.frame.value.removedIds },
               });
-              break;
-            case "heartbeat":
-              handlers.onFrame({ case: "heartbeat" });
               break;
             default:
               throw new Error("Invalid subscriptions frame");
@@ -191,7 +188,7 @@ function InboxDetails({
   const { items: subscriptionItems, connection: subscriptionsConnection } = useWatchDeltaCollection(
     SUBSCRIPTIONS,
     subscriptionsFollow,
-    true
+    false
   );
   const subscriptions = useMemo(
     () => new Map((subscriptionItems ?? []).map((subscription) => [subscription.id, subscription] as const)),

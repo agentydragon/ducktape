@@ -1,0 +1,14 @@
+source_matches:
+  - match: |
+      var buttonIconJsx = toESM(requireJsx()),
+        buttonIconSelectJsx = toESM(requireJsx());
+      var topPicksJsx = toESM(requireJsx()),
+        buttonSeparatorJsx = toESM(requireJsx()),
+        pickerReact = toESM(requireReact());
+    bindings: [buttonSeparatorJsx]
+
+  - match: |
+      var NA = () => AST_CONTAINS_STRING("0 auto");
+    bindings:
+      - local: NA
+        name: ButtonSeparator

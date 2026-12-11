@@ -59,7 +59,8 @@ type Server struct {
 }
 
 // New builds a Server reading Sandboxes, Pods and KubeVirt objects through objects, which in production is
-// an informer cache whose health is objectsHealth, and Sandbox execution Identities through identities.
+// an informer cache whose health is objectsHealth (Sandboxes come from their rows when those serve reads), and
+// Sandbox execution Identities through identities.
 func New(
 	config Config,
 	objects client.Reader,

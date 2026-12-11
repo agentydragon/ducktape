@@ -1,4 +1,4 @@
-"""Check completed turns and workload identity across a fixture-local handoff."""
+"""Check completed turns and workload identity across service rolls."""
 
 import asyncio
 import json
@@ -18,7 +18,6 @@ from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
     native_dispatcher_client,
-    native_environment_client,
     native_history_client,
 )
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
@@ -53,9 +52,7 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
-    reconnect_environment: bool = False,
     reconnect_dispatcher: bool = False,
-    probe_environment: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
     """Complete a turn, then yield the running workload and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
@@ -104,7 +101,7 @@ async def live_workload_session(
         assert isinstance(rules, dict)
         expected_identity = {"name": subject.name, "uid": subject.uid}
         assert rules["identity"] == expected_identity
-        # Actions resolves the caller through PolicyService, which rolls during both handoff scenarios.
+        # Actions resolves the caller through PolicyService, which the reader roll replaces.
         read_actions = read_after_roll if after_roll else cli
         policy = await read_actions("actions", "policy")
         assert isinstance(policy, dict)
@@ -116,36 +113,26 @@ async def live_workload_session(
         assert current["identity"] == expected_identity
 
     async def check_incarnation(*, after_roll: bool = False) -> None:
-        if probe_environment:
-            # A new CLI channel exercises the workload SVID after the serving Pod is replaced.
-            # The fixture's service-authenticated port-forward remains pinned to the original Pod.
-            async def read_environment(*args: str) -> object:
-                if after_roll:
-                    # PolicyService can need a leader election before the Environments watches recover.
-                    return await read_after_roll(*args, timeout_s=_ENVIRONMENT_READ_RECONNECT_TIMEOUT)
-                return await cli(*args)
+        # A new CLI channel exercises the workload SVID after the serving Pod is replaced.
+        # The fixture's service-authenticated port-forward remains pinned to the original Pod.
+        async def read_environment(*args: str) -> object:
+            if after_roll:
+                # PolicyService can need a leader election before the Environments watches recover.
+                return await read_after_roll(*args, timeout_s=_ENVIRONMENT_READ_RECONNECT_TIMEOUT)
+            return await cli(*args)
 
-            target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
-            page = await read_environment("environments", "list")
-            assert isinstance(page, dict)
-            assert [row["target"] for row in page["items"]] == [target]
-            current = await read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
-            assert isinstance(current, dict)
-            assert current["target"] == target
-            assert current["identity_name"] == subject.name
-            assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
-        else:
-            async with (
-                native_environment_client(cluster)
-                if after_roll and reconnect_environment
-                else nullcontext(platform.environment)
-            ) as environment:
-                descriptor = await environment.get_environment(view.target)
-            assert descriptor.kubernetes_diagnostics.pod.uid == pod.uid
+        target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
+        page = await read_environment("environments", "list")
+        assert isinstance(page, dict)
+        assert [row["target"] for row in page["items"]] == [target]
+        current = await read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
+        assert isinstance(current, dict)
+        assert current["target"] == target
+        assert current["identity_name"] == subject.name
+        assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
         assert await credential_id() == id_before
 
-    if probe_environment:
-        await check_incarnation()
+    await check_incarnation()
     await probe_workload_routes()
     command_ids = ["before-migration"]
     baseline, _ = await drive_scripted_turn(
@@ -159,6 +146,14 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
+    if reconnect_history:
+        app_resources = await cluster.kubectl(
+            "get", "deployment/app", "service/app", "--ignore-not-found", "-o", "name"
+        )
+        assert not app_resources, app_resources
+        summary = await cli("history", "get-session-summary", str(session.session_id))
+        assert isinstance(summary, dict)
+        assert summary["sessionId"] == str(session.session_id)
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session

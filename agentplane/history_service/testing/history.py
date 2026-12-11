@@ -12,16 +12,15 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
-from kubernetes_asyncio import client as k8s_client
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from agentplane import sandbox_resource
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
@@ -59,18 +58,7 @@ class History:
         self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
     ) -> ServiceAccountRef:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        custom = k8s_client.CustomObjectsApi(self.service.api.api)
-        try:
-            await custom.get_namespaced_custom_object(
-                sandbox_resource.GROUP,
-                sandbox_resource.VERSION,
-                sandbox_namespace,
-                sandbox_resource.SANDBOXES_PLURAL,
-                sandbox_name,
-            )
-        except k8s_client.ApiException as error:
-            if error.status != 404:
-                raise
+        if await self.service.policy_controllers.sandbox_records.get(sandbox_namespace, sandbox_name) is None:
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
         await self.service.writer_channel_credentials(writer)
@@ -235,7 +223,10 @@ async def scripted_history(
         go_history_service(
             database_url,
             api=api,
-            policy_controller=await policy_controllers.serving(WRITER.namespace),
+            policy_controller=await policy_controllers.serving(
+                WRITER.namespace, workload_readers=frozenset({HISTORY_SERVICE_URI})
+            ),
+            policy_controllers=policy_controllers,
             directory=directory,
         ) as service,
         History(service) as history,

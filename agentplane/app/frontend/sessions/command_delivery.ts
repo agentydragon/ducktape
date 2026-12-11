@@ -31,7 +31,7 @@ interface ThreadCommands {
   local: LocalCommandSnapshot;
   errors: ReadonlyMap<string, CommandIssue>;
   submissionError: string | null;
-  submitInput: (text: string) => boolean;
+  submitInput: (text: string, commandId?: string) => boolean;
   changeModel: (model: string) => boolean;
   changeReasoningEffort: (effort: string) => boolean;
   interruptTurn: (turnId: string) => boolean;
@@ -202,8 +202,8 @@ export function useThreadCommands(
     submissionError,
     deliver,
     store,
-    submitInput: (text: string) =>
-      submit({ commandId: crypto.randomUUID(), operation: { case: "submitInput", value: { text } } }),
+    submitInput: (text: string, commandId = crypto.randomUUID()) =>
+      submit({ commandId, operation: { case: "submitInput", value: { text } } }),
     changeModel: (model: string) =>
       submit({ commandId: crypto.randomUUID(), operation: { case: "changeModel", value: { model } } }),
     changeReasoningEffort: (effort: string) =>

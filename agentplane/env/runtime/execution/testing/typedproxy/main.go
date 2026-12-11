@@ -74,7 +74,7 @@ func main() {
 		log.Fatal(err)
 	}
 	backend := grpc.NewServer()
-	executorpb.RegisterExecutorServer(backend, typedbackend.New(core))
+	executorpb.RegisterExecutorServer(backend, typedbackend.New(core, &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	go func() { _ = backend.Serve(backendListener) }()
 	defer backend.Stop()
 	connection, err := grpc.NewClient(backendListener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))

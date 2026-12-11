@@ -28,6 +28,21 @@ function visualSandbox(
   return result;
 }
 
+// The standard Pod template runs two app containers and an egress sidecar with
+// restartPolicy: Always in initContainers. Use the same names for diagnostics and metrics.
+export const POD_RUNTIME = "environment-runtime";
+export const POD_EXECUTOR = "codex-executor";
+export const EGRESS_SIDECAR = "egress-sidecar";
+
+export function runningContainerStatus(name: string): {
+  name: string;
+  state: { running: { startedAt: string } };
+  ready: boolean;
+  restartCount: number;
+} {
+  return { name, state: { running: { startedAt: ago(HOUR) } }, ready: true, restartCount: 0 };
+}
+
 export const SANDBOXES: EnvironmentDescriptor[] = [
   visualSandbox(
     {
@@ -67,9 +82,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
               { type: "PodScheduled", status: "True", lastTransitionTime: ago(2 * HOUR) },
               { type: "Ready", status: "True", lastTransitionTime: ago(HOUR) },
             ],
-            containerStatuses: [
-              { name: "runner", state: { running: { startedAt: ago(HOUR) } }, ready: true, restartCount: 0 },
-            ],
+            containerStatuses: [runningContainerStatus(POD_RUNTIME), runningContainerStatus(POD_EXECUTOR)],
+            initContainerStatuses: [runningContainerStatus(EGRESS_SIDECAR)],
           },
         },
       },
@@ -86,7 +100,23 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     executionAccount: { account: { namespace: "agentplane-visual", name: "pending-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
-      sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "PodPending" }] },
+      sandboxStatus: {
+        conditions: [
+          {
+            type: "Ready",
+            status: "False",
+            reason: "PodPending",
+            message: "Waiting for the sandbox Pod to become ready",
+            lastTransitionTime: ago(2 * 60_000),
+          },
+          {
+            type: "EnvironmentRuntimeConnected",
+            status: "False",
+            reason: "WaitingForRuntime",
+            lastTransitionTime: ago(2 * 60_000),
+          },
+        ],
+      },
       pod: {
         name: "pending-sandbox",
         namespace: "agentplane-visual",
@@ -104,14 +134,36 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         nodeName: "harness-node",
         status: {
           phase: "Pending",
-          conditions: [{ type: "Ready", status: "False", reason: "ContainersNotReady" }],
+          conditions: [
+            { type: "PodScheduled", status: "True", lastTransitionTime: ago(2 * 60_000) },
+            { type: "Initialized", status: "True", lastTransitionTime: ago(60_000) },
+            {
+              type: "Ready",
+              status: "False",
+              reason: "ContainersNotReady",
+              message: "containers with unready status: [environment-runtime]",
+              lastTransitionTime: ago(60_000),
+            },
+            {
+              type: "ContainersReady",
+              status: "False",
+              reason: "ContainersNotReady",
+              message: "containers with unready status: [environment-runtime]",
+              lastTransitionTime: ago(60_000),
+            },
+          ],
+          initContainerStatuses: [
+            {
+              ...runningContainerStatus(EGRESS_SIDECAR),
+            },
+          ],
           containerStatuses: [
             {
-              name: "runner",
+              name: POD_RUNTIME,
               state: {
                 waiting: {
                   reason: "ImagePullBackOff",
-                  message: 'Back-off pulling image "registry.test/runner:harness"',
+                  message: 'Back-off pulling image "registry.test/environment-runtime:harness"',
                 },
               },
               ready: false,

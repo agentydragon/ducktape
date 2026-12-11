@@ -61,7 +61,7 @@ Read only the guides relevant to the task; you do not need every index at startu
 | --- | --- |
 | Call a protected service or diagnose an egress refusal | `agentplane egress rules`; `agentplane egress guide` explains credential presentation |
 | Find an Action and its arguments | `agentplane actions list`, then `agentplane actions show GROUP/ACTION` |
-| Establish expected auto-approval | `agentplane actions policy`: match the exact Action and intended arguments |
+| Establish expected auto-approval | `agentplane actions policy`: match the exact Action, resolved execution profile and intended arguments |
 | Submit, recover, cancel, or follow an Action | `agentplane actions guide`: lifecycle and recovery guides |
 | Open or manage a Session | Check `agentplane --help`; if this image lists `session-dispatcher`, use `agentplane session-dispatcher --help` |
 | Read retained Session History | `agentplane history --help` for direct History RPCs, or use the Session Actions |
@@ -86,6 +86,10 @@ Follow the returned host, method, path, credential identity and presentation. Fi
 need no Authorization value. For other destinations, send each placeholder literally in its declared location and shape; do not replace it with `$TOKEN`,
 `<redacted>`, or another invented value. Never obtain, print, or persist substituted credentials,
 bypass the proxy, disable certificate verification, or impersonate the operator.
+
+Environment, Dispatcher and History reads are scoped to the effective principal. A completed list
+or `NOT_FOUND` can omit a target outside your Identity's view. For an authorized cross-Identity
+lookup, check the live Action catalog and read `agentplane actions guide session_delegation`.
 
 Identity callers cannot create Sessions or explicitly resume environments until lifecycle grants
 exist. An auto-approved caller-delegated Action does not bypass that backend denial. Ask the

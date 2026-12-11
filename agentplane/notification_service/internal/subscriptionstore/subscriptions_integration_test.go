@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -65,7 +67,7 @@ func TestOnlyActiveSubscriptionsConsumeSessionQuota(t *testing.T) {
 				if inactive == "cancelled" {
 					f.cancel(t, renewed.ID)
 				} else {
-					f.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, renewed.ID)
+					postgres.Exec(t, f.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, renewed.ID)
 				}
 				replacement := f.subscribe(t, extra)
 				if replacement.SessionID != renewed.SessionID {
@@ -93,7 +95,7 @@ func TestOnlyActiveSubscriptionsConsumeSessionQuota(t *testing.T) {
 						t.Fatalf("revived = %+v", revived)
 					}
 				}
-				if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1`, renewed.SessionID); got != limit+1 {
+				if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE session_id = $1`, renewed.SessionID); got != limit+1 {
 					t.Fatalf("%d subscriptions, want %d", got, limit+1)
 				}
 			})
@@ -111,7 +113,7 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 		subscriptions = append(subscriptions, f.subscribe(t, creation))
 	}
 	expired := subscriptions[0]
-	f.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID)
+	postgres.Exec(t, f.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID)
 
 	last := base
 	last.IdempotencyKey = "last-slot"
@@ -138,7 +140,7 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	if failures != 1 {
 		t.Fatalf("%d of the two calls failed, want exactly one: %v", failures, results)
 	}
-	if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1 AND NOT cancelled AND expires_at > now()`, expired.SessionID); got != 64 {
+	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE session_id = $1 AND NOT cancelled AND expires_at > now()`, expired.SessionID); got != 64 {
 		t.Fatalf("%d active subscriptions, want 64", got)
 	}
 }
@@ -185,7 +187,7 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 		t.Fatalf("subscription = %+v", subscription)
 	}
 	requireEqual(t, subscription.Source, first.Source)
-	if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1`, subscription.SessionID); got != 1 {
+	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE session_id = $1`, subscription.SessionID); got != 1 {
 		t.Fatalf("%d subscriptions, want 1", got)
 	}
 
@@ -300,7 +302,7 @@ func TestACurrentSourceFailureShowsWhenItWillBeRetried(t *testing.T) {
 	observed := since.Add(30 * time.Minute)
 	retry := time.Now().UTC().Add(time.Minute).Truncate(time.Microsecond)
 	succeeded := since.Add(-time.Hour)
-	f.exec(t, `
+	postgres.Exec(t, f.db, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = $2,
 			error_observed_at = $3, next_attempt = $4, last_success_at = $5 WHERE id = $1`,
 		subscription.ID, since, observed, retry, succeeded)
@@ -322,7 +324,7 @@ func TestACurrentSourceFailureShowsWhenItWillBeRetried(t *testing.T) {
 		t.Fatalf("cancelled = %+v", cancelled)
 	}
 	expiring := f.subscribe(t, f.body("expiring"))
-	f.exec(t, `
+	postgres.Exec(t, f.db, `
 		UPDATE subscription SET error = 'unavailable', error_kind = 'unavailable', error_since = $2,
 			error_observed_at = $2, next_attempt = $3, expires_at = now() - interval '1 second' WHERE id = $1`,
 		expiring.ID, since, retry)

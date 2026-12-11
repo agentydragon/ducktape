@@ -1,7 +1,34 @@
 # Agentplane TODOs
 
+- [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
+      fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
+      rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
+      plan used it but still filtered 281,822 rows, read 66,901 shared blocks, and took 1.08s with
+      no matches. The event-keyed index in migration 00035 targets this residual filter; verify its
+      plan and actual buffers after rollout, then consider a subject-driven query if broad reads
+      remain. The recent one-hour log sample still had over a thousand fanout statements above 1s.
+      `pg_stat_statements` since 2026-11-28 records 9.4M `githubIngressLock` acquisitions, with
+      90ms mean and 40s maximum; a 10s live sample saw up to seven waiters. This measures time to
+      acquire the lock, not exact hold duration. Decide whether commit-ordered `position` and global
+      serialization are required to preserve the subscription start boundary and fanout behavior;
+      accepting weaker or unordered delivery ordering remains open. Sampler plans now use the
+      active-process, live-cell and intent indexes; collect post-index stats before adding more.
+
+- [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
+      Dispatcher RPCs. Resolve which execution profiles these Actions may use and how each is
+      authorized, and how callers observe applied, no-op, and failed changes in History
+      ([Session tool surface convergence](plans/task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)).
+      Preserve the existing orchestration operations until the review explicitly replaces or retires
+      their distinct authority path ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
+- [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.
+      Same-repo PR CI executes branch-controlled code with CI credentials; agents already have
+      BuildBuddy access, which the operator accepts; the tested repo-fetch PAT has limited authority
+      in the checks recorded below. Assess any extra authority from raw credentials, workflow
+      dispatch and the automation App private key; decide and test the accepted boundary while
+      keeping CI and publishing working
+      ([workflow audit](plans/gaffer_private_push.md#private-repository-workflow-audit)).
 - [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their
       own PRs in `agentydragon/ducktape`. Verify PR authorship against the caller’s GitHub
       identity; allow only adding that label, preserving existing labels and forbidding other
@@ -12,7 +39,7 @@
       in the shared prompt.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
-      whether existing [`sessions/read_turns`](action_service/session_delegation/README.md) and
+      whether existing [`history/read_turns`](action_service/session_delegation/README.md) and
       [raw History reads](history_service/README.md#read-and-follow-one-session) provide the needed
       fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
       paging and make missing, unavailable or incomplete evidence explicit rather than presenting a
@@ -42,3 +69,20 @@
       their commands' memory budget. On 2026-11-25 an eight-Session staging sandbox's executor (2 GiB
       limit) was OOM-killed, which fenced the backend and dropped every Session's in-flight commands
       (PR #19996 raised the limit).
+- [ ] Design consistent provider retry behavior and diagnostics across the sampler and operator frontend.
+      Consider exponential backoff with jitter; show in-flight request state such as the attempt, next retry,
+      and last upstream error; and make upstream body/error text consistent across error construction paths
+      (showing the upstream text is acceptable). Design TBD.
+
+- [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
+      Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
+      launcher, backing filesystem, and storage pool readings separate.
+- [ ] Export Sandbox guest and launcher-specific resource samples through Alloy to the existing
+      Prometheus-compatible store (Mimir in staging). Use Sandbox, workload and volume UIDs so
+      samples can be correlated across replacements without mixing same-name resources.
+- [ ] Add Sandbox resource charts backed by bounded Prometheus range queries. Preserve gaps for
+      missing or suspended observations and show the lowest headroom per bucket. Separately add
+      recent OOM/eviction evidence with its provenance; retain it across workload replacement.
+- [ ] Enable the Sandbox resource query in staging after pinning images that accept the new
+      settings and publish guest samples. Allow Environments to reach the internal Mimir query
+      endpoint and verify real cAdvisor and PVC readings before enabling the feature broadly.

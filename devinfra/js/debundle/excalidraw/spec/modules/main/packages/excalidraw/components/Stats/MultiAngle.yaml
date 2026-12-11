@@ -1,0 +1,17 @@
+# Upstream owner: packages/excalidraw/components/Stats/MultiAngle.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 15,
+        handleDegreeChange = EXPR,
+        MultiAngle = AST_CONTAINS_STRING("Mixed"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: multiAngleSTEP_SIZE
+
+  - match: |
+      var handleDegreeChange = ({accumulatedChange:accumulatedChange,originalElements:originalElements,shouldChangeByStepSize:shouldChangeByStepSize,nextValue:nextValue,property:property,scene:scene}) => { STMT_LIST; };
+    bindings:
+      - local: handleDegreeChange
+        name: multiAngleHandleDegreeChange

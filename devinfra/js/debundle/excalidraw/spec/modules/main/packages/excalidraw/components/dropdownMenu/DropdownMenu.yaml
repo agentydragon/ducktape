@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DropdownMenu = ({ children: children, open: className }) => {
+          let child = getMenuTriggerComponent(children),
+            rest = getMenuContentComponent(children);
+          return (0, jsxs.jsxs)(jsxs.Fragment, { children: [child, className && rest] });
+        };
+    bindings: [DropdownMenu]

@@ -1,4 +1,4 @@
-// Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
+// Package informer keeps the Action Service's policy Index current through PolicyService: the auto-approval rules of
 // the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities.
 package informer
 
@@ -35,18 +35,18 @@ func NewIndex(patternBudget time.Duration) *Index {
 
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy
 // namespace names it now, which the Index answers only while that Identity of that UID exists. Nothing is admitted
-// while the Index is unavailable, so a replica that cannot reach PolicyService refuses every caller rather than serve
-// a picture it cannot vouch for. Every refusal is logged.
-func (i *Index) AdmitsIdentity(identity auth.Identity) bool {
+// while the Index is unavailable (available false), so a replica that cannot reach PolicyService refuses every caller
+// rather than serve a picture it cannot vouch for. Every refusal is logged.
+func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool) {
 	if !i.Health.Available() {
 		slog.Warn("workload SVID refused: the policy index is unavailable", "identity", identity.Name, "uid", identity.UID)
-		return false
+		return false, false
 	}
 	if len(i.Rules.Bindings(reader.Identity{Name: identity.Name, UID: types.UID(identity.UID)})) == 0 {
 		slog.Warn("workload SVID refused: no live PolicyBinding names the Identity", "identity", identity.Name, "uid", identity.UID)
-		return false
+		return false, true
 	}
-	return true
+	return true, true
 }
 
 // Resolve is the subject's PolicyBindings in name order, each with how the sets it names stand, and whether the Index

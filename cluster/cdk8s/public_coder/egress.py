@@ -56,9 +56,9 @@ CLICKHOUSE_CREDENTIAL = "public-coder-clickhouse"
 AIQUOTA_CREDENTIAL = "aiquota-read"
 BRAVE_CREDENTIAL = "brave-search"
 MATRIX_CREDENTIAL = "public-coder-matrix"
-# The standing record's Secret (cluster/cdk8s/haku/ui_egress.py renders Haku's), named after the
-# Deployment. Nothing renders this one while the Deployment is at zero replicas: reviving it needs
-# that record and `public-coder-agent` in staging's `standing_workload_namespaces` first.
+# The standing registration's Secret (cluster/cdk8s/haku/ui_egress.py declares Haku's), named after
+# the Deployment. Nothing declares this one while the Deployment is at zero replicas: reviving it needs
+# that registration and `public-coder-agent` in staging's `standing_workload_namespaces` first.
 SVID_SECRET = "svid-public-coder-agent"
 SVID_VOLUME = "agentplane-svid"
 _SVID_DIR = Path("/var/run/agentplane-svid")

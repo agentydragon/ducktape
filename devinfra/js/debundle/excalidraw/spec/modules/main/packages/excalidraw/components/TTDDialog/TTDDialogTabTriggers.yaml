@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        TTDDialogTabTriggers = ({ children: children, ...rest }) =>
+          (0, jsx.jsx)(List, { className: "ttd-dialog-triggers", ...rest, children: children });
+    bindings: [TTDDialogTabTriggers]

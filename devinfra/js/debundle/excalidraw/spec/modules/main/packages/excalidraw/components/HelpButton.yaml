@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        HelpButton = AST_CONTAINS_STRING("help-icon"),
+        DECLARATORS_AFTER = null;
+    bindings: [HelpButton]

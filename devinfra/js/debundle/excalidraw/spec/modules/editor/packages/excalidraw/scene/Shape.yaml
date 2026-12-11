@@ -1,0 +1,64 @@
+# Upstream owner: packages/excalidraw/scene/Shape.ts (v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getDashArrayDashed = strokeWidth => [8, 8 + strokeWidth],
+        getDashArrayDotted = strokeWidth => [1.5, 6 + strokeWidth];
+    bindings:
+      - getDashArrayDashed
+      - getDashArrayDotted
+  - match: |
+      function adjustRoughness(element) {
+        let roughness = element.roughness,
+          maxSize = Math.max(element.width, element.height),
+          minSize = Math.min(element.width, element.height);
+        return EXPR ? roughness : Math.min(roughness / (maxSize < 10 ? 3 : 2), 2.5);
+      }
+    bindings:
+      - adjustRoughness
+  - match: |
+      var generateRoughOptions = (element, continuousPath = !1) => {
+        let options = {
+          seed: element.seed,
+          strokeLineDash: EXPR,
+          disableMultiStroke: element.strokeStyle !== "solid",
+          strokeWidth: EXPR,
+          fillWeight: element.strokeWidth / 2,
+          hachureGap: element.strokeWidth * 4,
+          roughness: adjustRoughness(element),
+          stroke: element.strokeColor,
+          preserveVertices: continuousPath || element.roughness < ROUGHNESS.cartoonist,
+        };
+        STMT_LIST;
+      };
+    bindings:
+      - generateRoughOptions
+
+  - match: |
+      var modifyIframeLikeForRoughOptions = AST_CONTAINS_STRING("#d3d3d3");
+    bindings: [modifyIframeLikeForRoughOptions]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getArrowheadShapes = AST_CONTAINS_STRING("crowfoot_one_or_many"),
+        _generateElementShape = (element, generator, {isExporting, canvasBackgroundColor, embedsValidationStatus}) => { STMT_LIST; },
+        generateElbowArrowShape = (points, radius) => { STMT_LIST; return EXPR, EXPR.join(" "); },
+        DECLARATORS_AFTER;
+    bindings: [getArrowheadShapes, _generateElementShape, generateElbowArrowShape]
+
+# Enter the cycle through the points consumers so they evaluate after the
+# renderer allocates its WeakMap and the points helpers initialize.
+imports:
+  - module: packages/excalidraw/element/resizeelements
+  - module: packages/excalidraw/data/restore
+  - module: packages/excalidraw/points
+  - module: packages/excalidraw/scene/comparisons
+  - module: packages/excalidraw/renderer/renderelement
+  - module: vendor/points_on_curve/lib/index
+  - module: packages/excalidraw/constants
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/heading
+  - module: packages/excalidraw/element/bounds
+  - chunk: editor

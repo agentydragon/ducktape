@@ -82,56 +82,65 @@
     {
       "name": "debundle_architect",
       "pkg": "skill-debundle_architect",
-      "target": "//devinfra/js/debundle/skills/debundle_architect:debundle_architect_skill",
-      "filename": "debundle_architect.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_architect:debundle_architect_skill",
+      "filename": "debundle_architect.skill",
+      "nix": false
     },
     {
       "name": "debundle_explain",
       "pkg": "skill-debundle_explain",
-      "target": "//devinfra/js/debundle/skills/debundle_explain:debundle_explain_skill",
-      "filename": "debundle_explain.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_explain:debundle_explain_skill",
+      "filename": "debundle_explain.skill",
+      "nix": false
     },
     {
       "name": "debundle_intake",
       "pkg": "skill-debundle_intake",
-      "target": "//devinfra/js/debundle/skills/debundle_intake:debundle_intake_skill",
-      "filename": "debundle_intake.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_intake:debundle_intake_skill",
+      "filename": "debundle_intake.skill",
+      "nix": false
     },
     {
       "name": "debundle_integrator",
       "pkg": "skill-debundle_integrator",
-      "target": "//devinfra/js/debundle/skills/debundle_integrator:debundle_integrator_skill",
-      "filename": "debundle_integrator.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_integrator:debundle_integrator_skill",
+      "filename": "debundle_integrator.skill",
+      "nix": false
     },
     {
       "name": "debundle_lane_worker",
       "pkg": "skill-debundle_lane_worker",
-      "target": "//devinfra/js/debundle/skills/debundle_lane_worker:debundle_lane_worker_skill",
-      "filename": "debundle_lane_worker.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_lane_worker:debundle_lane_worker_skill",
+      "filename": "debundle_lane_worker.skill",
+      "nix": false
     },
     {
       "name": "debundle_mint_names",
       "pkg": "skill-debundle_mint_names",
-      "target": "//devinfra/js/debundle/skills/debundle_mint_names:debundle_mint_names_skill",
-      "filename": "debundle_mint_names.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_mint_names:debundle_mint_names_skill",
+      "filename": "debundle_mint_names.skill",
+      "nix": false
     },
     {
       "name": "debundle_orchestrator",
       "pkg": "skill-debundle_orchestrator",
-      "target": "//devinfra/js/debundle/skills/debundle_orchestrator:debundle_orchestrator_skill",
-      "filename": "debundle_orchestrator.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_orchestrator:debundle_orchestrator_skill",
+      "filename": "debundle_orchestrator.skill",
+      "nix": false
     },
     {
       "name": "debundle_plan_work",
       "pkg": "skill-debundle_plan_work",
-      "target": "//devinfra/js/debundle/skills/debundle_plan_work:debundle_plan_work_skill",
-      "filename": "debundle_plan_work.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_plan_work:debundle_plan_work_skill",
+      "filename": "debundle_plan_work.skill",
+      "nix": false
     },
     {
       "name": "debundle_stabilize",
       "pkg": "skill-debundle_stabilize",
-      "target": "//devinfra/js/debundle/skills/debundle_stabilize:debundle_stabilize_skill",
-      "filename": "debundle_stabilize.skill"
+      "target": "//devinfra/js/debundle/rust_pipeline/skills/debundle_stabilize:debundle_stabilize_skill",
+      "filename": "debundle_stabilize.skill",
+      "nix": false
     },
     {
       "name": "action_report",
@@ -144,6 +153,12 @@
       "pkg": "skill-backtrace",
       "target": "//skills/backtrace:backtrace_skill",
       "filename": "backtrace.skill"
+    },
+    {
+      "name": "claude_codex_workers",
+      "pkg": "skill-claude_codex_workers",
+      "target": "//skills/claude_codex_workers:claude_codex_workers_skill",
+      "filename": "claude_codex_workers.skill"
     },
     {
       "name": "followups",

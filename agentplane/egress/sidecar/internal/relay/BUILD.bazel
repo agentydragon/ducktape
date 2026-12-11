@@ -15,7 +15,9 @@ go_library(
     visibility = ["//agentplane/egress/sidecar/cmd:__pkg__"],
     deps = [
         "//agentplane/configfile",
+        "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/identity",
+        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/httpconnect",
         "//agentplane/net/listener",
@@ -44,6 +46,7 @@ go_test(
     embed = [":runtime"],
     visibility = ["//agentplane/egress/sidecar:__pkg__"],
     deps = [
+        "//agentplane/egress/diagnostics",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/httpconnect",
         "//agentplane/net/peertls",

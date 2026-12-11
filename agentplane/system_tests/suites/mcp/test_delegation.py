@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -29,7 +30,7 @@ from agentplane.system_tests.driver.identity import (
     delete_scenario_identity,
 )
 from agentplane.system_tests.driver.mcp_connection import ExternalMCPSession, connected_session
-from agentplane.system_tests.driver.operator_login import OperatorCredentials
+from agentplane.system_tests.driver.operator_login import OperatorCredentials, follow_dex_authorization
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
@@ -38,11 +39,12 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 _REQUIRED_TOOLS = {"environments__list", "environments__get", "sessions__create"}
 _UNGRANTED_TOOLS = {
     "sessions__submit_input",
-    "sessions__observe_input",
-    "sessions__get",
-    "sessions__read_turns",
+    "sessions__get_session",
+    "sessions__get_dispatch",
     "sessions__cancel_input",
     "sessions__interrupt_turn",
+    "history__read_turns",
+    "history__wait_for_turn",
 }
 
 
@@ -141,7 +143,12 @@ async def test_external_connection_cannot_control_an_identity_sandbox(
         async with connected_session(
             server=deployment.mcp_fixtures.mcp_edge_url,
             operator=operator_bff,
-            credentials=operator_credentials,
+            authorize_upstream=partial(
+                follow_dex_authorization,
+                credentials=operator_credentials,
+                callback_origin=httpx.URL(deployment.mcp_fixtures.mcp_edge_url).copy_with(path="/"),
+                callback_path="/auth/callback",
+            ),
             identity=caller,
             ca_bundle=deployment.mcp_fixtures.ca_bundle,
         ) as session:

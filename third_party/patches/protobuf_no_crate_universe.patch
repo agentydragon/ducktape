@@ -1,0 +1,33 @@
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -193,30 +193,6 @@
+     versions = ["1.85.0"],
+ )
+ 
+-crate = use_extension("@rules_rust//crate_universe:extension.bzl", "crate")
+-crate.spec(
+-    package = "googletest",
+-    version = ">0.0.0",
+-)
+-crate.spec(
+-    package = "linkme",
+-    version = "0.3.35",
+-)
+-crate.spec(
+-    package = "paste",
+-    version = ">=1",
+-)
+-crate.spec(
+-    package = "quote",
+-    version = ">=1",
+-)
+-crate.spec(
+-    package = "syn",
+-    version = "2",
+-)
+-crate.from_specs()
+-use_repo(crate, crate_index = "crates")
+-
+ # Keep this list minimal; these dependencies will be part of the common `maven` install and could affect end-user projects.
+ PROTOBUF_MAVEN_ARTIFACTS = [
+     "com.google.code.findbugs:jsr305:3.0.2",

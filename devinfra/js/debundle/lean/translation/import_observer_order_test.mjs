@@ -4,8 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const temp = process.env.TEST_TMPDIR;
-// Node control for the external-module cycle: `lowersplit` rejects import syntax, so these source modules exercise the
-// ESM behavior being guarded directly.
+// Node control for a cyclic import that reads an uninitialized entry binding.
 for (const [name, reordered] of [
   ["cycle_original", false],
   ["cycle_reordered", true],

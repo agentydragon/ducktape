@@ -22,3 +22,154 @@ source_matches:
       };
     bindings:
       - doBoundsIntersect
+
+  # Additional source_matches for packages/excalidraw/element/bounds.ts (v0.18.1)
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getBezierValueForT = (t, p0, p1, p2, p3) => {
+          let oneMinusT = 1 - t;
+          return Math.pow(oneMinusT, 3) * p0 + 3 * Math.pow(oneMinusT, 2) * t * p1 +
+            3 * oneMinusT * Math.pow(t, 2) * p2 + Math.pow(t, 3) * p3;
+        },
+        solveQuadratic = EXPR,
+        getCubicBezierCurveBound = (p0, p1, p2, p3) => {
+          let solX = solveQuadratic(p0[0], p1[0], p2[0], p3[0]),
+            solY = solveQuadratic(p0[1], p1[1], p2[1], p3[1]), DECLARATORS_AFTER = null;
+          STMT_LIST;
+        },
+        getMinMaxXYFromCurvePathOps = AST_CONTAINS_STRING("Op data is not a point"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - getBezierValueForT
+      - solveQuadratic
+      - getCubicBezierCurveBound
+      - getMinMaxXYFromCurvePathOps
+  - match: |
+      var generateLinearElementShape = element => {
+        let generator = rough.generator(), options = generateRoughOptions(element),
+          method = element.roundness ? "curve" : options.fill ? "polygon" : "linearPath";
+        return generator[method](element.points, options);
+      };
+    bindings:
+      - generateLinearElementShape
+
+  - match: |
+      var getArrowheadSize = arrowhead => {
+        switch (arrowhead) {
+          case "arrow": return 25;
+          case "diamond": case "diamond_outline": return 12;
+          case "crowfoot_many": case "crowfoot_one": case "crowfoot_one_or_many": return 20;
+          default: return 15;
+        }
+      };
+    bindings:
+      - getArrowheadSize
+
+  - match: |
+      var getArrowheadAngle = arrowhead => {
+        switch (arrowhead) {
+          case "bar": return 90;
+          case "arrow": return 20;
+          default: return 25;
+        }
+      };
+    bindings:
+      - getArrowheadAngle
+
+  - match: |
+      var getDraggedElementsBounds = (elements, offset) => {
+        let [minX, minY, maxX, maxY] = getCommonBounds(elements);
+        return [minX + offset.x, minY + offset.y, maxX + offset.x, maxY + offset.y];
+      };
+    bindings:
+      - getDraggedElementsBounds
+
+  - match: |
+      var getResizedElementAbsoluteCoords = (element, width, height, normalizePoints) => {
+        if (!(isLinearElement(element) || isFreeDrawElement(element)))
+          return [element.x, element.y, element.x + width, element.y + height];
+        STMT_LIST;
+      };
+    bindings: [getResizedElementAbsoluteCoords]
+
+  - match: |
+      var getElementPointsCoords = (element, points) => {
+        let generator = rough.generator(), shape = element.roundness == null
+          ? generator.linearPath(points, generateRoughOptions(element)) : generator.curve(points, generateRoughOptions(element)),
+          ops = getCurvePathOps(shape), [minX, minY, maxX, maxY] = getMinMaxXYFromCurvePathOps(ops);
+        return [minX + element.x, minY + element.y, maxX + element.x, maxY + element.y];
+      };
+    bindings:
+      - getElementPointsCoords
+
+  - match: |
+      var getCommonBoundingBox = elements => {
+        let [minX, minY, maxX, maxY] = getCommonBounds(elements);
+        return {minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY,
+          midX: (minX + maxX) / 2, midY: (minY + maxY) / 2};
+      };
+    bindings:
+      - getCommonBoundingBox
+
+  - match: |
+      var getElementLineSegments = (element, elementsMap) => { let[x1,y1,x2,y2,cx,cy]=getElementAbsoluteCoords(element,elementsMap),center=pointFrom(cx,cy); STMT_LIST; };
+    bindings: [getElementLineSegments]
+
+  - match: |
+      var getCenterForBounds = bounds => pointFrom(
+        bounds[0] + (bounds[2] - bounds[0]) / 2,
+        bounds[1] + (bounds[3] - bounds[1]) / 2
+      );
+    bindings: [getCenterForBounds]
+
+  - match: |
+      var getDiamondPoints = element => {
+        let topX = Math.floor(element.width / 2) + 1, topY = 0,
+          rightX = element.width, rightY = Math.floor(element.height / 2) + 1,
+          bottomX = topX, bottomY = element.height;
+        return [topX, topY, rightX, rightY, bottomX, bottomY, 0, rightY];
+      };
+    bindings: [getDiamondPoints]
+
+  - match: |
+      var getArrowheadPoints = AST_CONTAINS_STRING("Op data length is not 6");
+    bindings: [getArrowheadPoints]
+
+  - match: |
+      var _ElementBounds = class ElementBounds {
+        static getBounds(element, elementsMap) { STMT_LIST; }
+        static calculateBounds(element, elementsMap) { STMT_LIST; }
+      };
+    bindings: [_ElementBounds]
+
+  - match: |
+      var ElementBounds = _ElementBounds,
+        getElementAbsoluteCoords = (element, elementsMap, includeBoundText = !1) => {
+          if (isFreeDrawElement(element)) return getFreeDrawElementAbsoluteCoords(element);
+          STMT_LIST;
+        }, DECLARATORS_AFTER;
+    bindings: [ElementBounds, getElementAbsoluteCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getBoundsFromPoints = points => {
+          let minX = 1/0, minY = 1/0, maxX = -1/0, maxY = -1/0;
+          STMT_LIST; return [minX, minY, maxX, maxY];
+        },
+        getFreeDrawElementAbsoluteCoords = element => {
+          let [minX, minY, maxX, maxY] = getBoundsFromPoints(element.points), DECLARATORS_AFTER;
+          STMT_LIST;
+        }, DECLARATORS_AFTER;
+    bindings: [getBoundsFromPoints, getFreeDrawElementAbsoluteCoords]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getLinearElementRotatedBounds = (element, cx, cy, elementsMap) => { STMT_LIST; },
+        getElementBounds = (element, elementsMap) => ElementBounds.getBounds(element, elementsMap),
+        getCommonBounds = (elements, elementsMap) => { if (!elements.length) return [0, 0, 0, 0]; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getLinearElementRotatedBounds, getElementBounds, getCommonBounds]
+
+  - match: |
+      publicField(_ElementBounds, "boundsCache", new WeakMap());
+    claim_statement: true

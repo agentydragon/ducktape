@@ -1,0 +1,8 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "httpsendpoint",
+    srcs = ["endpoint.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/httpsendpoint",
+    visibility = ["//agentplane/egress:__subpackages__"],
+)

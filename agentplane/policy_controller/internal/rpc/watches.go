@@ -249,13 +249,6 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 	for _, owner := range obj.OwnerReferences {
 		result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller})
 	}
-	// An Identity owner held as the identity-uid label reaches readers as the ownerReference that the readers and the
-	// app already understand.
-	for _, owner := range obj.IdentityOwners() {
-		if !slices.ContainsFunc(obj.OwnerReferences, func(known metav1.OwnerReference) bool { return known.UID == owner.UID }) {
-			result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID)})
-		}
-	}
 	return result, nil
 }
 

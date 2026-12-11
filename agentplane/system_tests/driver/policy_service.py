@@ -7,6 +7,7 @@ from agentplane.grpc.calls import dial
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
+from agentplane.system_tests.driver.native_auth import CROSSPLANE_PROVIDER_TEST_SVID_SECRET
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
 # gazelle:include_dep @pypi//protobuf
@@ -28,7 +29,14 @@ async def policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
 @asynccontextmanager
 async def policy_manager_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
     """PolicyService authenticated as the system fixture's policy manager."""
-    async with _policy_client(cluster, "policy-manager-test-workload-tls") as client:
+    async with _policy_client(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET) as client:
+        yield client
+
+
+@asynccontextmanager
+async def actions_policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+    """PolicyService authenticated as the Action Service, for Action-box registration writes."""
+    async with _policy_client(cluster, "actions-workload-tls") as client:
         yield client
 
 

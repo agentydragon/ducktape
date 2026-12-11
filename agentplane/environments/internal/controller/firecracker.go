@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
@@ -15,7 +16,7 @@ import (
 
 const (
 	EnvironmentBackendLabel        = "agentplane.allegedly.works/environment-backend"
-	FirecrackerRunningAnnotation   = "agentplane.allegedly.works/firecracker-running"
+	FirecrackerRunningAnnotation   = sandboxapi.FirecrackerRunningAnnotation
 	FirecrackerIntentMountPath     = "/run/agentplane/firecracker-intent"
 	FirecrackerStateMountPath      = "/var/lib/agentplane/state"
 	FirecrackerWorkspaceMountPath  = "/var/lib/agentplane/workspace"
@@ -71,7 +72,7 @@ func (r *Reconciler) firecrackerQuiesceReady(sandbox *sandboxapi.Sandbox, pod *c
 	return nil
 }
 
-func withFirecracker(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, spec *corev1.PodSpec) *unready {
+func withFirecracker(sandbox *sandboxapi.Sandbox, template *recordstore.Template, spec *corev1.PodSpec) *unready {
 	f := template.Spec.Firecracker
 	if f.BootImage == "" || f.RunnerImage == "" || f.VCPUCount < 1 || f.VCPUCount > 32 || f.MemoryMiB < 128 {
 		return &unready{reason: "TemplateInvalid", message: "Firecracker images, vcpuCount and memoryMiB are required"}

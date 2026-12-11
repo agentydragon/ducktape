@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
@@ -56,9 +55,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err := s.identities.protected(identity); err != nil {
 		return nil, err
 	}
-	if err := s.checkNativeWorkloadIdentityReferences(ctx, identity); err != nil {
-		return nil, err
-	}
 	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
 	if err != nil {
 		var references *identitystore.PolicyReferencesError
@@ -75,52 +71,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		return &policypb.DeleteIdentityResponse{}, nil
 	}
 	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
-}
-
-// In native mode Kubernetes owns the reference check. After import the database checks its
-// live registrations atomically in the same transaction as Identity deletion, even when paused.
-func (s *Service) checkNativeWorkloadIdentityReferences(ctx context.Context, identity identityRecord) error {
-	check := func() error {
-		var names []string
-		for _, namespace := range s.workloadNamespaces {
-			var list workloadapi.WorkloadCredentialList
-			if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-				slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
-				return status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
-			}
-			for _, credential := range list.Items {
-				// Match verification: name-only references follow the live Identity.
-				if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
-					(subject.UID == "" || string(subject.UID) == identity.UID) {
-					names = append(names, credential.Namespace+"/"+credential.Name)
-				}
-			}
-		}
-		if len(names) != 0 {
-			slices.Sort(names)
-			return workloadReferencesError(names)
-		}
-		return nil
-	}
-	if !s.selectWorkloadAuthority {
-		return check()
-	}
-	authority, err := s.policies.RegistrationAuthority(ctx)
-	if err != nil {
-		return unavailable(ctx, err)
-	}
-	switch authority.Phase {
-	case "postgres", "frozen":
-		return nil
-	case "kubernetes":
-		err := s.policies.WithNativeWorkloadAuthority(ctx, authority.Epoch, check)
-		if errors.Is(err, identitystore.ErrRegistrationFenced) {
-			return status.Error(codes.Unavailable, "workload registration authority changed; retry Identity deletion")
-		}
-		return err
-	default:
-		return status.Error(codes.Unavailable, "workload registration authority is unavailable")
-	}
 }
 
 func workloadReferencesError(names []string) error {
@@ -242,6 +192,36 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		return nil, status.Error(codes.Internal, "PolicyBinding response is invalid")
 	}
 	return &policypb.GrantIdentityPolicyBindingResponse{Binding: message}, nil
+}
+
+func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
+	if request.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetBindingName() == "" || request.GetBindingUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding names and UIDs are required")
+	}
+	identity, err := s.getIdentity(ctx, request.GetIdentityName(), errIdentityNotFound)
+	if err != nil {
+		return nil, err
+	}
+	if identity.UID != request.GetIdentityUid() || identity.DeletionRequested != nil {
+		return nil, status.Error(codes.NotFound, "Identity not found")
+	}
+	binding, err := s.getBinding(ctx, request.GetBindingName())
+	if err != nil {
+		return nil, err
+	}
+	if string(binding.UID) != request.GetBindingUid() || binding.ResourceVersion == "" {
+		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Identity view")
+	}
+	if _, managed := binding.Labels[policyapi.FluxKustomizationNameLabel]; managed {
+		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
+	}
+	if binding.Labels[policyapi.IdentityUIDLabel] != identity.UID || binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != identity.Name || len(binding.OwnerReferences) != 0 {
+		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
+	}
+	if err := s.removeBinding(ctx, binding); err != nil {
+		return nil, err
+	}
+	return &policypb.RevokeIdentityPolicyBindingResponse{}, nil
 }
 
 // keyedBindingName is the one name a grant keyed by key on identity takes, so that a retry meets the binding the

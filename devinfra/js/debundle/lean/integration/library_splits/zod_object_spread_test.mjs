@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
 const [sourceArg] = process.argv.slice(2);
@@ -31,20 +29,6 @@ assert.equal(units.length, pin.units);
 const unit = units[52];
 assert.deepEqual([unit.start, unit.end, unit.node.id.name], [36686, 37168, "normalizeParams"]);
 const exactBody = code.slice(unit.start, unit.end);
-const [sourceShape] = JSON.parse(
-  execFileSync(process.env.LINKED_INPUT_CHECKER, {
-    input:
-      JSON.stringify([
-        {
-          kind: "singletonSourceShape",
-          input: { source: dumpParsed(full, { includeOpaqueCaptures: true }), entry: "entry.mjs" },
-        },
-      ]) + "\n",
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-);
-assert(sourceShape.error || sourceShape.output);
 const prelude = "function enabled(value) { return value === true; }\n";
 const projection = (body) => prelude + body + "\nexport { enabled, normalizeParams };\n";
 const exact = projection(exactBody);
@@ -168,7 +152,6 @@ writeFileSync(
       ordinal: 52,
       start: unit.start,
       end: unit.end,
-      fullSourceShape: sourceShape.error ?? "decoded",
     },
     null,
     2

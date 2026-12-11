@@ -1,26 +1,13 @@
-import { SandboxStatusTooltip } from "./status_tooltip";
+import { SandboxStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clone, create } from "@bufbuild/protobuf";
 
 import { NotificationStatus } from "../notifications/notification_status";
-import {
-  ActionIcon,
-  Alert,
-  Anchor,
-  Button,
-  Group,
-  Menu,
-  Stack,
-  Switch,
-  Tabs,
-  Text,
-  Title,
-  Tooltip,
-} from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
@@ -30,14 +17,13 @@ import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { MarkGlyph } from "../ui/mark_glyph";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
+import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { PolicyBindingsSection } from "./policy_bindings";
+import { BindingsTable } from "../policy/table";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
-import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import { sessionActivityFresh } from "../sessions/thread_status";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsTable } from "../sessions/sandbox_threads";
@@ -75,7 +61,7 @@ function sessionStateLabel(state: SessionStatus_Materialization | undefined): st
 }
 
 // The page's tabs, named in the URL (`?tab=`) so a tab can be linked to and survives a reload.
-const TABS = ["threads", "egress_log", "policy", "status", "console"] as const;
+const TABS = ["threads", "egress_log", "identity", "status", "console"] as const;
 type Tab = (typeof TABS)[number];
 const DEFAULT_TAB: Tab = "threads";
 
@@ -113,7 +99,7 @@ export function SandboxPage({
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
+  const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
   const [error, setError] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => {
@@ -182,12 +168,6 @@ export function SandboxPage({
       ? `${target.uid}\0${identity.identity.uid}`
       : target.uid
     : undefined;
-  const policySubjectKey = policySelector
-    ? policySelector.case === "identity"
-      ? `identity:${policySelector.value}`
-      : `subject:${policySelector.value.namespace}/${policySelector.value.name}`
-    : "none";
-  const policySectionKey = `${policyFence ?? ""}\0${policySubjectKey}`;
   const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
@@ -368,18 +348,7 @@ export function SandboxPage({
     <Stack>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {sandbox && (
-            <Tooltip label={<SandboxStatusTooltip sandbox={sandbox} />} multiline withArrow>
-              <span
-                role="img"
-                tabIndex={0}
-                aria-label={`Sandbox status: ${sandboxSummary(sandbox).label}`}
-                style={{ display: "inline-flex", flexShrink: 0 }}
-              >
-                <MarkGlyph mark={SANDBOX_STATUS_MARKS[sandboxSummary(sandbox).kind]} size="small" />
-              </span>
-            </Tooltip>
-          )}
+          {sandbox && <SandboxStatusTrigger sandbox={sandbox} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
             Sandboxes ›
           </Anchor>
@@ -531,7 +500,7 @@ export function SandboxPage({
         <Tabs.List>
           <Tabs.Tab value="threads">Threads</Tabs.Tab>
           <Tabs.Tab value="egress_log">Egress log</Tabs.Tab>
-          <Tabs.Tab value="policy">Policies</Tabs.Tab>
+          <Tabs.Tab value="identity">Identity</Tabs.Tab>
           <Tabs.Tab value="status">Status</Tabs.Tab>
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
@@ -545,13 +514,22 @@ export function SandboxPage({
             </Text>
           )}
         </Tabs.Panel>
-        <Tabs.Panel value="policy" pt="sm">
+        <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {target && policySelector && (
-              <PolicyBindingsSection
-                key={policySectionKey}
-                target={target}
-                resources={policy.resources}
+            {identityName && (
+              <Text size="sm">
+                Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
+                it.{" "}
+                <Anchor component={Link} to={identityBindingsPath(identityName)}>
+                  Manage Identity bindings
+                </Anchor>
+              </Text>
+            )}
+            {target && policySelector && policy.resources && (
+              <BindingsTable
+                bindings={policy.resources.bindings}
+                policySets={policy.resources.sets}
+                onRevoke={null}
                 subjectKind={identityName ? "identity" : "ServiceAccount"}
               />
             )}
@@ -577,13 +555,7 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {identityName ? (
-              <Text size="sm" c="dimmed" role="status">
-                Action policy details are unavailable for Identity-backed Sandboxes.
-              </Text>
-            ) : (
-              <ActionPolicyWatch subject={account} fence={target?.uid} />
-            )}
+            {!identityName && <ActionPolicyWatch subject={account} fence={target?.uid} />}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
@@ -628,7 +600,7 @@ export function SandboxPage({
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 showIdentity={launching}
-                presetName={sandbox?.configuration?.preset ?? null}
+                presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
                 onCreate={(spec, setupScript) => void createThread(spec, setupScript)}

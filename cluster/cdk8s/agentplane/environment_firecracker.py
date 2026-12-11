@@ -1,15 +1,16 @@
-"""Firecracker SandboxTemplate: guest disks and a host-side launcher and egress relay."""
+"""Firecracker template: guest disks and a host-side launcher and egress relay."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
 
-from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import (
-    SandboxTemplate,
-    SandboxTemplateSpec,
-    SandboxTemplateSpecFirecracker,
-    SandboxTemplateSpecWorkspaceVolumeLayoutType,
+from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
+    EnvironmentTemplate,
+    EnvironmentTemplateSpec,
+    EnvironmentTemplateSpecForProvider,
+    EnvironmentTemplateSpecForProviderFirecracker,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
@@ -160,21 +161,23 @@ class EnvironmentFirecrackerTemplate(Construct):
             endpoint_selector={**labels, "agentplane.allegedly.works/environment-backend": "firecracker"},
             ingress=[IngressRule.from_entities(Entity.KUBE_APISERVER, Entity.HOST, ports=[9092])],
         )
-        self.template = SandboxTemplate(
+        self.template = EnvironmentTemplate(
             self,
             "Resource",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            spec=SandboxTemplateSpec(
-                firecracker=SandboxTemplateSpecFirecracker(
-                    pod=sandbox_pod.render_pod_template(labels, pod),
-                    boot_image=BOOT_IMAGE,
-                    runner_image=runner_image,
-                    vcpu_count=resources.guest_vcpu_count,
-                    memory_mib=resources.guest_memory_bytes // (1024 * 1024),
-                ),
-                state_volume=template_storage.state_volume(storage_class, volume_mode="Filesystem", raw_disk=True),
-                workspace_volume=template_storage.workspace_volume(
-                    storage_class, SandboxTemplateSpecWorkspaceVolumeLayoutType.RAW_DISK_IMAGE
-                ),
+            spec=EnvironmentTemplateSpec(
+                for_provider=EnvironmentTemplateSpecForProvider(
+                    firecracker=EnvironmentTemplateSpecForProviderFirecracker(
+                        pod=sandbox_pod.render_pod_template(labels, pod),
+                        boot_image=BOOT_IMAGE,
+                        runner_image=runner_image,
+                        vcpu_count=resources.guest_vcpu_count,
+                        memory_mib=resources.guest_memory_bytes // (1024 * 1024),
+                    ),
+                    state_volume=template_storage.state_volume(storage_class, volume_mode="Filesystem", raw_disk=True),
+                    workspace_volume=template_storage.workspace_volume(
+                        storage_class, EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.RAW_DISK_IMAGE
+                    ),
+                )
             ),
         )

@@ -1,0 +1,14 @@
+logical_modules:
+  static/app:
+    aliases:
+      source_matches:
+        - match: "const CardsViewAccessor = AST_CONTAINS_BINDING(NodeAttributeAccessor);"
+          bindings: [CardsViewAccessor]
+    anchors:
+      members:
+        - name: NodeAttributeAccessor
+          selector: { binding: { name: Acc } }
+import_order:
+  static/app: [anchors, aliases]
+unassigned_mode:
+  static/app: { kind: catchall_file }

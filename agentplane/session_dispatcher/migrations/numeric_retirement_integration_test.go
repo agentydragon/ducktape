@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/lib/pq"
 )
 
@@ -19,23 +21,16 @@ func prepareEnumRetirement(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	insertRetainedEvidence(t, db)
-	execRetirementSQL(t, db, `INSERT INTO dispatch
+	postgres.Exec(t, db, `INSERT INTO dispatch
 		(command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,reason,
 		 admission,delivery_blocker,wake_assessment,created_at,updated_at)
 		VALUES ('old-tombstone','retained-session','historical-env','00000000-0000-0000-0000-000000000034',
 		 'interrupt_turn',decode('0801','hex'),'FAILED','historical-reason',
 		 decode('0802','hex'),decode('0803','hex'),decode('0804','hex'),now(),now())`)
-	execRetirementSQL(t, db, `DELETE FROM dispatch WHERE command_id='old-tombstone'`)
-	execRetirementSQL(t, db, `UPDATE dispatch_watch_retention SET pruned_through=1 WHERE singleton`)
+	postgres.Exec(t, db, `DELETE FROM dispatch WHERE command_id='old-tombstone'`)
+	postgres.Exec(t, db, `UPDATE dispatch_watch_retention SET pruned_through=1 WHERE singleton`)
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func execRetirementSQL(t *testing.T, db *sql.DB, query string) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query); err != nil {
-		t.Fatalf("%s: %v", query, err)
 	}
 }
 
@@ -112,7 +107,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	if dispatchVersion != previousDispatchVersion+1 {
 		t.Fatalf("dispatch version %d, prior version %d", dispatchVersion, previousDispatchVersion)
 	}
-	execRetirementSQL(t, db, `DELETE FROM dispatch WHERE command_id='uncertain-command'`)
+	postgres.Exec(t, db, `DELETE FROM dispatch WHERE command_id='uncertain-command'`)
 	if got := queryRetirementValue[int64](t, db,
 		`SELECT version FROM dispatch WHERE command_id='uncertain-command' AND state_value=6`); got != dispatchVersion {
 		t.Fatalf("environment deletion changed protected command version from %d to %d", dispatchVersion, got)
@@ -129,7 +124,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	const receiptColumns = `command_id,session_id,operation_value,state_value,reason,admission,
 		delivery_blocker,wake_assessment,created_at,updated_at`
 	receipt := queryRetirementValue[string](t, db, `SELECT row(`+receiptColumns+`)::text FROM dispatch WHERE command_id='numeric-tombstone'`)
-	execRetirementSQL(t, db, `DELETE FROM dispatch WHERE command_id='numeric-tombstone'`)
+	postgres.Exec(t, db, `DELETE FROM dispatch WHERE command_id='numeric-tombstone'`)
 	if got := queryRetirementValue[string](t, db, `SELECT row(`+receiptColumns+`)::text FROM dispatch_tombstone WHERE command_id='numeric-tombstone'`); got != receipt {
 		t.Fatalf("numeric tombstone changed receipt: %s, want %s", got, receipt)
 	}
@@ -148,10 +143,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
 		t.Fatalf("legacy write after cleanup returned %v, want undefined_column", err)
 	}
-	_, err = db.ExecContext(t.Context(), `UPDATE session SET state_value=0 WHERE session_id='retained-session'`)
-	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.Constraint != "session_materialization_state" {
-		t.Fatalf("invalid materialization after cleanup returned %v", err)
-	}
+	postgres.RejectWrite(t, db, `UPDATE session SET state_value=0 WHERE session_id='retained-session'`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("repeat cleanup:", err)
 	}
@@ -169,9 +161,9 @@ func TestDispatcherNumericRetirementRejectsInvalidPairs(t *testing.T) {
 			db := openMigrationDatabase(t)
 			prepareEnumRetirement(t, db)
 			// Disable the compatibility trigger to simulate a corrupt preexisting pair.
-			execRetirementSQL(t, db, "ALTER TABLE "+tc.table+" DISABLE TRIGGER "+tc.trigger)
-			execRetirementSQL(t, db, "UPDATE "+tc.table+" SET "+tc.column+"="+tc.value)
-			execRetirementSQL(t, db, "ALTER TABLE "+tc.table+" ENABLE TRIGGER "+tc.trigger)
+			postgres.Exec(t, db, "ALTER TABLE "+tc.table+" DISABLE TRIGGER "+tc.trigger)
+			postgres.Exec(t, db, "UPDATE "+tc.table+" SET "+tc.column+"="+tc.value)
+			postgres.Exec(t, db, "ALTER TABLE "+tc.table+" ENABLE TRIGGER "+tc.trigger)
 			err := Up(t.Context(), db)
 			if err == nil || !strings.Contains(err.Error(), "retire Dispatcher enum text: "+tc.table+" has") {
 				t.Fatalf("invalid %s.%s was not reported: %v", tc.table, tc.column, err)

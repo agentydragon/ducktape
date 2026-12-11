@@ -1,8 +1,6 @@
-# Generic, cluster-topology-free cdk8s wrapper constructors for Agentplane's own CRDs
-# (agentplane/crds/manifests/crd-*.yaml). These CRDs are first-party (unlike every other provider under
-# cluster/cdk8s/providers/), so their cdk8s_import declarations stay colocated with their
-# authoritative YAML source under //agentplane/crds -- see that package's BUILD.bazel header --
-# and this package only depends on those targets.
+# Generic, cluster-topology-free cdk8s wrapper constructors for the Agentplane Crossplane provider's
+# kinds (cluster/providers/agentplane); their cdk8s_import bindings are in
+# //cluster/cdk8s/providers/crossplane.
 
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -61,12 +59,12 @@ py_library(
 )
 
 py_library(
-    name = "workload_credential",
-    srcs = ["workload_credential.py"],
+    name = "standing_workload_registration",
+    srcs = ["standing_workload_registration.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":identity",
-        "//agentplane/crds:workloadcredential",
+        "//cluster/cdk8s/providers/crossplane:standing_workload_registration",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],

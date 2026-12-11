@@ -1,10 +1,14 @@
-import Lean.Data.Json
-import Std.Data.TreeMap
+module
+
+public import Lean.Data.Json
+public import Std.Data.TreeMap
+
+@[expose] public section
 
 /-!
 # The annotated ESTree, as Lean data
 
-`translation/scope_metadata.mjs` (`annotateProgram`) writes acorn's ESTree for one module with scope annotations;
+`frontend/scope_metadata.mjs` (`annotateProgram`) writes acorn's ESTree for one module with scope annotations;
 `Decode.lean` reads it into these types once, at the input boundary, and `Encode.lean` writes them back. The types
 cover every node acorn emits for a module. A node type outside them decodes to `Expr.unknown` or `Stmt.unknown`, which
 keeps its type name, its span and the identifiers below it, so a consumer can refuse it or treat every name in it as a
@@ -50,6 +54,8 @@ structure Identifier where
   binder : Option Nat := none
   /-- `d`: this identifier declares a module-scope binding that an import does not create. -/
   declares : Bool := false
+  /-- Collected on demand for source-preserving identifier edits. -/
+  span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
 /-- The `value` field of a `Literal`. A regular expression's value is `null`; a bigint and a non-finite number arrive
@@ -75,7 +81,7 @@ structure Literal where
   regex : Option RegExp := none
   bigint : Option String := none
   /-- Kept only for the specifier of an `import()`, which a move can rewrite inside a callable printed
-  verbatim (`translation/print.mjs`). -/
+  verbatim (`frontend/print.mjs`). -/
   span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
@@ -476,3 +482,5 @@ abbrev Files :=
   Std.TreeMap String Program
 
 end ESTree
+
+end

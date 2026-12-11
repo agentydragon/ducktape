@@ -203,17 +203,11 @@ func TestLoadConfigRequiresSettingsFileAndDatabaseURL(t *testing.T) {
 	})
 }
 
-func TestConfigFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
+func TestConfigFileIgnoresAdditionsAndRejectsAdditionalDocuments(t *testing.T) {
 	t.Run("unknown key", func(t *testing.T) {
 		settingsFile(t, testSettings+"unexpected_setting: true\n")
-		if _, err := loadConfig(); err == nil {
-			t.Fatal("accepted an unknown settings key")
-		}
-	})
-	t.Run("removed plaintext gRPC port", func(t *testing.T) {
-		settingsFile(t, testSettings+"port: 8080\n")
-		if _, err := loadConfig(); err == nil {
-			t.Fatal("accepted the removed plaintext gRPC port setting")
+		if _, err := loadConfig(); err != nil {
+			t.Fatal(err)
 		}
 	})
 

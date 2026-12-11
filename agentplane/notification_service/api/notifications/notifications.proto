@@ -5,7 +5,6 @@ syntax = "proto3";
 package agentplane.notification_service;
 
 import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Callers are workloads. Every call acts for the caller's ServiceAccount, which its workloads share, and only on
@@ -59,7 +58,7 @@ service Notifications {
   }
 
   // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
-  // is a snapshot and subsequent frames are deltas or heartbeats.
+  // is a snapshot and subsequent frames are deltas.
   rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
   }
@@ -131,10 +130,11 @@ message SubscriptionDelta {
   repeated string removed_ids = 2;
 }
 message WatchSubscriptionsResponse {
+  reserved 3;
+  reserved "heartbeat";
   oneof frame {
     SubscriptionSnapshot snapshot = 1;
     SubscriptionDelta delta = 2;
-    google.protobuf.Empty heartbeat = 3;
   }
 }
 

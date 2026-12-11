@@ -257,14 +257,6 @@ func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, public
 	return &State{db: db, runner: runner, freshness: freshness, publication: publication}
 }
 
-func (g *State) transaction(ctx context.Context, f func(transaction.Tx) error) error {
-	return g.runner.Run(ctx, f)
-}
-
-func (g *State) publish(ctx context.Context, tx transaction.Tx, appID int64) error {
-	return g.publication.Publish(ctx, tx, appID)
-}
-
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
 func utc(at time.Time) *time.Time {
@@ -280,7 +272,7 @@ const refreshLease = 30 * time.Second
 // not passed.
 func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, error) {
 	var acquired *RefreshLease
-	err := g.transaction(ctx, func(tx transaction.Tx) error {
+	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -434,7 +426,7 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 // holds.
 func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry time.Duration) (time.Time, error) {
 	var next time.Time
-	err := g.transaction(ctx, func(tx transaction.Tx) error {
+	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}

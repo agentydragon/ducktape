@@ -15,7 +15,7 @@ func samplingReconciliation(ctx context.Context, tx *sql.Tx, session *Session, i
 	var turnID sql.NullString
 	var dispatchSequence sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT dispatch_turn_id,dispatch_sequence
-		FROM sampler_intent WHERE id=$1 AND request->>'kind'='sampling'`, intentID).Scan(&turnID, &dispatchSequence)
+		FROM sampler_intent WHERE id=$1 AND effect_kind='sampling'`, intentID).Scan(&turnID, &dispatchSequence)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func persistSamplingDispatch(ctx context.Context, tx *sql.Tx, intentID string, t
 	dispatchSequence := sources[len(sources)-1]
 	result, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 		SET dispatch_turn_id=$2,dispatch_sequence=$3
-		WHERE id=$1 AND request->>'kind'='sampling' AND result IS NULL`, intentID, *turnID, int64(dispatchSequence))
+		WHERE id=$1 AND effect_kind='sampling' AND result_json IS NULL`, intentID, *turnID, int64(dispatchSequence))
 	if err != nil {
 		return err
 	}

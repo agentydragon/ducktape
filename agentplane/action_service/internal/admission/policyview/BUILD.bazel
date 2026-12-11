@@ -10,7 +10,6 @@ go_library(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/internal/admission/informer",
         "//agentplane/action_service/internal/admission/policies",
-        "//agentplane/action_service/internal/store",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/reader",
         "//agentplane/proto:identity_go_proto",

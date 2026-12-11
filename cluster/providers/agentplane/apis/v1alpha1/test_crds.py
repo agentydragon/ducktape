@@ -36,6 +36,8 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 "schema": {"properties": {"testArgument": {"type": "string"}}, "required": ["testArgument"]},
             },
         }
+        pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
+        state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
             ("ManagedServiceAccount", "managedserviceaccounts", {}, {"expiresAt": "invalid"}),
             (
@@ -52,6 +54,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
             ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
+            (
+                "EnvironmentTemplate",
+                "environmenttemplates",
+                {"pod": pod_template, "stateVolume": state_volume},
+                {"pod": pod_template, "vm": {}, "stateVolume": state_volume},
+            ),
         ):
             admitted = await api.create_namespaced_custom_object(
                 GROUP, "v1alpha1", "test", plural, _resource(kind, "valid", valid)
@@ -185,6 +193,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"},
         {"type": "egress", "hosts": ["api.example.com"], "credentialRef": {"name": "token"}, "clusterInternal": False},
         action("exact_actions"),
+        action("exact_actions", executionProfileId=None),
+        action("exact_actions", executionProfileId="calling-identity"),
         action("argument_schema", schema={"type": "object", "x-extension": {"keep": True}}),
         action("argument_schema", schema={}),
         action("github_repository", owner="owner", repository="repo"),
@@ -211,8 +221,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
     for index, rule in enumerate(rules):
         created = await create(f"policy-{index}", rule)
         policy = rule.get("policy", {})
-        if "schema" in policy:
-            assert created["spec"]["forProvider"]["rules"][0]["policy"]["schema"] == policy["schema"]
+        for field in ("schema", "executionProfileId"):
+            if field in policy:
+                assert created["spec"]["forProvider"]["rules"][0]["policy"][field] == policy[field]
 
     invalid_rules = (
         {"type": "action_auto_approve"},
@@ -228,6 +239,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "egress", "hosts": ["*"], "credentialRef": {"name": "token"}},
         {"type": "egress", "hosts": ["*"], "clusterInternal": True},
         action("exact_actions", schema={}),
+        action("exact_actions", executionProfileId=""),
+        action("exact_actions", executionProfileId="*"),
         action("argument_schema"),
         action("github_repository", owner="owner"),
         action("home_assistant_entity_control"),

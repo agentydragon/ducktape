@@ -11,6 +11,7 @@ py_library(
     srcs = ["environment_service_process.py"],
     data = ["//agentplane/environments/testing/serving_fixture"],
     deps = [
+        ":environment_service_endpoint",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
@@ -19,7 +20,7 @@ py_library(
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//util:net",
+        "//util:db_url",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs
@@ -48,5 +49,26 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "environment_service_endpoint",
+    srcs = ["environment_service_endpoint.py"],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller:settings",
+        "//agentplane/testing:tls",
+        "//util:net",
+    ],
+)
+
+py_library(
+    name = "sandbox_records",
+    srcs = ["sandbox_records.py"],
+    deps = [
+        "//agentplane:sandbox_resource",
+        "//util:db_url",
+        "@pypi//asyncpg",
     ],
 )

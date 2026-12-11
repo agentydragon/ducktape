@@ -20,8 +20,10 @@ from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
+from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     ScenarioIdentity,
@@ -310,7 +312,7 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                     if view is None:
                         if delete_requested:
                             # A removed watch item may also mean the caller lost visibility. Verify
-                            # Kubernetes has removed this exact incarnation before reusing its name.
+                            # the controller has removed this exact incarnation's record before reusing its name.
                             await _wait_for_sandbox_deletion(cluster, name, uid)
                             cleanup.add_event("deleted")
                             return
@@ -341,10 +343,10 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
 
 async def _wait_for_sandbox_deletion(cluster: Cluster, name: str, uid: str) -> None:
     while True:
-        raw = await cluster.kubectl("get", "sandboxes", name, "--ignore-not-found", "-o", "json")
-        if not raw:
+        record = await sandbox_record(cluster, name)
+        if record is None:
             return
-        observed_uid = json.loads(raw)["metadata"]["uid"]
+        observed_uid = record["metadata"]["uid"]
         if observed_uid != uid:
             raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {observed_uid}")
         await asyncio.sleep(0.25)
@@ -397,13 +399,19 @@ async def _write_sandbox_diagnostics(
         except Exception as error:
             return {"error": repr(error)}
 
+    async def record() -> dict[str, Any]:
+        try:
+            return {"record": await sandbox_record(cluster, name)}
+        except Exception as error:
+            return {"error": repr(error)}
+
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
-        kubectl("get", "sandbox", name, "-o", "json"),
+        record(),
         kubectl("get", "pods", "-l", f"{GROUP}/sandbox={name}", "-o", "json"),
         kubectl("logs", "deployment/environments", "--all-pods=true", "--tail=100", "--since=10m"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )
-    diagnostic["kubernetes_sandbox"] = resource
+    diagnostic["sandbox_record"] = resource
     diagnostic["sandbox_pods"] = pods
     diagnostic["sandbox_controller_logs"] = controller_logs
     diagnostic["runner_gateway_logs"] = gateway_logs
@@ -411,10 +419,7 @@ async def _write_sandbox_diagnostics(
         owned = [
             pod
             for pod in json.loads(pods["stdout"])["items"]
-            if any(
-                owner.get("kind") == "Sandbox" and owner.get("uid") == uid
-                for owner in pod["metadata"].get("ownerReferences", [])
-            )
+            if pod["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == uid
             and any(container["name"] == ENVIRONMENT_RUNTIME_CONTAINER for container in pod["spec"]["containers"])
         ]
 

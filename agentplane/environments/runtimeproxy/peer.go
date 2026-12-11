@@ -6,10 +6,10 @@ import (
 	"net"
 	"strconv"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -50,8 +50,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Environment Runtime Pod is unavailable")
 	}
 	credentialID := pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
-	owner := metav1.GetControllerOf(&pod)
-	if owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
+	if owner := metav1.GetControllerOf(&pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
 		var vmi kubevirtv1.VirtualMachineInstance
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return runtimeDestination{}, err
@@ -67,7 +66,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vm.UID != vmOwner.UID || !metav1.IsControlledBy(&vm, sandbox) {
+		if vm.UID != vmOwner.UID || vm.Labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
 		}
 		credentialID = vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]

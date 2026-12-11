@@ -17,7 +17,8 @@ Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves 
 catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
 only a catalog scope. Database expiry still runs, but native effects and owner collection require
 Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
-Sandbox evidence and return `UNAVAILABLE` when Kubernetes is disabled.
+Sandbox evidence from EnvironmentService. Kubernetes mode requires `environment_service`; in API-only
+mode these checks return `UNAVAILABLE` if it is not configured.
 
 ## Expiry
 
@@ -66,16 +67,13 @@ Crossplane declaration with a new UID.
   appears. It touches only native bindings carrying its label and its own policy namespace, so
   several Agentplane instances' controllers share a cluster.
 
-`PolicyService.GrantSandboxPolicyBinding` and `RevokeSandboxPolicyBinding` are the operator write
-boundary. `writer_services` lists the exact service SPIFFE IDs allowed to write;
+New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxPolicyBinding`
+method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
-identity. Grant requires the exact live Sandbox UID, its live acting Identity and existing unique
-PolicySet names. The binding names that Identity as its subject and the Sandbox UID as its sole,
-non-controller owner. Other workloads acting as that Identity share the grant. Grant verifies the
-Identity UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the
+identity. Revoke requires the Sandbox UID and the
 binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
 Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
 
@@ -88,8 +86,12 @@ creates the environment naming it, as three operations (operator, 2026-11-11).
 exact Identity incarnation. The service checks the live Identity by name and UID in the transaction
 that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
 its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
-PolicyService supplies the Identity owner in watch responses so service readers can verify the
-incarnation while composing effective grants.
+PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
+composing effective grants. They pass through stored Kubernetes owner references.
+
+`RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
+the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
+and records with other owners. Sandbox-owned grants remain revocable through the Sandbox operation.
 
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
 one, behavior is as above. With one, an identical retry answers with the original result: the same
@@ -155,19 +157,15 @@ which denies the methods.
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
 observed UID, then deletes the PolicyBindings it owns in the same database transaction. It refuses an Identity
-named by a PolicyBinding that its UID does not own (label or owner reference): such a binding names a subject by
-name only, so it would grant a later Identity of the same name. It also refuses while a `WorkloadCredential` in a
+named by a PolicyBinding whose `identity-uid` label does not match its UID: such a binding names a
+subject by name only, so it would grant a later Identity of the same name. It also refuses while a
+`WorkloadCredential` in a
 namespace the workload-identity issuer serves has an Identity subject with the same name and either no UID or the
 current UID, since that workload acts as it. A credential pinned to a different UID does not block deletion.
 That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per binding
 (type `PolicyBinding`, subject its name) and per credential (type `WorkloadCredential`, subject
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
 not fenced.
-
-The Sandbox read is a Kubernetes operation separate from the database write. Grant rereads the
-Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
-its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
-owner reference governs cleanup; the binding names the Identity and keeps the UID verified at insert.
 
 ## Kubernetes account intent
 
@@ -202,8 +200,10 @@ the same name if it still expresses active intent. No legacy owner references or
 
 ## Workload credentials
 
-With `workload_issuer` and `workload_namespaces` set, the controller hosts the
-[workload-identity issuer](../identity/credentials/README.md) for the `WorkloadCredential`s of those
+Workload registrations live in the controller's PostgreSQL database and are served through
+PolicyService. Each keeps the shape of a `WorkloadCredential`. With `workload_issuer` and
+`workload_namespaces` set, the controller hosts the
+[workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
 three-segment workload URIs:
 
@@ -212,14 +212,19 @@ three-segment workload URIs:
 - The first binding the controller sees for an ID becomes `status.acceptedBinding`. When
   `spec.binding` later differs from it, cleared or replaced, a fresh ID is minted; nothing else
   rotates an ID.
-- A new record with a controller owner or a binding gets `svid-<name>-<id>`. An initially
+- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially
   ownerless, unbound record gets `svid-<name>` so a standing Deployment can name it. The Secret name
   stays fixed for that credential ID, including its first Pod binding. A later ID rotation always
   gets `svid-<name>-<id>`, including when an accepted binding is cleared.
 - `Ready` turns True once the Certificate for the current ID is Ready and its Secret holds the key
   pair. Superseded generations' Certificates are then deleted, and their Secrets once those
-  Certificates are gone. A deleted record's Secrets go once the garbage collector removes its
-  Certificates.
+  Certificates are gone.
+- A Certificate carries its registration's UID in an annotation, not an owner reference, and is
+  swept with its Secret once that registration is revoked.
+
+A registration change wakes the leader's issuer at once; `binding_sweep_interval_seconds` bounds a
+missed wakeup. A store first started on an empty database serves no registrations from earlier
+installs: each writer registers its workloads again, under new credential IDs.
 
 ## Revocation timing
 
@@ -229,13 +234,14 @@ binding as absent, but its native bindings keep granting: nothing in the API ser
 
 ## Status
 
-Each `PolicyBinding` carries a `KubernetesReady` condition, applied under the controller's own field
-manager so other readers' conditions stay. It is `Applied`, or `False` with reason
+Each `PolicyBinding` carries a `KubernetesReady` condition, written by the controller while preserving
+other readers' conditions. It is `Applied`, or `False` with reason
 `SubjectNotWatched`, `SubjectNotServiceAccount` (Kubernetes rules selected for an identity subject), `SubjectMissing`, `RoleMissing`, `PolicySetUnavailable`, `ConflictingExpiry` or `ApplyFailed` and a
 message naming what is wrong. Reasons are informational. With it the controller applies
 `status.missingRoles`: each Role (with its namespace) or ClusterRole the binding's rules name that does
 not exist. It is checked once the subject resolves and holds even when applying the rest fails
-(`ApplyFailed`). The CRD schemas reject malformed sets and bindings.
+(`ApplyFailed`). PolicyService validates sets and bindings on writes; Crossplane declarations also
+have CRD admission schemas.
 
 ## Policy resource watches
 

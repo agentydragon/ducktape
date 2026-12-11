@@ -3,6 +3,7 @@ package sessiondelegation
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,7 +22,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -30,8 +30,8 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -40,7 +40,7 @@ const integrationNamespace = "test-delegation-sandboxes"
 // identitySandbox is one live Sandbox naming an Identity.
 type identitySandbox struct {
 	sandbox     dispatcher.SandboxSnapshot
-	environment *sandboxapi.Sandbox
+	environment *environmentpb.EnvironmentDescriptor
 	identity    *identitypb.Identity
 }
 
@@ -51,7 +51,7 @@ func (s identitySandboxes) GetSandbox(_ context.Context, name string) (dispatche
 	return target.sandbox, found, nil
 }
 
-func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.SandboxSnapshot) (*sandboxapi.Sandbox, bool, error) {
+func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	item, found := s[target.Name]
 	if !found || target.Namespace != item.sandbox.Namespace || target.UID != item.sandbox.UID {
 		return nil, false, nil
@@ -109,9 +109,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
 		sandbox := dispatcher.SandboxSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
-		environment := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-			Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-		}, Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: identity.GetName()}, Running: true}}
+		environment := &environmentpb.EnvironmentDescriptor{
+			Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+			IdentityName:  proto.String(identity.GetName()),
+			Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+		}
 		inventory[sandbox.Name] = identitySandbox{sandbox: sandbox, environment: environment, identity: identity}
 		environmentRules.PutIdentity(workload.Identity)
 	}
@@ -225,6 +227,47 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	queued, err := app.GetDispatch(t.Context(), &dispatcherpb.GetDispatchRequest{CommandId: command})
 	if err != nil || queued.GetDispatch().GetSessionId() != owned || queued.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("queued input receipt: %v %v", queued, err)
+	}
+
+	read := func(action string, args map[string]any, response proto.Message) {
+		t.Helper()
+		outcome, _ := run(action, args)
+		if outcome.State != store.ExecutionSucceeded {
+			t.Fatalf("%s: %+v", action, outcome)
+		}
+		if err := protojson.Unmarshal(outcome.Result, response); err != nil {
+			t.Fatalf("%s returned an invalid Dispatcher response: %v", action, err)
+		}
+	}
+	record := &dispatcherpb.GetSessionResponse{}
+	read(contract.ActionDispatcherSession, map[string]any{"session_id": owned}, record)
+	if record.GetSession().GetSessionId() != owned || record.GetSession().GetStatus() == nil {
+		t.Fatalf("Dispatcher Session record = %v", record)
+	}
+	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); hidden.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+		t.Fatalf("foreign Session lookup = %+v", hidden)
+	}
+	dispatch := &dispatcherpb.GetDispatchResponse{}
+	read(contract.ActionGetDispatch, map[string]any{"command_id": command}, dispatch)
+	if !proto.Equal(queued, dispatch) {
+		t.Fatalf("Action returned %v, want Dispatcher response %v", dispatch, queued)
+	}
+	second := seed(sandbox)
+	var visible []string
+	args := map[string]any{"limit": 1}
+	for range 2 {
+		page := &dispatcherpb.ListSessionsResponse{}
+		read(contract.ActionListSessions, args, page)
+		if len(page.Sessions) != 1 {
+			t.Fatalf("Dispatcher page = %v", page)
+		}
+		visible = append(visible, page.Sessions[0].GetSessionId())
+		args["page_token"] = page.NextPageToken
+	}
+	wantIDs := []string{owned, second}
+	slices.Sort(wantIDs)
+	if !slices.Equal(visible, wantIDs) || args["page_token"] != "" {
+		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
 	if refused, _ := run(contract.ActionSubmitInput, map[string]any{

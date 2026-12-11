@@ -19,25 +19,6 @@ type stateVolumeRecord struct {
 	Layout sandboxapi.VolumeLayout `json:"layout"`
 }
 
-func validateStateVolume(template *sandboxapi.SandboxTemplate) *unready {
-	state := template.Spec.StateVolume
-	if state.Name == "" {
-		return layoutMismatch("state volume name is empty")
-	}
-	layout := state.Layout
-	if claimMode(state.Claim) != corev1.PersistentVolumeFilesystem {
-		return layoutMismatch("state volume requires a Filesystem claim")
-	}
-	if template.Spec.Firecracker != nil {
-		if layout.Type != sandboxapi.RawDiskImage || layout.Filesystem != "ext4" {
-			return layoutMismatch("Firecracker state requires an ext4 RawDiskImage")
-		}
-	} else if layout.Type != sandboxapi.DirectoryTree || layout.Filesystem != "" {
-		return layoutMismatch("Pod and VM state require DirectoryTree")
-	}
-	return nil
-}
-
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
 func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
 	pvc, err := r.stateVolume(ctx, sandbox)
@@ -68,7 +49,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	if conflict := claimConflict(pvc, sandbox, "StateVolumeConflict"); conflict != nil {
 		return conflict, nil
 	}
-	if claimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
+	if sandboxapi.ClaimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
 		return layoutMismatch("the state PVC must remain a Filesystem claim"), nil
 	}
 	recordText, hasRecord := pvc.Annotations[StateVolumeRecordAnnotation]
@@ -102,7 +83,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		}
 		sandbox.Status.Volumes.State = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
-		if err := r.Status().Update(ctx, sandbox); err != nil {
+		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 			return nil, err
 		}
 	}

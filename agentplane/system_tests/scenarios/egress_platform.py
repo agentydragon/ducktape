@@ -12,7 +12,6 @@ from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND
 from agentplane.system_tests.driver import egress_decisions
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
@@ -90,11 +89,7 @@ async def create_kubernetes_probe(
     account_namespace = kubernetes_accounts_namespace(cluster.namespace)
     account = f"probe-{suffix}"
     value = secrets.token_urlsafe(32)
-    owner_references = [
-        {"apiVersion": SANDBOX_API_VERSION, "kind": SANDBOX_KIND, "name": view.target.name, "uid": str(view.target.uid)}
-    ]
-    resource_metadata: dict[str, object] = {"namespace": cluster.namespace, "ownerReferences": owner_references}
-    named_metadata = {**resource_metadata, "name": name}
+    named_metadata = {"namespace": cluster.namespace, "name": name}
     await cluster.kubectl(
         "create",
         "-n",
@@ -158,6 +153,7 @@ async def create_kubernetes_probe(
             )
             yield name, cluster.namespace, value, account, policy_set
     finally:
+        await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")
         await cluster.kubectl(
             "delete", "serviceaccount", account, "-n", account_namespace, "--ignore-not-found", "--wait=true"
         )

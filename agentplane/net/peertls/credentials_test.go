@@ -59,6 +59,18 @@ func TestGatewayClientAuthenticatesEnvironmentRuntimeServer(t *testing.T) {
 	}
 }
 
+func TestWorkloadTLSConfigAcceptsGuideServer(t *testing.T) {
+	ca := environmentruntimetransporttesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
+	if _, err := client.ClientTLSConfig(peertls.DocsURI); err != nil {
+		t.Fatalf("guide TLS config: %v", err)
+	}
+}
+
 func TestWorkloadTLSConfigPinsEgressAndRequiresRuntimeClientAuth(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
 	runtimeURI, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()

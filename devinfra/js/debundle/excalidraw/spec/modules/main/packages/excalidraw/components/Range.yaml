@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/Range.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Range = AST_CONTAINS_STRING("control-label"),
+        DECLARATORS_AFTER = null;
+    bindings: [Range]

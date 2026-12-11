@@ -326,6 +326,39 @@ creation_rules:
           - *admin
           - *cluster-secrets
 
+  # Per-machine Atlas inference keys are readable by Flux and their workstation.
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-rugged-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *rugged-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-iguana-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *iguana-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-atlas-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *atlas-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-wyrm2-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *wyrm2-agentydragon
+
   # Crossplane's laptop client tokens are applied in-cluster and consumed from
   # the same SOPS files by home-manager. Keep each token readable
   # by Flux and the machines that run its client; Codex also serves agent-box.
@@ -681,18 +714,6 @@ creation_rules:
           - *admin
           - *wyrm2-host
           - *rugged-host
-  # Manifold Markets API key — for human/agent local use. The cluster-side
-  # copy at cluster/k8s/agents/manifold-mcp/app/api-key.sops.yaml is encrypted
-  # to admin + cluster-secrets (matches the cluster/k8s/.* rule below).
-  - path_regex: secrets/manifold-api-key\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *claude-web
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
   # Home Wi-Fi credentials are consumed by system-level NetworkManager on the
   # named NixOS hosts, so encrypt to their host identities rather than users.
   - path_regex: secrets/shared/home-wifi\.yaml$

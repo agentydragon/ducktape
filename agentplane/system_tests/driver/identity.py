@@ -1,13 +1,12 @@
-"""An Identity for a scenario that writes its Sandbox object directly, granted as a launch grants it.
+"""An Identity for a scenario that creates its Sandbox itself, granted as a launch grants it.
 
 Scenarios create, read and delete Identities through PolicyService.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import TypedDict
 
 import grpc
@@ -19,11 +18,13 @@ from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import RefusedError
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.policy_service import policy_client, policy_manager_client
 
 # gazelle:include_dep @pypi//protobuf
 
 API_VERSION = f"{GROUP}/v1alpha1"
+IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
 # Sandbox claim synchronization runs every 60 s, including after the Kubernetes object is gone.
 CLAIM_RELEASE_SECONDS = 75
 
@@ -100,21 +101,20 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
         if current is None or current.identity.uid != identity["uid"]:
             return
 
-        namespace = f"--namespace={identity['namespace']}"
-        sandboxes = json.loads(await cluster.kubectl("get", "sandboxes", namespace, "-o", "json"))["items"]
-        for sandbox in sandboxes:
-            if sandbox.get("spec", {}).get("identity", {}).get("name") == identity["name"]:
+        async with (
+            native_environment_client(cluster) as environment,
+            aclosing(environment.environment_snapshots()) as snapshots,
+        ):
+            inventory = await anext(snapshots)
+        for sandbox in inventory:
+            if sandbox.identity_name == identity["name"]:
                 raise ScenarioIdentityReferencedError(
-                    f"Sandbox/{sandbox['metadata']['namespace']}/{sandbox['metadata']['name']} references Identity"
+                    f"Sandbox/{sandbox.target.namespace}/{sandbox.target.name} references Identity"
                 )
 
         # Delete test-created bindings that still reference the Identity before deleting it.
         bindings = await client.bindings_for_identity(identity["name"])
-        foreign = [
-            binding
-            for binding in bindings
-            if not any(owner.uid == identity["uid"] for owner in binding.owner_references)
-        ]
+        foreign = [binding for binding in bindings if binding.labels.get(IDENTITY_UID_LABEL) != identity["uid"]]
         if foreign:
             async with policy_manager_client(cluster) as manager:
                 for binding in foreign:

@@ -1,10 +1,15 @@
-import { create, fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
+import { create, fromJson, toJsonString, type JsonObject } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 
 import { fetchJson, HttpError } from "../transport/client";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
+  BatchGetEnvironmentResourceSummariesRequestSchema,
+  BatchGetEnvironmentResourceSummariesResponseSchema,
+  EnvironmentResourcesSchema,
+  type EnvironmentResources,
+  type EnvironmentResourceSummary,
   CreateEnvironmentRequestSchema,
   type CreateEnvironmentRequest,
   EnvironmentMutationRequestSchema,
@@ -19,6 +24,46 @@ import {
   SetEnvironmentWakeOnSendRequestSchema,
 } from "../../../environments/v1/environment_service_pb";
 import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
+
+export async function getEnvironmentResources(
+  target: EnvironmentTarget,
+  signal: AbortSignal
+): Promise<EnvironmentResources> {
+  const result = fromJson(
+    EnvironmentResourcesSchema,
+    await environmentJSON(`${environmentPath(target)}:resources?target.uid=${encodeURIComponent(target.uid)}`, {
+      signal,
+    })
+  );
+  if (
+    result.target?.namespace !== target.namespace ||
+    result.target.name !== target.name ||
+    result.target.uid !== target.uid
+  ) {
+    throw new Error("EnvironmentService returned mismatched resource readings");
+  }
+  return result;
+}
+
+export async function getResourceSummaries(
+  targets: EnvironmentTarget[],
+  signal: AbortSignal
+): Promise<EnvironmentResourceSummary[]> {
+  const result = [];
+  for (let offset = 0; offset < targets.length; offset += 100) {
+    const batch = targets.slice(offset, offset + 100);
+    const request = create(BatchGetEnvironmentResourceSummariesRequestSchema, { targets: batch });
+    const { items } = fromJson(
+      BatchGetEnvironmentResourceSummariesResponseSchema,
+      await environmentJSON("/upstream/environments/v1/environments:batchGetResourceSummaries", {
+        ...environmentPost("POST", toJsonString(BatchGetEnvironmentResourceSummariesRequestSchema, request)),
+        signal,
+      })
+    );
+    result.push(...items);
+  }
+  return result;
+}
 
 export async function getRuntimeDiagnostics(target: EnvironmentTarget): Promise<EnvironmentRuntimeStatus> {
   if (!target.namespace || !target.name || !target.uid) throw new Error("Complete Environment target is required");
@@ -51,8 +96,8 @@ async function environmentJSON(path: string, init?: RequestInit): Promise<JsonOb
   return body;
 }
 
-function environmentPost(method: string, body: JsonObject): RequestInit {
-  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+function environmentPost(method: string, body: string): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body };
 }
 
 export async function listEnvironmentTemplates(): Promise<string[]> {
@@ -63,7 +108,7 @@ export async function listEnvironmentTemplates(): Promise<string[]> {
 }
 
 export async function createEnvironment(request: CreateEnvironmentRequest): Promise<EnvironmentTarget> {
-  const body = toJson(CreateEnvironmentRequestSchema, request) as JsonObject;
+  const body = toJsonString(CreateEnvironmentRequestSchema, request);
   const target = fromJson(
     EnvironmentTargetSchema,
     await environmentJSON("/upstream/environments/v1/environments", environmentPost("POST", body))
@@ -104,7 +149,7 @@ export async function suspendEnvironment(target: EnvironmentTarget): Promise<voi
   const request = create(EnvironmentMutationRequestSchema, { target });
   await environmentJSON(
     `${environmentPath(target)}:suspend`,
-    environmentPost("POST", toJson(EnvironmentMutationRequestSchema, request) as JsonObject)
+    environmentPost("POST", toJsonString(EnvironmentMutationRequestSchema, request))
   );
 }
 
@@ -114,7 +159,7 @@ export async function resumeSandbox(target: EnvironmentTarget): Promise<void> {
     ResumeEnvironmentResponseSchema,
     await environmentJSON(
       `${environmentPath(target)}:resume`,
-      environmentPost("POST", toJson(ResumeEnvironmentRequestSchema, request) as JsonObject)
+      environmentPost("POST", toJsonString(ResumeEnvironmentRequestSchema, request))
     )
   );
   if (
@@ -148,7 +193,7 @@ export async function setEnvironmentIdentity(target: EnvironmentTarget, identity
   const request = create(SetEnvironmentIdentityRequestSchema, { target, identityName: identityName ?? "" });
   await environmentJSON(
     `${environmentPath(target)}:identity`,
-    environmentPost("PATCH", toJson(SetEnvironmentIdentityRequestSchema, request) as JsonObject)
+    environmentPost("PATCH", toJsonString(SetEnvironmentIdentityRequestSchema, request))
   );
 }
 
@@ -156,7 +201,7 @@ export async function setEnvironmentWakeOnSend(target: EnvironmentTarget, wakeOn
   const request = create(SetEnvironmentWakeOnSendRequestSchema, { target, wakeOnSend });
   await environmentJSON(
     `${environmentPath(target)}:wake-policy`,
-    environmentPost("PATCH", toJson(SetEnvironmentWakeOnSendRequestSchema, request) as JsonObject)
+    environmentPost("PATCH", toJsonString(SetEnvironmentWakeOnSendRequestSchema, request))
   );
 }
 
@@ -167,6 +212,6 @@ export async function setEnvironmentIdleSuspend(target: EnvironmentTarget, secon
   });
   await environmentJSON(
     `${environmentPath(target)}:idle-suspend`,
-    environmentPost("PATCH", toJson(SetEnvironmentIdleSuspendRequestSchema, request) as JsonObject)
+    environmentPost("PATCH", toJsonString(SetEnvironmentIdleSuspendRequestSchema, request))
   );
 }

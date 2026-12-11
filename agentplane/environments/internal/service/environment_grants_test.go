@@ -28,7 +28,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	rules.PutIdentity(identity)
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: policy.View(),
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: policy.View(),
 		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 	})
 	if err != nil {

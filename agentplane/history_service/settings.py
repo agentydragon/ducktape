@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
@@ -34,9 +33,7 @@ class IngressSettings(BaseModel):
         "completion provably holds their concatenation. Turn off to keep every entry for debugging.",
     )
 
-    @field_serializer("writer_namespaces")
-    def sorted_writer_namespaces(self, value: frozenset[str]) -> list[str]:
-        return sorted(value)
+    _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
 
 
 class Settings(BaseModel):
@@ -58,12 +55,6 @@ class Settings(BaseModel):
     request_timeout_s: float = Field(default=15, gt=0, le=60)
     migration_timeout_s: float = Field(default=600, ge=0.001, le=86400)
     rpc: Listener
-    kubeconfig: Path | None = None
-    resolve_workloads_via_policy_service: bool = Field(
-        default=False,
-        exclude_if=lambda enabled: not enabled,
-        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
-    )
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity this service resolves.")
     ingress: IngressSettings
     fold_concurrency: int = Field(default=4, ge=1, le=64)
@@ -77,9 +68,9 @@ class Settings(BaseModel):
         default=300, gt=0, description="Seconds a WatchSessionSummaries stream lasts before planned renewal."
     )
 
-    @field_serializer("reader_service_callers")
-    def sorted_reader_service_callers(self, value: frozenset[ServiceSPIFFEID]) -> list[ServiceSPIFFEID]:
-        return sorted(value)
+    _sorted_reader_service_callers = field_serializer("reader_service_callers", return_type=list[ServiceSPIFFEID])(
+        sorted
+    )
 
     @model_validator(mode="after")
     def policy_service_as_history(self) -> Self:

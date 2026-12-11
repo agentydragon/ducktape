@@ -1,7 +1,3 @@
-note: >-
-  average remains in the editor entry because the current gate links its
-  initializer to the residual effect chain.
-  See debug/excalidraw_extraction/README.md.
 # Upstream owner: packages/math/utils.ts (Excalidraw v0.18.1)
 source_matches:
   # The six neighboring exports form a distinctive math utility run in the
@@ -26,5 +22,6 @@ source_matches:
       - clamp
       - round
       - roundToStep
+      - average
       - isFiniteNumber
       - isCloseTo

@@ -165,6 +165,51 @@ def test_main_reports_global_inspection_errors_without_a_traceback(
     assert str(error) in capsys.readouterr().err
 
 
+def test_apply_rechecks_a_clone_for_stashed_work(
+    repo: GitRepo, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = repo.clone("checkout")
+    foreign = repo.clone("foreign")
+    clean = repo.clone("clean")
+    for clone in (checkout, foreign, clean):
+        clone.set_origin("https://github.com/acme/widgets")
+    root = tmp_path / "output"
+    make_base(root, foreign.path)
+    make_base(root, clean.path)
+    monkeypatch.setattr(workspace_gc.output_base_gc, "_TMP_ROOT", tmp_path / "elsewhere")
+    monkeypatch.setattr(workspace_gc.output_base_gc, "session_env_output_bases", list)
+    print_findings = workspace_gc._print_findings
+
+    def stash_after_scan(
+        command: workspace_gc._Command, options: workspace_gc._Options, findings: workspace_gc._Findings
+    ) -> None:
+        assert findings.scan.foreign_clones
+        assert all(item.reason == "clean checkouts and local refs proven safe" for item in findings.scan.foreign_clones)
+        print_findings(command, options, findings)
+        (foreign.path / "base").write_text("private change\n")
+        foreign.run("-c", "user.name=t", "-c", "user.email=t@t", "stash", "push")
+
+    monkeypatch.setattr(workspace_gc, "_print_findings", stash_after_scan)
+    with pytest.raises(SystemExit) as exit_info:
+        workspace_gc.main(
+            [
+                "--repo",
+                str(checkout.path),
+                "--output-user-root",
+                str(root),
+                "--no-prs",
+                "--prune",
+                "--delete-foreign-clones",
+                "--workers",
+                "1",
+            ]
+        )
+
+    assert exit_info.value.code == 0
+    assert foreign.run("show", "refs/stash:base").stdout == "private change\n"
+    assert not clean.path.exists()
+
+
 @pytest.mark.parametrize("verbose", [False, True])
 def test_busy_repo_cache_reports_skipped_entries_compactly(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verbose: bool
@@ -203,7 +248,7 @@ async def test_a_base_skipped_at_deletion_does_not_fail_the_run(
     assert [item.path for item in candidates] == [base]
     shutil.rmtree(base)  # vanishes between the scan and the deletion: its lock cannot be opened
 
-    deletions = await apply_removals.apply_base_deletions(candidates, output_user_root=root, workers=1)
+    deletions = await apply_removals.apply_base_deletions(candidates, workers=1)
 
     assert deletions.ok
     assert deletions.removed == frozenset()

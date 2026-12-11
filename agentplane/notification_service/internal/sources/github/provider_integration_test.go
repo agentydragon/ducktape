@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -100,8 +102,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	}
 
 	// The deadline passes, and a new process recovers from the rows alone.
-	h.exec(`UPDATE github_repository_access SET next_attempt = now()`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_repository_access SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.world.update(func(w *world) { w.limited = false })
 	h.restart()
 	h.reconcileAll(claim)
@@ -187,8 +189,8 @@ func TestUnknownMergeabilityRetriesStopUntilANewWebhook(t *testing.T) {
 	}
 
 	for range 4 {
-		h.exec(`UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`, baseRepository)
-		h.exec(`UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
+		postgres.Exec(h.t, h.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`, baseRepository)
+		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
 		h.reconcileAll(claim)
 	}
 	if got := h.fake.Count(pullRequestPath) - authorizationReads; got != 5 {
@@ -302,8 +304,8 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	h.fake.Restore(commitPath)
 	h.fake.Respond(pullRequestPath, http.StatusOK, nil,
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":true,"merge_commit_sha":"`+fixture.MergeCommitSHA+`","head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
-	h.exec(`UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`, baseRepository)
-	h.exec(`UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`, baseRepository)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
 	h.fake.Forget()
 	h.restart()
 	if got := h.text(`SELECT mergeability::text FROM github_pull_request WHERE repository_id = $1 AND number = 7`, baseRepository); got != "UNKNOWN" {
@@ -366,7 +368,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 			t.Errorf("subscription %s = %+v, want no failure and no success of its own", view.ID, view)
 		}
 	}
-	if rows := h.count(`SELECT count(*) FROM github_repository_access`); rows != 1 {
+	if rows := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access`); rows != 1 {
 		t.Errorf("%d access rows, want 1", rows)
 	}
 	page := h.page(first.SessionID)
@@ -572,14 +574,14 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 
 	// A fork that was not covered is found when the subject's refresh comes due.
 	h.fake.Restore("/repos/fork/repo/installation")
-	h.exec(`UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(claim)
 	requireEqual(t, payloads(t, h.page(subscription.SessionID).Entries), []any{
 		asJSON(t, checkNotification(nextSHA, forkRepository, "fork/repo")),
 		asJSON(t, commentNotification(7)),
 	})
-	if grants := h.count(`SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 1 {
+	if grants := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 1 {
 		t.Errorf("%d grants on the fork, want 1", grants)
 	}
 }

@@ -1,6 +1,6 @@
 # Lessons from the split-proof experiment
 
-Recorded on 2026-11-21, after taking the experiment from a 12-statement example to a 9,707-unit production bundle. The contracts are in [`../README.md`](../README.md); the work that follows from these lessons is in [`../PLAN.md`](../PLAN.md). This file records what broke, what misled, and what the measurements said.
+Recorded on 2026-11-21, after taking the experiment from a 12-statement example to a 9,707-unit production bundle. The contracts are in [`../README.md`](../README.md); the work that follows from these lessons is in [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md). This file records what broke, what misled, and what the measurements said.
 
 ## The proved part held, and everything around it leaked
 
@@ -11,6 +11,7 @@ Recorded on 2026-11-21, after taking the experiment from a 12-statement example 
   - code that assigns a name in a module that only imports it, found by a probe where Node threw on an accepted split (now `AssignsHome`);
   - a pure read moving across a write, and `import.meta`, both found by the translation fuzzer.
 - **So an accepted plan needs Node, not only Lean.** A test that ends with a verdict misses this class. Every fixture should end with Node running the output and comparing it with the bundle.
+- **Acceptance is not one observation.** A diagnostic acceptance, an independently assembled execution, a refusal receipt, and an emitted artifact answer different questions; record each separately instead of letting the strongest-sounding one stand in for the rest.
 
 ## The footprint analysis is the weak input
 

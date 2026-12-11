@@ -116,6 +116,68 @@ with the insert, so no human decision or cancellation can race it and no reader 
 as pending (<../docs/action_policies.md> § Evaluate once). Mandatory authorization bounds for future configurable policies are distinct
 from these optional votes.
 
+## Execution profiles
+
+An execution profile is a service-configured authority context referenced by stable ID. Set a
+nonempty `allowed_profiles` list on an Action that accepts profiles; omit it to preserve the Action's
+existing executor behavior when it is unprofiled. A one-profile Action selects that profile implicitly. An
+Action with multiple profiles requires the caller to send `execution_profile_id` in the request
+envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
+falls back to another profile. It stores the resolved profile snapshot with the request so a pending
+approval and its eventual execution retain the selected context.
+
+`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's ID, mode and description.
+`GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
+authenticated caller. In `action_service` mode Actions uses its workload SVID.
+
+For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
+Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
+A request without a matching rule waits for the operator, or is refused when submitted as
+`decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
+effective rules.
+
+For example, an executor-generated Action can receive a profile allowlist without duplicating its
+schema or description:
+
+```yaml
+execution_profiles:
+  caller_identity:
+    mode: caller_identity
+    description: >-
+      Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
+  action_service:
+    mode: action_service
+    description: >-
+      Use the Actions workload SVID after verifying the target Environment UID.
+action_groups:
+  sessions:
+    actions:
+      change_model:
+        allowed_profiles: [caller_identity, action_service]
+```
+
+Example PolicySet rules for an unprofiled read and a caller-profile model change:
+
+```yaml
+rules:
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: null
+      actions:
+        history: [read_turns]
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: caller_identity
+      actions:
+        sessions: [change_model]
+```
+
+Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions
+before publishing rules with a named selector. Older readers can ignore the field and broaden a
+grant. Withdraw those rules before rolling back to a version that ignores the selector.
+
 ## Cancellation
 
 `POST /v1/action-requests/{id}/cancel` takes no body or expected version and returns
@@ -211,17 +273,19 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 [authorization server](../mcp_edge/internal/authserver/authserver.go), and the
 [ConnectionService contract](../mcp_edge/api/connection/connection_service.proto).
 
-| Tool                         | Use                                                                                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_actions`               | Compact `{group, name, available}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                                 |
-| `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                   |
-| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list. |
-| `get_action`                 | One definition by group/name, including schema-validation status. `include_fields` selects `input_schema` and `description`; omitted/empty excludes both.      |
-| `request_action`             | The request envelope under `request`, validated as on HTTP; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`.               |
-| `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                      |
-| `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                           |
-| `cancel_action_request`      | Own-caller pre-claim cancellation by request ID, without a version; returns canonical outcome and receipt.                                                     |
-| `list_action_request_events` | One own-caller event page; `after_sequence`, `limit`, optional `next_after_sequence`.                                                                          |
+| Tool                         | Use                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_actions`               | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
+| `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
+| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list.        |
+| `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
+| `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
+| `get_execution_profile`      | One configured profile's ID, mode and description.                                                                                                                    |
+| `request_action`             | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
+| `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
+| `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |
+| `cancel_action_request`      | Own-caller pre-claim cancellation by request ID, without a version; returns canonical outcome and receipt.                                                            |
+| `list_action_request_events` | One own-caller event page; `after_sequence`, `limit`, optional `next_after_sequence`.                                                                                 |
 
 Every tool that returns a wide model takes `include_fields` as a **pure allowlist over every
 top-level field of that model** (top-level only, never a dotted path into a nested one), defaulting
@@ -231,10 +295,11 @@ neither `input_schema` nor `description`; `get_action_policy` defaults to `subje
 `bindings`, widened by naming `auto_approve_if`; and
 `get_action_request`/`cancel_action_request`, and `request_action` under `respond_with: receipt`,
 default to `id`/`state`/`version`/
-`created_at`/`updated_at` on the receipt -- `state` alone already distinguishes
+`created_at`/`updated_at`/`execution_profile` on the receipt -- `state` alone already distinguishes
 pending/allowed/denied/dispatching/running/succeeded/failed/cancelled without naming `execution` --
 widened by naming `input` (the submitted `idempotency_key`/`action`/`arguments`/`title`/
-`description`, echoed back as one unit), `caller`, `caller_uid`, `decision`, or `execution`.
+`description`/`execution_profile_id`, echoed back as one unit), `caller`, `caller_uid`, `decision`,
+`execution`, or `execution_profile`.
 Naming only the wide fields you want **replaces** the default rather
 than adding to it, so keeping the compact fields alongside a widened one means naming both.
 `cancel_action_request`'s nested `request` is gated the same way, under its own `include_fields`.
@@ -282,6 +347,12 @@ the same not-found response as an absent request. Discovery projects no executor
 group descriptions, or hidden schemas through nested payloads.
 
 ### Direct tools
+
+For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
+definition to one of those IDs and include the Action in the group's `direct_tools`. The tool
+description names the profile, and the flat tool arguments stay the Action's own arguments.
+A direct call submits that exact ID with `decided_only`. The generic `request_action` tool can
+submit any allowed profile and wait for an operator when needed.
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
@@ -443,12 +514,12 @@ is accepted.
 
 ## Action policy sets and bindings
 
-`PolicySet` and `PolicyBinding` (CRDs in `agentplane/crds/`) supply Action policies. The Go
+`PolicySet` and `PolicyBinding` supply Action policies. The Go
 [`informer`](internal/admission/informer/informer.go) watches the policy namespace's sets, bindings and
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
 status. The Go
-[`policies.Provider`](internal/admission/policies/provider.go) evaluates valid `action_auto_approve` rules at admission;
+[`policies.Provider`](internal/admission/policies/provider.go) evaluates `action_auto_approve` rules at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
 [`rpc.SubmitActionRequest`](internal/rpc/submit.go) validates arguments and decides before persistence.
@@ -488,8 +559,8 @@ An external-MCP-only installation can omit `caller_service_account_namespaces` a
 remote MCP Action groups. In that mode Actions does not load Kubernetes configuration; workload SVID
 calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
 available. When workload namespaces are configured, every workload SVID is resolved through
-PolicyService and those namespaces bound the lookup. Pod and `orchestration_v1` groups still require
-Kubernetes at startup for execution, inventory and provisioning. The namespace setting defaults to
+PolicyService and those namespaces bound the lookup. Pod groups still require Kubernetes at startup
+for execution, inventory and provisioning; `orchestration_v1` reaches Sandboxes through EnvironmentService. The namespace setting defaults to
 an empty list and should be omitted in service-only mode. The retired
 `resolve_workloads_via_policy_service` setting is rejected by current Actions binaries. A rollback to
 a pre-cutover image must use its matching legacy settings with that selector set to `true` and retain
@@ -516,7 +587,7 @@ Connection delegation methods. The live effective Identity's PolicyBindings rema
 grants. An actor's own bindings or reader role never become the effective caller's grants.
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
-Session-provenance calls to `ListActionGroups`, `SubmitActionRequest`, `ListActionRequests`,
+Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `ListActionRequests`,
 `GetActionRequest`, and `WatchActionRequest`; all other methods remain refused. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before

@@ -1,0 +1,18 @@
+# Upstream: roughjs@4.6.4/bin/fillers/dot-filler.js.
+source_matches:
+  - match: |
+      var DotFiller = class {
+        constructor(helper) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        fillPolygons(polygonList, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        dotsOnLines(lines, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [DotFiller]

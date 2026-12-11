@@ -1,6 +1,6 @@
 import EsmSplit.ESTree.Decode
-import EsmSplit.CoreJS.LinkedAsyncMethod
-import EsmSplit.CoreJS.PrimitiveAwait
+import CoreJSResearch.LinkedAsyncMethod
+import CoreJSResearch.PrimitiveAwait
 import Lean.Data.Json
 
 open CoreJS Lean
@@ -37,13 +37,14 @@ private def observed (env : Env) (immediate : Turn World.probe) : Except String 
 private def probe (request : Json) : Except String Json := do
   let source ← request.getObjVal? "source" >>= ESTree.Decode.program
   let input ← LinkedAsyncMethod.decode source "fixture.mjs"
-  match LinkedAsyncMethod.runImmediate World.probe 128 input with
+  match LinkedAsyncMethod.runImmediate World.probe [] 128 input with
   | .unknown why turn =>
-    return Json.mkObj [("unknown", toJson why), ("jobs", toJson turn.jobs.length),
+    return Json.mkObj [("unknown", toJson why.message), ("jobs", toJson turn.jobs.length),
       ("bodyRefusals", toJson input.bodyRefusals)]
   | .ok env turn => observed env turn
   | .throw _ _ => throw "unexpected top-level throw"
   | .fuel => throw "unexpected fuel exhaustion"
+  | .violated promise => throw s!"violated {promise}"
 
 def main : IO Unit := do
   let line ← (← IO.getStdin).getLine

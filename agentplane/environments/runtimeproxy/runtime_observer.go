@@ -8,6 +8,8 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -21,6 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -70,9 +73,9 @@ type runtimeObserver struct {
 }
 
 // RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Sandbox that
-// RuntimeDiscoveryHandler enqueues against the Server's reader (the informer cache in production), so
-// no Kubernetes read repeats on a timer. Every replica observes independently; connection
-// availability never chooses command queue ownership.
+// RuntimeDiscoveryHandler or FollowSandboxRows enqueues against the Server's reader (in production the informer
+// cache, with Sandboxes from their rows), so no Kubernetes read repeats on a timer. Every replica observes
+// independently; connection availability never chooses command queue ownership.
 func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 	active := make(map[string]runtimeObserver)
 	var workers sync.WaitGroup
@@ -168,8 +171,8 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	return nil
 }
 
-// RuntimeDiscoveryHandler enqueues the Sandbox an event concerns for RunRuntimeObservers: the Sandbox
-// itself, or the Sandbox an Environment Runtime Pod is labelled with.
+// RuntimeDiscoveryHandler enqueues for RunRuntimeObservers the Sandbox an Environment Runtime Pod event's Pod is
+// labelled with.
 func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	enqueue := func(obj any) {
 		if name, ok := observedSandbox(obj); ok {
@@ -183,20 +186,55 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	}
 }
 
-// observedSandbox names the Sandbox whose Environment Runtime workload can change; a Pod without the Sandbox label
-// concerns none.
+// FollowSandboxRows enqueues Sandboxes for RunRuntimeObservers from their rows: every recorded Sandbox at the start,
+// the Sandbox each change notice names, and every recorded Sandbox again after each LISTEN connection change, because
+// notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs none: its Environment Runtime Pod
+// goes with it, and the Pod's informer event enqueues it.
+func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store) error {
+	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
+		if name.Namespace == g.config.Namespace {
+			g.observerQueue.Add(name.Name)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	defer stop()
+	for {
+		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
+		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
+			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
+			if err != nil {
+				slog.Warn("Environment Runtime discovery could not list Sandbox rows", "error", err)
+				return retry.RetryableError(err)
+			}
+			for _, sandbox := range recorded {
+				g.observerQueue.Add(sandbox.Name)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-reconnected:
+		}
+	}
+}
+
+// observedSandbox names the Sandbox an Environment Runtime Pod is labelled with; a Pod without the label concerns
+// none.
 func observedSandbox(obj any) (string, bool) {
 	if tombstone, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
 		obj = tombstone.Obj
 	}
-	switch object := obj.(type) {
-	case *sandboxapi.Sandbox:
-		return object.Name, true
-	case *corev1.Pod:
-		name := object.Labels[sandboxapi.SandboxLabel]
-		return name, name != ""
+	pod, ok := obj.(*corev1.Pod)
+	if !ok {
+		return "", false
 	}
-	return "", false
+	name := pod.Labels[sandboxapi.SandboxLabel]
+	return name, name != ""
 }
 
 func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestination) error {
@@ -208,7 +246,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		return err
 	}
 	conn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(),
-		grpc.WithDisableRetry(), observability.GRPCClientOption())
+		grpc.WithDisableRetry(), observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption())
 	if err != nil {
 		return err
 	}
@@ -221,7 +259,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		_ = conn.Close()
 	}()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID,
+		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
 	})
 	if err != nil {
 		return err
@@ -263,6 +301,9 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 					attribute.String("sandbox.incarnation_uid", destination.podUID),
 					attribute.String("runtime.boot_id", response.EnvironmentRuntimeBootId),
 				))
+			}
+			if err == nil {
+				connection.resources.Store(response.Resources)
 			}
 			release()
 			return err

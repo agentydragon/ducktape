@@ -1,0 +1,98 @@
+# Upstream owner: packages/excalidraw/element/textElement.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getContainerCenter = (element, text, elementsMap) => {
+        if (!isArrowElement(element)) return {x: element.x + element.width / 2, y: element.y + element.height / 2};
+        let points = EXPR.getPointsGlobalCoordinates(element, elementsMap);
+        STMT_LIST;
+      };
+    bindings:
+      - getContainerCenter
+
+  - match: |
+      var getTextElementAngle = (text, container) => !container || isArrowElement(container) ? text.angle : container.angle;
+    bindings:
+      - getTextElementAngle
+
+  - match: |
+      var redrawTextBoundingBox = (textElement, container, elementsMap, informMutation=!0) => { STMT_LIST; mutateElement(textElement,boundTextUpdates,informMutation); };
+    bindings: [redrawTextBoundingBox]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        redrawTextBoundingBox = (textElement, container, elementsMap, informMutation=!0) => { STMT_LIST; },
+        bindTextToShapeAfterDuplication = AST_CONTAINS_STRING("text"),
+        DECLARATORS_AFTER = null;
+    bindings: [bindTextToShapeAfterDuplication]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        shouldAllowVerticalAlign = EXPR,
+        suppportsHorizontalAlign = EXPR,
+        VALID_CONTAINER_TYPES = new Set(["rectangle","ellipse","diamond","arrow"]),
+        DECLARATORS_AFTER = null;
+    bindings: [shouldAllowVerticalAlign]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        suppportsHorizontalAlign = EXPR,
+        VALID_CONTAINER_TYPES = new Set(["rectangle","ellipse","diamond","arrow"]),
+        DECLARATORS_AFTER = null;
+    bindings: [suppportsHorizontalAlign]
+
+  - match: |
+      var getTextFromElements = (elements, separator=`
+
+      `) => EXPR;
+    bindings: [getTextFromElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        handleBindTextResize = (element, elementsMap, handle, maintainAspectRatio = !1) => { if (!getBoundTextElementId(element)) return; STMT_LIST; },
+        computeBoundTextPosition = (element, text, elementsMap) => { STMT_LIST; },
+        getBoundTextElementId = element => element?.boundElements?.length && element?.boundElements?.find(bound => bound.type === "text")?.id || null,
+        getBoundTextElement = (element, elementsMap) => {
+          if (!element) return null;
+          let id = getBoundTextElementId(element);
+          return id && elementsMap.get(id) || null;
+        },
+        getContainerElement = (text, elementsMap) => text && text.containerId && elementsMap.get(text.containerId) || null,
+        getContainerCenter = EXPR,
+        getContainerCoords = AST_CONTAINS_STRING("diamond"), DECLARATORS_AFTER;
+    bindings:
+      [
+        handleBindTextResize,
+        computeBoundTextPosition,
+        getBoundTextElementId,
+        getBoundTextElement,
+        getContainerElement,
+        getContainerCoords,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        VALID_CONTAINER_TYPES = new Set(["rectangle", "ellipse", "diamond", "arrow"]),
+        isValidTextContainer = element => VALID_CONTAINER_TYPES.has(element.type),
+        computeContainerDimensionForBoundText = (dimension, type) => { dimension = Math.ceil(dimension); STMT_LIST; },
+        getBoundTextMaxWidth = (container, text) => { let {width: width} = container; STMT_LIST; },
+        getBoundTextMaxHeight = (container, text) => { let {height: height} = container; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        VALID_CONTAINER_TYPES,
+        isValidTextContainer,
+        computeContainerDimensionForBoundText,
+        getBoundTextMaxWidth,
+        getBoundTextMaxHeight,
+      ]
+
+# Enter containerCache before the renderer/editor cycle can request it.
+imports:
+  - module: packages/excalidraw/element/containercache
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/element/textwrapping
+  - module: packages/excalidraw/element/mutateelement

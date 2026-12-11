@@ -10,7 +10,6 @@ from dataclasses import replace
 
 from cdk8s import ApiObjectMetadata, App, Chart, Duration, Size
 from cdk8s_plus_34 import (
-    ApiResource,
     ContainerResources,
     Cpu,
     CpuResources,
@@ -18,15 +17,11 @@ from cdk8s_plus_34 import (
     EnvValue,
     MemoryResources,
     PercentOrAbsolute,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
     ServiceAccount,
     k8s,
 )
 from constructs import Construct
 
-from agentplane.crd_group import GROUP
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -38,7 +33,6 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     PolicyServicePeer,
-    ServiceSPIFFEID,
 )
 from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.subjects import ServiceAccountRef
@@ -59,10 +53,9 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
@@ -127,6 +120,7 @@ def _add_dispatcher_workload(
         create_service=False,
         telemetry_enabled=True,
         service_account=service_account,
+        automount_service_account_token=False,
         registry_secret_name=registry_secret_name,
         placement=placement,
     )
@@ -149,7 +143,6 @@ class RunnerGateway(Construct):
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
-        wake_service_callers: frozenset[ServiceSPIFFEID] = frozenset(),
         registry_secret_name: str | None = "forgejo-images-creds",
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         container_env: Mapping[str, EnvValue] | None = None,
@@ -164,22 +157,19 @@ class RunnerGateway(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
-        # Only orchestration_v1 grants direct Actions Dispatcher authority.
-        # The direct Actions SVID roles follow that exact feature gate; delegated session tools
-        # do not make the Actions service a direct component caller.
-        actions_orchestration_svids = (
-            frozenset({ACTIONS_URI})
-            if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers
-            else frozenset()
-        )
+        dispatcher_service_callers = {APP_URI, NOTIFICATIONS_URI}
+        if ServiceAccountRef(
+            namespace=namespace, name=actions.NAME
+        ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):
+            dispatcher_service_callers.add(ACTIONS_URI)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
             "account",
             metadata=ApiObjectMetadata(name=endpoint.name, namespace=namespace),
-            automount_token=True,
+            # Sessions reads and wakes Sandboxes through EnvironmentService; it has no Kubernetes API access.
+            automount_token=False,
         )
-        add_rbac(prerequisites, account, namespace, role_name=endpoint.name)
         workload_tls.certificate(
             prerequisites,
             "serving",
@@ -235,6 +225,7 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
@@ -252,12 +243,10 @@ class RunnerGateway(Construct):
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             ),
-            kubernetes_client_qps=-1,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI}) | actions_orchestration_svids,
-            wake_service_callers=wake_service_callers,
+            dispatcher_service_callers=dispatcher_service_callers,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,
         )
@@ -279,7 +268,6 @@ class RunnerGateway(Construct):
         ]
         outbound = [
             cilium.dns_egress(),
-            EgressRule.to_entities(Entity.KUBE_APISERVER),
             database.egress(namespace),
             policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
@@ -315,21 +303,7 @@ class RunnerGateway(Construct):
             )
 
 
-def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
-    rules = [
-        # Session admission rechecks the live Sandbox execution account.
-        RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
-        RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
-    ]
-    role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
-    RoleBinding(
-        scope, "rolebinding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
-    ).add_subjects(service_account)
-
-
-def serving_chart(
-    app: App, *, env: Environment, wake_service_callers: frozenset[ServiceSPIFFEID] = frozenset()
-) -> Chart:
+def serving_chart(app: App, *, env: Environment) -> Chart:
     chart = Chart(app, "agentplane", disable_resource_name_hashes=True)
     callers = {
         ServiceAccountRef(namespace=env.namespace, name=app_component.NAME): app_component.service(env.namespace).pods,
@@ -346,6 +320,5 @@ def serving_chart(
         dispatcher_callers=callers | orchestration | session_delegation,
         orchestration_callers=orchestration,
         delegation_actor=sandbox_controller.action_delegation_actor(env),
-        wake_service_callers=wake_service_callers,
     ).add_platform_resources()
     return chart

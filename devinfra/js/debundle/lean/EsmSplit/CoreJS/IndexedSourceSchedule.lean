@@ -30,9 +30,6 @@ def SourceUnit.executableRow? (unit : SourceUnit) : Option (Nat × Stmt) :=
 def SourceUnit.localExport? (unit : SourceUnit) : Option (Nat × List (Name × Name)) :=
   (LinkedInput.SourceItem.localExport? unit).map fun row => (row.ordinal, row.names)
 
-def SourceUnit.localExportRow? : SourceUnit → Option LocalExportUnit :=
-  LinkedInput.SourceItem.localExport?
-
 def SourceUnit.omitted? : SourceUnit → Option Nat :=
   LinkedInput.SourceItem.omitted?
 

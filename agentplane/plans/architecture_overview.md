@@ -32,10 +32,10 @@ workspace PVC "should be disposable without history disappearing", while its har
 independently, I think". So the lifetime axis is about what is left once the compute and the
 workspace are gone, which suspending and a [workspace drop](#right-under-every-direction) dispose of
 on their own. Only suspending exists today: the Sandbox owns its workspace PVC and a missing one
-blocks the next start, so deleting the Sandbox is the one way to free its storage. Sandbox workloads
-run on Kubernetes in every direction
-([principles](../docs/principles.md): Kubernetes is a shared baseline); what differs is where records
-and retained data live.
+blocks the next start, so deleting the Sandbox is the one way to free its storage.
+The four directions below compare storage and retention for Kubernetes-hosted Sandboxes.
+The [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) also considers
+workflows with no Kubernetes cluster.
 
 Where a record lives does not change what deleting its Sandbox does to it. On a second plane or in a
 database, whatever names a deleted Sandbox still dangles unless the store keeps a record of that
@@ -133,7 +133,7 @@ exploration (#10990, closed after this section absorbed it).
 
 ### Record machinery, and what D3 and D4 do with it
 
-D1 and D2 keep the cluster record machinery. D4's costs are a relative judgment.
+Historical baseline: this comparison priced D3 and D4 before Sandbox records moved to PostgreSQL. In particular, Kubernetes no longer garbage-collects children of a Sandbox CR. [Environments reconciles and deletes them by Sandbox UID](../environments/README.md). Use [the current per-kind map](#the-map-today) when estimating remaining work.
 
 | Behavior                                                                                                                                                                                                                                                                                                                                                                                                | D3                                                                                                                                                                              | D4                                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -143,7 +143,7 @@ D1 and D2 keep the cluster record machinery. D4's costs are a relative judgment.
 | List-then-watch: client-go informers and controller-runtime caches in the Go app and services (the Action Service, both controllers, the Gateway with the Dispatcher, egress)                                                                                                                                                                                                                           | Same, with a second client per plane                                                                                                                                            | A resumable watch with a "gone, relist" signal; high, the one hard piece, since Postgres watches here send a snapshot then changes and cannot resume ([API aggregation](task_freezer.md#api_aggregation--serve-agent-facing-records-as-a-kubernetes-aggregated-api)) |
 | Leases: Runtime lifecycle facts reach the leader-elected Controller through direct observe-only `WatchState` and stay in memory; Dispatcher delivery holds a PostgreSQL lease per Session; leader election for both controllers                                                                                                                                                                         | Same                                                                                                                                                                            | None: delivery already holds a PostgreSQL lease. Runtime routing uses Sandbox, workload and boot identity without a per-Sandbox connection Lease                                                                                                                     |
 | Ownership and deletion: the Sandbox owns every child, a finalizer holds deletion until the runner has quiesced, garbage collection removes the rest; the Gateway (`environments/runtimeproxy/sandboxes.go`) and the relay policy identify a Pod by its owner chain                                                                                                                                      | Ownership does not cross apiservers (general Kubernetes behavior, not tried): the controller deletes each child kind itself, and the Pod-to-Sandbox check needs another binding | A sweeper per child kind and a held deletion; medium to high                                                                                                                                                                                                         |
-| Provenance in the app: the Flux label `kustomize.toolkit.fluxcd.io/name` and Sandbox/Identity owner references classify displayed bindings (`app/frontend/policy/table.tsx`); `managedFields` records writers                                                                                                                                                                                           | Same                                                                                                                                                                            | A writer column; low to medium                                                                                                                                                                                                                                       |
+| Provenance in the app: the Flux and Identity UID labels plus Sandbox owner references classify displayed bindings (`app/frontend/policy/table.tsx`); `managedFields` records writers                                                                                                                                                                                                                    | Same                                                                                                                                                                            | A writer column; low to medium                                                                                                                                                                                                                                       |
 | Clients: `kubectl`, Flux, `kubernetes_asyncio` in four remaining non-test Python modules, client-go and controller-runtime in the Go services                                                                                                                                                                                                                                                           | Kept, with a second kubeconfig                                                                                                                                                  | Lost                                                                                                                                                                                                                                                                 |
 
 D3's apiserver would be [kine](https://github.com/k3s-io/kine) on the CNPG cluster, which per its
@@ -303,7 +303,7 @@ reconciler if needed between those and live sandboxes", which the history-tag wa
 Already landed under every direction: History records and checks the writing Sandbox's UID on every
 push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
 and inbox tags live on the Sandbox as `spec.inboxTags`
-([Notification API](../notification_service/docs/api.md#messages)). The remaining candidates still
+([Sandboxes](../sandboxes/README.md)). The remaining candidates still
 need the operator's go.
 
 - **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
@@ -373,22 +373,21 @@ Held until one is chosen:
 ### Kubernetes declarations and live records
 
 - **Crossplane declarations.** GitOps declares `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes
-  account and grant intent, and `EgressCredential` through the Agentplane provider in
-  `agentplane.m.allegedly.works`. The provider uses PolicyService; these declarations are not the
-  authoritative records.
-- **Sandbox.** A native `Sandbox` CR. EnvironmentService owns the app-facing management operations,
+  account and grant intent, `EgressCredential`, standing workload registrations and
+  `EnvironmentTemplate` through the Agentplane provider in `agentplane.m.allegedly.works`. The
+  provider writes records through PolicyService or EnvironmentService.
+- **Sandbox.** A row in the Environments database. EnvironmentService owns management operations,
   the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
-  wake/resume. The Sandbox's policy binding is a PolicyService record, not a Kubernetes child.
+  wake/resume. Policy bindings are PolicyService records.
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
   offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
   disposable on its own while the state PVC and metadata stay with the history (09:42).
-- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount). Owned by the Sandbox
-  and removed with it; both PVCs survive suspension.
-- **Workload credentials.** `WorkloadCredential` remains a native CR for registration and issuer
-  status. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
-  unbound. PolicyService serves the staging admission resolvers, and the Sandbox Controller's staging
-  writer uses its API, while Kubernetes remains the registration authority pending the database
-  cutover.
+- **Sandbox resources** (Pod or VM, state and workspace PVCs). The controller finds and deletes
+  them by Sandbox UID label; both PVCs survive suspension.
+- **Workload credentials.** Registrations and their issuer status live in PolicyService's
+  PostgreSQL database (since 2026-12-05); the issuer realizes each as a cert-manager Certificate and
+  Secret. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
+  unbound.
 - **Kubernetes effects.** PolicyService stores policy and account/grant intent; its leader realizes
   native ServiceAccounts and bindings. The Sandbox Controller reconciles native children from the
   Sandbox record.
@@ -403,30 +402,27 @@ Held until one is chosen:
   browser. Operator: agent traces and big objects should not go into the control-plane etcd
   (2026-10-18 22:39).
 - **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
-  and egress credential definition records. The Crossplane declarations reconcile through
+  egress credential definition and workload registration records. The Crossplane declarations reconcile through
   PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
-  and presentation rules, not secret material. `WorkloadCredential` registrations and `Sandbox`
-  records remain Kubernetes-backed today.
-- **Which Sandbox wrote a Session.** History records the namespace, name, and controller-owned Sandbox UID
-  from the Sandbox's own ServiceAccount, which its runner authenticates as; it checks that UID on every
-  push and keeps the globally unique Session ID
+  and presentation rules, not secret material.
+- **Which Sandbox wrote a Session.** History records the Sandbox namespace, name and UID as writer
+  provenance. The runner authenticates with its workload SVID, resolved through PolicyService;
+  History checks its accepted binding and keeps the globally unique Session ID
   key ([History README](../history_service/README.md#session-writer-and-execution-sandbox)).
 - **Thread** (the app's link and metadata for a Session). The app database, keyed by Session ID with
   no Sandbox column. The app carries the recorded History UID in Thread views, filters Sandbox pages by
   UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the
   recorded placement.
-- **Commands and Sessions.** The `session_dispatcher` database, served by the Runner
-  Gateway (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
+- **Commands and Sessions.** The `session_dispatcher` database, served by the Session Dispatcher
+  (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
   addressed by Session ID, retain their exact required Sandbox placement, and survive that
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
   ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
-- **Inbox entries, peer messages, notices, subscriptions.** The Notification database; entries
-  stay readable after a retirement, which is an explicit API call, and a deleted Environment only
-  postpones delivery. The service split stays unscheduled;
-  the operator may revisit the service with later "refactors/splits/reshuffles" (2026-10-17 04:18).
-- **Action requests, Decisions, connections** (Actions database), **egress admission decisions**
-  (egress database), **launch presets** (app configuration, with a label and a compact annotation on
+- **Inbox entries, peer messages and notices** live in Dispatcher Session mailboxes. Notification
+  subscriptions and provider processing state live in the Notification database.
+- **Action requests and Decisions** (Actions database), **Connections and external OAuth state**
+  (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration, with a label and a compact annotation on
   the Sandbox). Nothing proposed.
 - **Runner journal.** One SQLite file per Session on the Sandbox's state volume; History is the
   retained copy once the runner pushes it. Nothing proposed.
@@ -508,8 +504,10 @@ want it stated as a target yet. The shape:
 Reasons given: no apiserver load from Agentplane's traffic, indexing and queries over records, and
 no hard Kubernetes dependency. The operator's bar: move first where today's straddling ownership is
 "obviously wrong", suspecting Identity, WorkloadCredentials and Sandboxes; Identity they called "a
-pretty clear case" ([Identity ownership](identity_ownership.md)). `docs/principles.md` ("Kubernetes is a
-shared baseline") predates this and stays until a direction is chosen.
+pretty clear case" ([Identity ownership](identity_ownership.md)). The [principles](../docs/principles.md) now
+require a useful installation without Kubernetes. On December 2 the operator selected an Agentplane
+database for the durable Sandbox record. The object boundaries and database allocation are open.
+[Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 ## Assumed by a lane and never confirmed
 

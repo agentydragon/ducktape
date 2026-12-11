@@ -1,0 +1,25 @@
+logical_modules:
+  static/app:
+    decorate_helper:
+      source_matches:
+        - match: 'decorate([tag], DecoratedClass.prototype, "greet", 1);'
+          bindings:
+            - { local: decorate, name: applyDecorators }
+      annotations: { applyDecorators: { effect: typescript_decorate_helper } }
+    model:
+      source_matches:
+        - match: |-
+            class C {
+              greet() {
+                STMT_LIST;
+              }
+            }
+          bindings:
+            - { local: C, name: DecoratedClass }
+        - match: d0([tag], C.prototype, "greet", 1);
+          claim_statement: true
+          exact: true
+import_order:
+  static/app: [model, decorate_helper, residual]
+unassigned_mode:
+  static/app: { kind: catchall_file }

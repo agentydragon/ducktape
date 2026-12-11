@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -21,19 +20,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-type serviceCreateWithUIDClient struct{ client.WithWatch }
-
-func (c serviceCreateWithUIDClient) Create(ctx context.Context, object client.Object, options ...client.CreateOption) error {
-	if sandbox, ok := object.(*sandboxapi.Sandbox); ok && sandbox.UID == "" {
-		sandbox.UID = types.UID("created-" + sandbox.Name + "-uid")
-	}
-	return c.WithWatch.Create(ctx, object, options...)
-}
 
 func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	const (
@@ -48,25 +36,25 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	idle := sandboxapi.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &idle
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
-	objects := serviceCreateWithUIDClient{WithWatch: readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))}
+	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
 	policy := newPolicy(t, objects)
 	agent := policy.CreateIdentityAndWait(t, "agent")
 	identities := policy.View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: identities,
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
 		OperatorServiceCallers: []string{operatorID},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, lifecycleManager, Options{
+	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), ServiceLaunchers: sets.New(launcherID),
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{readerID}, []string{managerID}, []string{launcherID}, []string{operatorID})
+	methods, err := WithServiceCallers(Methods(nil), []string{readerID}, []string{managerID}, []string{launcherID}, []string{operatorID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +93,9 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		},
 	}
 	created, err := launcher.CreateEnvironment(t.Context(), launchRequest)
-	if err != nil || created.GetUid() != "created-service-created-uid" {
+	createdSandbox := objects.sandbox(t, "service-created")
+	if err != nil || created.GetUid() != string(createdSandbox.UID) {
 		t.Fatalf("service launcher create = %v, %v", created, err)
-	}
-	var createdSandbox sandboxapi.Sandbox
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: "service-created"}, &createdSandbox); err != nil {
-		t.Fatal(err)
 	}
 	var receipt struct {
 		Actor struct {
@@ -133,10 +118,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 		t.Fatalf("service operator resume = %v, %v", response, err)
 	}
-	var updated sandboxapi.Sandbox
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: sandboxName}, &updated); err != nil {
-		t.Fatal(err)
-	}
+	updated := objects.sandbox(t, sandboxName)
 	if !updated.Spec.Running || updated.Spec.WakeGeneration != 4 {
 		t.Fatalf("service operator did not update desired state: running=%t generation=%d", updated.Spec.Running, updated.Spec.WakeGeneration)
 	}
@@ -154,7 +136,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	)
 	current := sandboxObject(sandboxUID)
 	current.Spec.Identity = &sandboxapi.IdentityRef{Name: identityName}
-	other := sandboxObject("other-sandbox-uid")
+	other := sandboxObject(otherSandboxUID)
 	other.Name = "other-workspace"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: otherName}
 	otherAccount := executionAccountObject(other.UID)
@@ -166,19 +148,20 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	policy.CreateIdentityAndWait(t, otherName)
 	identities := policy.View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: identities, OperatorServiceCallers: []string{actionsID},
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
+		OperatorServiceCallers: []string{actionsID},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, lifecycleManager, Options{
+	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(actionsID),
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

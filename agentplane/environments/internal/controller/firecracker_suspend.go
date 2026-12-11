@@ -45,13 +45,13 @@ func (r *Reconciler) beginFirecrackerSuspend(ctx context.Context, sandbox *sandb
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	// Fence Gateway dispatch and persist the retry identity before the RPC. A lost
 	// reply or concurrent wake must not abandon an acknowledged Runtime barrier.
-	return r.Status().Update(ctx, sandbox)
+	return r.Rows.WriteStatus(ctx, sandbox)
 }
 
 func (r *Reconciler) writeFirecrackerSuspendPhase(ctx context.Context, sandbox *sandboxapi.Sandbox, phase sandboxapi.FirecrackerSuspensionPhase) (*unready, error) {
 	sandbox.Status.FirecrackerSuspension.Phase = phase
 	sandbox.Status.OperatingMode = sandboxOperatingMode(sandbox)
-	if err := r.Status().Update(ctx, sandbox); err != nil {
+	if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 		return nil, err
 	}
 	return &unready{reason: "FirecrackerPending", message: "waiting for the RAM suspension admission barrier", retryAfter: 2 * time.Second}, nil

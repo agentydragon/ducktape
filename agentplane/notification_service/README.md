@@ -36,7 +36,7 @@ See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-c
 Retry uncertain creations with the original idempotency key.
 
 The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
-write. Watches revalidate the credential and send heartbeats every 15 seconds.
+write. Watches revalidate credentials and, for workload callers, Session ownership every 15 seconds.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
@@ -125,7 +125,9 @@ YAML `null` for infinite body retention. It cannot exceed fact retention, and nu
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies after backfilling any legacy fact needed by matching. Receipt cleanup at the configured fact
+bodies without backfilling. Migration 00033 marks old receipts without a compact fact as JSON null;
+matching skips those receipts, while the receipt and body remain intact until their configured
+retention expires. Receipt cleanup at the configured fact
 retention later deletes the whole receipt and its links; `fact_retention_hours: null`
 disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
@@ -141,10 +143,17 @@ For a rollback across the [hourly settings change](https://github.com/agentydrag
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
 newer binaries reject day keys. Convert custom windows when switching binaries (24 hours per day).
 
-Before shortening or disabling raw body retention, verify every replica can match compact facts.
-New readers backfill legacy receipts from retained bodies before matching or expiry. Once a body
-expires, images that match from bodies lose access to that receipt's content. The compact-facts
-release can still match it. PostgreSQL makes deleted space available for page reuse.
+Before shortening or disabling raw body retention, verify every replica writes and matches compact
+facts. Receipts predating compact facts are marked JSON null and are not matched; their raw bodies
+still expire at the configured raw-body cutoff, while the receipts remain until fact retention.
+PostgreSQL makes deleted space available for page reuse.
+
+Migration 00033 requires a writer that inserts compact facts. It safely overlaps the current
+Notification Service image, which does so. Do not roll back to an image from before compact-fact
+ingestion; those writers omit the now-required column. The immediately previous compact-fact image
+can roll back against the verified staging state, which had no legacy markers at preflight. On a
+database with markers, that image does not filter them and could publish a JSON-null payload; it
+cannot restore matching for those receipts.
 
 ### GitHub source work and mailbox delivery
 

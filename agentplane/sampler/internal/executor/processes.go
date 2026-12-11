@@ -513,7 +513,7 @@ func (e *Executor) StopDispatch() {
 	e.dispatchMu.Unlock()
 }
 
-func (e *Executor) InterruptAll(ctx context.Context) (map[string]any, error) {
+func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map[string]any, error) {
 	e.dispatchMu.Lock()
 	e.stopping = true
 	state, err := e.store.ExecutionState(ctx, e.owner)
@@ -530,7 +530,7 @@ func (e *Executor) InterruptAll(ctx context.Context) (map[string]any, error) {
 		if err != nil {
 			return outcomes, err
 		}
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		requestCtx, cancel := context.WithTimeout(ctx, timeout)
 		_, terminateErr := operationValue(e.transport.Terminate(requestCtx, transport.TerminateRequest{ProcessID: process.ID}))
 		cancel()
 		if terminateErr == nil {

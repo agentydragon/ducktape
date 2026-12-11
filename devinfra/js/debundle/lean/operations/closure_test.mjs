@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { observeModule } from "../TestSupport/observe_module.mjs";
+import { dump } from "../frontend/parser.mjs";
+
+function move(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+function namedImports(file) {
+  return dump(readFileSync(file, "utf8"))
+    .body.filter((stmt) => stmt.type === "ImportDeclaration")
+    .map((stmt) => [stmt.source.value, stmt.specifiers.map((specifier) => specifier.local.name)]);
+}
+
+function invokeExport(file) {
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      "const { result } = await import(process.argv[1]); console.log(JSON.stringify([result.name, result(5)]));",
+      pathToFileURL(file).href,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+function compareClosures(fixture, expectedOutput, flags = []) {
+  const root = path.join(import.meta.dirname, "fixtures", fixture);
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, fixture + "-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, flags);
+  assert.equal(verdict.status, "accepted");
+  const entry = path.join(out, "entry.mjs");
+  assert.deepEqual(namedImports(entry), [["./worker.mjs", ["mul"]]]);
+  assert.deepEqual(namedImports(path.join(out, "worker.mjs")), [["./base.mjs", ["scale"]]]);
+  assert.equal(invokeExport(source), expectedOutput);
+  assert.equal(invokeExport(entry), expectedOutput);
+}
+
+test("move a const arrow and call it after module evaluation", () => {
+  compareClosures("arrow_closure", '["mul",30]\n');
+});
+
+test("move an initializer across a deferred closure only when it runs after initialization", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "deferred_capture");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-capture-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+
+  const consumer = path.join(root, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  assert.deepEqual(observeModule(consumer), {
+    output: "true reader 6 6 () => value\n",
+    exports: {},
+  });
+  assert.deepEqual(observeModule(emittedConsumer), observeModule(consumer));
+});
+
+const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_capture");
+
+test("advance a var initializer past a deferred reader and independent startup effects", () => {
+  const source = path.join(crossedCapture, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
+  const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
+  assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
+
+  const consumer = path.join(crossedCapture, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "before\nbetween\n10 3 helper observer\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
+for (const interaction of ["observer(4);", "register(observer);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    const source = readFileSync(path.join(crossedCapture, "entry.mjs"), "utf8");
+    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/);
+  });
+}
+
+function crossedAliasProgram(interaction) {
+  return `console.log("before");
+var observer = n => helper(n);
+var alias = observer;
+${interaction}
+var helper = n => n * 2;
+console.log(alias === observer, alias(5));
+export { alias, helper };`;
+}
+
+test("advance a var initializer past a deferred reader and its immediate alias", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-alias-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, crossedAliasProgram('console.log("between");'));
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
+
+  const verdict = move(source, operations, out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const original = observeModule(source);
+  assert.equal(original.output, "before\nbetween\ntrue 10\n");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+for (const interaction of ["alias(4);", "register(alias);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    rejectMove(crossedAliasProgram(interaction), [4], /moved region/);
+  });
+}
+
+test("move a function declaration whose first call precedes it in the source", () => {
+  compareClosures("hoisted_function", '42\n["mul",30]\n', ["--placement-only"]);
+});
+
+test("retain a function with a deferred body and link its moved capture", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "retained_function");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "retained-function-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "step.mjs"]);
+  const entry = path.join(out, "entry.mjs");
+  assert.deepEqual(namedImports(entry), [["./step.mjs", ["step"]]]);
+
+  const consumer = path.join(root, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "0 3 3\n9 9\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
+function rejectMove(input, units, reason) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-refusal-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, input);
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  assert.match(move(source, operations, out, 1).reason, reason);
+  assert.equal(existsSync(out), false);
+}
+
+test("refuse to split a mutable function binding from a closure that writes it", () => {
+  const input = "function next() { return 1; } const reset = () => { next = () => 2; }; export const result = reset;";
+  for (const units of [[0], [1]]) {
+    rejectMove(input, units, /assignment to imported binding next/);
+  }
+});
+
+test("refuse to move a function away from a retained constant it reads", () => {
+  for (const input of [
+    "const scale = 3; function total(x) { return x * scale; } export { total };",
+    "const scale = 3; const total = (x) => x * scale; export { total };",
+  ]) {
+    rejectMove(input, [1], /import cycle between worker\.mjs and entry\.mjs/);
+  }
+});
+
+test("accept a cyclic move whose entry already exports the function's capture", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-cycle-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  writeFileSync(source, "const scale = 3; function result(x) { return x * scale; } export { result, scale };");
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1], importOrder: ["entry.mjs"] }])
+  );
+  const out = path.join(root, "out");
+  move(source, operations, out, 0);
+  assert.deepEqual(namedImports(path.join(out, "worker.mjs")), [["./entry.mjs", ["scale"]]]);
+  assert.equal(invokeExport(path.join(out, "entry.mjs")), '["result",15]\n');
+});
+
+test("refuse a closure that can observe its original module URL", () => {
+  rejectMove(
+    "const url = () => import.meta.url; export const result = url;",
+    [0],
+    /unit 0 uses import\(\) or import\.meta and must stay/
+  );
+});
+
+test("keep arrow initialization ordered for an earlier reader even when the source also contains a hoist", () => {
+  rejectMove(
+    "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
+    [0, 2, 3],
+    /changes executable source order/
+  );
+});
+
+test("refuse to move an initializer ahead of a crossed callback invocation", () => {
+  rejectMove(
+    "const reader = () => value; const result = reader(); const value = 6; export { reader, result, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
+  );
+});
+
+test("refuse to move an initializer ahead of handing its deferred closure to a host", () => {
+  rejectMove(
+    "const reader = () => value; opaqueHost(reader); const value = 6; export { reader, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
+  );
+});
+
+test("refuse to separate a deferred function from a binding it writes", () => {
+  const input = readFileSync(path.join(import.meta.dirname, "fixtures", "retained_function", "entry.mjs"), "utf8");
+  rejectMove(input, [0, 1], /assignment to imported binding count/);
+});
+
+test("move a function with a deferred body together with the binding it writes", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "retained_function");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-function-")), "out");
+  const operations = path.join(path.dirname(out), "operations.json");
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] }]));
+  move(path.join(root, "entry.mjs"), operations, out, 0);
+  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./worker.mjs", ["collect", "count"]]]);
+  copyFileSync(path.join(root, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observeModule(path.join(root, "consumer.mjs")));
+});
+
+test("refuse a retained function that uses direct eval", () => {
+  rejectMove(
+    "const step = 3; function collect(options) { for (var key in options) eval('step'); } export { collect };",
+    [0],
+    /direct `eval`/
+  );
+});

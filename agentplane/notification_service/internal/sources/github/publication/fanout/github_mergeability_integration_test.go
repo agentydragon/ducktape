@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
@@ -82,7 +84,7 @@ func (g githubFixture) mergeabilitySequences(t *testing.T, number int64) []int64
 
 func (g githubFixture) forcePullRequestRefreshDue(t *testing.T, sub githubSubscription) {
 	t.Helper()
-	g.exec(t, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes', next_attempt = now(),
+	postgres.Exec(t, g.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes', next_attempt = now(),
 		claim = NULL, claim_until = NULL WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
 		sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 }
@@ -234,7 +236,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 		t.Fatalf("refresh during pending window = %v, %v; want no lease and no error until %v", lease, err, reconstructed.RetryAt)
 	}
 
-	g.exec(t, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
+	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
 		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 	lease, err = g.state.Acquire(t.Context(), sub.Subject)
 	if err != nil || lease == nil {
@@ -268,7 +270,7 @@ func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *test
 	if lease != nil || err != nil {
 		t.Fatalf("refresh before pending deadline = %v, %v; want no lease", lease, err)
 	}
-	g.exec(t, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
+	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
 		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 	if err := g.tryCompletePullRequestRefresh(t, sub, observation); err != nil {
 		t.Fatal(err)
@@ -638,7 +640,7 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	first := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-one")
 	second := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-two")
 	// Age the stored timestamp so the next identical API read proves observed_at is refreshed.
-	g.exec(t, `UPDATE github_pull_request SET observed_at = now() - interval '1 hour'
+	postgres.Exec(t, g.db, `UPDATE github_pull_request SET observed_at = now() - interval '1 hour'
 		WHERE repository_id = $1 AND number = 7`, g.repository)
 	g.observePullRequest(t, first, observation)
 	after := g.pullRequestObservation(t, 7)
@@ -682,7 +684,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 	if err != nil || lease == nil {
 		t.Fatalf("in-flight refresh lease = %v, %v", lease, err)
 	}
-	g.exec(t, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
 
 	g.deliver(t, "push", onBranch("main"), atCommit(commitC), labelled("base branch moved"))
 	after, err := g.state.Subject(t.Context(), sub.Subject)

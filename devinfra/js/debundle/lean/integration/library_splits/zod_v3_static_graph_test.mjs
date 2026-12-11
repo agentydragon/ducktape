@@ -108,29 +108,6 @@ const reference = {
   [worker]: ownerSource,
 };
 
-const manifest = path.join(tmp, "deployment.json");
-const certificate = path.join(tmp, "certificate.json");
-writeFileSync(
-  certificate,
-  JSON.stringify({
-    format: 1,
-    plan: { entry, modules: [{ name: entry, stmts: [], imports: [], exports: [] }] },
-    proof: { kind: "ordered-plan" },
-  })
-);
-write(
-  tmp,
-  "deployment.json",
-  JSON.stringify({
-    entry,
-    chunks: Object.keys(graph).map((file) => ({
-      logical_path: file,
-      source_file: path.join(original.root, file),
-    })),
-    placement: fixtureFile("split.json"),
-    certificate,
-  })
-);
 const staged = stage("reference", reference);
 const splitGraph = { ...graph, [locale]: ["./en-error-map.mjs"], [worker]: graph[locale] };
 assertGraph(staged.root, splitGraph);
@@ -192,14 +169,3 @@ console.log(
     wrongOrder: "ReferenceError",
   })
 );
-
-if (process.argv.includes("--linked-diagnostic")) {
-  const { inspect } = await import("./zod_v3_static_graph/diagnostic.mjs");
-  inspect({
-    original: original.root,
-    candidate: staged.root,
-    manifest,
-    worker,
-    observedNamespaceKeys: candidate.namespace.forwardedKeys,
-  });
-}

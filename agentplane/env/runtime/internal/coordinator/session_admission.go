@@ -243,7 +243,7 @@ func rpcError(err error) error {
 }
 
 func (r *Runtime) acceptingLocked() bool {
-	return r.admissionOpen && !r.suspendPrepared && !r.closing && r.failureErr == nil && r.startupComplete && r.desired.Mode == lifecycle.Running
+	return r.admissionOpen && !r.suspension.prepared() && !r.closing && r.failureErr == nil && r.startupComplete && r.desired.Mode == lifecycle.Running
 }
 
 func (r *Runtime) authorizeSession(ctx context.Context, running bool) (lifecycle.EnvironmentDesired, error) {
@@ -272,7 +272,7 @@ func (r *Runtime) authorizeSessionIdentityLocked(authorization *runtimecontrol.A
 	if r.closing || r.failureErr != nil || !r.startupComplete {
 		return status.Error(codes.Unavailable, "environment Runtime is unavailable")
 	}
-	if r.suspendPrepared {
+	if r.suspension.prepared() {
 		return status.Error(codes.Unavailable, "environment Runtime is preparing to suspend")
 	}
 	if running && !r.acceptingLocked() {

@@ -3,13 +3,25 @@ import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { ActionIcon, Anchor, Button, Group, Menu, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  Popover,
+  Select,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import type { LangfuseSearchSettings, ModelOption, TraceSearchSettings } from "../../app_service_pb";
 import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
-import { IconDotsVertical, IconHistory } from "../ui/icons";
+import { IconChevronDown, IconDotsVertical, IconHistory } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -61,7 +73,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
-import { ThreadComposer } from "./composer";
+import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "./composer";
 import { VirtualizedHistory } from "./virtualized_history";
 
 /** The app's event-derived hint, not a measured provider send or cache hit. */
@@ -174,14 +186,14 @@ function AutosuspendHint({
           </Popover.Target>
           <Popover.Dropdown style={{ overflowWrap: "anywhere" }}>
             <Stack gap="xs">
-              <Text size="xs">{title}</Text>
+              <Text size="sm">{title}</Text>
               {hint.blockers.map((blocker) => (
-                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="xs">
+                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="sm">
                   {AUTOSUSPEND_BLOCKER_LABELS[blocker.reason] ?? blocker.reason}
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="xs">
+                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="sm">
                         {sessionName(blocker.sessionId)}
                       </Anchor>
                     </>
@@ -209,6 +221,7 @@ function AutosuspendHint({
 }
 
 interface ConversationBodyProps {
+  drafts: ThreadComposerProps["drafts"];
   threadId: string;
   entities: ThreadEntity[];
   thread: ThreadView;
@@ -227,6 +240,7 @@ interface ConversationBodyProps {
 
 function ConversationBody({
   threadId,
+  drafts,
   entities,
   thread,
   history,
@@ -299,6 +313,47 @@ function ConversationBody({
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
   const effortOptions = modelOptions.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
+  const appliedModel = controls?.appliedModel ?? null;
+  const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
+  const modelPlaceholder =
+    sync.window?.error || operational?.status === ThreadFeedStatus.FAILED
+      ? "Model unavailable"
+      : !sync.window?.caughtUp
+        ? "Catching up…"
+        : "Model";
+  const modelData = modelOptions.map((option) => ({ value: option.model, label: option.displayName }));
+  const modelLabel =
+    modelData.find((option) => option.value === appliedModel)?.label ?? appliedModel ?? modelPlaceholder;
+  const modelSettings = (inDialog: boolean): JSX.Element => (
+    <>
+      <Select
+        aria-label="Model"
+        label={inDialog ? "Model" : undefined}
+        className={inDialog ? undefined : "agentplane-composer-model"}
+        comboboxProps={inDialog ? { zIndex: 210 } : undefined}
+        data={modelData}
+        value={appliedModel}
+        placeholder={modelPlaceholder}
+        disabled={!canSend}
+        onChange={(model) => model && commands.changeModel(model)}
+      />
+      {effortOptions.length > 0 && (
+        <Select
+          aria-label="Reasoning effort"
+          label={inDialog ? "Reasoning effort" : undefined}
+          className={inDialog ? undefined : "agentplane-composer-effort"}
+          comboboxProps={inDialog ? { zIndex: 210 } : undefined}
+          data={effortOptions}
+          value={appliedEffort}
+          placeholder="Effort"
+          disabled={!canSend}
+          onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
+        />
+      )}
+    </>
+  );
+
   useEffect(() => {
     // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
@@ -453,7 +508,7 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp && !history.error && (
+      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && (
         <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
           {entities.length > 0 ? "Showing saved messages. Checking for updates…" : "Catching up thread…"}
         </Text>
@@ -521,6 +576,7 @@ function ConversationBody({
           </Text>
         )}
         <ThreadComposer
+          drafts={drafts}
           canSend={canSend}
           running={running}
           activeTurn={activeTurn}
@@ -529,35 +585,53 @@ function ConversationBody({
           onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
           onInterrupt={commands.interruptTurn}
+          activity={
+            <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
+              <AutosuspendHint
+                threadId={threadId}
+                hint={sandboxAutosuspend}
+                className="agentplane-composer-autosuspend"
+              />
+              <ModelActivityHint
+                at={lastModelActivityAt}
+                age={activityAge}
+                idleSince={confirmedIdle ? idleSince : null}
+                className="agentplane-composer-model-activity"
+              />
+            </Stack>
+          }
         >
           <Group className="agentplane-composer-settings" gap="xs" wrap="nowrap">
-            <Select
-              aria-label="Model"
-              className="agentplane-composer-model"
-              data={modelOptions.map((option) => ({ value: option.model, label: option.displayName }))}
-              value={controls?.appliedModel ?? null}
-              placeholder={
-                sync.window?.error || operational?.status === ThreadFeedStatus.FAILED
-                  ? "Model unavailable"
-                  : !sync.window?.caughtUp
-                    ? "Catching up…"
-                    : "Model"
-              }
-              disabled={!canSend}
-              onChange={(model) => model && commands.changeModel(model)}
-            />
-            {effortOptions.length > 0 && (
-              <Select
-                aria-label="Reasoning effort"
-                className="agentplane-composer-effort"
-                data={effortOptions}
-                value={controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null}
-                placeholder="Effort"
-                disabled={!canSend}
-                onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
-              />
-            )}
+            {modelSettings(false)}
           </Group>
+          <Button
+            className="agentplane-composer-settings-mobile"
+            variant="default"
+            fw={400}
+            px="sm"
+            disabled={!canSend}
+            aria-haspopup="dialog"
+            aria-label={`Model and effort: ${modelLabel}${appliedEffort ? ` · ${appliedEffort}` : ""}`}
+            rightSection={
+              canSend && <IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />
+            }
+            onClick={() => setModelSettingsOpen(true)}
+          >
+            <span className="agentplane-composer-model-label">{modelLabel}</span>
+            {effortOptions.length > 0 && appliedEffort && (
+              <span className="agentplane-composer-effort-label"> · {appliedEffort}</span>
+            )}
+          </Button>
+          <Modal
+            opened={modelSettingsOpen}
+            onClose={() => setModelSettingsOpen(false)}
+            title="Model and effort"
+            closeButtonProps={{ "aria-label": "Close model settings" }}
+            centered
+            size="sm"
+          >
+            <Stack gap="sm">{modelSettings(true)}</Stack>
+          </Modal>
           <TopbarActions>
             <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
               Notifications
@@ -640,19 +714,6 @@ function ConversationBody({
               </Menu.Dropdown>
             </Menu>
           </TopbarActions>
-          <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
-            <AutosuspendHint
-              threadId={threadId}
-              hint={sandboxAutosuspend}
-              className="agentplane-composer-autosuspend"
-            />
-            <ModelActivityHint
-              at={lastModelActivityAt}
-              age={activityAge}
-              idleSince={confirmedIdle ? idleSince : null}
-              className="agentplane-composer-model-activity"
-            />
-          </Stack>
         </ThreadComposer>
       </Stack>
     </RetainedDisclosureProvider>
@@ -660,6 +721,7 @@ function ConversationBody({
 }
 
 export interface ThreadConversationProps {
+  drafts: ThreadComposerProps["drafts"];
   threadId: string;
   thread: ThreadView;
   available: boolean;
@@ -676,6 +738,7 @@ export interface ThreadConversationProps {
 
 export function ThreadConversation({
   threadId,
+  drafts,
   thread,
   available,
   canQueueCommands,
@@ -701,12 +764,18 @@ export function ThreadConversation({
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
+        <DraftOnlyComposer drafts={drafts} />
       </>
     );
   }
   return (
     <>
       {error && <p role="alert">Thread sync failed: {error}; showing the current window and retrying.</p>}
+      {shown.connection.phase === "reconnecting" && !shown.error && (
+        <Text role="status" size="sm" c="red">
+          History sync failed{shown.connection.lastError ? `: ${shown.connection.lastError}` : ""}; retrying…
+        </Text>
+      )}
       {shown.error && (
         <p role="alert">
           Thread synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}
@@ -715,6 +784,7 @@ export function ThreadConversation({
       )}
       <ConversationBody
         threadId={threadId}
+        drafts={drafts}
         entities={shown.rows}
         thread={thread}
         history={shown}

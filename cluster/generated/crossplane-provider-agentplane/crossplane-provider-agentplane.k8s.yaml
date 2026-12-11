@@ -36,7 +36,15 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/crossplane-provider-agentplane
-    standing_workload_registrations: false
+    standing_workload_registrations: true
+    environment_service:
+      target: environments.agentplane-staging.svc.cluster.local:8082
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/sandbox-controller
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/crossplane-provider-agentplane
 immutable: false
 ---
 apiVersion: pkg.crossplane.io/v1beta1

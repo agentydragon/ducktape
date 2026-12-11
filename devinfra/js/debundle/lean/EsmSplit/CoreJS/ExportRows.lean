@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Split
-import EsmSplit.LocalExportUnit
+module
+
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.LocalExportUnit
+
+@[expose] public section
 
 /-! Ordered local-export rows at their original source ordinals. These facts
 start at CoreJS source and planner metadata; frontend provenance is a separate
@@ -74,7 +78,7 @@ theorem rowAt_singleton (row : EsmSplit.LocalExportUnit) (id : Nat) :
     rowAt [row] id = if id = row.ordinal then some row else none := by
   by_cases same : id = row.ordinal
   · subst id
-    simp [rowAt, List.lookup_cons]
+    simp [rowAt]
   · simp [rowAt, List.lookup_cons, beq_eq_false_iff_ne.mpr same, same]
 
 theorem singleton_absent (row : EsmSplit.LocalExportUnit) :
@@ -157,3 +161,5 @@ theorem exact_entry_exports {B : EsmSplit.Bundle} {owner : EsmSplit.Module}
   rw [fold_entry_exports B rows owner.stmts unitMatches, orderedRows]
 
 end CoreJS.ExportRows
+
+end

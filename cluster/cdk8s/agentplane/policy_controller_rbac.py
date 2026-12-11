@@ -8,7 +8,6 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
 from constructs import Construct
 
-from agentplane.crd_group import GROUP
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant, RoleBindingGrant
 from cluster.cdk8s.agentplane.policy_controller import NAME
@@ -30,7 +29,6 @@ class PolicyControllerRbac(Construct):
         assignable_grants: Sequence[KubernetesGrant],
         accounts_namespace: str,
         workload_namespaces: Set[str],
-        sandbox_workload_writer: bool = False,
     ) -> None:
         super().__init__(scope, id)
         namespace = env.namespace
@@ -51,7 +49,6 @@ class PolicyControllerRbac(Construct):
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
                 RolePolicyRule(
                     resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
                 ),
@@ -89,39 +86,19 @@ class PolicyControllerRbac(Construct):
             metadata=ApiObjectMetadata(name=f"{NAME}-accounts", namespace=accounts_namespace),
             role=accounts_role,
         ).add_subjects(account)
-        # The workload-identity issuer: it alone writes WorkloadCredential status and workload
-        # Certificates, and deletes the Secrets cert-manager issued for superseded generations.
+        # The workload-identity issuer: it alone writes workload Certificates, and deletes the
+        # Secrets cert-manager issued for superseded or revoked registrations.
         for workload_namespace in sorted(workload_namespaces):
-            writer_rules = []
-            if sandbox_workload_writer and workload_namespace == namespace:
-                writer_rules = [
-                    RolePolicyRule(
-                        resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["create", "update", "delete"]
-                    ),
-                    # OwnerReferencesPermissionEnforcement checks this permission for blockOwnerDeletion.
-                    RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes/finalizers")], verbs=["update"]),
-                ]
             issuer_role = Role(
                 self,
                 f"workload-credentials-role-{workload_namespace}",
                 metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=workload_namespace),
                 rules=[
                     RolePolicyRule(
-                        resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get", "list", "watch"]
-                    ),
-                    RolePolicyRule(
-                        resources=[custom_resource(GROUP, "workloadcredentials/status")], verbs=["update", "patch"]
-                    ),
-                    # Its Certificates block their record's deletion until they are gone.
-                    RolePolicyRule(
-                        resources=[custom_resource(GROUP, "workloadcredentials/finalizers")], verbs=["update"]
-                    ),
-                    RolePolicyRule(
                         resources=[custom_resource("cert-manager.io", "certificates")],
                         verbs=["create", "get", "list", "watch", "delete"],
                     ),
                     RolePolicyRule(resources=[as_api_resource(ApiResource.SECRETS)], verbs=["get", "list", "delete"]),
-                    *writer_rules,
                 ],
             )
             RoleBinding(

@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.Number
-import EsmSplit.CoreJS.Syntax
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Syntax
+public import Lean.Data.Json
+
+@[expose] public section
 
 /-!
 # CoreJS: reading a program
@@ -145,7 +149,12 @@ def logOp : String → D LogOp
 
 def primOf : String → D Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
+  | "defineProperties" => pure .defineProperties
   | "defineProperty" => pure .defineProperty
+  | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
+  | "hasOwnProperty" => pure .hasOwnProperty
   | "create" => pure .create
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
@@ -203,13 +212,13 @@ def token (tag : String) (args : List Json) : D Unit := do
     do
       let body ← popMany popStmt (← nat size)
       let params ← (← liftM (m := Except String) params.getArr?).toList.mapM str
-      push (.func (.mk (← str name) (← funcKind (← str kind)) (← bool self) params body))
+      push (.func (.mk (.fixed (← str name)) (← funcKind (← str kind)) (← bool self) params body))
   | "opaqueFunc", [name, kind, self, length, code, part, free] =>
     do
       let free ← (← liftM (m := Except String) free.getArr?).toList.mapM str
       push
           (.func
-            (.opaque (← str name) (← funcKind (← str kind)) (← bool self) (← nat length)
+            (.opaque (.fixed (← str name)) (← funcKind (← str kind)) (← bool self) (← nat length)
               (← nat code) (← nat part) free none))
   | "funcExpr", [] =>
     do
@@ -257,11 +266,11 @@ def token (tag : String) (args : List Json) : D Unit := do
   | "class", [name, self, size] =>
     do
       let members ← popMany popMember (← nat size)
-      push (.expr (.cls (← str name) (← bool self) (← popFunc) members))
+      push (.expr (.cls (.fixed (← str name)) (← bool self) (← popFunc) members))
   | "derivedClass", [name, self, size] =>
     do
       let members ← popMany popMember (← nat size)
-      push (.expr (.derived (← str name) (← bool self) (← popExpr) members none))
+      push (.expr (.derived (.fixed (← str name)) (← bool self) (← popExpr) members none))
   | "get", [] =>
     do
       let k ← popExpr
@@ -479,3 +488,5 @@ def program (j : Json) : Except String Program :=
     pure { entry, modules }
 
 end CoreJS.Decode
+
+end

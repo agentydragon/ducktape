@@ -1132,7 +1132,7 @@ export const cases = [
     name: "a native host call with a fresh symbol stops at the boundary",
     source: `console.log("before"); Boolean(Symbol());`,
     end: "unknown",
-    expectedStop: { detail: "host function Boolean is called", left: 0, out: ["before"] },
+    expectedStop: { detail: "a fresh symbol crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "a thrown iterator symbol stays distinct from a string",
@@ -1143,7 +1143,7 @@ export const cases = [
     name: "a native host call with an iterator symbol argument stops at the boundary",
     source: `console.log("before"); Boolean(Symbol.iterator);`,
     end: "unknown",
-    expectedStop: { detail: "host function Boolean is called", left: 0, out: ["before"] },
+    expectedStop: { detail: "Symbol.iterator crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "the intrinsic Symbol supplies each modeled well-known symbol, read directly or through an alias",
@@ -1169,6 +1169,37 @@ export const cases = [
       console.log(record[Symbol.dispose], record[S.asyncDispose], Symbol.dispose in record, "Symbol.dispose" in record);
       throw Symbol["dispose"];
     `,
+  },
+  {
+    name: "Symbol.for returns one registered symbol per string key, and Symbol.keyFor reads it back",
+    source: `
+      const S = Symbol;
+      const a = Symbol.for("app.key");
+      const b = S.for("app" + ".key");
+      console.log(typeof a, a === b, a === Symbol("app.key"), a === Symbol.for("other"), a === Symbol.iterator);
+      console.log(Symbol.for(12) === Symbol.for("12"), Symbol.for() === Symbol.for("undefined"), Symbol.for(null) === S.for("null"));
+      console.log(Symbol.keyFor(a), S.keyFor(Symbol.for("")), Symbol.keyFor(Symbol("app.key")), Symbol.keyFor(Symbol.iterator));
+      const record = { [a]: 1 };
+      console.log(record[b], b in record, "app.key" in record, Symbol.for("other") in record);
+    `,
+    end: "normal",
+  },
+  {
+    name: "Symbol.for of a symbol key throws ToString's TypeError",
+    source: `console.log("before"); Symbol.for(Symbol.for("key"));`,
+    end: "throw",
+  },
+  {
+    name: "Symbol.keyFor of a string throws a TypeError",
+    source: `console.log("before"); Symbol.keyFor("key");`,
+    end: "throw",
+  },
+  {
+    // ToString of an object calls its `toString`, which the model does not run.
+    name: "Symbol.for of an object key is unknown code",
+    source: `console.log("before"); Symbol.for({ toString() { return "key"; } });`,
+    end: "unknown",
+    expectedStop: { detail: "an object is converted to a primitive", left: 0, out: ["before"] },
   },
   {
     name: "an unmodeled member of the intrinsic Symbol is unknown code",
@@ -1299,7 +1330,7 @@ export const cases = [
   },
   {
     name: "a member of a host global the world does not answer for",
-    source: `console.log(Math.abs(-1)); console.log(Math.PI);`,
+    source: `console.log(Math.abs(-1)); console.log(Math.E);`,
     end: "unknown",
   },
   {
@@ -1311,10 +1342,14 @@ export const cases = [
     `,
   },
   {
-    name: "a host value can be stored and passed, but not inspected",
-    source: `const m = Math; const o = { m }; const same = (x) => x; same(o.m); console.log("stored"); console.log(typeof m);`,
-    allowHost: true,
-    end: "unknown",
+    name: "the Math intrinsic retains its type when stored and passed",
+    source: `const o = { m: Math }; const same = (x) => x; console.log(typeof same(o.m));`,
+    end: "normal",
+  },
+  {
+    name: "a native static method keeps its function type after a property lookup and local call",
+    source: `const o = { f: Math.abs }; const same = (x) => x; const f = same(o.f); console.log("stored"); console.log(typeof f);`,
+    end: "normal",
   },
   {
     name: "a method of Object.prototype is host code",
@@ -1337,13 +1372,14 @@ export const cases = [
     end: "unknown",
   },
   {
-    name: "an array write that creates a hole is not modelled",
-    source: `const a = [1]; console.log(a[0]); a[2] = 2;`,
-    end: "unknown",
+    name: "a sparse index write grows length and leaves intermediate properties absent",
+    source: `const a = [1]; a[3] = 9; console.log(a.length, 1 in a, 2 in a, a[3]);
+      a[1] = undefined; console.log(a.length, 1 in a, 2 in a);`,
+    end: "normal",
   },
 ];
 
-// Splits for `differential.mjs`: what `lowersplit` must say of `spec` for the bundle `source`. `refused`: it rejects
+// Splits for `differential.mjs`: the expected outcome for each placement of the bundle `source`. `refused`: it rejects
 // the split. Otherwise it accepts it, and with `differs` the split does not behave like the bundle.
 export const bindingSplitCases = [
   {

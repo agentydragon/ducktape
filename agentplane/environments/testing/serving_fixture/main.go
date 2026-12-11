@@ -10,18 +10,20 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
 )
 
 func main() {
@@ -34,10 +36,13 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	config, err := kubeclient.Config(os.Getenv("KUBECONFIG"))
+	// The production client configuration (cmd/main.go), read from KUBECONFIG. Its client-side rate limits pace
+	// the WatchEnvironments refreshes the Session Dispatcher's inventory follows.
+	config, err := ctrl.GetConfig()
 	if err != nil {
 		return err
 	}
+	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -81,6 +86,20 @@ func run() error {
 		return err
 	}
 	defer stopIdentities()
+	// Sandboxes and templates live in the record store, as in deployment.
+	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
+	if err != nil {
+		return err
+	}
+	defer records.Close()
+	if err := records.Listen(ctx); err != nil {
+		return err
+	}
+	// Sandbox registrations live in PolicyService, as in deployment.
+	registrations, err := requester.NewPolicyService(policyClient)
+	if err != nil {
+		return err
+	}
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -88,9 +107,10 @@ func run() error {
 			TLS:           &listener.TLS{CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY")},
 			Auth:          []*listener.SPIFFEAuth{{CAFile: os.Getenv("ENVIRONMENTS_TEST_CA")}},
 		},
-		ServiceReaders: callers, ServiceManagers: callers, ServiceOperators: callers,
-		RuntimeProxy: runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
+		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
+		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
+		RuntimeProxy:  runtimeProxy,
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records)
 	if err != nil {
 		return err
 	}

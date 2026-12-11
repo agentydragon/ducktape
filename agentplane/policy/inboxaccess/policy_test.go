@@ -6,7 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -23,11 +22,8 @@ var (
 )
 
 // recipient is the current incarnation of the test recipient, holding the inbox tags.
-func recipient(tags ...string) *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-recipient", UID: currentUID},
-		Spec:       sandboxapi.SandboxSpec{InboxTags: tags},
-	}
+func recipient(tags ...string) Recipient {
+	return Recipient{Name: "test-recipient", UID: currentUID, InboxTags: tags}
 }
 
 func sendRule(targets policyapi.SandboxTargets) policyapi.Rule {
@@ -55,7 +51,7 @@ func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
 	cases := []struct {
 		name    string
 		targets policyapi.SandboxTargets
-		sandbox *sandboxapi.Sandbox
+		sandbox Recipient
 		want    bool
 	}{
 		{"named without a UID", named(policyapi.SandboxTarget{Name: "test-recipient"}), recipient(), true},

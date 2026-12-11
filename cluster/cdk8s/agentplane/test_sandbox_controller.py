@@ -3,11 +3,13 @@
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.environments.settings import Settings
@@ -17,10 +19,12 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from agentplane.subjects import ServiceAccountRef
+from cluster.cdk8s import crossplane_provider_agentplane
 from cluster.cdk8s.agentplane import (
     actions,
     app,
@@ -29,6 +33,7 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     notifications,
+    policy_controller,
     runner_gateway,
     sandbox_controller,
     staging,
@@ -79,7 +84,8 @@ def test_controller_uses_its_mounted_service_certificate(
     env = {entry["name"]: entry for entry in container["env"]}
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
-        config_env
+        config_env,
+        Settings.database_url_env,
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     client = controller_settings.runner_gateway_tls
@@ -102,6 +108,26 @@ def test_controller_uses_its_mounted_service_certificate(
     assert listener.key_file == str(client.key_file)
     assert listener.ca_file == str(client.ca_file) == workload_tls.TRUST_BUNDLE_FILE
     assert listener.client_ca_file is None
+
+
+def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    namespace = deployment["metadata"]["namespace"]
+    container = one(deployment["spec"]["template"]["spec"]["containers"])
+    url = one(entry for entry in container["env"] if entry["name"] == Settings.database_url_env)
+    ref = url["valueFrom"]["secretKeyRef"]
+    credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
+    database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
+    uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
+    assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
+    assert database["databaseReclaimPolicy"] == "retain"
+
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
+    assert any(
+        endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
+        for rule in policy["egress"]
+        for endpoint in rule.get("toEndpoints", [])
+    )
 
 
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:
@@ -147,10 +173,11 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 ) -> None:
     receiver = controller_settings.environment_service
     assert receiver is not None
-    assert set(receiver.service_readers) == {APP_URI}
+    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
-    assert set(receiver.service_operators) == {APP_URI}
+    # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
+    assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.service_delegation is not None
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
     assert set(receiver.service_delegation.methods) == {
@@ -204,11 +231,11 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
         (ServiceAccountRef(namespace="receiver-test", name="other-launcher"), False),
     ],
 )
-def test_actions_service_launcher_requires_its_existing_namespaced_launcher_grant(
+def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
     authority = sandbox_controller.environment_service_authority(
-        replace(staging.ENV, namespace="receiver-test"),
+        replace(staging.ENV, namespace="receiver-test", actions=replace(staging.ENV.actions, session_delegation=None)),
         launchers=() if launcher is None else (launcher,),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
@@ -216,6 +243,31 @@ def test_actions_service_launcher_requires_its_existing_namespaced_launcher_gran
     )
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
+    assert (ACTIONS_URI in authority.service_readers) == allowed
+    assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI not in authority.service_operators
+
+
+def test_action_service_profile_grants_read_only_environment_authority() -> None:
+    env = staging.ENV
+    assert env.actions.session_delegation is not None
+    configured = replace(
+        env.actions,
+        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
+        session_delegation=replace(
+            env.actions.session_delegation,
+            action_profiles_by_group={"sessions": {"change_model": frozenset({"operator"})}},
+        ),
+    )
+    authority = sandbox_controller.environment_service_authority(
+        replace(env, actions=configured),
+        launchers=(),
+        operator_service_callers=frozenset(),
+        wake_service_callers=frozenset(),
+        delegate_to_actions=False,
+    )
+    assert ACTIONS_URI in authority.service_readers
+    assert ACTIONS_URI not in authority.service_launchers
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators
 
@@ -239,7 +291,6 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert settings.session_dispatcher_tls is not None
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target != peer.target
-    assert settings.runner_gateway_target == peer.target
 
 
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
@@ -255,26 +306,9 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
             for verb in rule["verbs"]
         }
 
-    assert verbs("agentplane.allegedly.works", "sandboxes") == {
-        "get",
-        "list",
-        "watch",
-        "create",
-        "update",
-        "patch",
-        "delete",
-    }
     for resource in ("policysets", "policybindings", "policybindings/status"):
         assert not verbs("agentplane.allegedly.works", resource)
     assert verbs("", "serviceaccounts") == {"get", "list", "watch"}
-    assert verbs("agentplane.allegedly.works", "workloadcredentials") == {
-        "get",
-        "list",
-        "watch",
-        "create",
-        "update",
-        "delete",
-    }
 
 
 def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_identity(
@@ -315,6 +349,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         egress.proxy(staging.ENV.namespace).pods,
         runner_gateway.sessions_service(staging.ENV.namespace).pods,
         notifications.service(staging.ENV.namespace).pods,
+        policy_controller.tls_service(staging.ENV.namespace).pods,
         receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]
@@ -326,7 +361,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
     # Cilium unions the separate platform-route and workload policies. Check both ends
     # of each permitted connection, including the namespace.
     allowed = {
-        (source["matchLabels"]["k8s:io.kubernetes.pod.namespace"], source["matchLabels"]["app.kubernetes.io/name"])
+        frozenset(source["matchLabels"].items())
         for policy in policies
         if policy["endpointSelector"]["matchLabels"] == receiver.pods.selector
         for rule in policy.get("ingress", [])
@@ -337,7 +372,8 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         )
         for source in rule.get("fromEndpoints", [])
     }
-    assert allowed == {(caller.namespace, caller.selector["app.kubernetes.io/name"]) for caller in callers}
+    # The template writer runs in crossplane-system, which has no egress policy to match.
+    assert allowed == {frozenset(caller.cilium.items()) for caller in [*callers, crossplane_provider_agentplane.PODS]}
     for caller in callers:
         assert any(
             target["matchLabels"] == receiver.pods.cilium

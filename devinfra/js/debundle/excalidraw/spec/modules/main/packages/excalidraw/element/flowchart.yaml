@@ -1,0 +1,88 @@
+# Upstream owner: packages/excalidraw/element/flowchart.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        VERTICAL_OFFSET = 100,
+        HORIZONTAL_OFFSET = 100,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: VERTICAL_OFFSET
+        name: VERTICAL_OFFSET
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        VERTICAL_OFFSET = 100,
+        HORIZONTAL_OFFSET = 100,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: HORIZONTAL_OFFSET
+        name: HORIZONTAL_OFFSET
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        HORIZONTAL_OFFSET = 100,
+        getLinkDirectionFromKey = (key) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getLinkDirectionFromKey
+        name: getLinkDirectionFromKey
+
+  - match: |
+      var getNodeRelatives = AST_CONTAINS_STRING("endBinding");
+    bindings:
+      - local: getNodeRelatives
+        name: getNodeRelatives
+
+  - match: |
+      var getSuccessors = AST_CONTAINS_STRING("successors");
+    bindings:
+      - local: getSuccessors
+        name: getSuccessors
+
+  - match: |
+      var getPredecessors = (node,elementsMap,direction)=>getNodeRelatives("predecessors",node,elementsMap,direction);
+    bindings:
+      - local: getPredecessors
+        name: getPredecessors
+
+  - match: |
+      var getOffsets = (element, linkedNodes, direction) => { STMT_LIST; return direction==="left"?{x:x*-1,y:y2}:{x:x,y:y2}; };
+    bindings:
+      - local: getOffsets
+        name: getOffsets
+
+  - match: |
+      var addNewNode = (element, elementsMap, appState, direction) => { STMT_LIST; return{nextNode:nextNode,bindingArrow:bindingArrow}; };
+    bindings:
+      - local: addNewNode
+        name: addNewNode
+
+  - match: |
+      var addNewNodes = (startNode, elementsMap, appState, direction, numberOfNodes) => { let newNodes=[]; STMT_LIST; };
+    bindings:
+      - local: addNewNodes
+        name: addNewNodes
+
+  - match: |
+      var createBindingArrow = (startBindingElement, endBindingElement, elementsMap, direction, appState) => { STMT_LIST; return{...bindingArrow,...update}; };
+    bindings:
+      - local: createBindingArrow
+        name: createBindingArrow
+
+  - match: |
+      var FlowChartNavigator = AST_CONTAINS_STRING("isExploring");
+    bindings:
+      - local: FlowChartNavigator
+        name: FlowChartNavigator
+
+  - match: |
+      var FlowChartCreator = AST_CONTAINS_STRING("pendingNodes");
+    bindings:
+      - local: FlowChartCreator
+        name: FlowChartCreator
+
+  - match: |
+      var isNodeInFlowchart = (element, elementsMap) => { STMT_LIST; return!1; };
+    bindings:
+      - local: isNodeInFlowchart
+        name: isNodeInFlowchart

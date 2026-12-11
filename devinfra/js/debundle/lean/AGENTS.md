@@ -1,6 +1,6 @@
 @README.md
 
-Production splits require a supplied certificate. Extend the checker with reusable proof obligations over the source, placement, and supplied plan. Add committed positive and counterexample certificates. The [checker contract](PLAN.md) and [roadmap](CONSTRUCTION_ROADMAP.md) describe the supported evidence.
+The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
 ## Lean proof output
 
@@ -17,14 +17,19 @@ a multi-module library in `srcs` order and feeds each compile every earlier modu
 modules: splitting cut one edit's critical path 502 s → 144 s (#20549). Group only what cannot stand alone (e.g. a
 generated source). Missing deps fail the compile; extra deps only delay scheduling.
 
-Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Module names follow file paths
+Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
+include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.
 
-**Module system.** A `lean_library` with `module_system = True` compiles files with header `module`; it imports only
-dependencies' public `.olean`, so a proof edit upstream does not rebuild it. A `module` file can import only `module`
-files (a non-module file can import either), so convert bottom-up. Recipe: `module`, `public import …`, body in
-`@[expose] public section … end`; a `private def` used by an exposed body becomes public. `#eval`/`#guard`/`native_decide`
-need `meta import`, which `rules_lean` does not wire yet: keep those files non-module.
+**Module system.** Use the Lean module system for every module, with `module` in the source and
+`module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit
+upstream does not rebuild it. Migrate imports bottom-up: a `module` file can import only other `module` files.
+Choose `public import` for exported dependencies and use `@[expose] public section … end` when clients need
+definition bodies. A private definition used by an exposed body must be made accessible. For `#eval`, `#guard`,
+or `native_decide` that executes imported code, add `meta import` and put the imported target in `meta_deps`.
+Use `public_meta_deps` for `public meta import` when downstream modules also need the code. If a dependency
+also has a separate `public import`, keep that edge in `deps`. Fix missing build-rule support rather than
+introducing legacy modules. Keep the axiom audits and runtime behavior intact.
 
 ## Agentplane worker handoff
 

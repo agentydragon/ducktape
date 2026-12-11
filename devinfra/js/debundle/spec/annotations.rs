@@ -12,41 +12,31 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-/// Co-mover spec for a top-level anonymous side-effect statement.
+/// Co-mover spec for a top-level anonymous side-effect statement: an authored
+/// `claim_statement: true` entry of `source_matches[]`.
 /// See [`LogicalModule::anonymous_statements`].
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnonymousStatement {
-    /// JS source of the target top-level statement, verbatim.
-    /// Parsed as a single `Stmt` and compared structurally
-    /// (modulo spans) against the chunk's top-level statements.
-    /// Must match exactly one — zero matches and ambiguous matches
-    /// are spec errors.
-    #[serde(rename = "match", default, skip_serializing_if = "Option::is_none")]
-    pub match_source: Option<String>,
-    /// Readable structural selector for the target top-level statement.
-    /// `source_match` treats binding/value identifiers in `match` as
-    /// alpha-renamable placeholders while keeping literals, operators, member
-    /// property names, and overall AST structure significant.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_match: Option<SourceMatch>,
+    /// JS template of a window of adjacent top-level statements; the final one
+    /// is claimed, the rest are context. Must match exactly once.
+    pub match_source: String,
+    /// `Exact` (authored `exact: true`) pins the chunk's identifiers, a
+    /// minified-name pin that `selector-debt` lists; `AlphaAll` alpha-renames.
+    pub identifiers: SourceMatchIdentifierMode,
     /// Author assertion that the selected top-level call (bare or the rightmost
     /// operand of `&&`) cannot synchronously invoke callbacks or read caller
     /// lexical state. Arguments remain exposed after the call; not purity.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_reentry_call: Option<NoReentryCall>,
     /// Optional YAML-only note. Use this for provenance,
     /// uncertainty, and other scratch reverse-engineering notes that
     /// should survive spec edits without appearing in generated JS.
     /// Ignored by the materializer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Optional human-readable comment. Preserved on round-trip and
     /// emitted immediately above the matched anonymous statement in
     /// generated JS. Accepted for symmetry with the top-level
     /// [`LogicalModule::comment`] field and binding `annotations:` comments.
     /// Prefer `note:` for scratch text that should stay YAML-only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
 }
 
@@ -216,32 +206,13 @@ impl SourceMatchBinding {
 }
 
 impl AnonymousStatement {
-    pub fn selector(
-        &self,
-    ) -> std::result::Result<AnonymousStatementSelector, AnonymousStatementSelectorError> {
-        match (&self.match_source, &self.source_match) {
-            (Some(match_source), None) => Ok(AnonymousStatementSelector::exact(match_source)),
-            (None, Some(source_match)) if source_match.target_binding.is_some() => {
-                Err(AnonymousStatementSelectorError::TargetBinding)
-            }
-            (None, Some(source_match)) => Ok(source_match.selector()),
-            (Some(_), Some(_)) => Err(AnonymousStatementSelectorError::MultipleSelectors),
-            (None, None) => Err(AnonymousStatementSelectorError::MissingSelector),
+    pub fn selector(&self) -> AnonymousStatementSelector {
+        AnonymousStatementSelector {
+            match_source: self.match_source.clone(),
+            identifiers: self.identifiers,
+            target_binding: None,
         }
     }
-}
-
-#[derive(
-    Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, thiserror::Error,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum AnonymousStatementSelectorError {
-    #[error("anonymous_statements source_match cannot include `target_binding`")]
-    TargetBinding,
-    #[error("anonymous_statements entry must use either `match` or `source_match`, not both")]
-    MultipleSelectors,
-    #[error("anonymous_statements entry must include either `match` or `source_match.match`")]
-    MissingSelector,
 }
 
 #[derive(Debug, Clone, Serialize, Eq, PartialEq, Ord, PartialOrd)]

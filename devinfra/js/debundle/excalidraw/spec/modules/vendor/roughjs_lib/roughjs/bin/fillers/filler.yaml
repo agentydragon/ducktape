@@ -1,0 +1,13 @@
+# Upstream: roughjs@4.6.4/bin/fillers/filler.js.
+source_matches:
+  - match: |
+      var fillers = {};
+      function getFiller(o, helper) {
+        let fillerName = o.fillStyle || "hachure";
+        if (!fillers[fillerName])
+          switch (fillerName) {
+            case CASE_REST:
+          }
+        return fillers[fillerName];
+      }
+    bindings: [fillers, getFiller]

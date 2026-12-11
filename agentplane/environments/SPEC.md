@@ -1,9 +1,9 @@
 # Sandbox Controller
 
-Reconciles Agentplane's own `Sandbox` (`agentplane/crds/manifests/crd-sandboxes.yaml`) into Pods,
+Reconciles each Sandbox, a row of the Environments database, into Pods,
 a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and the state PVC. A Sandbox is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. Its `SandboxTemplate` sets
-exactly one of `pod`, `vm`, or `firecracker`.
+running or not; an **incarnation** is one Pod, or one run of the VM. The template it names, a record in the
+Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
 
 ## Deployment settings
 
@@ -15,22 +15,25 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 ## EnvironmentService listener
 
 `environment_service` optionally enables EnvironmentService on every replica, independently of
-leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs use an uncached
-Kubernetes client, including watch streams and guarded desired-state mutations; they never use the
-leader's Runtime facts as inventory. Explicit resume has no database or wake-budget dependency.
-Automatic wake execution and its budget remain with Sessions.
+leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs read and write
+Sandboxes as their rows, and every other kind through an uncached Kubernetes client, including watch streams;
+they never use the leader's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
+and every Sandbox on each LISTEN connection change. Explicit resume and `WakeEnvironment` have no wake-budget
+dependency: a configured wake executor reserves its own automatic-wake budget before it calls
+`WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
+that budget and sends the RPC; Environments authorizes the requester and applies the guarded update.
 
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
-require the bound local listener and healthy, synchronized policy watches, without waiting for
-leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
+require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
+the LISTEN connection, without waiting for leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
 Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches and drains
 RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
 
 EnvironmentService admits workload and exact-role service SVIDs only, without TokenReview. Configure
-service SVID allowlists and typed service delegation. The staging render grants no TokenReview
+service SVID allowlists and typed service delegation. `template_writers` lists the service SVIDs that may read and write templates. The staging render grants no TokenReview
 (`test_workload_trust.py`) and Sandbox Pods project no Dispatcher or History audience token
 (`test_egress.py`), so no projected-token cleanup remains here.
 
@@ -64,12 +67,47 @@ unary deadline; the Runtime read inherits it. This is diagnostic evidence, not t
 Session-status or archival-safety contract. The App uses this RPC for process and lifecycle
 diagnostics. Session activity and archival safety come from the Dispatcher.
 
+## Sandbox resource readings
+
+`GetEnvironmentResources` and `BatchGetEnvironmentResourceSummaries` are exact-target,
+operator-only reads through the App. They do not wake the Sandbox and return available sources independently of Runtime connectivity. The batch accepts at most 100 targets and uses one metrics query for the namespace.
+Only fresh readings generate warnings; unknown quantities are absent, including when a metric
+server is down or a driver does not report filesystem statistics.
+
+Enable the optional `environment_service.resource_metrics` after pinning an accepting image:
+
+```yaml
+resource_metrics:
+  url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
+  request_timeout_seconds: 3
+  max_sample_age_seconds: 150
+```
+
+The URL is the Prometheus API base, including any deployment-specific path prefix. The
+Environments deployment needs a network route to that endpoint. Use a trusted internal endpoint
+that permits the query from Environments; neither the browser nor the Sandbox contacts it.
+No backend-specific auth settings are required by the query contract. Disabling the setting
+returns `NOT_CONFIGURED` and makes no query; remove it before rolling back to an image that
+does not recognize it.
+
+The first slice uses cAdvisor container working sets and the current Pod spec's container limits,
+plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup path must contain
+the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
+recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
+not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
+For KubeVirt and Firecracker, the existing Runtime proxy observation retains only the latest
+authenticated guest RAM and writable mount sample for root, state and workspace. Environments
+uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
+separately from its guest filesystem; block workspaces only have an in-guest reading.
+Follow-ups are tracked in [TODO.md](../TODO.md).
+
 ## Optional Runtime proxy and Executor receiver
 
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. Readiness additionally
+watch, including standbys; it never consumes the leader's lifecycle facts. The inventory's Sandboxes
+are their rows, followed through change notices and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.
@@ -80,7 +118,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 ## State PVC
 
-- Every Sandbox gets one PVC, `<sandbox>-state`, created from its `SandboxTemplate`'s claim when
+- Every Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
   the Sandbox is created, whether or not it is running.
 - `stateVolume.layout` is required and accepts `DirectoryTree` for Pod and VM templates, or
   `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.
@@ -88,12 +126,11 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   `status.volumes.state` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
   A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
   start without replacing the retained PVC.
-- The Sandbox is the PVC's controller owner, without `blockOwnerDeletion`, so the Pod going away or
-  stopping never removes it, and foreground propagation or namespace deletion cannot remove it
-  before the seal completes. A Sandbox never uses a PVC another Sandbox controls, and reports
-  `StateVolumeConflict` instead.
-- Deleting the Sandbox removes its PVC by garbage collection once its Sessions are sealed, its Pod or
-  VM is gone and the finalizer clears (below). Stopping never does.
+- The PVC carries the Sandbox's UID label and no owner reference, so the Pod going away or stopping
+  never removes it, and no deletion propagation removes it before the seal completes. A Sandbox
+  never uses a PVC labelled for another Sandbox, and reports `StateVolumeConflict` instead.
+- Deleting the Sandbox deletes its PVCs once its Sessions are sealed and its Pod or VM is gone, and
+  its record goes only once they are gone (below). Stopping never does.
 
 ## Incarnations
 
@@ -156,7 +193,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   either never changes a running Pod or VM, its kind included.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
   the Sandbox Controller has a dedicated SVID authorized only for passive state observation. The
-  controller exposes no transport choice on a `SandboxTemplate` and labels workloads only with the
+  controller exposes no transport choice on a template and labels workloads only with the
   credential ID each incarnation was started with.
   Its direct `WatchState(observe_only=true)` names the accepted workload Pod UID (the
   virt-launcher Pod UID for a VM). Runtime uses this authenticated observation to bind the
@@ -169,7 +206,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 - Before starting a new workload, the controller requests the Sandbox's `WorkloadCredential`, named
   after and controlled by the Sandbox, with the Identity the Sandbox acts as as subject and no
   binding, and waits until the Policy Controller has issued it
-  ([workload credentials](../docs/workload_authentication.md#workloadcredentials)). The leaf URI SAN
+  ([workload credentials](../docs/workload_authentication.md#workload-registrations)). The leaf URI SAN
   is `spiffe://agentplane/<namespace>/<Sandbox name>/<credential-id>`, with digital-signature,
   server-authentication and client-authentication usages. Server auth serves Runner control;
   client auth lets the egress sidecar authenticate to the central proxy's forward listener. The
@@ -225,13 +262,10 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 - The runner TLS Secret is a separate virtiofs config volume under a root-only guest directory.
   The runner reads its certificate and private key there; the guest's unprivileged native-agent
   account cannot traverse that directory. The KubeVirt launcher relay receives a projection of this
-  same Secret only after its admission policy checks the Sandbox's live `WorkloadCredential`: its
-  binding and accepted binding name the current VMI, and its credential ID matches the VM
-  annotation and the VMI's credential label, plus the existing Sandbox owner chain. The
+  same Secret only after its admission policy admits the launcher (see Identity below). The
   egress-sidecar alone mounts that projection; the guest Runtime uses the existing virtiofs mount.
-  Kyverno's admission controller gets only namespace-scoped `get` on Sandboxes and
-  WorkloadCredentials; the kubelet projects the Secret without Kyverno reading its value. A record
-  that has not accepted the VMI fails admission; KubeVirt retries after it has, without an admitted Pod
+  The kubelet projects the Secret without Kyverno reading its value. A VM that has not recorded the
+  VMI as accepted fails admission; KubeVirt retries after it has, without an admitted Pod
   waiting forever on a placeholder Secret. Each trust-manager bundle is its own virtiofs filesystem
   of public trust data: `agentplane-environment-runtime-trust` and
   `runner-workload-trust` (the QEMU tag; its guest mount path remains descriptive).
@@ -255,7 +289,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   reformatting occurs. [Storage contract](../docs/sandbox_storage.md).
 - A kind change cannot discard a retained VM's DataVolume disks. Custom VM templates without a
   managed workspace declaration continue to use their own DataVolumes across stop/start.
-- The VM, its VMI and its virt-launcher Pod carry the Sandbox label. The controller does not set
+- The VM, its VMI and its virt-launcher Pod carry the Sandbox name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
 
@@ -297,7 +331,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   which a launch creates before the Sandbox (`CreateEnvironment` names the Identity).
 - Its Pods run as the namespace's `default` ServiceAccount with `automountServiceAccountToken: false`,
   whatever the template names. A VM's launcher runs the same way; the launcher admission
-  authenticates it through the VM's owner chain and the Sandbox's `WorkloadCredential`.
+  admits it through the VMI's owner chain, the VM's Sandbox labels and the credential the
+  controller recorded on the VM as accepted for that VMI.
 - Its `WorkloadCredential`'s required subject is the Identity by name and UID, read live before
   each start.
 - A Sandbox-owned `WorkloadCredential` without an Identity subject is revoked before the next start;
@@ -321,8 +356,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
   claims before the patch, releases it if the patch fails and releases the former claim after it commits.
   The controller's reconcile claims what it observes (a Sandbox written by Flux or `kubectl`), releases
-  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after the
-  finalizer. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
+  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after its
+  teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
   running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
   no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.
 
@@ -356,15 +391,15 @@ proxy's per-replica Runtime observation and callable connection.
   is reissued, so the Runtime proxy can continue reporting quiesce progress. A replacement must have its
   own binding accepted before publication. A restart needed for sealing waits for issuance and
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
-- Then the Pod or VM is deleted, and once it and any VMI are gone the finalizer clears and the PVC
-  goes with the Sandbox. The WorkloadCredential, its Certificates and their Secrets go with the
-  Sandbox too.
+- Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Sandbox's UID label
+  are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
+  the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
+  and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
+  not deleted.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
-- Nothing forces a seal: a Sandbox whose seal cannot complete is cleared by removing its finalizer by hand.
-- The Pod or VM is owned by the Sandbox with `blockOwnerDeletion`, so foreground propagation and
-  namespace deletion remove it before the seal completes and the unsealed tail of a Session's
-  journal is lost; background propagation (the `kubectl` and `DeleteEnvironment` default) keeps it until
-  the finalizer clears.
+- Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.
+- No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal
+  completes. Namespace deletion does, and the unsealed tail of a Session's journal is lost.
 
 ## Status
 

@@ -10,7 +10,7 @@ The same utilities module now also recovers `capitalizeString`, `isToolIcon`,
 `isInputLike`, `isInteractive` and `isWritableElement`. It keeps the private
 `mockDateTime` cell with `getDateTime`, which reads it. The
 [combined browser replay](https://app.buildbuddy.io/invocation/0ce8960d-1c80-4a2e-8853-750df5254da0)
-passes the Rust placement directly to `lowersplit --resolved-placement editor`
+passes the Rust placement directly to the historical editor checker
 on emission and on the independent disk check.
 
 The Rust resolver appends these claims to their canonical owners before the

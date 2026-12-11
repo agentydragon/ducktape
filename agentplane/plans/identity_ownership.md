@@ -21,7 +21,7 @@ and [architecture overview D4](architecture_overview.md#four-directions); this p
 case.
 
 Out of scope: deleting a Sandbox whose Runtime cannot recover
-([`WEDGED_SESSION_AND_SANDBOX_RECOVERY`](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover)).
+([`SANDBOX_QUIESCENCE_DESIGN`](task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)).
 
 ## Current Identity store
 
@@ -45,19 +45,19 @@ the `identity-uid` label refer to the PostgreSQL record.
 
 ### What names an Identity
 
-| Record or declaration                                       | Store and reference                                                                                                             | Removed by; gate                                                                                                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity record                                             | Policy Controller PostgreSQL; name and record UID                                                                               | `DeleteIdentity`; claims, unowned PolicyBindings and live WorkloadCredentials can block it.                                                             |
-| Crossplane `Identity` declaration                           | Kubernetes managed resource in `agentplane.m.allegedly.works`; external name and status UID                                     | Crossplane calls PolicyService; its finalizer waits while the record cannot be deleted.                                                                 |
-| Identity-owned `PolicyBinding` record                       | Policy Controller PostgreSQL; owner Identity UID                                                                                | Removed in the Identity deletion transaction.                                                                                                           |
-| Unowned `PolicyBinding` record                              | Policy Controller PostgreSQL; subject by name, so it follows a same-name successor                                              | Its author removes it; it blocks deletion while it names the Identity.                                                                                  |
-| `Sandbox`                                                   | Kubernetes CR; `spec.identity.name`                                                                                             | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../environments/internal/service/management/access.go)).                                      |
-| Sandbox `WorkloadCredential`                                | Kubernetes CR; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                                         | Sandbox stop and owner cleanup. The staging Sandbox writer uses PolicyService, but the registration remains Kubernetes-backed pending database cutover. |
-| Standing `WorkloadCredential` (`haku-ui`, `haku-ci-egress`) | Kubernetes CR; subject follows the Identity name                                                                                | Its author. PolicyService serves the admission resolvers; registration storage has not moved.                                                           |
-| Dispatcher Session                                          | Dispatcher database; name and UID ([`Session.identity`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | Nothing: explicit deletion not implemented.                                                                                                             |
-| App archive flag                                            | App database; via the Session                                                                                                   | App; refuses unknown activity.                                                                                                                          |
-| Inbox                                                       | Notification database; owner name and UID, `NOT NULL` (`inbox.owner_identity_*`); subscriptions hang off the inbox              | Nothing until Session deletion.                                                                                                                         |
-| History                                                     | History database; writer and execution Identity name and UID (`session_history.*_identity_*`)                                   | Retained by design.                                                                                                                                     |
+| Record or declaration                                       | Store and reference                                                                                                             | Removed by; gate                                                                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Identity record                                             | Policy Controller PostgreSQL; name and record UID                                                                               | `DeleteIdentity`; claims, unowned PolicyBindings and live WorkloadCredentials can block it.                        |
+| Crossplane `Identity` declaration                           | Kubernetes managed resource in `agentplane.m.allegedly.works`; external name and status UID                                     | Crossplane calls PolicyService; its finalizer waits while the record cannot be deleted.                            |
+| Identity-owned `PolicyBinding` record                       | Policy Controller PostgreSQL; owner Identity UID                                                                                | Removed in the Identity deletion transaction.                                                                      |
+| Unowned `PolicyBinding` record                              | Policy Controller PostgreSQL; subject by name, so it follows a same-name successor                                              | Its author removes it; it blocks deletion while it names the Identity.                                             |
+| `Sandbox`                                                   | Kubernetes CR; `spec.identity.name`                                                                                             | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../environments/internal/service/management/access.go)). |
+| Sandbox `WorkloadCredential`                                | Policy Controller PostgreSQL; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                          | Sandbox stop and owner cleanup, through PolicyService.                                                             |
+| Standing `WorkloadCredential` (`haku-ui`, `haku-ci-egress`) | Policy Controller PostgreSQL; subject follows the Identity name                                                                 | Its author, through the Crossplane `StandingWorkloadRegistration` declaration.                                     |
+| Dispatcher Session                                          | Dispatcher database; name and UID ([`Session.identity`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | Nothing: explicit deletion not implemented.                                                                        |
+| App archive flag                                            | App database; via the Session                                                                                                   | App; refuses unknown activity.                                                                                     |
+| Inbox                                                       | Notification database; owner name and UID, `NOT NULL` (`inbox.owner_identity_*`); subscriptions hang off the inbox              | Nothing until Session deletion.                                                                                    |
+| History                                                     | History database; writer and execution Identity name and UID (`session_history.*_identity_*`)                                   | Retained by design.                                                                                                |
 
 ### Other pinned copies
 
@@ -219,10 +219,11 @@ not implemented. Resume after a lost incarnation is unchanged: an explicit rebin
   replay of uncertain effects, and must handle accepted but undelivered commands, native harness state
   (Claude Code, Codex) and sampler continuation state from the old Identity, inbox and subscription
   ownership, and delegation in flight.
-- Whether `Sandbox.spec.identity` moves into the Agentplane database (bind-time checks become
-  transactional) and which service owns that database. Until then the Sandbox and Dispatcher writes are
-  not one transaction (the controller mints the `WorkloadCredential` from the CR field;
-  [`crd-sandboxes.yaml`](../crds/manifests/crd-sandboxes.yaml)).
+- Where the acting Identity binding belongs in the database-backed Environment model — the record
+  is an Environments database row since 2026-12-05 — and whether it shares a transaction with the
+  Identity it names. Today the controller requests the Sandbox's `WorkloadCredential` before a
+  start, its required subject the record's Identity by name and UID, read live
+  ([Environments SPEC](../environments/SPEC.md)). [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 - Whether a hosted native Session may also have extra attachments.
 - Whether Sandbox-side bindings need an incarnation or generation field.
 

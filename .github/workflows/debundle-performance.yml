@@ -10,19 +10,14 @@ on:
         type: string
         default: devel
       suite:
-        description: Excalidraw, synthetic benchmarks, or both
+        description: Rust end-to-end benchmarks or all Debundle benchmarks
         type: choice
-        options: [excalidraw, bench, all]
-        default: excalidraw
+        options: [bench, all]
+        default: all
       additional_test_flags:
         description: Additional Bazel test flags
         type: string
         default: --runs_per_test=3
-      profile:
-        description: Capture an Analyze CPU or allocation profile
-        type: choice
-        options: [none, cpu, heap]
-        default: none
 
 permissions:
   contents: read
@@ -66,11 +61,10 @@ jobs:
         with:
           run_from_commit: ${{ steps.invocation.outputs.sha }}
           compute_units: "8"
-          script: python3 devinfra/js/debundle/perf/run_benchmark.py
+          script: python3 devinfra/js/debundle/rust_pipeline/perf/run_benchmark.py
           linkage_roles: benchmark
           bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
           env_overrides: |
             DEBUNDLE_BENCH_SUITE=${{ inputs.suite || 'all' }}
-            DEBUNDLE_BENCH_PROFILE=${{ inputs.profile || 'none' }}
             DEBUNDLE_BENCH_ADDITIONAL_TEST_FLAGS_B64=${{ steps.invocation.outputs.flags }}
             DEBUNDLE_BENCH_INVOCATION_ID=${{ steps.invocation.outputs.id }}

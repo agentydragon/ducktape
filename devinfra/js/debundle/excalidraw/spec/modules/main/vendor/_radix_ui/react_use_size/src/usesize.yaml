@@ -1,0 +1,10 @@
+# Source: @radix-ui/react-use-size/src/useSize.tsx (1.1.0).
+source_matches:
+  - match: |
+      var usesizeReact = toESM(requireReact(),1);
+      function useSize(element){ let[size,setSize]=usesizeReact.useState(void 0); STMT_LIST; }
+    bindings: [usesizeReact]
+
+  - match: |
+      function useSize(element){ let[size,setSize]=usesizeReact.useState(void 0); STMT_LIST; }
+    bindings: [useSize]

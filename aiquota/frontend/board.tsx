@@ -22,6 +22,7 @@ import {
   formatMultiplier,
   formatPeakInterval,
   formatResetCreditSummary,
+  formatKnownResetExpiries,
   roundHalfToEven,
   type Tint,
 } from "../shared/presentation.js";
@@ -174,7 +175,13 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
       {quota.extraSpend && (
         <>
           <p className="aiquota-extra-usage">
-            {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd, overPlan)}
+            {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd, false)}
+            {overPlan && (
+              <>
+                {" "}
+                · <strong className="aiquota-extra-enabled">extra usage enabled</strong>
+              </>
+            )}
           </p>
           {extraSpendHasHiddenFraction(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd) && (
             <details className="aiquota-details">
@@ -448,6 +455,8 @@ function ResetCredits({
   now: Date;
   showSummary: boolean;
 }): JSX.Element {
+  const knownExpiries = count > 0 ? formatKnownResetExpiries(quota.resetCreditExpiries, now) : null;
+  const showDetails = knownExpiries !== null || (count === 0 && !showSummary);
   return (
     <div className={`aiquota-strip${count > 0 ? " aiquota-strip-resets" : ""}`}>
       {showSummary && (
@@ -456,13 +465,12 @@ function ResetCredits({
           {formatResetCreditSummary(count, quota.resetCreditExpiries, quota.resetCreditExpiryLookupFailed, now)}
         </p>
       )}
-      <details className="aiquota-details">
-        <summary>{count > 0 ? "Reset expiry details" : "Details"}</summary>
-        <p>
-          {count === 0 && "Banked resets: "}
-          {formatResetCreditSummary(count, quota.resetCreditExpiries, quota.resetCreditExpiryLookupFailed, now, true)}
-        </p>
-      </details>
+      {showDetails && (
+        <details className="aiquota-details">
+          <summary>{count > 0 ? "Reset expiry details" : "Details"}</summary>
+          <p>{knownExpiries ?? "Banked resets: 0"}</p>
+        </details>
+      )}
     </div>
   );
 }

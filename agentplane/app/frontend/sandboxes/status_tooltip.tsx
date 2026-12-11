@@ -1,31 +1,121 @@
-import { Fragment, type JSX } from "react";
+import { Fragment, type JSX, useEffect, useRef, useState } from "react";
+import { Popover } from "@mantine/core";
+import { MarkGlyph } from "../ui/mark_glyph";
+import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { sandboxStatusRows } from "./sandbox_status";
+import { sandboxStatusRows, sandboxSummary } from "./sandbox_status";
 
 /** The status glyph's hover card; condition ages share a column across both resources. */
 export function SandboxStatusTooltip({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
   return (
-    <div
+    <table
       style={{
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) auto",
-        gap: "0.2em 1em",
-        maxWidth: "min(30rem, 84vw)",
+        maxWidth: "min(38rem, 84vw)",
+        borderSpacing: "1em 0.2em",
+        margin: "-0.2em -1em",
         whiteSpace: "normal",
+        textAlign: "left",
       }}
     >
-      {sandboxStatusRows(sandbox).map(({ text, age, heading }, index) =>
-        heading ? (
-          <strong key={index} style={{ gridColumn: "1 / -1", marginTop: index ? "0.4em" : 0 }}>
-            {text}
-          </strong>
-        ) : (
-          <Fragment key={index}>
-            <span style={{ overflowWrap: "anywhere" }}>{text}</span>
-            <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{age}</span>
-          </Fragment>
-        )
-      )}
-    </div>
+      <tbody>
+        {sandboxStatusRows(sandbox).map(({ text, value, message, age, heading }, index) =>
+          heading ? (
+            <tr key={index}>
+              <th colSpan={3} style={{ paddingTop: index ? "0.4em" : 0 }}>
+                {text}
+              </th>
+            </tr>
+          ) : (
+            <Fragment key={index}>
+              <tr>
+                <td colSpan={!value && !age ? 3 : 1} style={{ overflowWrap: "anywhere" }}>
+                  {text}
+                </td>
+                {(value || age) && <td style={{ overflowWrap: "anywhere" }}>{value}</td>}
+                {(value || age) && (
+                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                    {age}
+                  </td>
+                )}
+              </tr>
+              {message && (
+                <tr>
+                  <td />
+                  <td colSpan={2} style={{ opacity: 0.8, overflowWrap: "anywhere" }}>
+                    {message}
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          )
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+/** Hover previews status; clicking keeps it open for selection and copying. */
+export function SandboxStatusTrigger({
+  sandbox,
+  className,
+}: {
+  sandbox: EnvironmentDescriptor;
+  className?: string;
+}): JSX.Element {
+  const [mode, setMode] = useState<"hover" | "activated" | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const summary = sandboxSummary(sandbox);
+  const leave = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMode((current) => (current === "hover" ? null : current)), 250);
+  };
+  const dismiss = () => {
+    window.clearTimeout(timer.current);
+    setMode(null);
+  };
+  return (
+    <Popover opened={mode !== null} onDismiss={dismiss} position="bottom">
+      <Popover.Target>
+        <button
+          type="button"
+          className={className}
+          data-status={summary.kind}
+          aria-label={`Sandbox status: ${summary.label}`}
+          aria-expanded={mode !== null}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "mouse") return;
+            window.clearTimeout(timer.current);
+            setMode((current) => current ?? "hover");
+          }}
+          onPointerLeave={leave}
+          onClick={(event) => {
+            event.stopPropagation();
+            window.clearTimeout(timer.current);
+            setMode((current) => (current === "activated" ? null : "activated"));
+          }}
+          style={{
+            display: "inline-flex",
+            flexShrink: 0,
+            padding: 0,
+            border: 0,
+            background: "none",
+            cursor: "pointer",
+          }}
+        >
+          <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown
+        role="tooltip"
+        onPointerEnter={() => window.clearTimeout(timer.current)}
+        onPointerLeave={leave}
+        style={{
+          userSelect: "text",
+        }}
+      >
+        <SandboxStatusTooltip sandbox={sandbox} />
+      </Popover.Dropdown>
+    </Popover>
   );
 }

@@ -17,8 +17,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	corev1 "k8s.io/api/core/v1"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -31,34 +30,22 @@ const (
 	servedNamespace   = "test-workloads"
 	unservedNamespace = "test-elsewhere"
 	policyNamespace   = "test-policies"
-	subjectAccount    = "test-agent"
 	subjectIdentity   = "test-agent-identity"
 )
 
+// objects holds the records the resolver reads. The resolver only Gets them, so an in-memory client stands in for
+// any registration store, including records a store would refuse to hold.
 var objects client.WithWatch
 
 func TestMain(m *testing.M) {
-	os.Exit(policyservice.RunTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
-				if err := add(scheme); err != nil {
-					return err
-				}
-			}
-			var err error
-			if objects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
-				return err
-			}
-			ctx := context.Background()
-			for _, namespace := range []string{servedNamespace, unservedNamespace} {
-				if _, err := server.ServiceAccount(ctx, auth.Account{Namespace: namespace, Name: subjectAccount}); err != nil {
-					return err
-				}
-			}
-			return objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: policyNamespace}})
-		})
-	}))
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{workloadapi.AddToScheme, policyapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			panic(err)
+		}
+	}
+	objects = clientfake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&workloadapi.WorkloadCredential{}).Build()
+	os.Exit(policyservice.RunTests(m.Run))
 }
 
 // The Sandbox a record names as its owner is data: no Sandbox exists here, and the resolver never
@@ -77,30 +64,40 @@ type issued struct {
 	leaf   *x509.Certificate
 }
 
+// newRecord is a record of spec, labelled as the Sandbox Controller's requester labels owner's.
+func newRecord(namespace, name string, owner *metav1.OwnerReference, spec workloadapi.WorkloadCredentialSpec) *workloadapi.WorkloadCredential {
+	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
+	if owner != nil {
+		// The Sandbox Controller's requester labels a Sandbox's record; it writes no owner reference.
+		record.Labels = map[string]string{sandboxapi.SandboxLabel: owner.Name, sandboxapi.SandboxUIDLabel: string(owner.UID)}
+	}
+	return record
+}
+
+// issuedStatus is the status the issuer reports once it issues credential id of namespace/name for accepted.
+func issuedStatus(t *testing.T, namespace, name string, accepted *workloadapi.Binding, id string) workloadapi.WorkloadCredentialStatus {
+	t.Helper()
+	uri, err := workloadid.ID{Namespace: namespace, Name: name, CredentialID: id}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return workloadapi.WorkloadCredentialStatus{CredentialID: id, URI: uri, SecretName: "svid-" + name + "-" + id, AcceptedBinding: accepted}
+}
+
 // issue writes a record and the status the issuer would, and a leaf for the status's URI.
 func issue(t *testing.T, ca *transporttesting.CA, namespace, name string, owner *metav1.OwnerReference, spec workloadapi.WorkloadCredentialSpec, accepted *workloadapi.Binding, id string) issued {
 	t.Helper()
 	ctx := t.Context()
-	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
-	if owner != nil {
-		record.OwnerReferences = []metav1.OwnerReference{*owner}
-	}
+	record := newRecord(namespace, name, owner, spec)
 	if err := objects.Create(ctx, record); err != nil {
 		t.Fatal(err)
 	}
-	workload := workloadid.ID{Namespace: namespace, Name: name, CredentialID: id}
-	uri, err := workload.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record.Status = workloadapi.WorkloadCredentialStatus{
-		ObservedGeneration: record.Generation, CredentialID: id, URI: uri, SecretName: "svid-" + name + "-" + id,
-		AcceptedBinding: accepted,
-	}
+	record.Status = issuedStatus(t, namespace, name, accepted, id)
+	record.Status.ObservedGeneration = record.Generation
 	if err := objects.Status().Update(ctx, record); err != nil {
 		t.Fatal(err)
 	}
-	return issued{record: record, leaf: leafFor(t, ca, uri, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)}
+	return issued{record: record, leaf: leafFor(t, ca, record.Status.URI, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)}
 }
 
 func leafFor(t *testing.T, ca *transporttesting.CA, uri string, usages ...x509.ExtKeyUsage) *x509.Certificate {
@@ -185,27 +182,20 @@ func TestLegacyCredentialWithoutIdentityIsRefusedAndPreserved(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("15151515-1515-4151-8151-151515151515")
 	accepted := &workloadapi.Binding{PodUID: pod}
+	world := newWorld(t)
 	issuedRecord := issue(t, ca, servedNamespace, "test-legacy-subject", sandboxOwner("test-legacy-subject"),
-		identityPodSpec(pod, newWorld(t).uid()), accepted, credentialIDs[0])
+		identityPodSpec(pod, world.uid()), accepted, credentialIDs[0])
 
 	// A stored ServiceAccount-subject record has no Identity after the current typed API drops the
 	// retired field. It remains stored, but it can no longer resolve to an authenticated subject.
 	legacy := issuedRecord.record.DeepCopy()
 	legacy.Spec.Subject.Identity = nil
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{workloadapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reader := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(legacy).Build()
-	resolves, err := resolver.New(reader, []string{servedNamespace}, policyservice.New(t, reader, policyNamespace, peertls.SessionsURI).View())
-	if err != nil {
+	if err := objects.Update(t.Context(), legacy); err != nil {
 		t.Fatal(err)
 	}
-	requireRefused(t, resolves, issuedRecord.leaf)
+	requireRefused(t, world.resolver(t, objects), issuedRecord.leaf)
 	var retained workloadapi.WorkloadCredential
-	if err := reader.Get(t.Context(), types.NamespacedName{Namespace: servedNamespace, Name: legacy.Name}, &retained); err != nil || retained.Spec.Subject.Identity != nil {
+	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: servedNamespace, Name: legacy.Name}, &retained); err != nil || retained.Spec.Subject.Identity != nil {
 		t.Fatalf("legacy record = %+v, %v; want retained without an Identity", retained.Spec.Subject, err)
 	}
 }
@@ -406,12 +396,6 @@ func TestADeletingRecordIsRefused(t *testing.T) {
 	if err := objects.Update(t.Context(), deleting.record); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		deleting.record.Finalizers = nil
-		if err := objects.Update(context.Background(), deleting.record); err != nil {
-			t.Error(err)
-		}
-	})
 	if err := objects.Delete(t.Context(), deleting.record); err != nil {
 		t.Fatal(err)
 	}

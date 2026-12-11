@@ -1,0 +1,247 @@
+import Operations.Move
+import Operations.GraphTrace
+import EsmSplit.CoreJS.IntrinsicInitializer
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS
+open CoreJS.LinkedBehavior
+
+private def source (body : List CoreJS.Stmt) : Program :=
+  { entry := "entry.mjs"
+    modules :=
+      [{ name := "entry.mjs"
+         imports := []
+         body := (List.range body.length).zip body
+         exports := [("result", "result")] }] }
+
+private def extract (target : String) (units : List Nat) (importOrder : List String := []) :
+    MoveOperation :=
+  { source := "entry.mjs", target, units, importOrder := .exact importOrder }
+
+private def checkModule (program : Program) (name : String) (units : List Nat)
+    (imports : List Import) : IO Unit := do
+  let some m := program.find name | throw (IO.userError s!"missing module {name}")
+  unless m.body.map Prod.fst == units do
+    throw (IO.userError s!"wrong source units in {name}")
+  unless decide (m.imports = imports) do
+    throw (IO.userError s!"wrong ordered binding imports in {name}")
+
+private def checkResult (baseline output : Program) : IO Unit := do
+  let some before := exports World.probe baseline | throw (IO.userError "source exports failed")
+  let some after := exports World.probe output | throw (IO.userError "output exports failed")
+  unless decide (before = after) do
+    throw (IO.userError "the operation changed the public live cell")
+  let some [("result", resultCell)] := some after
+    | throw (IO.userError "the operation changed the public export")
+  let .ok () state := runProgram World.probe [] 16 output
+    | throw (IO.userError "the moved bundle did not complete normally")
+  let .ok (.num value) _ := readCell resultCell state
+    | throw (IO.userError "the moved bundle did not publish a number")
+  unless value == 7 do
+    throw (IO.userError "the moved bundle changed its result")
+
+private def reject (state : ProvenCoreJS) (request : MoveOperation) (reason : String) : IO Unit := do
+  match applyChecked state request with
+  | .error actual =>
+    unless actual.startsWith reason do
+      throw (IO.userError s!"expected refusal starting with '{reason}', got '{actual}'")
+  | .ok _ => throw (IO.userError s!"accepted invalid operation {repr request}")
+
+private def testChain : IO Unit := do
+  let baseline := source [.decl .const "a" (.num 7), .decl .const "b" (.var "a"),
+    .decl .const "result" (.var "b")]
+  let first := extract "a.mjs" [0]
+  let second := extract "b.mjs" [1] ["a.mjs"]
+  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) first)
+  checkModule movedA.program "a.mjs" [0] []
+  checkModule movedA.program "entry.mjs" [1, 2] [⟨"a.mjs", [("a", "a")]⟩]
+  checkResult baseline movedA.program
+  let movedB ← IO.ofExcept (applyChecked movedA second)
+  checkModule movedB.program "a.mjs" [0] []
+  checkModule movedB.program "b.mjs" [1] [⟨"a.mjs", [("a", "a")]⟩]
+  checkModule movedB.program "entry.mjs" [2] [⟨"b.mjs", [("b", "b")]⟩]
+  unless movedB.program.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
+    throw (IO.userError "wrong module evaluation order")
+  checkResult baseline movedB.program
+  reject movedA { first with target := "stale.mjs" } "source unit 0 belongs to `a.mjs`"
+  reject movedA { second with source := "missing.mjs" } "the operation source `missing.mjs`"
+  reject movedA { second with units := [1, 1] } "the operation selects a unit more than once"
+  reject movedA { second with units := [] } "the operation must select at least one unit"
+  reject movedA { second with units := [7] } "unknown source unit 7"
+  reject movedA { second with target := "a.mjs" } "the operation target `a.mjs`"
+  for order in [[], ["entry.mjs"], ["a.mjs", "a.mjs"], ["a.mjs", "unused.mjs"]] do
+    reject movedA { second with importOrder := .exact order } "dependency import order"
+
+private def testRequestedOrder : IO Unit := do
+  let baseline := source [.decl .const "a" (.num 7), .decl .const "x" (.num 8),
+    .decl .const "b" (.var "a"), .decl .const "y" (.var "x"),
+    .decl .const "result" (.var "b")]
+  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) (extract "a.mjs" [0]))
+  let movedX ← IO.ofExcept (applyChecked movedA (extract "x.mjs" [1]))
+  let movedPair ← IO.ofExcept (applyChecked movedX (extract "pair.mjs" [3, 2] ["x.mjs", "a.mjs"]))
+  checkModule movedPair.program "pair.mjs" [2, 3] [⟨"x.mjs", [("x", "x")]⟩, ⟨"a.mjs", [("a", "a")]⟩]
+  unless movedPair.program.evalOrder == ["x.mjs", "a.mjs", "pair.mjs", "entry.mjs"] do
+    throw (IO.userError "the requested dependency order did not drive evaluation")
+  checkResult baseline movedPair.program
+
+private def opaqueWorld (shouldThrow : Bool) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ state => (.unknown "unexpected host call", state)
+  talk := fun told state =>
+    match told, state with
+    | .run 1 0 (.prim .undef) (.prim .undef) [] false, 0 => (.readVar 0, 1)
+    | .value (.prim (.bool true)), 1 =>
+      (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
+    | _, _ => (.unknown "unexpected opaque conversation", state)
+
+private def mapRead (getter : Bool) (ref : HostRef) (s : Nat) : Option (HostValue × Nat) :=
+    if ref == .binding "Map" then
+      if s == 0 then some (.identity "%Map%", s)
+      else if getter then some (.identity "%Map%", s + 1)
+      else some (.identity "replacement", s)
+    else none
+
+/-- The crossed statement either replaces Map or installs an effectful getter
+which still returns Map. The binding is native on entry in both cases. -/
+private def mutableMap (getter : Bool) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ s => (.unknown "unexpected host call", s)
+  talk := fun
+    | .run .., _ => (.done (.prim .undef), 1)
+    | _, s => (.unknown "unexpected conversation", s)
+  hostRef := mapRead getter
+
+private def testCollectionSites : IO Unit := do
+  let p := source [.decl .const "result" CollectionKind.map.newExpr, .opaque 1 [] [] [] .world]
+  for getter in [false, true] do
+    let w := mutableMap getter
+    let native? := fun (k : CollectionKind) (s : Nat) =>
+      if h : mapRead getter (.binding k.global) s = some (.identity k.identity, s) then
+        some (PLift.up h) else none
+    let .ok linked ready := CoreJS.link p (initialState w p.regions [])
+      | throw (IO.userError "link failed")
+    let units := unitsOf linked
+    let replay := fun us => replayUnits 32 (CollectionKind.replayStep 28 native?) 0 us ready #[]
+    match replay units with
+    | .ok ⟨.normal 2 _, #[(0, 0, "Map")], _⟩ => pure ()
+    | _ => throw (IO.userError "native Map at the first site should pass")
+    match replay units.reverse with
+    | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
+    | _ => throw (IO.userError "moving the lookup after the mutation should fail")
+
+private def testRetainedOpaque : IO Unit := do
+  let items : List LinkedInput.SourceItem :=
+    [.executable 0 (.decl .const "seed" (.bool true)),
+      .executable 1 (.opaque 1 [] [] ["seed"] .world),
+      .executable 2 (.decl .const "result" (.bool true))]
+  let entry : CoreJS.Module :=
+    ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
+  let baseline : Program := ⟨entry.name, [entry]⟩
+  let decoded : LinkedInput.DecodedSource :=
+    { nodes := #[default, default, default]
+      program := baseline
+      source := entry
+      singleton := rfl
+      localExports := []
+      hasTemplates := false
+      sourceItems := items
+      localExportProjection := rfl
+      executableProjection := rfl
+      sourceOrdinals := rfl
+      sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
+  let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
+  let bundle := OrderPreservingSplit.summarize baseline
+  let request : EsmSplit.Spec :=
+    { entry := entry.name
+      modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
+      sequential := true
+      order := ["worker.mjs"] }
+  let built ← IO.ofExcept
+    (PlacementConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
+  checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
+  checkModule built.program "worker.mjs" [0] []
+  let some [("result", resultCell)] := exports World.probe baseline
+    | throw (IO.userError "source lost its result export")
+  for program in [baseline, built.program] do
+    unless exports World.probe program == some [("result", resultCell)] do
+      throw (IO.userError "retained opaque code changed the result export cell")
+    let .ok () normal := runProgram (opaqueWorld false) [] 16 program
+      | throw (IO.userError "the opaque expression did not return normally")
+    unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
+      throw (IO.userError "the opaque expression did not read the capture and continue")
+    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) [] 16 program
+      | throw (IO.userError "the opaque expression did not propagate its throw")
+    let some uninitialized := abrupt.cellAt resultCell
+      | throw (IO.userError "abrupt evaluation lost the allocated result cell")
+    unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
+      throw (IO.userError "the opaque throw lost its world state or ran the continuation")
+
+/-- Reversing two side-effect-only imports changes startup order even when the
+linked cells, individual statements and public interface still agree. -/
+private def testReversedStartupImports : IO Unit := do
+  let startup (name : String) (id : Nat) : CoreJS.Module :=
+    ⟨name, [], [(id, .opaque id [] [] [] .world)], []⟩
+  let graph (a b : String) : Program :=
+    ⟨"entry.mjs", [⟨"entry.mjs", [⟨a, []⟩, ⟨b, []⟩], [], []⟩,
+      startup "first.mjs" 0, startup "second.mjs" 1]⟩
+  let before := graph "first.mjs" "second.mjs"
+  let after := graph "second.mjs" "first.mjs"
+  -- Each order by itself has a valid link, captures and startup schedule.
+  for program in [before, after] do
+    let same ← IO.ofExcept (checkProbePair program program)
+    let _ ← IO.ofExcept (checkLinkedMove [] same (allowInitializerSwap := true))
+  let pair ← IO.ofExcept (checkProbePair before after)
+  if (checkLinkedMove [] pair (allowInitializerSwap := true)).isOk then
+    throw (IO.userError "accepted reversed startup effects across two original modules")
+
+/-- `Symbol.for` of a string literal is the registry's symbol, which no unit's state decides, so under
+`unreplaced-Symbol` either registration of one key can run ahead of a logging prologue. -/
+private def testRegistryAhead : IO Unit := do
+  let register := StableIntrinsic.unreplacedSymbol.registryExpr "app.element"
+  let units : List (Nat × CoreJS.Stmt) :=
+    [(0, .expr (.prim .log [.str "prologue"])), (1, .decl .const "a" register), (2, .decl .const "b" register)]
+  let exported := [("a", "a"), ("b", "b")]
+  let before : Program := ⟨"entry.mjs", [⟨"entry.mjs", [], units, exported⟩]⟩
+  for (unit, name) in [(1, "a"), (2, "b")] do
+    let target := s!"{name}.mjs"
+    let after : Program :=
+      ⟨"entry.mjs",
+        [⟨"entry.mjs", [⟨target, [(name, name)]⟩], units.filter (·.1 != unit), exported⟩,
+          ⟨target, [], units.filter (·.1 == unit), [(name, name)]⟩]⟩
+    let pair ← IO.ofExcept (checkProbePair before after)
+    match checkLinkedMove [] pair (allowInitializerSwap := true) with
+    | .ok _ => throw (IO.userError s!"accepted registration {unit} ahead without a premise")
+    | .error why =>
+      unless (why.splitOn "may throw ahead").length > 1 do
+        throw (IO.userError s!"unexpected refusal of registration {unit}: {why}")
+    match checkLinkedMove [.intrinsic .unreplacedSymbol] pair (allowInitializerSwap := true) with
+    | .ok _ => pure ()
+    | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
+
+private def testChangedCachedBindings : IO Unit := do
+  let before := source [.decl .const "stale" (.num 1)]
+  let after := source [.decl .const "result" (.num 7)]
+  let checked ← IO.ofExcept (checkLinkCached after (BindingCache.ofProgram before))
+  let [(_, env)] := checked.linked | throw (IO.userError "expected one linked module")
+  unless (env.vars.lookup "result").isSome && (env.vars.lookup "stale").isNone do
+    throw (IO.userError "candidate link used the cached declarations for different syntax")
+
+def test : IO Unit := do
+  testCollectionSites
+  testChangedCachedBindings
+  testRegistryAhead
+  testReversedStartupImports
+  testChain
+  testRequestedOrder
+  testRetainedOpaque
+  let forwardRead := source [.decl .const "a" (.var "b"), .decl .const "b" (.num 7),
+    .decl .const "result" (.var "a")]
+  reject (initial [] forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
+
+end EsmSplit.Approaches.Operations
+
+def main : IO Unit :=
+  EsmSplit.Approaches.Operations.test

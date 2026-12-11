@@ -2,24 +2,20 @@
 //! aimed at each in, one [`SelectorOutcome`] per entity out.
 //!
 //! The shape matcher ([`ChunkResolver`]) lists every place each `source_match`
-//! matches. Those places become candidate tables in one selector program with
-//! the name pins and relational selectors, and every entity is assigned at
-//! once under `all_different`: each group of interacting entities by CP-SAT,
-//! the rest from their own candidates. Semantics:
-//! <docs/selector_resolution.md>.
+//! matches. Those places, narrowed by the entities each template names until
+//! nothing changes, decide each entity on its own: one place resolves it,
+//! several leave it ambiguous. Two entities resolving to one source unit
+//! collide. Semantics: <docs/selector_resolution.md>.
 
 mod collect;
+mod decide;
 mod diagnostics;
-mod elimination;
-mod fact_store;
-mod interaction;
 mod placement;
 mod projection;
 mod record;
 mod references;
-mod selector_conflict;
+mod targets;
 
-pub use elimination::Elimination;
 pub use placement::{FrozenImportAnchor, PlacementAnchors};
 pub use projection::Projection;
 
@@ -27,13 +23,9 @@ use source_identity::SourceUnitOrdinal;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use analysis_domain::item_views::StatementKind;
-use anyhow::{Context, Result};
+use anyhow::Result;
+use js_ast::StatementKind;
 use js_ast::statement_for_source_unit_ordinal;
-use rayon::prelude::*;
-use selector_backend_solver::solve_with_backend;
-use selector_ir::{SelectorTargetId, SolverClaim, SolverResult};
-use selector_ortools_cpsat_backend::{CpSatSettings, OrToolsCpSatBackend};
 use selector_outcome::{
     Entity, Outcome, Placement, SelectorKind, SelectorOutcome, TemplateIdentifiers,
 };
@@ -47,7 +39,6 @@ use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
 use swc_ecma_ast::{Module, ModuleDecl, ModuleItem};
 
 use diagnostics::{add_differentiators, add_nearest_unclaimed};
-use fact_store::selector_fact_store;
 use projection::Resolve;
 
 /// One parsed chunk, analysed once and resolved against any number of entity
@@ -146,7 +137,6 @@ impl MemberSelector {
             Self::SourceMatch(parsed) => {
                 source_match::source_match_preview(&parsed.selector().match_source)
             }
-            Self::Authored(relational) => format!("{relational:?}"),
         }
     }
 }
@@ -350,9 +340,9 @@ impl<'m> Chunk<'m> {
         }
     }
 
-    /// [`resolve`] of this chunk alone, with [`Elimination::Allowed`].
+    /// [`resolve`] of this chunk alone.
     pub fn resolve(&self, modules: &[SpecModule]) -> Result<Resolution> {
-        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)], Elimination::Allowed)?)
+        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)])?)
             .unwrap_or_else(|_| unreachable!("one chunk resolves to one resolution"));
         Ok(resolution)
     }
@@ -366,126 +356,32 @@ impl<'m> Chunk<'m> {
     }
 }
 
-/// Resolves the entities of every chunk as one program: one [`Resolution`]
-/// per chunk, in order. Each module's entities are scoped to its chunk, so
-/// no two entities of one chunk claim the same place, whichever modules they
-/// belong to. A name pin on an import specifier gets no outcome; every other
-/// entity gets exactly one.
-pub fn resolve(
-    chunks: &[(&Chunk<'_>, &[SpecModule])],
-    elimination: Elimination,
-) -> Result<Vec<Resolution>> {
+/// Resolves the entities of every chunk: one [`Resolution`] per chunk, in
+/// order. Each module's entities are scoped to its chunk, so no two entities
+/// of one chunk claim the same place, whichever modules they belong to. A
+/// name pin on an import specifier gets no outcome; every other entity gets
+/// exactly one.
+pub fn resolve(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
     solve(
         chunks
             .iter()
             .map(|(chunk, modules)| Ok((*chunk, *modules, chunk.project(modules)?)))
             .collect::<Result<Vec<_>>>()?,
-        elimination,
     )
 }
 
-/// The second half of [`resolve`]: assigns the projected entities of every
-/// chunk. The program splits into groups of entities that interact: a
-/// constraint relates them, or they may take the same place under
-/// `all_different`. A group that is one `source_match` or anonymous
-/// statement is decided from its own candidates, a lone name pin with one
-/// place is a constant, and every other group is one CP-SAT request.
-///
-/// With [`Elimination::Forbidden`] the program is solved without
-/// `all_different`, which only checks the resolved claims afterwards.
-pub fn solve(
-    chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>,
-    elimination: Elimination,
-) -> Result<Vec<Resolution>> {
-    let chunks = chunks
-        .into_iter()
-        .map(|(chunk, modules, mut projection)| {
-            let exclusive = match elimination {
-                Elimination::Allowed => None,
-                Elimination::Forbidden => {
-                    Some(std::mem::take(&mut projection.program.all_different))
-                }
-            };
-            (chunk, modules, projection, exclusive)
-        })
-        .collect::<Vec<_>>();
-    let mut decided = chunks
-        .iter()
-        .map(|_| SolverResult::default())
-        .collect::<Vec<_>>();
-    let mut requests = Vec::new();
-    for (index, (_, _, projection, _)) in chunks.iter().enumerate() {
-        for group in projection.interacting_groups() {
-            match projection.decide_alone(&group) {
-                Some(claims) => decided[index].claims.extend(claims),
-                None => requests.push((index, group)),
-            }
-        }
-    }
-    let facts = chunks
-        .iter()
-        .enumerate()
-        .map(|(index, (chunk, _, projection, _))| {
-            requests
-                .iter()
-                .any(|(request, _)| *request == index)
-                .then(|| selector_fact_store(&projection.program, chunk))
-        })
-        .collect::<Vec<_>>();
-    let programs = chunks
-        .iter()
-        .map(|(_, _, projection, _)| &projection.program)
-        .collect::<Vec<_>>();
-    let backend = OrToolsCpSatBackend::new(CpSatSettings::from_env()?);
-    let solved = requests
-        .par_iter()
-        .map(|(index, group)| {
-            let slice = programs[*index].slice_for_targets(group)?;
-            let facts = facts[*index]
-                .as_ref()
-                .expect("a chunk with a request has a fact store");
-            let result = solve_with_backend(&slice.program, facts, &backend)
-                .context("global selector CP-SAT backend failed")?;
-            Ok((
-                *index,
-                in_program_targets(result, &slice.new_to_old_targets),
-            ))
-        })
-        .collect::<Vec<Result<_>>>();
-    for solved in solved {
-        let (index, result) = solved?;
-        let decided = &mut decided[index];
-        decided.claims.extend(result.claims);
-    }
+/// The second half of [`resolve`]: decides the projected entities of every
+/// chunk, each from its own candidates.
+pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec<Resolution>> {
     chunks
         .into_iter()
-        .zip(decided)
-        .map(|((chunk, modules, projection, exclusive), result)| {
-            let mut resolution =
-                projection.record(chunk, modules, &result, exclusive.as_deref())?;
+        .map(|(chunk, modules, projection)| {
+            let mut resolution = projection.record(chunk, modules)?;
             add_nearest_unclaimed(chunk, modules, &mut resolution)?;
             add_differentiators(chunk, &mut resolution);
             Ok(resolution)
         })
         .collect()
-}
-
-/// `result` of a program slice, with its targets named as in the whole
-/// program.
-fn in_program_targets(
-    result: SolverResult,
-    to_program: &BTreeMap<SelectorTargetId, SelectorTargetId>,
-) -> SolverResult {
-    SolverResult {
-        claims: result
-            .claims
-            .into_iter()
-            .map(|claim| SolverClaim {
-                target: to_program[&claim.target],
-                outcome: claim.outcome,
-            })
-            .collect(),
-    }
 }
 
 pub fn statement_kind_for_spec(kind: BindingSourceKind) -> StatementKind {

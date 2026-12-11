@@ -37,7 +37,7 @@ def get_build_working_directory() -> Path:
 
 @dataclasses.dataclass(frozen=True)
 class BazelLabel:
-    """A query label. The main repo has an empty name and the root package is `Path()`."""
+    """A label. Keep named repo prefixes, with an empty prefix for the main repo."""
 
     repo: str
     package: Path
@@ -49,14 +49,17 @@ class BazelLabel:
         prefix, separator, rest = s.partition("//")
         if not separator or (prefix and not prefix.startswith("@")):
             raise ValueError(f"Invalid Bazel label: {s!r}")
-        repo = prefix.removeprefix("@@") if prefix.startswith("@@") else prefix.removeprefix("@")
+        repo = "" if prefix in {"@", "@@"} else prefix
 
         package, colon, name = rest.partition(":")
+        package_path = Path(package)
+        if package and (package_path.is_absolute() or package_path.as_posix() != package or ".." in package_path.parts):
+            raise ValueError(f"Invalid Bazel package: {package!r}")
         if not colon:
-            if not package:
-                raise ValueError(f"Invalid Bazel label (empty short form): {s!r}")
-            name = Path(package).name
-        return cls(repo=repo, package=Path(package), name=name)
+            name = package_path.name
+        if not name or ":" in name:
+            raise ValueError(f"Invalid Bazel target name in label: {s!r}")
+        return cls(repo=repo, package=package_path, name=name)
 
     @classmethod
     def try_parse(cls, s: str) -> BazelLabel | None:
@@ -69,11 +72,10 @@ class BazelLabel:
     def __str__(self) -> str:
         """Reconstruct the label string, using short form when name matches last package component."""
         pkg = "" if self.package == Path() else str(self.package)
-        repo_prefix = f"@{self.repo}//" if self.repo else "//"
         # Short form: omit :name when it matches the last package component
         if pkg and self.name == self.package.name:
-            return f"{repo_prefix}{pkg}"
-        return f"{repo_prefix}{pkg}:{self.name}"
+            return f"{self.repo}//{pkg}"
+        return f"{self.repo}//{pkg}:{self.name}"
 
     @property
     def is_external(self) -> bool:
@@ -90,6 +92,38 @@ class BazelLabel:
         if self.is_external:
             return None
         return self.package / self.name
+
+
+@dataclasses.dataclass(frozen=True)
+class BazelRecursivePackagePattern:
+    """A package and its descendants in one repository."""
+
+    repo: str
+    package: Path
+
+
+type BazelTargetPattern = BazelLabel | BazelRecursivePackagePattern
+
+
+def try_parse_target_pattern(value: str) -> BazelTargetPattern | None:
+    """Parse an absolute label or `/...` pattern that can match a label without querying Bazel."""
+    label = BazelLabel.try_parse(value)
+    if label is None or any(char in value for char in "*?[]"):
+        return None
+    if "..." in label.package.parts:
+        if label.package.name == "..." and ":" not in value and "..." not in label.package.parent.parts:
+            return BazelRecursivePackagePattern(repo=label.repo, package=label.package.parent)
+        return None
+    if label.name in {"all", "all-targets"}:
+        return None
+    return label
+
+
+def target_pattern_matches(pattern: BazelTargetPattern, label: BazelLabel) -> bool:
+    """Match a parsed pattern to a label with the same repository spelling."""
+    if isinstance(pattern, BazelLabel):
+        return pattern == label
+    return label.repo == pattern.repo and label.package.is_relative_to(pattern.package)
 
 
 class BazelBackend(enum.Enum):

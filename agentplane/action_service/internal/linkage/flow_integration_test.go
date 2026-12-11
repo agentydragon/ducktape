@@ -403,3 +403,27 @@ func TestRemovingAServerFromTheSettingsDiscardsItsLinkage(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkageScopeSnapshotsPreserveNUL(t *testing.T) {
+	f := newFixture(t)
+	provider := oauthprovider.New(t, oauthprovider.Options{})
+	server := provider.Server(testServer)
+	server.Scopes = []string{"before\x00after"}
+	got := link(t, f.authority(t, server), testServer)
+	if !slices.Equal(got.GetScopes(), server.Scopes) {
+		t.Fatalf("linkage scopes = %q", got.GetScopes())
+	}
+	for _, query := range []string{
+		`SELECT scopes FROM mcp_linkage_flow WHERE server_id=$1`,
+		`SELECT scopes FROM mcp_server_linkage WHERE server_id=$1`,
+		`SELECT scope FROM mcp_oauth_token_state WHERE server_id=$1`,
+	} {
+		var raw string
+		if err := f.db.QueryRowContext(t.Context(), query, testServer).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if raw != `["before\u0000after"]` {
+			t.Fatalf("%s stored %q", query, raw)
+		}
+	}
+}

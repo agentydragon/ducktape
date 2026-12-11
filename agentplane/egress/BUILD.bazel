@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
@@ -37,9 +38,7 @@ py_test(
     data = [
         "//agentplane/egress/cmd:egress-proxy",
         "//agentplane/egress/sidecar:egress-sidecar",
-        "@cert_manager_certificate_crd//file",
     ],
-    env = {"CERT_MANAGER_CERTIFICATE_CRD": "$(rlocationpath @cert_manager_certificate_crd//file)"},
     requires_docker = True,
     # Unsharded, devel's 20 cases already took 5m of medium's 300s (bbapi target history, 2026-11-09).
     shard_count = 2,
@@ -50,7 +49,6 @@ py_test(
         ":settings",
         ":sidecar_config",
         "//:conftest",
-        "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",
@@ -59,8 +57,10 @@ py_test(
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/testing:kubernetes",
+        "//agentplane/policy_controller/testing:workload_registrations",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//testing:postgres",

@@ -382,7 +382,7 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 		t.Fatalf("fenced read lost durable output evidence: %+v", process)
 	}
 	var intentResultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND result->>'current_incarnation_uid'='current-incarnation'`, owner.ConversationID).Scan(&intentResultWire); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND result_json->>'current_incarnation_uid'='current-incarnation'`, owner.ConversationID).Scan(&intentResultWire); err != nil {
 		t.Fatal(err)
 	}
 	var intentResult map[string]any
@@ -559,7 +559,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 		t.Fatalf("failed rebind changed the durable executor session: %+v", conversation.ExecutorSession)
 	}
 	var requestWire, resultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request,result FROM sampler_intent WHERE conversation_id=$1 AND request->>'incarnation_rebind_from'='original' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&requestWire, &resultWire); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json,result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'incarnation_rebind_from'='original' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&requestWire, &resultWire); err != nil {
 		t.Fatal(err)
 	}
 	var initRequest struct {

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.IndexedPlanCells
-import EsmSplit.CoreJS.InteriorExportNames
+module
+
+public import EsmSplit.CoreJS.IndexedPlanCells
+public import EsmSplit.CoreJS.InteriorExportNames
+
+@[expose] public section
 
 /-! Public name-to-cell linkage for an authored interior export row. The
 projection fields describe the actual constructor, not a checked output pair. -/
@@ -108,3 +112,5 @@ theorem row_scope_cells {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S : E
     exact ⟨a, original, target⟩
 
 end CoreJS.InteriorPlanExports
+
+end

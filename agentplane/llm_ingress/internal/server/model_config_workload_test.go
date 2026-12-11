@@ -31,10 +31,7 @@ func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
-	resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
 	service := &countedModelConfigService{delegate: &modelConfigService{
 		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
 	}}
@@ -86,10 +83,7 @@ func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 		t.Fatal("Identity watch did not start")
 	}
 
-	resolver, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolver := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identities)
 	service := &countedModelConfigService{delegate: &modelConfigService{
 		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
 	}}
@@ -277,10 +271,7 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 			serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 			invalidClientCredentials := test.prepare(t, ca, workload)
-			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
-			if err != nil {
-				t.Fatal(err)
-			}
+			resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
 			service := &countedModelConfigService{delegate: &modelConfigService{models: map[string]modelConfig{
 				"configured": {Model: "configured", TotalContextBudgetTokens: 8192},
 			}}}
@@ -293,7 +284,7 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err = modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
+			_, err := modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
 				ctx,
 				&modelconfigpb.GetModelConfigRequest{Model: "configured"},
 			)
