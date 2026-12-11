@@ -29,6 +29,7 @@ from agentplane.history_service.api.ingress import session_ingress_pb2, session_
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.settings import IngressSettings, Settings
 from agentplane.identity.auth import listener as workload_listener
+from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
@@ -410,6 +411,7 @@ async def go_history_service(
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
+    actions_delegation: ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
@@ -456,6 +458,7 @@ async def go_history_service(
         )
         settings = Settings(
             reader_service_callers=frozenset({APP_URI, CENTRAL_SAMPLER_URI}),
+            service_delegation=actions_delegation,
             policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,

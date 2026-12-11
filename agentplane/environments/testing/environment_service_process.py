@@ -124,6 +124,7 @@ async def run_environment_service(
     environment_runtime_ca: CertificateAuthority | None = None,
     sandbox_namespace: str | None = None,
     runtime_proxy: bool = True,
+    actions_delegation: bool = False,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
@@ -196,6 +197,7 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
             # The Session Dispatcher executes automatic wake through WakeEnvironment, as in deployment.
+            "ENVIRONMENTS_TEST_ACTIONS_DELEGATION": "1" if actions_delegation else "",
             "ENVIRONMENTS_TEST_WAKE_EXECUTORS": GATEWAY_SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),

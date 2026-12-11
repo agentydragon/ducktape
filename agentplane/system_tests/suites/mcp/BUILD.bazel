@@ -180,52 +180,6 @@ mcp_recovery_test(
     image_manifest = ":central_native_image_manifest",
 )
 
-# Keep the parent-to-child CLI flow in its own stack.
-py_test(
-    name = "test_parent_delegation",
-    size = "enormous",
-    srcs = ["test_parent_delegation.py"],
-    data = PKI_INSTALL_DATA + [
-        K3S_BINARY,
-        ":mcp_image_manifest",
-        "//agentplane/system_tests/suites:mcp_manifests.json",
-    ],
-    env = PKI_INSTALL_ENV | {
-        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_manifests.json)",
-        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :mcp_image_manifest)",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/app/testing:client",
-        "//agentplane/native/codex/testing:responses_sse",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/system_tests:app_fixtures",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:action_cli",
-        "//agentplane/system_tests/driver:agent",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:identity",
-        "//agentplane/system_tests/driver:offered_models",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/testing:scripted_model",
-        "@pypi//more_itertools",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_library(
     name = "conftest",
     testonly = True,

@@ -104,5 +104,5 @@ wake-on-send independently for submitted input.
 
 `//agentplane/mcp_edge/cmd:external_actions_integration_test` drives these Actions from an external
 MCP client after real Connection consent, with no App process or Kubernetes API server.
-`//agentplane/system_tests/suites/mcp:test_parent_delegation` drives them from a parent Session
+`//agentplane/sampler:test_gateway_integration` drives them from a parent Session
 through the CLI with scripted model calls.

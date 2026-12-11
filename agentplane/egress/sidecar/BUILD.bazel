@@ -4,6 +4,7 @@ alias(
     visibility = [
         "//agentplane/egress:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
+        "//agentplane/sampler:__pkg__",
     ],
 )
 
