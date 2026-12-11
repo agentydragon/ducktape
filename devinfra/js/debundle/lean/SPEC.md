@@ -12,9 +12,22 @@ The deployment also defines which public entry URLs clients may use, how their i
 
 Target for both the Operations CLI and the Bazel action: exit zero and publish the checked output only when the input and reread output are observationally equivalent throughout the stated execution contract. The verdict must identify the entries, observations, checkpoints and host premises it covers. A synchronous module-initialization certificate does not cover later calls, jobs or lazy loads. For JavaScript, the evidence is the CoreJS theorem **and** conformance tests of the parser, lowering, evaluator and host behavior against native execution; the theorem alone is about CoreJS.
 
-A prefix ending at an unmodeled operation is useful as a diagnostic, but is **insufficient for success**. Even `all-outcomes` can relate two identical `unknown` results. An exhausted bound or a declined host request supplies no evidence about what follows. For a contract that promises normal startup in one deployment, establish a normal source ending in that modeled deployment and use preservation to prove the same ending and state for the published candidate. For a claim over a class of worlds or client calls, discharge the obligation over that class; one successful replay does not suffice. A modeled JavaScript exception can be a specified observable outcome; it cannot witness a promise of normal startup.
+The preservation proof must cover what happens after a host interaction. For
+example, an unchanged `const x = f(); g(x * 2)` can move when both links
+resolve its bindings and execution context equivalently and preserve its
+order. For every admissible behavior of `f`, including reentry, the same
+observable effects and continuation must follow. Changing the argument to
+`g(x)` changes the observation when `f` returns 3. A reference evaluator
+that stops at `f` cannot establish this property. A recording of one host's
+replies can exercise the output in an integration test.
 
-**Default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
+Under the target contract, an unproved required transformation is a checker
+refusal. Report all independent failures and identify the checks blocked by
+them. Exit 1 before publishing any part of the requested layout. The claim
+compares the original input with the actual output, including any observable
+effect of a requested rename.
+
+**Current default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
 
 `--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Publication gates](operations/PLAN.md#publication-gates)
 
