@@ -1079,6 +1079,25 @@ theorem reachFrame_sortNumericTuples {r R cells A} (away : Away r R A)
       intro _ _
       exact reachFrame_pure r R cells A _ receiverSafe
 
+private theorem reachFrame_missingIntegerIndex {r R cells A} (away : Away r R A)
+    {a : Addr} (ha : A (.obj a)) (k : PropertyKey) :
+    ReachFrame G r R cells A (fun _ => True) (inspectMissingIntegerIndex a k : M W (Option Addr)) := by
+  constructor
+  · intro s H C hs _
+    have same (b : Addr) (hb : A (.obj b)) : s.objAt b = (s.put r H C).objAt b := by
+      have excluded : b.region ≠ r := away.region _ hb
+      rw [State.objAt_put, ite_eq_right excluded]
+    change Res.ok (missingIntegerIndexOwner (s.put r H C) a k) (s.put r H C) =
+      Res.ok (missingIntegerIndexOwner s a k) (s.put r H C)
+    unfold missingIntegerIndexOwner
+    split
+    · rw [findOnPrototype_same hs (hs.put away H C) same _ ha]
+    · rfl
+  · intro s _ _
+    exact Preserves.refl r R s
+  · intro s hs _
+    exact ⟨trivial, hs⟩
+
 theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base v,
@@ -1093,7 +1112,18 @@ theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : 
   apply (reachFrame_lookupProp away ha k).bind
   intro result accessible
   cases result with
-  | none => exact define
+  | none =>
+    apply (reachFrame_missingIntegerIndex away ha k).bind
+    intro owner _
+    cases owner with
+    | none => exact define
+    | some owner =>
+      dsimp only
+      split
+      · apply (reachFrame_lift (P := fun _ => True) (toNumber value) (fun _ _ => trivial)).bind
+        intro _ _
+        exact reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_pure r R cells A _ trivial
   | some p =>
     have hp := accessible p rfl
     cases p with

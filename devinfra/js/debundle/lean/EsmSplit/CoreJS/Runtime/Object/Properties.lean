@@ -403,6 +403,17 @@ def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetO
 def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
   (← setOnReceiverOutcome receiver k v).requireSuccess
 
+/-- After a completed descriptor lookup reports a miss, an integer-indexed
+object on the path explains the miss for a canonical numeric key. For any
+other key, an ordinary miss can proceed directly to receiver creation. -/
+def missingIntegerIndexOwner (s : State W) (a : Addr) (k : PropertyKey) : Option Addr :=
+  if (integerIndex k).isSome then
+    findOnPrototype s (fun addr o => if o.integerView.isSome then some addr else none) s.objectCount a
+  else none
+
+def inspectMissingIntegerIndex (a : Addr) (k : PropertyKey) : M W (Option Addr) :=
+  fun s => .ok (missingIntegerIndexOwner s a k) s
+
 /-- OrdinarySet and OrdinarySetWithOwnDescriptor on an ordinary property path.
 The first inherited descriptor determines whether to call a setter with the
 original receiver or define an own data property on that receiver. -/
@@ -416,7 +427,17 @@ def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : Property
     return .applied
   | some (.data _ false ..) | some (.named _ false ..) =>
     return .rejected s!"cannot assign to read only property {k}"
-  | _ => setOnReceiverOutcome receiver k v
+  | none =>
+    match ← inspectMissingIntegerIndex a k with
+    | none => setOnReceiverOutcome receiver k v
+    | some owner =>
+      -- TypedArray [[Set]] returns true without creating a receiver property
+      -- for an invalid index. Only the view itself converts the incoming value.
+      if receiver == .obj owner then
+        let _ ← lift (toNumber v)
+        return .applied
+      else return .applied
+  | some _ => setOnReceiverOutcome receiver k v
 
 def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
     M W Bool := do
