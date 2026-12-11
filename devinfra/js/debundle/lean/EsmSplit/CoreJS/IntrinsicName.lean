@@ -71,6 +71,22 @@ def constructor (name : String) : IntrinsicIdentity :=
   | "Boolean" | "Number" | "String" | "Date" | "Proxy" => ⟨name⟩
   | _ => ⟨"%" ++ name ++ "%"⟩
 
+/-- Handles used to populate ordinary prototype objects. Keep this small: object
+initialization is reduced throughout the proof suite. -/
+def prototypeMember (owner key : String) : IntrinsicIdentity :=
+  match owner with
+  | "Array.prototype" =>
+    match key with
+    | "slice" => ⟨IntrinsicName.arrayPrototypeSlice⟩
+    | "join" => ⟨IntrinsicName.arrayPrototypeJoin⟩
+    | "reverse" => ⟨IntrinsicName.arrayPrototypeReverse⟩
+    | _ => ⟨owner ++ "." ++ key⟩
+  | "String.prototype" =>
+    match key with
+    | "substring" => ⟨IntrinsicName.stringPrototypeSubstring⟩
+    | _ => ⟨owner ++ "." ++ key⟩
+  | _ => ⟨owner ++ "." ++ key⟩
+
 /-- Resolve the modeled intrinsic for a named member of an initial realm object.
 A writable binding or member still needs a realm observation before dispatch.
 Keep historical host handles at this boundary. Number.parseInt and Number.parseFloat
@@ -78,11 +94,8 @@ are aliases of their global functions. See [Number.parseInt](https://tc39.es/ecm
 def member (owner key : String) : IntrinsicIdentity :=
   let path := owner ++ "." ++ key
   match owner, key with
-  | "Array.prototype", "slice" => ⟨IntrinsicName.arrayPrototypeSlice⟩
-  | "Array.prototype", "join" => ⟨IntrinsicName.arrayPrototypeJoin⟩
-  | "Array.prototype", "reverse" => ⟨IntrinsicName.arrayPrototypeReverse⟩
-  | "Array.prototype", "includes" => ⟨IntrinsicName.arrayPrototypeIncludes⟩
-  | "String.prototype", "substring" => ⟨IntrinsicName.stringPrototypeSubstring⟩
+  | "Array.prototype", _ => prototypeMember owner key
+  | "String.prototype", _ => prototypeMember owner key
   | "Function.prototype", "toString" => ⟨IntrinsicName.functionPrototypeToString⟩
   | "Number", "parseFloat" | "Number", "parseInt" => ⟨key⟩
   | "Set.prototype", "keys" => ⟨"Set.prototype.values"⟩
