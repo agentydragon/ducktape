@@ -22,7 +22,7 @@ def global : CollectionKind → String
 
 /-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
 def identity (k : CollectionKind) : String :=
-  (IntrinsicIdentity.ofPath k.global).handle
+  IntrinsicName.ofPath k.global
 
 /-- Decode the constructor handle returned by a host observation. -/
 def ofHostHandle? (handle : String) : Option CollectionKind :=

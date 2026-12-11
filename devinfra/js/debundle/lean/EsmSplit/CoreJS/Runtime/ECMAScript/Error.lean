@@ -25,7 +25,7 @@ def NativeErrorKind.name : NativeErrorKind → String
   | .range => "RangeError"
   | .type => "TypeError"
 
-def NativeErrorKind.identity (kind : NativeErrorKind) : String := (IntrinsicIdentity.ofPath kind.name).handle
+def NativeErrorKind.identity (kind : NativeErrorKind) : String := IntrinsicName.ofPath kind.name
 
 /-- The standard own properties of %Error.prototype%, with its realm-specific
 parent and constructor supplied by the caller. -/
