@@ -42,7 +42,6 @@ SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_parent_delegation`          | Parent-to-child Session CLI flow                      |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
 | `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Session instructions            |
@@ -119,8 +118,8 @@ for VM image layout and lifecycle.
 - The Pod suite also checks explicit resume after idle suspension: the Sandbox UID stays fixed, its
   Pod is replaced, and a prior failed turn remains retained before a new command is sent.
 - `//agentplane/mcp_edge/cmd:external_actions_integration_test` checks external MCP delegation
-  without an App process or Kubernetes. The deployed `test_parent_delegation` case drives a
-  child Session through the actual `agentplane` CLI.
+  without an App process or Kubernetes. The sampler gateway process suite drives native and central
+  child Sessions through the real `agentplane` CLI and workload sidecar.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
   `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` the App's Connection consent and denial test, and deployed setup through Dex.
 - MCP operator login reads one named test Secret from the fixture API and keeps credentials in

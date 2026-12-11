@@ -21,6 +21,7 @@ from agentplane.environments.testing.environment_service_process import (
     run_environment_service,
 )
 from agentplane.identity.auth import listener as workload_listener
+from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -169,6 +170,7 @@ async def run_dispatcher(
     *,
     database_url: str,
     central_sampler: CentralSamplerTarget | None = None,
+    actions_delegation: ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Run Dispatcher against separately started Environments and sampler peers."""
     binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
@@ -209,6 +211,7 @@ async def run_dispatcher(
                 environment_service_target=environment_service.target,
                 dispatcher_service_callers={runtime_transport.APP_URI},
                 central_sampler=central_sampler,
+                dispatcher_service_delegation=actions_delegation,
             )
             settings = effective_settings.model_dump(mode="json", exclude_none=True)
             settings_path = settings_directory / "settings.yaml"

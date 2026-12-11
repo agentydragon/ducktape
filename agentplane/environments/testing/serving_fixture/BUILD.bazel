@@ -10,6 +10,7 @@ go_binary(
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/serving",
+        "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",

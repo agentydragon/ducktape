@@ -196,7 +196,7 @@ class PolicyControllers:
                     self._kubeconfig,
                     policy_namespace=namespace,
                     directory=self._directory / f"policy-controller-{namespace}",
-                    client_uris=LAUNCHED_SERVICE_URIS,
+                    client_uris=LAUNCHED_SERVICE_URIS | reader_namespaces.keys(),
                     database_url=self._database_url,
                     workload_issuer="test-workload-issuer" if workload_namespaces else None,
                     workload_namespaces=workload_namespaces,

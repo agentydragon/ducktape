@@ -11,6 +11,7 @@ py_library(
     data = ["//agentplane/session_dispatcher/cmd:sessions"],
     deps = [
         "//agentplane/environments/testing:environment_service_process",
+        "//agentplane/identity/auth:delegation",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",

@@ -13,6 +13,7 @@ py_library(
     visibility = [
         "//agentplane/egress:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
+        "//agentplane/sampler:__pkg__",
     ],
     deps = [
         "//agentplane/egress:platform_routes",
