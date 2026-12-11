@@ -19,6 +19,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
+public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import Lean.Data.Json
 
 public section
@@ -57,6 +58,7 @@ private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
   canvasImage : DetachedCanvasImage.State := {}
   events : EventTarget.State := {}
+  channels : MessageChannels.State := {}
   promises : PromiseSetup.State := {}
   boundFunctions : BoundFunctions.State := {}
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
@@ -243,20 +245,25 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
   | .host fn _ _ true =>
     match TypedArrays.talk message state.memory with
     | some (request, memory) => referenceTypedArray state request memory
-    | none => (.unknown s!"host constructor {fn}", state)
+    | none =>
+      let channel := if withWindow then MessageChannels.talk message state.channels else none
+      match channel with
+      | some (request, channels) => (request, { state with channels })
+      | none => (.unknown s!"host constructor {fn}", state)
   | _ => (.unknown "opaque code", state)
 
 /-- A concrete reference realm with little-endian integer typed arrays.
-Window deployments also use the shared canvas, image, and EventTarget models.
+Window deployments also use the shared canvas, image, EventTarget, and MessageChannel models.
 Specializing with the selected promises supplies the ambient bindings. -/
 def referenceWorld (withWindow : Bool := false) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
-    let typedArray := match ref with
-      | .property receiver key => TypedArrays.read state.memory receiver key
+    let property := match ref with
+      | .property receiver key => (TypedArrays.read state.memory receiver key).orElse fun _ =>
+        if withWindow then MessageChannels.portRef state.channels receiver key else none
       | _ => none
-    (typedArray.orElse fun _ =>
+    (property.orElse fun _ =>
       if withWindow then DetachedCanvasImage.read state.canvasImage ref else none).map (·, state)
   integerElement := fun backing index state => TypedArrays.element state.memory backing index
   hostSet := fun receiver key value state =>
@@ -264,17 +271,29 @@ def referenceWorld (withWindow : Bool := false) : World where
     | some (result, memory) => some (result, { state with memory })
     | none => do
       guard withWindow
-      let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
-      return (result, { state with canvasImage })
+      match DetachedCanvasImage.write state.canvasImage receiver key value with
+      | some (result, canvasImage) => return (result, { state with canvasImage })
+      | none =>
+        let (result, channels) ← MessageChannels.setPrimitive state.channels receiver key value
+        return (result, { state with channels })
+  hostSetHandle := fun receiver key handle callable state => do
+    guard withWindow
+    let (result, channels) ← MessageChannels.setHandle state.channels receiver key handle callable
+    return (result, { state with channels })
   hostObject := fun name =>
     if name == Array.prototypeAtHandle || BoundFunctions.isIdentity name || referenceCallable name then some { identity := name }
-    else if withWindow then DetachedCanvasImage.hostObject name else none
+    else if withWindow then
+      (DetachedCanvasImage.hostObject name).orElse fun _ => MessageChannels.identity? name
+    else none
   hostTypeof := fun name =>
     if PromiseSetup.isResolver name || BoundFunctions.isIdentity name then some "function"
-    else if withWindow then DetachedCanvasImage.hostTypeof name else none
+    else if withWindow then
+      (DetachedCanvasImage.hostTypeof name).orElse fun _ => (MessageChannels.identity? name).map fun _ => "object"
+    else none
   hostGetValue := fun owner key state =>
     if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"), state)
-    else (BoundFunctions.read state.boundFunctions owner key).map (·, state)
+    else ((BoundFunctions.read state.boundFunctions owner key).orElse fun _ =>
+      if withWindow then MessageChannels.getHandler state.channels owner key else none).map (·, state)
   hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then
