@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
-function split(files, units, flags = ["--placement-only"]) {
+function split(files, units, flags = ["--placement-only"], expectedStatus = 0) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
@@ -15,7 +15,7 @@ function split(files, units, flags = ["--placement-only"]) {
     encoding: "utf8",
   });
   assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
 }
 
@@ -287,12 +287,7 @@ const nest = (n) =>
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
 test("a finite loop nest within the budget runs to the end", () => {
-  const verdict = split(
-    { "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` },
-    [0],
-    [],
-    []
-  );
+  const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` }, [0], []);
   assert.equal(verdict.reference.end, "normal");
 });
 
@@ -350,6 +345,37 @@ test("the reference world sorts distinct own string keys in UTF-16 order", () =>
   const repeated = split(files, [0], ["--placement-only", ...args]);
   assert.equal(repeated.reference.end, "stopped");
   assert.match(repeated.reference.reason, /comparison keys are repeated/);
+});
+
+test("the reference world flattens nested arrays to the requested depth", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const input = [1, [2, [3]], 4];
+      const oneLevel = input.flat();
+      if (oneLevel.length !== 4 || oneLevel[0] !== 1 || oneLevel[1] !== 2 ||
+          oneLevel[2][0] !== 3 || oneLevel[3] !== 4) throw 1;
+      const twoLevels = input.flat(2);
+      if (twoLevels.length !== 4 || twoLevels[0] !== 1 || twoLevels[1] !== 2 ||
+          twoLevels[2] !== 3 || twoLevels[3] !== 4) throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference world declines a nonintrinsic Array.flat constructor", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const receiver = [42];
+      receiver.constructor = 0;
+      receiver.flat();
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.match(verdict.reference.reason, /unsupported Array\.flat receiver or species/);
 });
 
 test("the stock CLI uses only the selected startup type observations", () => {
