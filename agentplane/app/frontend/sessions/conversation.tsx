@@ -674,7 +674,7 @@ function ConversationBody({
                     );
                   }}
                 >
-                  {sessionClosed ? "Reopen Session" : "Close Session (interrupts the observed turn)"}
+                  {sessionClosed ? "Reopen Session" : "Close Session"}
                 </Menu.Item>
                 {admissionError && (
                   <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
