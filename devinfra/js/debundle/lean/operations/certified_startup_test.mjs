@@ -4,13 +4,14 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-function run(source, { flags = [], units = [0], status }) {
+function run(source, { flags = [], units = [0], status, batch = false }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
   const entry = path.join(root, "entry.mjs");
   const log = path.join(root, "move.json");
   const out = path.join(root, "out");
   writeFileSync(entry, source);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  const move = { source: "entry.mjs", target: "worker.mjs", units };
+  writeFileSync(log, JSON.stringify(batch ? [{ op: "batch", moves: [move] }] : [move]));
   const child = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
@@ -26,6 +27,20 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.equal(verdict.allOutcomesFailure, undefined);
+});
+
+test("single move and one-move batch require the same startup evidence", () => {
+  for (const [source, status] of [
+    [exact, 0],
+    [exact + "throw 1;", 1],
+  ]) {
+    const single = run(source, { status });
+    const graph = run(source, { status, batch: true });
+    for (const field of ["status", "guarantee", "guarantees", "certificateStartup"]) {
+      assert.deepEqual(graph[field], single[field], field);
+    }
+    assert.equal(graph.reference.end, single.reference.end);
+  }
 });
 
 for (const [body, end] of [
