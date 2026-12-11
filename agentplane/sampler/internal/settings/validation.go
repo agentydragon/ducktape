@@ -319,6 +319,9 @@ func (s Settings) Validate() error {
 	if seconds := s.ProviderCapacityRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
 		return invalidSetting("provider_capacity_retry_window_seconds", "must be nonnegative and fit in time.Duration")
 	}
+	if seconds := s.ProviderRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
+		return invalidSetting("provider_retry_window_seconds", "must be nonnegative and fit in time.Duration")
+	}
 	if budget := s.ProviderAttemptLimit(); budget < 1 || budget > MaxProviderAttemptBudget {
 		return invalidSetting("provider_attempt_budget", fmt.Sprintf("must be between 1 and %d", MaxProviderAttemptBudget))
 	}
@@ -435,6 +438,13 @@ func (s Settings) ProviderCapacityRetryWindow() time.Duration {
 		return 10 * time.Minute
 	}
 	return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+}
+
+func (s Settings) ProviderRetryWindow() time.Duration {
+	if s.ProviderRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderRetryWindowSeconds) * time.Second
+	}
+	return s.ProviderCapacityRetryWindow()
 }
 
 func (s Settings) ProviderAttemptLimit() int {

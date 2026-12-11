@@ -299,8 +299,16 @@ async def test_turn_outcomes_preserve_safe_continuation(
 
         attempts = 1 if failure in {"permanent", "failed"} else 3
         frozen_body: dict[str, Any] | None = None
-        for _ in range(attempts):
+        for attempt in range(attempts):
             async with await endpoint.next() as exchange:
+                if attempts > 1 and attempt == attempts - 1:
+                    async with store.engine.begin() as connection:
+                        await connection.execute(
+                            text(
+                                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
+                                "WHERE provider_command_id='first' AND provider_attempt_no=1"
+                            )
+                        )
                 if frozen_body is None:
                     frozen_body = exchange.request.body
                 else:

@@ -344,13 +344,19 @@ class Settings(BaseModel):
         default=None,
         ge=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
+        description="Legacy retry window setting for rolling upgrades; used for all transient errors when provider_retry_window_seconds is absent.",
+    )
+    provider_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Retry transient provider failures for this many seconds after the first failure; zero disables retries.",
     )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
+        description="Attempt budget for host-loss recovery, including the first. Defaults to 3; transient errors use the retry window.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,

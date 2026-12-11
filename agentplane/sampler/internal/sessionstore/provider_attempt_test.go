@@ -765,6 +765,79 @@ func TestCapacityRetryWindow(t *testing.T) {
 	}
 }
 
+func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	admitProviderCommand(t, store, owner, session.ID, "retry-window-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	policy := ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
+	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := 10 * time.Minute
+	firstID := id
+	for attempt := 1; attempt <= 12; attempt++ {
+		reason := "stream timeout"
+		if attempt%2 == 0 {
+			reason = "model at capacity"
+		}
+		failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: reason, RetryAfter: time.Second, RetryWindow: &window}
+		if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 5 {
+			store = reopenProviderAttemptStore(t, store, dsn)
+		}
+		frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+		if err != nil || frontier == nil || !frontier.Retryable {
+			t.Fatalf("attempt %d frontier=%+v err=%v", attempt, frontier, err)
+		}
+		setProviderRetryDueNow(t, store, id)
+		policy.Budget = frontier.Budget
+		id, _, err = store.BeginSamplingRetry(t.Context(), owner, id, policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE id=$1`, firstID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: &window,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.Retryable || frontier.Number != 13 {
+		t.Fatalf("expired frontier=%+v err=%v", frontier, err)
+	}
+}
+
+func TestZeroTransientRetryWindowDisablesRetries(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	admitProviderCommand(t, store, owner, session.ID, "no-retry-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	policy := ProviderAttemptPolicy{Budget: 10, Lease: time.Minute}
+	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := time.Duration(0)
+	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: &window,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.Retryable || frontier.Number != 1 {
+		t.Fatalf("zero-window frontier=%+v err=%v", frontier, err)
+	}
+}
+
 func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")

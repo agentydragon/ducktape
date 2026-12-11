@@ -350,6 +350,13 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
 	}
+	if configured.ProviderRetryWindow() != 90*time.Second {
+		t.Fatal("legacy retry window was not used as a rollout fallback")
+	}
+	configured.ProviderRetryWindowSeconds = new(75)
+	if configured.ProviderRetryWindow() != 75*time.Second {
+		t.Fatal("unified retry window did not override legacy setting")
+	}
 	for _, tc := range []struct {
 		attempt int
 		hint    time.Duration
@@ -379,6 +386,7 @@ func TestProviderTimingValidationAndOverflow(t *testing.T) {
 		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
 		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
+		{"provider_retry_window_seconds", func(s *Settings) { s.ProviderRetryWindowSeconds = new(-1) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
 	} {

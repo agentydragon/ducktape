@@ -312,6 +312,7 @@ type ProviderAttemptFailure struct {
 	Reason              string
 	RetryAfter          time.Duration
 	CapacityRetryWindow time.Duration
+	RetryWindow         *time.Duration
 }
 
 // ProviderRetrySuppression explains why a terminal provider attempt cannot use its frozen

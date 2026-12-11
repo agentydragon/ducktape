@@ -188,6 +188,10 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 				t.Errorf("write partial provider item: %v", err)
 				return
 			}
+			if err := writeSamplingEvent(w, map[string]any{"type": "error", "code": "request_timeout", "message": "stream disconnected before completion"}); err != nil {
+				t.Errorf("write timeout event: %v", err)
+				return
+			}
 			w.(http.Flusher).Flush()
 		default:
 			if err := writeSamplingSuccess(w, "sampling-retry-response", "sampling recovered"); err != nil {
@@ -296,6 +300,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				_ = receiveProviderRequest(t, requests)
 				intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, failedCommandID, attempt, string(sessionstore.IntentResultAbandoned))
 				if attempt < tc.attempts {
+					if attempt == tc.attempts-1 {
+						if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE provider_command_id=$1 AND provider_attempt_no=1`, failedCommandID); err != nil {
+							t.Fatal(err)
+						}
+					}
 					setProviderRetryDueNow(t, store, intentID)
 					runtime.Wake(session.ID)
 				}

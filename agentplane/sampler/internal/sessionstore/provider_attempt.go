@@ -343,22 +343,31 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			"output_committed": false, "automatic_replay": false,
 			"failure_class": failure.Class, "failure_reason": failure.Reason,
 		}
-		// Pin the deadline to the first eligible provider failure, even across replica changes.
-		// Grant just the next attempt so a different failure cannot spend the rest of the window.
-		if failure.Class == ProviderAttemptTransient && failure.CapacityRetryWindow > 0 && frozenRequest {
+		// Pin one deadline for all transient failures across replica changes. Grant only
+		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
+		window := failure.CapacityRetryWindow
+		if failure.RetryWindow != nil {
+			window = *failure.RetryWindow
+		}
+		if failure.Class == ProviderAttemptTransient && failure.RetryWindow != nil && window == 0 {
+			budget = attemptNo
+		}
+		if failure.Class == ProviderAttemptTransient && window > 0 && frozenRequest {
 			var deadline, now time.Time
 			err := tx.QueryRowContext(ctx, `SELECT COALESCE(
                 (SELECT provider_capacity_retry_until FROM sampler_intent
                     WHERE provider_step_id=$1 AND provider_capacity_retry_until IS NOT NULL
                     ORDER BY provider_attempt_no LIMIT 1),
                 statement_timestamp()+make_interval(secs=>$2)), statement_timestamp()`,
-				stepID, failure.CapacityRetryWindow.Seconds()).Scan(&deadline, &now)
+				stepID, window.Seconds()).Scan(&deadline, &now)
 			if err != nil {
 				return err
 			}
 			abandoned["capacity_retry_until"] = deadline.UTC()
 			if now.Before(deadline) && attemptNo < math.MaxInt16 {
 				budget = max(budget, attemptNo+1)
+			} else if failure.RetryWindow != nil {
+				budget = attemptNo
 			}
 		}
 		wire, err := marshal(abandoned)
@@ -367,6 +376,11 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		}
 		if err := settleIntentResult(ctx, tx, intentID, wire); err != nil {
 			return err
+		}
+		if failure.Class == ProviderAttemptTransient && failure.RetryWindow != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=$2 WHERE id=$1`, intentID, budget); err != nil {
+				return err
+			}
 		}
 		if failure.Class == ProviderAttemptTransient && attemptNo < budget && frozenRequest && commandID.Valid && session.ActiveCommand != nil && commandID.String == *session.ActiveCommand {
 			_, err = tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()+make_interval(secs=>$2), provider_attempt_budget=$3

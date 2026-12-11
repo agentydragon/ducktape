@@ -51,6 +51,7 @@ type Settings struct {
 	ProviderRetryInitialBackoffSeconds     *int                        `json:"provider_retry_initial_backoff_seconds,omitempty"`
 	ProviderRetryMaxBackoffSeconds         *int                        `json:"provider_retry_max_backoff_seconds,omitempty"`
 	ProviderCapacityRetryWindowSeconds     *int                        `json:"provider_capacity_retry_window_seconds,omitempty"`
+	ProviderRetryWindowSeconds             *int                        `json:"provider_retry_window_seconds,omitempty"`
 	ProviderAttemptBudget                  *int                        `json:"provider_attempt_budget,omitempty"`
 	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
 	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
