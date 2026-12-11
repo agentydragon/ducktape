@@ -339,7 +339,7 @@ test("an untouched dependency is a stand-in the reference world does not run", (
     { end: verdict.reference.end, cause: verdict.reference.cause, module: verdict.reference.module },
     { end: "stopped", cause: "reference-world", module: "dep.mjs" }
   );
-  assert.match(verdict.reference.reason, /^opaque unit /);
+  assert.equal(verdict.reference.reason, "opaque code");
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
 

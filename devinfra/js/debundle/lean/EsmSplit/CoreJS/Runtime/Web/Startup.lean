@@ -553,7 +553,7 @@ def callable (config : Config) (name : String) : Bool :=
         (.throw v, {s with pending := rest, memory := {s.memory with pendingCopy := none}})
       | _ :: rest => (.throw v, {s with pending := rest})
       | [] => (.unknown "unexpected host throw", s)
-    | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
+    | .run .. => (.unknown "opaque code", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
 end CoreJS.Startup
