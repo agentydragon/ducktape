@@ -69,7 +69,6 @@ type stackDetails struct {
 type stackPR struct {
 	Number    int64           `json:"number"`
 	State     string          `json:"state"`
-	Merged    bool            `json:"merged"`
 	AutoMerge json.RawMessage `json:"auto_merge"`
 	User      struct {
 		ID int64 `json:"id"`
@@ -267,7 +266,7 @@ func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id 
 		pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) {
 		return errors.New("stack member is not a PR owned by the credential in this repository")
 	}
-	if attaching && pr.State != "open" && !(existing && pr.State == "closed" && pr.Merged) {
+	if attaching && pr.State != "open" && !(existing && pr.State == "closed") {
 		return errors.New("stack member is not open")
 	}
 	if attaching && len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
