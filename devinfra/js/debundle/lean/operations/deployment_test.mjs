@@ -176,6 +176,42 @@ test("Window queueMicrotask stops when callback callability is unmodeled", () =>
   assert.equal(existsSync(out), false);
 });
 
+test("Window startup preserves MessageChannel port identity and handler state", () => {
+  const source = `
+    const marker = 1;
+    const channel = new MessageChannel();
+    const port = channel.port1;
+    const other = channel.port2;
+    const second = new MessageChannel();
+    if (typeof channel !== "object" || typeof port !== "object") throw 1;
+    if (port !== channel.port1 || port === other || port === second.port1 || channel === second) throw 2;
+    function handler() { throw 3; }
+    if (port.onmessage !== null) throw 4;
+    port.onmessage = handler;
+    if (port.onmessage !== handler || other.onmessage !== null) throw 5;
+    port.onmessage = null;
+    if (port.onmessage !== null) throw 6;
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Window startup leaves MessagePort posting unanswered", () => {
+  const source = `
+    const marker = 1;
+    new MessageChannel().port2.postMessage(0);
+    export { marker };
+  `;
+  const { status, verdict, out } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /MessagePort.*postMessage/);
+  assert.equal(existsSync(out), false);
+});
+
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
   const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
   assert.equal(status, 1);
