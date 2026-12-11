@@ -598,6 +598,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
     deps = [
         ":corejs_from_estree",
+        ":corejs_opaque_context",
         ":corejs_structural_refusal",
         ":lower_module",
     ],
@@ -796,6 +797,7 @@ lean_library(
         ":corejs_linked_deployment",
         ":corejs_module_input",
         ":corejs_module_location",
+        ":corejs_opaque_context",
         ":corejs_opaque_input",
         ":corejs_structural_refusal",
         ":estree_map",
@@ -822,6 +824,7 @@ lean_library(
     deps = [
         ":corejs_from_estree",
         ":corejs_linked_input",
+        ":corejs_opaque_context",
         ":corejs_opaque_input",
         ":corejs_stable_intrinsic_descriptor",
         ":estree_decode",
@@ -2661,6 +2664,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_opaque_context",
+    srcs = ["EsmSplit/CoreJS/OpaqueContext.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_estree_name",
+        ":corejs_module_input",
+        ":estree_node",
+    ],
+)
+
+lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
     deps = [
@@ -2669,6 +2683,7 @@ lean_library(
         ":corejs_host_profile",
         ":corejs_module_input",
         ":corejs_number",
+        ":corejs_opaque_context",
         ":corejs_structural_refusal",
         ":estree_node",
     ],

@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.DeploymentPlacement
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.OpaqueContext
 import EsmSplit.CoreJS.LinkedDeployment
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
@@ -292,7 +293,7 @@ private def checkOperationsDeclarationContext (n : ESTree.Node) (kind : String)
   -- object-literal methods receive at creation. Deferred bodies refuse invocation, and a moved
   -- definition keeps its exact syntax, so each method keeps its home object. Each function entry
   -- binds the `new.target` it was invoked with; deferred bodies refuse it.
-  if FromESTree.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location)
+  if OpaqueContext.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location)
       (absent := absent) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
