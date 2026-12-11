@@ -88,6 +88,35 @@ test("the Window document is truthy through the global object", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("declared DOM observations supply interfaces and presence probes", () => {
+  const deployment = {
+    version: 1,
+    profile: "window",
+    dom: {
+      windowInterfaces: ["Element"],
+      documentPresence: { oninput: true, documentMode: false },
+      inlineStylePresence: { transition: true, MozTransition: false },
+      nativeReplaceChildren: true,
+    },
+  };
+  const source = `
+    const marker = 1;
+    if (!Element.prototype.replaceChildren || window.Element !== Element) throw 1;
+    if (!("oninput" in document) || "documentMode" in document) throw 2;
+    const style = document.createElement("div").style;
+    if (!("transition" in style) || "MozTransition" in style) throw 3;
+    export { marker };
+  `;
+  const { status, verdict } = split(deployment, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const omitted = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(omitted.status, 1);
+  assert.equal(omitted.verdict.reference.end, "stopped");
+  assert.match(omitted.verdict.reference.reason, /unsupported host reference Element/);
+});
+
 test("Window startup reads listener options and propagates getter exceptions", () => {
   const source = `
     const marker = 1;

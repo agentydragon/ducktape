@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -14,6 +15,7 @@ open CoreJS Lean
 the CLI verdict. The equivalence checker takes its own explicit host promises. -/
 structure WindowDeployment where
   window : WindowEnvironment
+  dom : DOM.Features
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -33,13 +35,18 @@ private def parseNavigator (json : Json) : Except String NavigatorData := do
     platform := ← optionalField "navigator" json "platform" Json.getStr?
     userAgent := ← optionalField "navigator" json "userAgent" Json.getStr? }
 
-private def parseWindowPresence (json : Json) : Except String (List (String × Bool)) := do
+private def parsePresence (json : Json) : Except String (List (String × Bool)) := do
   let members ← json.getObj?
   members.toList.mapM fun (name, value) => do
     let present ← value.getBool?.mapError fun error => s!"{name}: {error}"
+    return (name, present)
+
+private def parseWindowPresence (json : Json) : Except String (List (String × Bool)) := do
+  let members ← parsePresence json
+  for (name, present) in members do
     let known := (HostPremises.windowStartup.refs.lookup (.property "window" name)).isSome
     if known && !present then throw s!"{name}: present in the Window profile"
-    return (name, present)
+  return members
 
 private def parseClipboard (json : Json) : Except String ClipboardFeatures := do
   if let .ok available := json.getBool? then
@@ -81,8 +88,27 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
     openFilePicker := openFilePicker
     outsideEvent := outsideEvent.getD false }
 
+private def parseDom (window : WindowEnvironment) (json : Json) : Except String DOM.Features := do
+  checkFields "dom" ["windowInterfaces", "documentPresence", "inlineStylePresence", "nativeReplaceChildren"] json
+  let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
+    (← value.getArr?).toList.mapM Json.getStr?
+  let interfaces := interfaces.getD []
+  for name in interfaces do
+    if window.windowPresence.lookup name == some false then
+      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence"
+    if HostPremises.windowStartup.typeofIdentities.lookup name == some .object then
+      throw s!"dom.windowInterfaces: {name} is an object in the Window profile"
+  let document ← optionalField "dom" json "documentPresence" parsePresence
+  let inlineStyle ← optionalField "dom" json "inlineStylePresence" parsePresence
+  let nativeReplaceChildren ← optionalField "dom" json "nativeReplaceChildren" Json.getBool?
+  return {
+    window := interfaces.eraseDups.map fun name => (name, .interfaceObject)
+    document := document.getD []
+    inlineStyle := inlineStyle.getD []
+    nativeReplaceChildren := nativeReplaceChildren.getD false }
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -94,7 +120,9 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
-  return { json, window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} } }
+  let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
+  let dom ← optionalField "deployment" json "dom" (parseDom window)
+  return { json, dom := dom.getD {}, window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
