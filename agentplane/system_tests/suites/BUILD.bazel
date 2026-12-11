@@ -570,7 +570,6 @@ py_library(
         "//agentplane/system_tests/scenarios:runtime_proxy",
         "//agentplane/system_tests/scenarios:session_instructions",
         "//agentplane/system_tests/scenarios:suspend_resume",
-        "//agentplane/system_tests/scenarios:thread_history",
         "@pypi//pytest",
     ],
 )

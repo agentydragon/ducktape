@@ -111,8 +111,9 @@ for VM image layout and lifecycle.
   PostgreSQL, and a loopback MCP tool. The deployed MCP suite still covers native harness CLI
   calls and operator decisions.
 
-- [`thread_history.py`](scenarios/thread_history.py) checks concurrent typed History readers,
-  cursor resume, command identity, and turns that complete without a reader. History can settle
+- [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
+  cursor resume, command identity, and turns that complete without a reader. These cases use the App
+  process fixture and a real Runtime with envtest, outside k3s. History can settle
   streamed deltas, so readers apply reported corrections and compare the retained archive.
 - [`suspend_resume.py`](scenarios/suspend_resume.py) checks that a new Sandbox incarnation keeps
   the same storage and archived event prefix while native Sessions continue. Restart and attach
