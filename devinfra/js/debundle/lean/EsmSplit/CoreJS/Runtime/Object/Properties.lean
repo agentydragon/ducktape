@@ -333,12 +333,18 @@ def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val :
   let allowed ← lift (checkProxyGetInvariant desc shown result)
   if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
-/- The limit counts nested Proxy `[[Get]]` dispatches only. Ordinary prototype
+/- The bound counts nested Proxy `[[Get]]` dispatches only. Ordinary prototype
 walks still use `findOnPrototype`'s heap-sized bound. -/
 def proxyGetDispatchLimit : Nat := 32
 
-/-- A Proxy `[[Get]]` read with a bound on nested Proxy dispatch. Handler trap
-lookup is Proxy-aware when the handler inherits from a Proxy. -/
+/-- Implements ECMA-262 Proxy `[[Get]]` (https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver).
+`constructProxy` requires modeled ordinary targets and handlers, but their
+prototype chains may contain proxies. GetMethod reads the handler's `get`
+property with the handler as receiver; a nullish result forwards to the target
+with the original receiver. After a trap call, `proxyCheckGet` reads the target's
+own descriptor and applies the invariants. The model caps nested Proxy dispatch
+at 32; exhaustion is explicit `unknown`. Ordinary prototype walks retain their
+heap-sized bound. -/
 def getFromWithFuel {m : Type → Type} [Monad m] (fuel : Nat)
     (sync : {α : Type} → M W α → m α) (call : Val → Val → List Val → m Val)
     (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do

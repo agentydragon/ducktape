@@ -40,7 +40,7 @@ theorem getPropAt (call : Call W) (genuine : Val → Prop) (receiver : Addr) (st
     · simp [lookupProp, h, unknown] at descriptor
   have returns := profile identity
   cases getter <;>
-    simp_all [getProp, getPropWith, getFromWith, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, getState, bind,
+    simp_all [getProp, getPropWith, getFromWith, proxyGetDispatchLimit, getFromWithFuel, inspectProxyLookup, getOrdinaryFromWith, stringKey, lookupProp, getState, bind,
       pure]
 
 /-- Both reads are checked at this one state, not assumed for every state. -/

@@ -48,6 +48,11 @@ js_test(
     entry_point = "error_allocation_host_test.mjs",
 )
 
+js_test(
+    name = "proxy_get_node_test",
+    entry_point = "proxy_get_node_test.mjs",
+)
+
 test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",

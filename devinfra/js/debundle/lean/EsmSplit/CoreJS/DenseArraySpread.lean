@@ -98,7 +98,8 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
       cases hit : proxyLookup s a arrayIteratorKey with
       | none => rfl
       | some proxy => simp [lookupProp, hit, unknown] at found
-    simp only [getFrom, getFromWith, inspectProxyLookup, getOrdinaryFromWith, M.bind_apply, noProxy, found]
+    simp only [getFrom, getFromWith, proxyGetDispatchLimit, getFromWithFuel,
+      inspectProxyLookup, getOrdinaryFromWith, M.bind_apply, noProxy, found]
     rfl
   have next : checkArrayIteratorNext s = .ok () s := by
     simp only [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]

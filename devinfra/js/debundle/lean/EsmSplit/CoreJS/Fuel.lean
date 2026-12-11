@@ -84,13 +84,28 @@ macro_rules
       | with_reducible refine M.le_discard ?_
       | split)
 
+private theorem getFromWithFuel_le {fuel : Nat} {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (base : Val) (k : PropertyKey) :
+    getFromWithFuel fuel (fun x => x) call a base k ⊑ getFromWithFuel fuel (fun x => x) call' a base k := by
+  induction fuel generalizing a base k with
+  | zero =>
+    unfold getFromWithFuel
+    repeat'
+      first
+      | exact h _ _ _
+      | mono_step
+  | succ fuel ih =>
+    unfold getFromWithFuel
+    repeat'
+      first
+      | exact h _ _ _
+      | exact ih _ _ _
+      | mono_step
+
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
     (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  unfold getFrom getFromWith getOrdinaryFromWith
-  repeat'
-    first
-    | exact h _ _ _
-    | mono_step
+  simpa [getFrom, getFromWith] using
+    getFromWithFuel_le h (fuel := proxyGetDispatchLimit) a base k
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
