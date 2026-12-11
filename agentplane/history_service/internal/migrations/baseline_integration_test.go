@@ -191,3 +191,31 @@ func TestHistoryEntityJSONCutoverKeepsLegacyAndOpaqueState(t *testing.T) {
 		t.Fatalf("raw state = %s, want %s", wire, opaque)
 	}
 }
+
+func TestDropHistoryProjectionJSONBCopiesKeepsOpaqueValues(t *testing.T) {
+	db := baselineDB(t)
+	upTo(t, db, 27)
+	id := uuid.New()
+	const attached = `{ "value" : "before\u0000after" }`
+	const end = `{ "value" : "before\ud800after" }`
+	const state = `{ "state" : "before\u0000after" }`
+	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached,"end",attached_jsonb,end_jsonb)
+		VALUES($1,$2,$3,'{}','{}')`, id, attached, end)
+	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,
+		cursor,revision_cursor,pending,state,entity_index,state_jsonb)
+		VALUES($1,'epoch','view_state','current',1,1,false,$2,1,'{}')`, id, state)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND
+		((table_name='thread_entity' AND column_name='state_jsonb')
+		  OR (table_name='thread_history_summary' AND column_name IN ('attached_jsonb','end_jsonb')))`) != 0 {
+		t.Fatal("legacy projection copies remain")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM thread_history_summary
+		WHERE thread_id=$1 AND attached::text=$2 AND "end"::text=$3`, id, attached, end) != 1 ||
+		postgres.Count(t, db, `SELECT count(*) FROM thread_entity WHERE thread_id=$1 AND state::text=$2`, id, state) != 1 {
+		t.Fatal("plain JSON projection values changed")
+	}
+}
