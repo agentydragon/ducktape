@@ -36,6 +36,7 @@ go_library(
         "schema/0044_backfill_context_control_json.sql",
         "schema/0045_use_context_control_json.sql",
         "schema/0046_drop_pending_intent_jsonb.sql",
+        "schema/0047_retire_rollout_checks.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

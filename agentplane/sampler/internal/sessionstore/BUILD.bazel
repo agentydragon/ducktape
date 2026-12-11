@@ -9,7 +9,6 @@ go_library(
         "content_request.go",
         "contentdb.go",
         "conversations.go",
-        "effect_storage.go",
         "event_journal.go",
         "evidence.go",
         "execution.go",

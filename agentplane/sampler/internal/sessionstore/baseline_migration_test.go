@@ -363,8 +363,8 @@ func removeBlockMetadata(t *testing.T, db *sql.DB) {
 
 func removeSamplingRecoveryProjection(t *testing.T, db *sql.DB) {
 	t.Helper()
-	postgres.Exec(t, db, `DROP TRIGGER sampler_event_invalidates_sampling_recovery_projection ON sampler_event`)
-	postgres.Exec(t, db, `DROP FUNCTION sampler_invalidate_sampling_recovery_projection()`)
+	postgres.Exec(t, db, `DROP TRIGGER IF EXISTS sampler_event_invalidates_sampling_recovery_projection ON sampler_event`)
+	postgres.Exec(t, db, `DROP FUNCTION IF EXISTS sampler_invalidate_sampling_recovery_projection()`)
 	postgres.Exec(t, db, `DROP TABLE sampler_intent_started_item, sampler_intent_source`)
 	postgres.Exec(t, db, `ALTER TABLE sampler_intent
 		DROP CONSTRAINT sampler_intent_dispatch_projection_check,
