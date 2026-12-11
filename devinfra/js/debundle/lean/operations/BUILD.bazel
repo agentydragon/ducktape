@@ -1287,11 +1287,8 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_concat",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_host_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",

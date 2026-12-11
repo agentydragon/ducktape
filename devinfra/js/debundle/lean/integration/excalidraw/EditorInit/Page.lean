@@ -8,13 +8,10 @@ public import EditorInit.HostErrors
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
@@ -56,13 +53,10 @@ inductive Continuation where
   | finalizationRegistry (callback : WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | ownEnumeration (pending : OwnEnumeration.Pending)
-  | arrayCallbacks (p : ArrayCallbacks.Pending)
-  | arrayConcat (p : ArrayConcat.Pending)
-  | arrayPush (p : ArrayPush.Pending)
+  | array (pending : ArrayHostCalls.Pending)
   | arrayFlat (p : ArrayFlat.Pending)
   | arraySlice (p : ArraySlice.Pending)
   | arraySequence (p : ArraySequence.Pending)
-  | arrayIncludes (p : ArrayIncludes.Pending)
   | setIteration (p : SetMethods.Pending)
   | regexMatch (pending : RegExpMatch.Pending)
   | regexTest (pending : RegExpTest.Pending)
@@ -353,13 +347,9 @@ def domFeatures : DOM.Features := {
         (request, {s with pending := .forward :: s.pending})
       else if BoundFunctions.isIdentity fn then
         (.unknown "unknown bound function identity", s)
-      else if fn == "Array.prototype.includes" then
-        match ArrayIncludes.start self args with
-        | some result => continueWith .arrayIncludes s result
-        | none => (.unknown "unsupported Array.prototype.includes arguments", s)
-      else if let some next := ArrayCallbacks.start fn self args then continueWith .arrayCallbacks s next
-      else if let some next := ArrayConcat.start fn self args then continueWith .arrayConcat s next
-      else if let some next := ArrayPush.start fn self args then continueWith .arrayPush s next
+      else if let some next := ArrayHostCalls.start fn self args then continueWith .array s next
+      else if fn == ArrayHostCalls.includesIdentity then
+        (.unknown "unsupported Array.prototype.includes arguments", s)
       else if let some next := ArraySlice.start fn self args then continueWith .arraySlice s next
       else if let some next := ArraySequence.start fn self args then continueWith .arraySequence s next
       else if let some next := ArrayFlat.start fn self args then continueWith .arrayFlat s next else
@@ -399,13 +389,11 @@ def domFeatures : DOM.Features := {
         | _ => (.unknown "invalid options typeof result", s)
       | .ownEnumeration pending :: rest =>
         continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.value v))
-      | .arrayCallbacks p :: rest => continueWith .arrayCallbacks {s with pending := rest} (ArrayCallbacks.resume p v)
-      | .arrayConcat p :: rest => continueWith .arrayConcat {s with pending := rest} (ArrayConcat.resume p v)
-      | .arrayPush p :: rest => continueWith .arrayPush {s with pending := rest} (ArrayPush.resume p v)
+      | .array pending :: rest =>
+        continueWith .array {s with pending := rest} (ArrayHostCalls.resume pending (.value v) (.done v))
       | .arraySlice p :: rest => continueWith .arraySlice {s with pending := rest} (ArraySlice.resume p v)
       | .arraySequence p :: rest => continueWith .arraySequence {s with pending := rest} (ArraySequence.resume p v)
       | .arrayFlat p :: rest => continueWith .arrayFlat {s with pending := rest} (ArrayFlat.resume p v)
-      | .arrayIncludes p :: rest => continueWith .arrayIncludes {s with pending := rest} (ArrayIncludes.resume p (.value v))
       | .setIteration p :: rest => continueWith .setIteration {s with pending := rest} (SetMethods.resume p (.value v))
       | .regexMatch p :: rest => continueWith .regexMatch {s with pending := rest} (RegExpMatch.resume p v)
       | .regexTest p :: rest => continueWith .regexTest {s with pending := rest} (RegExpTest.resume p v)
@@ -451,6 +439,8 @@ def domFeatures : DOM.Features := {
         continueWith .objectAssign {s with pending := rest} (ObjectAssign.resume pending (.threw v))
       | .ownEnumeration pending :: rest =>
         continueWith .ownEnumeration {s with pending := rest} (OwnEnumeration.resume pending (.threw v))
+      | .array pending :: rest =>
+        continueWith .array {s with pending := rest} (ArrayHostCalls.resume pending (.threw v) (.throw v))
       | _ :: rest => (.throw v, {s with pending := rest})
       | [] => (.unknown "unexpected host throw", s)
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)

@@ -2,11 +2,8 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Callbacks
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
@@ -41,14 +38,11 @@ private inductive ReferencePending where
   | eventOptions (read : EventTarget.OptionsRead)
   | enqueueMicrotask (callback : WVal)
   | typedArrayCopy
-  | arrayConcat (pending : ArrayConcat.Pending)
+  | array (pending : ArrayHostCalls.Pending)
   | arrayFlat (pending : ArrayFlat.Pending)
-  | arrayIncludes (pending : ArrayIncludes.Pending)
-  | arrayPush (pending : ArrayPush.Pending)
   | apply (pending : ApplyArrayLike.Pending)
   | bind (pending : BoundFunctions.Pending)
   | assign (pending : ObjectAssign.Pending)
-  | arrayCallbacks (pending : ArrayCallbacks.Pending)
   | regexTest (pending : RegExpTest.Pending)
   | ownEnumeration (pending : OwnEnumeration.Pending)
   | promise (pending : PromiseSetup.Pending)
@@ -98,14 +92,12 @@ private def referenceBind (state : ReferenceState) (next : BoundFunctions.Next) 
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
 private def referenceCallable (name : String) : Bool :=
-  name == "Array.prototype.concat" || name == "Array.prototype.flat" ||
-  name == "Array.prototype.includes" || name == "Array.prototype.push" ||
+  ArrayHostCalls.recognizes name || name == "Array.prototype.flat" ||
   name == fromCharCodeIdentity || name == Function.prototypeApplyHandle || name == Object.assignHandle ||
     name == RegExpTest.identity || PromiseSetup.isResolver name ||
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name ||
     (NativePrimitiveCalls.numericCall name []).isSome || name == "Set.prototype.forEach" ||
     (OwnEnumeration.kindFor name).isSome ||
-    (ArrayCallbacks.start name (.prim .undef) [.prim .undef]).isSome ||
     (NativeCalls.request? name (.prim .undef) []).isSome
 
 private def windowEventTargetKind : String → Option EventTarget.TargetKind
@@ -142,11 +134,6 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     referenceBind { state with pending := rest } (BoundFunctions.resume state.boundFunctions pending reply)
   | .assign pending :: rest =>
     referenceContinue { state with pending := rest } .assign (ObjectAssign.resume pending reply)
-  | .arrayCallbacks pending :: rest =>
-    let state := { state with pending := rest }
-    match reply with
-    | .value v => referenceContinue state .arrayCallbacks (ArrayCallbacks.resume pending v)
-    | _ => (forwarded, state)
   | .regexTest pending :: rest =>
     let state := { state with pending := rest }
     match reply with
@@ -158,22 +145,12 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     referenceContinue { state with pending := rest } .setIteration (SetMethods.resume pending reply)
   | .typedArrayCopy :: rest =>
     (forwarded, { state with pending := rest, memory := { state.memory with pendingCopy := none } })
-  | .arrayConcat pending :: rest =>
-    let state := { state with pending := rest }
-    match reply with
-    | .value value => referenceContinue state .arrayConcat (ArrayConcat.resume pending value)
-    | _ => (forwarded, state)
+  | .array pending :: rest =>
+    referenceContinue { state with pending := rest } .array (ArrayHostCalls.resume pending reply forwarded)
   | .arrayFlat pending :: rest =>
     let state := { state with pending := rest }
     match reply with
     | .value value => referenceContinue state .arrayFlat (ArrayFlat.resume pending value)
-    | _ => (forwarded, state)
-  | .arrayIncludes pending :: rest =>
-    referenceContinue { state with pending := rest } .arrayIncludes (ArrayIncludes.resume pending reply)
-  | .arrayPush pending :: rest =>
-    let state := { state with pending := rest }
-    match reply with
-    | .value value => referenceContinue state .arrayPush (ArrayPush.resume pending value)
     | _ => (forwarded, state)
   | .promise pending :: rest =>
     let state := { state with pending := rest }
@@ -200,8 +177,8 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
   | .host "Set.prototype.forEach" receiver args false =>
     referenceContinue state .setIteration (SetMethods.start receiver args)
   | .host "Array.prototype.includes" receiver args false =>
-    match ArrayIncludes.start receiver args with
-    | some next => referenceContinue state .arrayIncludes next
+    match ArrayHostCalls.start ArrayHostCalls.includesIdentity receiver args with
+    | some next => referenceContinue state .array next
     | none => (.unknown "Array.includes requires one search argument", state)
   | .host Function.prototypeApplyHandle target args false =>
     let callable := fun name => referenceCallable name || (BoundFunctions.identities state.boundFunctions).contains name
@@ -236,12 +213,9 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
       | some next => referenceContinue state .ownEnumeration next
       | none => (.unknown s!"{fn} needs a modeled object", state)
     else if let some next := RegExpTest.start message then referenceContinue state .regexTest next
-    else if let some next := ArrayConcat.start fn receiver args then referenceContinue state .arrayConcat next
     else if let some next := ArrayFlat.start fn receiver args then referenceContinue state .arrayFlat next
-    else if let some next := ArrayPush.start fn receiver args then referenceContinue state .arrayPush next
-    else match ArrayCallbacks.start fn receiver args with
-    | some next => referenceContinue state .arrayCallbacks next
-    | none => referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
+    else if let some next := ArrayHostCalls.start fn receiver args then referenceContinue state .array next
+    else referenceRequest state ((NativeCalls.request? fn receiver args).getD (.unknown s!"host function {fn}"))
   | .host fn _ _ true =>
     match TypedArrays.talk message state.memory with
     | some (request, memory) => referenceTypedArray state request memory
