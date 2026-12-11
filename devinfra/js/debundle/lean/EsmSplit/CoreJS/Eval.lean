@@ -977,6 +977,48 @@ def callFn : Nat → Val → Val → List Val → M W Val
     prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
+
+/-- Select the prototype for a base-constructor receiver using
+[`GetPrototypeFromConstructor`](https://tc39.es/ecma262/#sec-getprototypefromconstructor):
+read the new target's `prototype`, use it when it is an object, and otherwise
+use the realm's `%Object.prototype%`.
+
+CoreJS stores a modeled object's prototype as an `Addr`. A host identity has
+no corresponding address or modeled prototype chain, so it is not safe to
+take the primitive fallback for one: for example, `F.prototype = Array`
+makes instances inherit from the host `Array` constructor. We stop when the
+property is an opaque host or engine-error value. The remaining `Val` cases
+are known non-objects and therefore take `%Object.prototype%`. The property
+read remains the ordinary `getProp`, so getters and prototype lookup keep
+their observable effects; this helper only classifies the observed value. -/
+def constructorProto : Val → M W Addr
+  | .obj p => pure p
+  | .host name => unknown s!"opaque constructor prototype {name} is inspected"
+  | .error _ _ => unknown "engine error is an opaque constructor prototype"
+  | _ => pure objectProto
+
+/-- Allocate the `this` value for an ordinary base constructor after
+`GetPrototypeFromConstructor` has selected its parent. -/
+def constructorReceiver (prototype : Val) : M W Addr := do
+  let parent ← constructorProto prototype
+  alloc { proto := some parent, props := [] }
+
+/-- Apply the ordinary base-constructor return rule from the ECMAScript
+function [`[[Construct]]`](https://tc39.es/ecma262/#sec-ecmascript-function-objects-construct-argumentslist-newtarget)
+algorithm: an object completion replaces the allocated receiver; a primitive
+completion returns that receiver. CoreJS's `.error` is its object-like modeled
+error completion and is preserved, matching the closure path. A host identity
+is also an object when `World.hostObject` classifies it. Without that
+observation its type is unresolved, so CoreJS stops instead of treating it as
+a primitive and silently substituting `this`. -/
+def baseConstructorResult (receiver result : Val) : M W Val :=
+  match result with
+  | .obj _ | .error .. => pure result
+  | .host name =>
+    if (W.hostObject name).isSome then pure result
+    else unknown s!"host value {name} is inspected"
+  | _ => pure receiver
+
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
 def constructTarget : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
@@ -1030,15 +1072,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
         else
           do
             let proto ← getProp (callFn n) newTarget (.str "prototype")
-            let this ←
-              alloc
-                  {
-                    proto :=
-                      some
-                        (match proto with
-                        | .obj p => p
-                        | _ => objectProto),
-                    props := [] }
+            let this ← constructorReceiver proto
             evalFields n { closed with this := .obj this } this fields
             let result ←
               match f.opaqueBody with
@@ -1054,37 +1088,17 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
                   pure value
                 | _ =>
                   pure .undef
-            match result with
-            | .obj r =>
-              pure (.obj r)
-            | .error kind msg =>
-              pure (.error kind msg)
-            | .host name =>
-              unknown s!"host value {name} is inspected"
-            | _ =>
-              pure (.obj this)
+            baseConstructorResult (.obj this) result
       | some (.opaque _ _ _ false) =>
         throwErr .type "not a constructor"
       | some (.opaque code part cells true) =>
         do
           let proto ← getProp (callFn n) newTarget (.str "prototype")
-          let this ←
-            alloc
-                {
-                  proto :=
-                    some
-                      (match proto with
-                      | .obj p => p
-                      | _ => objectProto),
-                  props := [] }
-          match
-            ←
-              converse n code cells
-                  (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true) with
-          | .obj r =>
-            pure (.obj r)
-          | _ =>
-            pure (.obj this)
+          let this ← constructorReceiver proto
+          let result ←
+            converse n code cells
+              (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
+          baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
       | none =>

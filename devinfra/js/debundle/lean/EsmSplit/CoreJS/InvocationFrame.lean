@@ -373,10 +373,6 @@ private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=
   safeVal_obj.2 (safe (.obj parent) (by simp [Obj.nodes, hp]))
 
-private def constructorProto : Val → Addr
-  | .obj p => p
-  | _ => objectProto
-
 private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj objectProto))
     (allocate :
       ∀ o : Obj,
@@ -384,12 +380,36 @@ private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj obj
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (proto : Val) (safe : SafeVal A proto) :
     ReachFrame G r R cells A (fun a => A (.obj a))
-      (alloc { proto := some (constructorProto proto), props := [] } : M W Addr) := by
-  have parent : A (.obj (constructorProto proto)) := by
-    cases proto <;> try exact root
-    exact safeVal_obj.1 safe
-  apply allocate
-  simpa [Obj.nodes] using parent
+      (constructorReceiver proto : M W Addr) := by
+  cases proto with
+  | obj parent =>
+    simp only [constructorReceiver, constructorProto, pure_bind]
+    apply allocate
+    simpa [Obj.nodes] using (safeVal_obj.1 safe)
+  | host _ =>
+    exact reachFrame_unknown r R cells A _ _
+  | error _ _ =>
+    exact reachFrame_unknown r R cells A _ _
+  | _ =>
+    simp only [constructorReceiver, constructorProto, pure_bind]
+    apply allocate
+    simpa [Obj.nodes] using root
+
+private theorem reachFrame_baseConstructorResult {r R cells A}
+    (receiver : Addr) (hr : SafeVal A (.obj receiver)) (result : Val) (hs : SafeVal A result) :
+    ReachFrame G r R cells A (SafeVal A)
+      (baseConstructorResult (.obj receiver) result : M W Val) := by
+  cases result with
+  | obj _ => exact reachFrame_pure r R cells A _ hs
+  | error _ _ => exact reachFrame_pure r R cells A _ hs
+  | host name =>
+    by_cases object : (W.hostObject name).isSome
+    · simp [baseConstructorResult, object]
+      exact reachFrame_pure r R cells A _ hs
+    · simp [baseConstructorResult, object]
+      exact reachFrame_unknown r R cells A _ _
+  | _ =>
+    exact reachFrame_pure r R cells A _ hr
 
 private theorem reachFrame_initDerivedFields {r R cells A n}
     (run :
@@ -758,10 +778,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           apply
             ((conversation code inner (.run code part f this argv true) roots).withCells roots).bind
           intro result hs
-          cases result <;>
-            first
-            | exact reachFrame_pure r R cells A _ hs
-            | exact reachFrame_pure r R cells A _ hr
+          exact reachFrame_baseConstructorResult receiver hr result hs
       | closure f closed fs =>
         simp only []
         split
@@ -776,19 +793,10 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           have fieldEnv := Env.Safe.setThis caps hr
           apply (fields { closed with this := .obj receiver } receiver fs fieldEnv hra).bind
           intro _ _
-          let finishValue : Val → M W Val
-            | .obj r => pure (.obj r)
-            | .error kind msg => pure (.error kind msg)
-            | .host name => unknown s!"host value {name} is inspected"
-            | _ => pure (.obj receiver)
           have finish (result : Val) (hs : SafeVal A result) :
-            ReachFrame G r R cells A (SafeVal A) (finishValue result) := by
-            cases result
-            case host name => exact reachFrame_unknown r R cells A _ _
-            all_goals
-              first
-              | exact reachFrame_pure r R cells A _ hs
-              | exact reachFrame_pure r R cells A _ hr
+            ReachFrame G r R cells A (SafeVal A)
+              (baseConstructorResult (.obj receiver) result : M W Val) :=
+            reachFrame_baseConstructorResult receiver hr result hs
           cases h : f.opaqueBody with
           | none =>
             simp only []
