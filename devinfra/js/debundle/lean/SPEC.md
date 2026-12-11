@@ -31,6 +31,60 @@ effect of a requested rename.
 
 `--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Publication gates](operations/PLAN.md#publication-gates)
 
+### Why the Excalidraw certificate must be independent of a startup recording
+
+The goal is to take the pinned production bundle and an authored layout, emit
+readable files in substantially their upstream homes, and prove a theorem about
+the JavaScript that was actually written. The target theorem, in schematic
+notation, is
+
+```text
+accept(originalBytes, spec, stagedBytes, deployment) ⇒
+  realizes(stagedBytes, spec) ∧
+  ∀ presentation, admissibleHost, publicClient,
+    behaviors(originalBytes, deployment, presentation, admissibleHost, publicClient)
+      = behaviors(stagedBytes, deployment, presentation, admissibleHost, publicClient)
+```
+
+Here `behaviors` denotes observable CoreJS executions, including normal return,
+throws with their preceding effects, and divergence. Host requests carry their
+receiver and arguments. Replies can depend on earlier effects and can reenter
+the program. A client can keep an object handle, read a live export, call back
+into the editor, deliver a queued job, load a lazy module, or send another
+message to the worker. The claim covers the resulting continuations.
+
+The previous Excalidraw route required a successful reference startup as well
+as the layout checks. Its [deployment fixture](../excalidraw/spec/deployment.json)
+records two particular random draws, their base-36 formatting, a React
+document property derived from a draw, browser feature results, and named
+globals that resolve to `undefined`. That fixture reproduces a particular
+startup. Requiring those answers for publication makes an unrelated move
+depend on which path the reference evaluator can finish. For two programs
+that both ask for a random value and then use it, the proof should match the
+request and prove that the continuations agree **for every admissible reply**.
+Two evaluations stopping at the same unsupported operation or fuel bound
+provide no such evidence.
+
+A shared presentation gives both runs the same spelling for each authenticated
+binding or source site. Each side must independently account for its own
+physical bytes. A relative import may need a new path to reach the same
+module. Changing an ordinary string or retargeting an import needs separate
+semantic evidence. A theorem quantified over one shared presentation also
+does not imply that native `Function.prototype.toString()` returns equal bytes
+under two different presentations. When the deployment exposes those bytes,
+the certificate must account for the distinction. A legitimate loader premise
+likewise identifies an observation the move could change, such as a bare
+import resolving differently from its new referrer.
+
+Completion means the ordinary CLI and Bazel materializer certify the full
+pinned Excalidraw request through the editor and worker. Record physical homes
+against the same upstream inventory, including generated phases and residual
+units, and measure time and peak memory on the same input. If an exchange or
+rename fails, report the independent obligations and their locations, mark
+dependent checks, leave the destination untouched, and exit 1. The strict
+physical checker currently covers a subset. The stock layout's successful
+reference startup and structural readback of its executable units are milestones. The end-to-end theorem remains open.
+
 ### Contiguous modules are not a requirement
 
 Owner decision (2026-12-04): nothing in the splitter, the operations CLI, the selector resolver or the spec format may require each output module to be a contiguous run of source units. Rollup-style bundles often emit modules contiguously, and the Tana and Excalidraw specs may end up contiguous, but that is not evidence that every capture or every readable split is. Keep non-contiguous placement expressible and checkable:
