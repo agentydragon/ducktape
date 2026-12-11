@@ -146,6 +146,65 @@ test("declared DOM observations supply interfaces and presence probes", () => {
   assert.match(omitted.verdict.reference.reason, /unsupported host reference Element/);
 });
 
+test("declared DOM expandos preserve absence, assignment and per-element values", () => {
+  const deployment = {
+    version: 1,
+    profile: "window",
+    documentElementIds: ["root", "second"],
+    dom: {
+      documentPresence: { detail: false },
+      expandos: { document: ["detail", "callback"], elements: { root: ["detail"], second: ["detail"] } },
+    },
+  };
+  const source = `
+    const marker = 1;
+    const first = document.getElementById("root");
+    const second = document.getElementById("second");
+    if ("detail" in first || "detail" in document || document.detail !== undefined || first.detail !== undefined) throw 1;
+    first.detail = undefined;
+    if (!("detail" in first) || "detail" in second || first.detail !== undefined) throw 2;
+    const value = { count: 41 };
+    second.detail = value;
+    document.detail = value;
+    if (second.detail !== value || document.detail !== second.detail || !("detail" in document)) throw 3;
+    const callback = () => value.count + 1;
+    document.callback = callback;
+    if (document.callback !== callback || document.callback() !== 42) throw 4;
+    export { marker };
+  `;
+  const { status, verdict } = split(deployment, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  for (const [statement, reason] of [
+    ['document.getElementById("second").callback = 1;', /property of host value.*is written/],
+    ['"callback" in document.getElementById("second");', /unsupported host in callback/],
+    ["document.unobserved;", /unsupported host reference.*unobserved/],
+  ]) {
+    const missing = split(deployment, [], `const marker = 1; ${statement} export { marker };`);
+    assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+    assert.match(missing.verdict.reference.reason, reason);
+    assert.equal(existsSync(missing.out), false);
+  }
+});
+
+test("declared DOM expandos reject unknown elements and existing properties", () => {
+  const deployment = { version: 1, profile: "window", documentElementIds: ["root"] };
+  for (const [dom, reason] of [
+    [{ expandos: { elements: { missing: ["detail"] } } }, /must be declared in documentElementIds/],
+    [{ expandos: { document: ["getElementById"] } }, /getElementById conflicts with a known present property/],
+    [{ expandos: { elements: { root: ["ownerDocument"] } } }, /ownerDocument conflicts with a known present property/],
+    [{ expandos: { elements: { root: ["__proto__"] } } }, /__proto__ conflicts with a known present property/],
+    [{ documentPresence: { oninput: true }, expandos: { document: ["oninput"] } }, /oninput conflicts with/],
+  ]) {
+    const { status, verdict, out } = split({ ...deployment, dom });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, reason);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("Window startup reads listener options and propagates getter exceptions", () => {
   const source = `
     const marker = 1;
