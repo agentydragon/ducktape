@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 )
 
 func TestStackAuthorization(t *testing.T) {
@@ -70,13 +73,93 @@ func TestStackAuthorization(t *testing.T) {
 					return errors.New("unexpected lookup")
 				}
 				return json.Unmarshal([]byte(payload), out)
-			})
+			}, 4)
 			if (err == nil) != test.want {
 				t.Fatalf("authorize = %v, want allowed %v", err, test.want)
 			}
 			if test.want && test.method == http.MethodPost && string(body) != test.body {
 				t.Fatalf("forwarded body = %s", body)
 			}
+		})
+	}
+}
+
+func TestUnstackParallelMemberLookups(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		parallelism int
+		reject      bool
+	}{
+		{name: "one lookup at a time", parallelism: 1},
+		{name: "checks every member", parallelism: 3},
+		{name: "cancels pending lookups on rejection", parallelism: 4, reject: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "test-owner/repo"
+				p := PullRequestPolicy{
+					Repository: repo, CredentialPrincipalID: 42,
+					Stacks: &StackPolicy{
+						Unstack:            true,
+						MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal", HeadRefs: []string{"refs/heads/agent/*"}},
+					},
+				}
+				var started, canceled atomic.Int32
+				release := make(chan struct{})
+				done := make(chan error, 1)
+				go func() {
+					req := httptest.NewRequest(http.MethodPost, DefaultGitHubAPIBaseURL+"/repos/"+repo+"/stacks/8/unstack", nil)
+					_, err := p.Authorize(req, func(ctx context.Context, target url.URL, out any) error {
+						if details, ok := out.(*stackDetails); ok {
+							return json.Unmarshal([]byte(`{"number":8,"pull_requests":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6}]}`), details)
+						}
+						started.Add(1)
+						id, err := strconv.ParseInt(strings.TrimPrefix(target.Path, "/repos/"+repo+"/pulls/"), 10, 64)
+						if err != nil {
+							return err
+						}
+						if test.reject && id != 1 {
+							<-ctx.Done()
+							canceled.Add(1)
+							return ctx.Err()
+						}
+						<-release
+						pr := out.(*stackPR)
+						pr.Number, pr.User.ID = id, 42
+						pr.Head.Ref, pr.Head.Repo.FullName = "agent/branch", repo
+						if test.reject {
+							pr.User.ID = 43
+						}
+						return nil
+					}, test.parallelism)
+					done <- err
+				}()
+
+				synctest.Wait()
+				if got := int(started.Load()); got != test.parallelism {
+					t.Errorf("started %d lookups before release, want %d", got, test.parallelism)
+				}
+				close(release)
+				err := <-done
+				if test.reject {
+					if err == nil {
+						t.Error("authorized unstack with a PR owned by another user")
+					}
+					if got := int(canceled.Load()); got != test.parallelism-1 {
+						t.Errorf("canceled %d lookups, want %d", got, test.parallelism-1)
+					}
+					if got := int(started.Load()); got != test.parallelism {
+						t.Errorf("started %d lookups after rejection, want %d", got, test.parallelism)
+					}
+				} else {
+					if err != nil {
+						t.Errorf("authorize: %v", err)
+					}
+					if got := started.Load(); got != 6 {
+						t.Errorf("checked %d members, want 6", got)
+					}
+				}
+			})
 		})
 	}
 }

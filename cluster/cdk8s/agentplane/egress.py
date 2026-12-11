@@ -617,6 +617,7 @@ class Egress(Construct):
         settings = Settings(
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
+            github_stack_pr_lookup_parallelism=env.egress.github_stack_pr_lookup_parallelism,
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
             read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             rules_namespace=env.namespace,

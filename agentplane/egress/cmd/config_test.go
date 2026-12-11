@@ -217,6 +217,24 @@ func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
 	}
 }
 
+func TestGitHubStackPRLookupParallelism(t *testing.T) {
+	const key = "github_stack_pr_lookup_parallelism"
+	const settings = validSettings + "feature_gates:\n  github_api: true\n"
+	for _, value := range []string{"", "0", "17", "2.5", `"4"`} {
+		contents := settings
+		if value != "" {
+			contents += key + ": " + value + "\n"
+		}
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("expected an error for %s with value %q, got %v", key, value, err)
+		}
+	}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings+key+": 4\n"))
+	if err != nil || c.GitHubStackPRLookupParallelism != 4 {
+		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.GitHubStackPRLookupParallelism, err)
+	}
+}
+
 func TestConfigFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	for name, environ := range map[string][]string{
 		"missing": {databaseURLEnv + "=" + databaseURL},

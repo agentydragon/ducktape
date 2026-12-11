@@ -736,6 +736,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             feature_gates=FeatureGates(git_smart_http=True, github_api=True),
             github_author_timeout_seconds=5,
+            github_stack_pr_lookup_parallelism=4,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(

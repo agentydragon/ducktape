@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/httpsendpoint"
+	"golang.org/x/sync/errgroup"
 )
 
 const maxStackMembers = 100
@@ -51,6 +52,7 @@ func (s StackPolicy) validate(principal int64) error {
 }
 
 // LookupJSON performs a credentialed GET through the admitted upstream transport.
+// It must honor the context and support concurrent calls.
 type LookupJSON func(context.Context, url.URL, any) error
 
 type stackMembers struct {
@@ -85,7 +87,7 @@ func positiveNumber(raw string) (int64, bool) {
 }
 
 // Authorize checks either the PR or stack route. It returns canonical JSON for writes.
-func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON) ([]byte, error) {
+func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON, stackPRLookupParallelism int) ([]byte, error) {
 	root, err := p.Endpoint()
 	if err != nil {
 		return nil, err
@@ -95,7 +97,7 @@ func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON) ([]by
 	}
 	repoPath := strings.TrimRight(root.Path, "/") + "/repos/" + p.Repository
 	if path := req.URL.EscapedPath(); path == repoPath+"/stacks" || strings.HasPrefix(path, repoPath+"/stacks/") {
-		return p.authorizeStack(req, *root, repoPath, lookup)
+		return p.authorizeStack(req, *root, repoPath, lookup, stackPRLookupParallelism)
 	}
 	var author PullRequestAuthor
 	if lookup != nil {
@@ -108,7 +110,7 @@ func (p PullRequestPolicy) Authorize(req *http.Request, lookup LookupJSON) ([]by
 	return p.AuthorizePullRequest(req, author)
 }
 
-func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoPath string, lookup LookupJSON) ([]byte, error) {
+func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoPath string, lookup LookupJSON, parallelism int) ([]byte, error) {
 	if p.Stacks == nil {
 		return nil, errors.New("stack operation not allowed")
 	}
@@ -137,7 +139,7 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 		if err != nil {
 			return nil, err
 		}
-		return nil, p.checkStackPRs(req.Context(), root, repoPath, members, lookup, false)
+		return nil, p.checkStackPRs(req.Context(), root, repoPath, members, lookup, false, parallelism)
 	case req.Method == http.MethodPost && (list && p.Stacks.Create || appendRoute && p.Stacks.Append):
 		if lookup == nil {
 			return nil, errors.New("stack ownership lookup unavailable")
@@ -158,7 +160,7 @@ func (p PullRequestPolicy) authorizeStack(req *http.Request, root url.URL, repoP
 			}
 			toCheck = append(current, members...)
 		}
-		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup, true); err != nil {
+		if err := p.checkStackPRs(req.Context(), root, repoPath, toCheck, lookup, true, parallelism); err != nil {
 			return nil, err
 		}
 		return json.Marshal(stackMembers{PullRequests: members})
@@ -223,32 +225,55 @@ func parseStackMembers(fields map[string]any) ([]int64, error) {
 	return numbers, nil
 }
 
-func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON, attaching bool) error {
+func (p PullRequestPolicy) checkStackPRs(ctx context.Context, root url.URL, repoPath string, members []int64, lookup LookupJSON, attaching bool, parallelism int) error {
+	if parallelism < 1 {
+		return errors.New("stack PR lookup parallelism must be positive")
+	}
 	seen := make(map[int64]struct{}, len(members))
 	for _, id := range members {
 		if _, exists := seen[id]; exists || id <= 0 {
 			return errors.New("invalid or duplicate stack member")
 		}
 		seen[id] = struct{}{}
-		root.Path = repoPath + "/pulls/" + strconv.FormatInt(id, 10)
-		var pr stackPR
-		if err := lookup(ctx, root, &pr); err != nil || pr.Number != id ||
-			pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) {
-			return errors.New("stack member is not a PR owned by the credential in this repository")
+	}
+	group, lookupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(parallelism)
+	for _, id := range members {
+		if lookupCtx.Err() != nil {
+			break
 		}
-		if attaching && pr.State != "open" {
-			return errors.New("stack member is not open")
-		}
-		if len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
-			return errors.New("stack member has auto-merge enabled")
-		}
-		allowed := false
-		for _, pattern := range p.Stacks.MemberPullRequests.HeadRefs {
-			allowed = allowed || gitref.MatchBranch(pattern, "refs/heads/"+pr.Head.Ref)
-		}
-		if !allowed {
-			return errors.New("stack member head is not permitted")
+		group.Go(func() error {
+			// A slot may have opened after cancellation.
+			if err := lookupCtx.Err(); err != nil {
+				return err
+			}
+			target := root
+			target.Path = repoPath + "/pulls/" + strconv.FormatInt(id, 10)
+			return p.checkStackPR(lookupCtx, target, id, lookup, attaching)
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id int64, lookup LookupJSON, attaching bool) error {
+	var pr stackPR
+	if err := lookup(ctx, target, &pr); err != nil || pr.Number != id ||
+		pr.User.ID != p.CredentialPrincipalID || !strings.EqualFold(pr.Head.Repo.FullName, p.Repository) {
+		return errors.New("stack member is not a PR owned by the credential in this repository")
+	}
+	if attaching && pr.State != "open" {
+		return errors.New("stack member is not open")
+	}
+	if len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
+		return errors.New("stack member has auto-merge enabled")
+	}
+	for _, pattern := range p.Stacks.MemberPullRequests.HeadRefs {
+		if gitref.MatchBranch(pattern, "refs/heads/"+pr.Head.Ref) {
+			return nil
 		}
 	}
-	return nil
+	return errors.New("stack member head is not permitted")
 }

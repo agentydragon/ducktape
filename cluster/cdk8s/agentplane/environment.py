@@ -107,6 +107,7 @@ class EgressProps:
 
     feature_gates: FeatureGates | None = None
     github_author_timeout_seconds: int | None = None
+    github_stack_pr_lookup_parallelism: int | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
