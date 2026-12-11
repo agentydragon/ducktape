@@ -382,6 +382,29 @@ test("the reference world recognizes Array.prototype.at in a feature probe", () 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world visits Set entries added by a callback", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const set = new Set([4, 6]);
+      const receiver = {};
+      let seen = "";
+      set.forEach(function(value, key, collection) {
+        if (this !== receiver || value !== key || collection !== set) throw 1;
+        seen += value;
+        if (value === 4) set.add(8);
+      }, receiver);
+      if (seen !== "468") throw 2;
+      let caught = false;
+      try { set.forEach(() => { throw 3; }); }
+      catch (error) { caught = error === 3; }
+      if (!caught) throw 4;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world pushes multiple values onto an array", () => {
   const files = {
     "entry.mjs": `const marker = 1;
