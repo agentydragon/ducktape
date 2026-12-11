@@ -467,6 +467,30 @@ exports_files(
 )
 
 lean_library(
+    name = "corejs_import_surface",
+    srcs = ["EsmSplit/CoreJS/ImportSurface.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_module_input",
+        ":estree_output_check",
+    ],
+)
+
+executable_test(
+    name = "corejs_import_surface_test",
+    src = "EsmSplit/CoreJS/ImportSurfaceTest.lean",
+    module_system = True,
+    deps = [":corejs_import_surface"],
+)
+
+lean_proof_test(
+    name = "corejs_import_surface_axioms_test",
+    modules = ["EsmSplit.CoreJS.ImportSurface"],
+    required_theorems = ["CoreJS.ImportSurface.Corresponds.uniform"],
+    deps = [":corejs_import_surface"],
+)
+
+lean_library(
     name = "corejs_module_input",
     srcs = ["EsmSplit/CoreJS/ModuleInput.lean"],
     module_system = True,

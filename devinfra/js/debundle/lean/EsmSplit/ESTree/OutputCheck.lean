@@ -133,7 +133,12 @@ def originalOf (source : String) (renames : List (String × String))
 def original (source : String) (renames : List (String × String)) : Except String Original :=
   originalOf source renames fun _ => parseOriginal source
 
-private def callableRange : Node → Option (Option Span)
+/-- Read the authenticated UTF-16 span from the original UTF-8 file. -/
+def Original.slice (original : Original) (start stop : Nat) : Except String String :=
+  original.source.slice start stop
+
+/-- Source range exposed when this callable is reflected. -/
+def callableRange : Node → Option (Option Span)
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) => some f.span
   | .stmt (.declaration (.class_ c)) | .expr (.class_ c) => some c.span
   | .property p => if p.method || p.kind != .init then some p.span else none
