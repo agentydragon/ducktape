@@ -63,11 +63,11 @@ def qualifiedMembers (encode : String → String → String)
 /-- The catalog associates a call behavior with the identity of a native function.
 It supplies no evidence about reading the property in an arbitrary realm. -/
 def staticFunctionIdentities : List String :=
-  hostNamespaces.flatMap fun (owner, keys) => keys.map fun key => (IntrinsicIdentity.staticMethod owner key).handle
+  hostNamespaces.flatMap fun (owner, keys) => keys.map fun key => (IntrinsicIdentity.member owner key).handle
 
 /-- Does the world answer for the host function `name`? `some true`: a method, which also takes its receiver. -/
 def worldFunction (name : String) : Option Bool :=
-  if (qualifiedMembers IntrinsicName.prototypeMethod worldMethodNames).contains name then some true
+  if (qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames).contains name then some true
   else
     if hostFunctions.contains name || staticFunctionIdentities.contains name then some false
     else none

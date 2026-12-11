@@ -80,20 +80,59 @@ structure IntrinsicIdentity where
 
 namespace IntrinsicIdentity
 
+/-- The conventional encoding for an intrinsic when no host-specific handle
+alias applies. -/
 def ofPath (path : String) : IntrinsicIdentity := ⟨IntrinsicName.ofPath path⟩
+
+/-- Host encodings for constructors installed under these names in the startup realm. -/
+def constructor (name : String) : IntrinsicIdentity :=
+  match name with
+  | "Boolean" | "Number" | "String" | "Date" | "Proxy" => ⟨name⟩
+  | _ => ⟨"%" ++ name ++ "%"⟩
+
+/-- Handles used to populate ordinary prototype objects. Keep this small: object
+initialization is reduced throughout the proof suite. -/
+def prototypeMember (owner key : String) : IntrinsicIdentity :=
+  ⟨IntrinsicName.prototypeMethod owner key⟩
+
+/-- Resolve the modeled intrinsic for a named member of an initial realm object.
+A writable binding or member still needs a realm observation before dispatch.
+Keep historical host handles at this boundary. Number.parseInt and Number.parseFloat
+are aliases of their global functions. See [Number.parseInt](https://tc39.es/ecma262/#sec-number.parseint). -/
+def member (owner key : String) : IntrinsicIdentity :=
+  let path := owner ++ "." ++ key
+  if owner.endsWith ".prototype" then
+    match owner, key with
+    | "Function.prototype", "toString" => ⟨IntrinsicName.functionPrototypeToString⟩
+    | "Set.prototype", "keys" => ⟨"Set.prototype.values"⟩
+    | "Map.prototype", "values" => ofPath path
+    | _, _ => prototypeMember owner key
+  else
+    match owner with
+    | "MapIteratorPrototype" =>
+      if key == "next" then ofPath path else ⟨path⟩
+    | "Number" =>
+      match key with
+      | "parseFloat" | "parseInt" => ⟨key⟩
+      | _ => ofPath path
+    | "Object" | "Math" | "Reflect" | "Promise" | "Array" => ofPath path
+    | "Symbol" =>
+      match key with
+      | "for" | "keyFor" => ofPath path
+      | _ => ⟨path⟩
+    | "String" =>
+      match key with
+      | "fromCharCode" | "fromCodePoint" => ofPath path
+      | _ => ⟨path⟩
+    | _ => ⟨path⟩
+
 def math : IntrinsicIdentity := ⟨IntrinsicName.math⟩
-def mathMin : IntrinsicIdentity := ofPath "Math.min"
+def mathMin : IntrinsicIdentity := member "Math" "min"
 def symbol : IntrinsicIdentity := ⟨IntrinsicName.symbol⟩
 def function : IntrinsicIdentity := ⟨IntrinsicName.function⟩
 def object : IntrinsicIdentity := ⟨IntrinsicName.object⟩
 def array : IntrinsicIdentity := ⟨IntrinsicName.array⟩
 def regExp : IntrinsicIdentity := ⟨IntrinsicName.regExp⟩
-
-/-- Number.parseInt and Number.parseFloat are aliases of the respective global function
-([ECMA-262](https://tc39.es/ecma262/#sec-number.parseint)). -/
-def staticMethod (owner key : String) : IntrinsicIdentity :=
-  if owner == "Number" && (key == "parseInt" || key == "parseFloat") then ⟨key⟩
-  else ofPath s!"{owner}.{key}"
 
 end IntrinsicIdentity
 end CoreJS
