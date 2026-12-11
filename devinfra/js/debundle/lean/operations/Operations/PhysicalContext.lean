@@ -90,10 +90,12 @@ structure Site where
 def Site.syntaxTree (site : Site) : ModuleItem := OutputCheck.physicalUnitSyntax site.item
 
 def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × Env)) : Except String (List Site) := do
-  unless files.keys == (p.modules.map (·.name)).mergeSort (· ≤ ·) do throw "physical module roster differs"
+  -- The template provider is synthesized at installation and has no physical file.
+  let modules := p.modules.filter (·.name != CoreJS.templateProviderName)
+  unless files.keys == (modules.map (·.name)).mergeSort (· ≤ ·) do throw "physical module roster differs"
   let scopes := Std.HashMap.ofList (linked.map fun (m,e) => (m.name,e))
   let mut result := #[]
-  for m in p.modules do
+  for m in modules do
     let some file := files.get? m.name | throw s!"missing physical file {m.name}"
     let some env := scopes[m.name]? | throw s!"{m.name}: original execution scope is unavailable"
     let cells := bindingMap env.vars
