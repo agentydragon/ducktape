@@ -1342,7 +1342,6 @@ lean_library(
     srcs = ["Operations/SelectorCandidates.lean"],
     deps = [
         ":operations_selector_spec",
-        "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean/native_js:parser",
         "//devinfra/js/debundle/lean/selectors:align",
