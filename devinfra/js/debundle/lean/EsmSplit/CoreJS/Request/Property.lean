@@ -919,25 +919,41 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
         reachFrame_writeObj away a ha _ fun o node edge =>
           (defineOwnProps_nodes _ o key p node edge).imp id (guard p rfl node)
 
-theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : Val)
+private theorem reachFrame_setOnReceiverOutcome {r R cells A} (away : Away r R A) (receiver : Val)
     (safeReceiver : SafeVal A receiver) (k : PropertyKey) (value : Val)
     (safeValue : SafeVal A value) :
-    ReachFrame G r R cells A (fun _ => True) (setOnReceiver receiver k value : M W Unit) := by
+    ReachFrame G r R cells A (fun _ => True) (setOnReceiverOutcome receiver k value : M W SetOutcome) := by
   have opt (v : Val) (hv : v ∈ some value) : SafeVal A v := by
     cases hv
     exact safeValue
   have empty (v : Val) (hv : v ∈ (none : Option Val)) : SafeVal A v := by cases hv
-  cases receiver <;> simp only [setOnReceiver] <;>
+  cases receiver <;> simp only [setOnReceiverOutcome] <;>
     try exact reachFrame_unknown r R cells A _ _
+  all_goals try exact reachFrame_pure r R cells A _ trivial
   case obj target =>
     have ht := safeVal_obj.1 safeReceiver
     apply (reachFrame_getNonProxyObj away ht).bind
     intro o _
     split
+    all_goals try split
     all_goals
       first
-      | exact reachFrame_throwErr r R cells A _ _ _
-      | exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
+      | exact reachFrame_pure r R cells A _ trivial
+      | exact (reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩).bind fun _ _ =>
+          reachFrame_pure r R cells A _ trivial
+
+private theorem reachFrame_requireSetSuccess {r R cells A} (result : SetOutcome) :
+    ReachFrame G r R cells A (fun _ => True) (result.requireSuccess : M W Unit) := by
+  cases result with
+  | applied => exact reachFrame_pure r R cells A _ trivial
+  | rejected => exact reachFrame_throwErr r R cells A _ _ _
+
+theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : Val)
+    (safeReceiver : SafeVal A receiver) (k : PropertyKey) (value : Val)
+    (safeValue : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setOnReceiver receiver k value : M W Unit) := by
+  exact (reachFrame_setOnReceiverOutcome away receiver safeReceiver k value safeValue).bind
+    fun result _ => reachFrame_requireSetSuccess result
 
 private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snapshot : Obj)
     (safe : ∀ node ∈ snapshot.nodes, A node) (property : String) (index : Nat) :
@@ -1063,17 +1079,17 @@ theorem reachFrame_sortNumericTuples {r R cells A} (away : Away r R A)
       intro _ _
       exact reachFrame_pure r R cells A _ receiverSafe
 
-theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
+theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base v,
         SafeVal A f →
           SafeVal A base → SafeVal A v → ReachFrame G r R cells A (SafeVal A) (call f base [v]))
     {a : Addr} (ha : A (.obj a)) (receiver : Val) (safeReceiver : SafeVal A receiver)
     (k : PropertyKey) (value : Val) (safeValue : SafeVal A value) :
-    ReachFrame G r R cells A (fun _ => True) (setFrom call a receiver k value) := by
-  have define : ReachFrame G r R cells A (fun _ => True) (setOnReceiver receiver k value : M W Unit) :=
-    reachFrame_setOnReceiver away receiver safeReceiver k value safeValue
-  unfold setFrom
+    ReachFrame G r R cells A (fun _ => True) (ordinarySetOutcome call a receiver k value) := by
+  have define : ReachFrame G r R cells A (fun _ => True) (setOnReceiverOutcome receiver k value : M W SetOutcome) :=
+    reachFrame_setOnReceiverOutcome away receiver safeReceiver k value safeValue
+  unfold ordinarySetOutcome
   apply (reachFrame_lookupProp away ha k).bind
   intro result accessible
   cases result with
@@ -1083,17 +1099,28 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
     cases p with
     | data _ writable | named _ writable =>
       cases writable
-      · exact reachFrame_throwErr r R cells A _ _ _
+      · exact reachFrame_pure r R cells A _ trivial
       · exact define
     | accessor getter
       setter =>
       have hs : SafeVal A setter := fun n hn => hp n (List.mem_append_right _ hn)
       cases setter
-      case undef => exact reachFrame_throwErr r R cells A _ _ _
+      case undef => exact reachFrame_pure r R cells A _ trivial
       all_goals
         exact
           (framed _ _ _ hs safeReceiver safeValue).bind fun _ _ =>
-            reachFrame_pure r R cells A () trivial
+            reachFrame_pure r R cells A _ trivial
+
+theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base v,
+        SafeVal A f →
+          SafeVal A base → SafeVal A v → ReachFrame G r R cells A (SafeVal A) (call f base [v]))
+    {a : Addr} (ha : A (.obj a)) (receiver : Val) (safeReceiver : SafeVal A receiver)
+    (k : PropertyKey) (value : Val) (safeValue : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setFrom call a receiver k value) := by
+  exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
+    fun result _ => reachFrame_requireSetSuccess result
 
 private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
     (owner key : String) (value : Val) (safe : SafeVal A value) :

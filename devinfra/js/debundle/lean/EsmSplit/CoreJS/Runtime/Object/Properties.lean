@@ -365,38 +365,66 @@ def proxyCallTarget (callee : Val) : M W Val := do
 def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
   getFromWith (fun x => x) call a base k
 
-/-- The receiver's half of OrdinarySet once the lookup found no setter and no read-only property.
-An own writable data property keeps its attributes; a missing one becomes a new own property. -/
-def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
+/-- The Boolean normal completion of `[[Set]]`, retaining the reason used by strict
+assignment diagnostics. A setter's abrupt completion stays in the evaluator monad. -/
+inductive SetOutcome where
+  | applied
+  | rejected (reason : String)
+
+def SetOutcome.toBool : SetOutcome → Bool
+  | .applied => true
+  | .rejected _ => false
+
+def SetOutcome.requireSuccess : SetOutcome → M W Unit
+  | .applied => pure ()
+  | .rejected reason => throwErr .type reason
+
+/-- Receiver steps of OrdinarySetWithOwnDescriptor. For an ordinary receiver,
+an own accessor or read-only data descriptor rejects the write without calling a
+getter. A missing property can be created only on an extensible receiver. -/
+def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetOutcome := do
   match receiver with
   | .obj r =>
-    match (← getNonProxyObj r).props.lookup k with
+    let obj ← getNonProxyObj r
+    match obj.props.lookup k with
     | some (.accessor ..) =>
-      throwErr .type s!"cannot set property {k}, which is an accessor of the receiver"
+      return .rejected s!"cannot set property {k}, which is an accessor of the receiver"
     | some (.data _ false ..) | some (.named _ false ..) =>
-      throwErr .type s!"cannot assign to read only property {k}"
-    | some _ =>
-      defineOwn r k { value := some v }
+      return .rejected s!"cannot assign to read only property {k}"
+    | some _ => defineOwn r k { value := some v }
     | none =>
+      if obj.frozen then return .rejected "cannot add property to a frozen object"
       defineOwn r k
-        { value := some v, writable := some true, enumerable := some true,
-          configurable := some true }
-  | _ =>
-    unknown "a property is set on a primitive receiver"
+        { value := some v, writable := some true, enumerable := some true, configurable := some true }
+    return .applied
+  | .host _ | .error .. => unknown "property assignment inspects an opaque receiver"
+  | _ => return .rejected "cannot create a property on a primitive receiver"
 
-/-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
-as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
-def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
-    M W Unit := do
+def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
+  (← setOnReceiverOutcome receiver k v).requireSuccess
+
+/-- OrdinarySet and OrdinarySetWithOwnDescriptor on an ordinary property path.
+The first inherited descriptor determines whether to call a setter with the
+original receiver or define an own data property on that receiver. -/
+def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
+    M W SetOutcome := do
   match ← lookupProp a k with
   | some (.accessor _ .undef ..) =>
-    throwErr .type s!"cannot set property {k}, which has only a getter"
+    return .rejected s!"cannot set property {k}, which has only a getter"
   | some (.accessor _ setter ..) =>
     discard (call setter receiver [v])
+    return .applied
   | some (.data _ false ..) | some (.named _ false ..) =>
-    throwErr .type s!"cannot assign to read only property {k}"
-  | _ =>
-    setOnReceiver receiver k v
+    return .rejected s!"cannot assign to read only property {k}"
+  | _ => setOnReceiverOutcome receiver k v
+
+def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
+    M W Bool := do
+  return (← ordinarySetOutcome call a receiver k v).toBool
+
+def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
+    M W Unit := do
+  (← ordinarySetOutcome call a receiver k v).requireSuccess
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do

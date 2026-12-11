@@ -216,6 +216,13 @@ executable_test(
 )
 
 executable_test(
+    name = "ordinary_set_test",
+    src = "OrdinarySetTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
     name = "own_property_descriptors_test",
     src = "OwnPropertyDescriptorsTest.lean",
     module_system = True,
