@@ -181,53 +181,7 @@ mcp_recovery_test(
     image_manifest = ":central_native_image_manifest",
 )
 
-# External delegation acceptance scales App to zero after OAuth consent, independently from the other suites.
-py_test(
-    name = "test_delegation",
-    size = "enormous",
-    srcs = ["test_delegation.py"],
-    data = PKI_INSTALL_DATA + [
-        K3S_BINARY,
-        ":mcp_image_manifest",
-        "//agentplane/system_tests/suites:mcp_manifests.json",
-    ],
-    env = PKI_INSTALL_ENV | {
-        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_manifests.json)",
-        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :mcp_image_manifest)",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/app/testing:client",
-        "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/grpc:calls",
-        "//agentplane/mcp_edge/api/connection:connection_service_pb2",
-        "//agentplane/proto:identity_pb2",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/deployment:stack",
-        "//agentplane/system_tests/driver:app_sandbox",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:dispatcher_transport",
-        "//agentplane/system_tests/driver:identity",
-        "//agentplane/system_tests/driver:mcp_connection",
-        "//agentplane/system_tests/driver:operator_login",
-        "//agentplane/system_tests/driver:sandbox",
-        "@pypi//grpcio",
-        "@pypi//httpx",
-        "@pypi//more_itertools",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-# Keep parent-to-child CLI flow separate from the external OAuth acceptance stack.
+# Keep the parent-to-child CLI flow in its own stack.
 py_test(
     name = "test_parent_delegation",
     size = "enormous",

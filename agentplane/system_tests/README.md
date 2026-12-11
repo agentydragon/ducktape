@@ -27,8 +27,7 @@ of truth for exact case membership.
 Each k3s system-test target starts one fixture stack. Scenarios share it only when their resource
 changes are compatible. `test_dispatcher` owns a separate native stack because it scales the
 `sessions` Deployment and deletes one of its Pods. The fixture client presents the App service
-SVID for the Dispatcher RPCs. The external MCP delegation acceptance owns another stack
-because it scales the app to zero after OAuth consent.
+SVID for the Dispatcher RPCs.
 
 | Target                                                                 | Coverage                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -43,7 +42,6 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_delegation`                 | External MCP delegation                               |
 | `//agentplane/system_tests/suites/mcp:test_parent_delegation`          | Parent-to-child Session CLI flow                      |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
@@ -120,8 +118,9 @@ for VM image layout and lifecycle.
   failure boundaries belong to `//agentplane/env/e2e:test_restart` and `//agentplane/env/e2e:test_attach`.
 - The Pod suite also checks explicit resume after idle suspension: the Sandbox UID stays fixed, its
   Pod is replaced, and a prior failed turn remains retained before a new command is sent.
-- `test_delegation` continues an external MCP Connection with the app scaled down; the separate
-  `test_parent_delegation` case drives a child Session through the actual `agentplane` CLI.
+- `//agentplane/mcp_edge/cmd:external_actions_integration_test` checks external MCP delegation
+  without an App process or Kubernetes. The deployed `test_parent_delegation` case drives a
+  child Session through the actual `agentplane` CLI.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
   `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` the App's Connection consent and denial test, and deployed setup through Dex.
 - MCP operator login reads one named test Secret from the fixture API and keeps credentials in
