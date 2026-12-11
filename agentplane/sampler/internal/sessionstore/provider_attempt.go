@@ -31,7 +31,7 @@ func (s *Store) validateProviderFailure(failure ProviderAttemptFailure) error {
 	}
 	switch failure.Class {
 	case ProviderAttemptTransient:
-		if failure.RetryAfter <= 0 || failure.RetryAfter > s.providerRetryMaxBackoff {
+		if failure.RetryAfter <= 0 || failure.RetryAfter > s.providerRetryMaxBackoff || failure.RetryWindow < 0 {
 			return protocol.ErrInvalid
 		}
 	case ProviderAttemptPermanent, ProviderAttemptInterrupted, ProviderAttemptDraining:
@@ -345,11 +345,8 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
-		window := failure.CapacityRetryWindow
-		if failure.RetryWindow != nil {
-			window = *failure.RetryWindow
-		}
-		if failure.Class == ProviderAttemptTransient && failure.RetryWindow != nil && window == 0 {
+		window := failure.RetryWindow
+		if failure.Class == ProviderAttemptTransient && window == 0 {
 			budget = attemptNo
 		}
 		if failure.Class == ProviderAttemptTransient && window > 0 && frozenRequest {
@@ -366,7 +363,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			abandoned["capacity_retry_until"] = deadline.UTC()
 			if now.Before(deadline) && attemptNo < math.MaxInt16 {
 				budget = max(budget, attemptNo+1)
-			} else if failure.RetryWindow != nil {
+			} else {
 				budget = attemptNo
 			}
 		}
@@ -377,7 +374,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		if err := settleIntentResult(ctx, tx, intentID, wire); err != nil {
 			return err
 		}
-		if failure.Class == ProviderAttemptTransient && failure.RetryWindow != nil {
+		if failure.Class == ProviderAttemptTransient {
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=$2 WHERE id=$1`, intentID, budget); err != nil {
 				return err
 			}

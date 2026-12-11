@@ -433,18 +433,15 @@ func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Dur
 	return min(max(delay, hint), limit)
 }
 
-func (s Settings) ProviderCapacityRetryWindow() time.Duration {
-	if s.ProviderCapacityRetryWindowSeconds == nil {
-		return 10 * time.Minute
-	}
-	return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
-}
-
 func (s Settings) ProviderRetryWindow() time.Duration {
 	if s.ProviderRetryWindowSeconds != nil {
 		return time.Duration(*s.ProviderRetryWindowSeconds) * time.Second
 	}
-	return s.ProviderCapacityRetryWindow()
+	// Older deployed configurations use this key until their accepting images roll out.
+	if s.ProviderCapacityRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+	}
+	return 10 * time.Minute
 }
 
 func (s Settings) ProviderAttemptLimit() int {

@@ -328,7 +328,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings := fixtureSettings()
 	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderCapacityRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
+		settings.ProviderRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
 		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
 		t.Fatal("provider timing defaults changed")
 	}
@@ -346,7 +346,7 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderCapacityRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
+		configured.ProviderRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
 	}

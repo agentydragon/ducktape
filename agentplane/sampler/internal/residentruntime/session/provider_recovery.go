@@ -81,7 +81,7 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	}
 	if failure.Class == sessionstore.ProviderAttemptTransient {
 		window := r.settings.ProviderRetryWindow()
-		failure.RetryWindow = &window
+		failure.RetryWindow = window
 		slog.Info("transient provider failure", "session_id", session.ID, "attempt", attempt.Number,
 			"retry_delay", failure.RetryAfter, "retry_window", window)
 	}
@@ -126,7 +126,7 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 		window := r.settings.ProviderRetryWindow()
 		if err := r.store.AbandonProviderAttempt(ctx, owner, current.IntentID, sessionstore.ProviderAttemptFailure{
 			Class: sessionstore.ProviderAttemptTransient, Reason: "provider attempt ended without a committed result",
-			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0), RetryWindow: &window,
+			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0), RetryWindow: window,
 		}); err != nil {
 			return nil, &deferredProviderError{cause: err}
 		}

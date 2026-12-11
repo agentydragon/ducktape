@@ -308,11 +308,10 @@ const (
 )
 
 type ProviderAttemptFailure struct {
-	Class               ProviderAttemptFailureClass
-	Reason              string
-	RetryAfter          time.Duration
-	CapacityRetryWindow time.Duration
-	RetryWindow         *time.Duration
+	Class       ProviderAttemptFailureClass
+	Reason      string
+	RetryAfter  time.Duration
+	RetryWindow time.Duration
 }
 
 // ProviderRetrySuppression explains why a terminal provider attempt cannot use its frozen

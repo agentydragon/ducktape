@@ -88,7 +88,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, sessionstore.ProviderAttemptFailure{
-				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable", RetryAfter: time.Second,
+				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 			}); err != nil {
 				t.Fatal(err)
 			}
