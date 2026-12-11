@@ -1345,7 +1345,9 @@ async def test_long_action_text(view: VisualPage, app: AgentplaneFixture, kind: 
             + "\n".join(f"  line{index}: Long manifest content" for index in range(48))
         }
         result = {"content": []}
-    await app.show_action_receipt(group, name, arguments, result)
+    await app.show_action_receipt(
+        group, name, arguments, result, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_app("/actions")
     await _open_history_receipts(view.page)
     page = view.page
