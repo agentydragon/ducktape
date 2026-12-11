@@ -58,7 +58,7 @@ private def parseClipboard (json : Json) : Except String ClipboardFeatures := do
     toBlob := ← optionalField path json "toBlob" Json.getBool? }
 
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker"] json
+  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
@@ -66,6 +66,7 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
   let clipboard ← optionalField "features" json "clipboard" parseClipboard
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
   let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
+  let outsideEvent ← optionalField "features" json "outsideEvent" Json.getBool?
   let presence ← optionalField "features" json "windowPresence" parseWindowPresence
   if topLevel.isSome && (presence.getD []).lookup "top" == some false then
     throw "features.windowPresence.top: present when features.topLevel is specified"
@@ -77,7 +78,8 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
     clipboard
     topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window"
     windowPresence := presence.getD []
-    openFilePicker := openFilePicker }
+    openFilePicker := openFilePicker
+    outsideEvent := outsideEvent.getD false }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features"] json
