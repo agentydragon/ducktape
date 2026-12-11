@@ -102,6 +102,7 @@ describe("action notification formatting", () => {
       formatActionNotification(
         actionRequest({
           action: { group, name },
+          presentationContract: group === "google_calendar" ? `${group}.${name}` : "",
           arguments: { name: "private-resource-name" },
           title: "",
           description: "Check the reviewed request.",
@@ -231,6 +232,7 @@ describe("action notification formatting", () => {
   it("uses Tana's human-facing Action description in the notification title", () => {
     const request = actionRequest({
       action: { group: "tana", name: "get_or_create_calendar_node" },
+      presentationContract: "tana.get_or_create_calendar_node",
       arguments: { workspaceId: "workspace-1", granularity: "week" },
       title: "Prepare this week's planning page",
       description: "Create the planning page if it does not exist.",
@@ -245,6 +247,7 @@ describe("action notification formatting", () => {
   it("uses Tana operation titles without adding resolved node or argument data to push", () => {
     const request = actionRequest({
       action: { group: "tana", name: "set_field_content" },
+      presentationContract: "tana.set_field_content",
       arguments: { nodeId: "private-id", attributeId: "private-field", content: "private value" },
       title: "Update the planning page",
       description: "Review the requested update.",
@@ -415,6 +418,7 @@ describe("action notification formatting", () => {
   it("names a GitHub push's target and lists its commit message and first files by UTF-8 size", () => {
     const request = actionRequest({
       action: { group: "github", name: "push_files" },
+      presentationContract: "github.push_files",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -447,6 +451,7 @@ describe("action notification formatting", () => {
   it("names what a GitHub pull request update changes and shows the new text", () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
+      presentationContract: "github.update_pull_request",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -468,6 +473,7 @@ describe("action notification formatting", () => {
   it("uses the caller's description when a pull request update carries no new text", () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
+      presentationContract: "github.update_pull_request",
       arguments: { owner: "test-owner", repo: "test-repo", pullNumber: 7, draft: false },
       title: "Ready the test PR",
       description: "CI is green.",
@@ -482,6 +488,7 @@ describe("action notification formatting", () => {
   it("names a GitHub branch with its source and repository", () => {
     const request = actionRequest({
       action: { group: "github", name: "create_branch" },
+      presentationContract: "github.create_branch",
       arguments: { owner: "test-owner", repo: "test-repo", branch: "test-branch", from_branch: "test-base" },
       title: "Create the test branch",
       description: "Branch for the test change.",
@@ -496,6 +503,7 @@ describe("action notification formatting", () => {
   it("names a GitHub pull request's base and title, then its head, settings and description", () => {
     const request = actionRequest({
       action: { group: "github", name: "create_pull_request" },
+      presentationContract: "github.create_pull_request",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -521,6 +529,7 @@ describe("action notification formatting", () => {
     (name) => {
       const request = actionRequest({
         action: { group: "github", name },
+        presentationContract: `github.${name}`,
         arguments: { owner: "test-owner", repo: "test-repo", unshown: true },
         title: "Review the GitHub change",
         description: "Caller description.",

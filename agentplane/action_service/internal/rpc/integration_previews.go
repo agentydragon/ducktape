@@ -28,6 +28,14 @@ type GrocyPreviewProvider interface {
 	GrocyReferenceSummaries(context.Context, []string, map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary
 }
 
+const (
+	gmailPresentationFamily    = "gmail"
+	grocyPresentationFamily    = "grocy"
+	githubPresentationFamily   = "github"
+	tanaPresentationFamily     = "tana"
+	calendarPresentationFamily = "google_calendar"
+)
+
 // presentationOperation selects an operation by its reviewed contract, independent of
 // the configured group and the upstream tool name.
 func presentationOperation(contract, family string) string {
@@ -38,22 +46,28 @@ func presentationOperation(contract, family string) string {
 	return operation
 }
 
+type GitHubPreviewProvider interface {
+	GitHubLabelSummaries(context.Context, string, string, []string) []*operator_action_servicepb.GitHubLabelSummary
+	GitHubPushFilesPreview(ctx context.Context, owner, repo, branch string, paths []string) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse
+}
+
+type CalendarPreviewProvider interface {
+	GoogleCalendarEventPreview(context.Context, string, string) *operator_action_servicepb.GoogleCalendarEventPreview
+	GoogleCalendarSummary(context.Context, string) *operator_action_servicepb.GoogleCalendarSummary
+}
+
+type TanaPreviewProvider interface {
+	TanaNodeSummaries(context.Context, []string) []*operator_action_servicepb.TanaNodeSummary
+	TanaWorkspaceSummary(context.Context, string) *operator_action_servicepb.TanaWorkspaceSummary
+}
+
 // IntegrationPreviews binds operator lookups to the configured providers.
 type IntegrationPreviews struct {
-	GitHub interface {
-		GitHubLabelSummaries(context.Context, string, string, []string) []*operator_action_servicepb.GitHubLabelSummary
-		GitHubPushFilesPreview(ctx context.Context, owner, repo, branch string, paths []string) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse
-	}
-	GoogleCalendar interface {
-		GoogleCalendarEventPreview(context.Context, string, string) *operator_action_servicepb.GoogleCalendarEventPreview
-		GoogleCalendarSummary(context.Context, string) *operator_action_servicepb.GoogleCalendarSummary
-	}
-	Gmail map[string]GmailPreviewProvider
-	Tana  interface {
-		TanaNodeSummaries(context.Context, []string) []*operator_action_servicepb.TanaNodeSummary
-		TanaWorkspaceSummary(context.Context, string) *operator_action_servicepb.TanaWorkspaceSummary
-	}
-	Grocy map[string]GrocyPreviewProvider
+	GitHub         map[string]GitHubPreviewProvider
+	GoogleCalendar map[string]CalendarPreviewProvider
+	Gmail          map[string]GmailPreviewProvider
+	Tana           map[string]TanaPreviewProvider
+	Grocy          map[string]GrocyPreviewProvider
 }
 
 func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *operator_action_servicepb.GetGmailThreadSummariesRequest) (*operator_action_servicepb.GetGmailThreadSummariesResponse, error) {
@@ -61,7 +75,7 @@ func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *
 	if err != nil {
 		return nil, err
 	}
-	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	operation := presentationOperation(receipt.PresentationContract, gmailPresentationFamily)
 	if operation == "" {
 		return nil, invalidRequest("request has no matching integration preview")
 	}
@@ -108,7 +122,7 @@ func (s *OperatorService) GetGmailResourceSummaries(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	operation := presentationOperation(receipt.PresentationContract, gmailPresentationFamily)
 	if operation == "" {
 		return nil, invalidRequest("request has no matching Gmail preview")
 	}
@@ -221,7 +235,7 @@ func (s *OperatorService) GetGitHubLabelSummaries(ctx context.Context, request *
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Action.Group != "github" || receipt.Action.Name != "issue_write" {
+	if presentationOperation(receipt.PresentationContract, githubPresentationFamily) != "issue_write" {
 		return nil, invalidRequest("request has no matching GitHub preview")
 	}
 	var args struct {
@@ -235,7 +249,7 @@ func (s *OperatorService) GetGitHubLabelSummaries(ctx context.Context, request *
 		return nil, invalidRequest("invalid GitHub preview arguments")
 	}
 	response := &operator_action_servicepb.GetGitHubLabelSummariesResponse{}
-	if s.previews.GitHub != nil {
+	if provider := s.previews.GitHub[receipt.PresentationBindingID]; provider != nil {
 		seen := make(map[string]bool)
 		var names []string
 		for _, name := range args.Labels {
@@ -247,7 +261,7 @@ func (s *OperatorService) GetGitHubLabelSummaries(ctx context.Context, request *
 				break
 			}
 		}
-		response.Labels = s.previews.GitHub.GitHubLabelSummaries(ctx, args.Owner, args.Repo, names)
+		response.Labels = provider.GitHubLabelSummaries(ctx, args.Owner, args.Repo, names)
 	}
 	return response, nil
 }
@@ -259,11 +273,11 @@ func (s *OperatorService) GetGitHubPushFilesPreview(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Action.Group != "github" || receipt.Action.Name != "push_files" {
+	if presentationOperation(receipt.PresentationContract, githubPresentationFamily) != "push_files" {
 		return nil, invalidRequest("request has no matching GitHub push preview")
 	}
 	empty := &operator_action_servicepb.GetGitHubPushFilesPreviewResponse{}
-	provider := s.previews.GitHub
+	provider := s.previews.GitHub[receipt.PresentationBindingID]
 	if receipt.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING || provider == nil {
 		return empty, nil
 	}
@@ -324,7 +338,8 @@ func (s *OperatorService) GetTanaNodeSummaries(ctx context.Context, request *ope
 	if err != nil {
 		return nil, err
 	}
-	if recorded.Action.Group != "tana" {
+	operation := presentationOperation(recorded.PresentationContract, tanaPresentationFamily)
+	if operation == "" {
 		return nil, invalidRequest("request has no matching integration preview")
 	}
 	var args struct {
@@ -352,7 +367,7 @@ func (s *OperatorService) GetTanaNodeSummaries(ctx context.Context, request *ope
 
 	var nodeIDs []string
 	var workspaceID string
-	switch recorded.Action.Name {
+	switch operation {
 	case "move_node":
 		nodeIDs = []string{args.NodeID, args.TargetNodeID, args.SourceParentID, args.ReferenceNodeID}
 	case "get_or_create_calendar_node", "list_tags":
@@ -382,19 +397,19 @@ func (s *OperatorService) GetTanaNodeSummaries(ctx context.Context, request *ope
 		return nil, invalidRequest("request has no matching integration preview")
 	}
 	response := &operator_action_servicepb.GetTanaNodeSummariesResponse{}
-	if s.previews.Tana != nil {
+	if provider := s.previews.Tana[recorded.PresentationBindingID]; provider != nil {
 		// Keep both optional reads within the preview's overall deadline, including any partial result.
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		var lookups sync.WaitGroup
 		if previewID.MatchString(workspaceID) {
 			lookups.Go(func() {
-				response.Workspace = s.previews.Tana.TanaWorkspaceSummary(ctx, workspaceID)
+				response.Workspace = provider.TanaWorkspaceSummary(ctx, workspaceID)
 			})
 		}
 		if ids := previewIDs(nodeIDs); len(ids) != 0 {
 			lookups.Go(func() {
-				response.Nodes = s.previews.Tana.TanaNodeSummaries(ctx, ids)
+				response.Nodes = provider.TanaNodeSummaries(ctx, ids)
 			})
 		}
 		lookups.Wait()
@@ -412,12 +427,13 @@ func (s *OperatorService) GetGoogleCalendarEventPreview(ctx context.Context, inp
 		EventID          string          `json:"event_id"`
 		RecurringEventID string          `json:"recurring_event_id"`
 	}
-	if request.Action.Group != "google_calendar" || json.Unmarshal(request.Arguments, &args) != nil {
+	operation := presentationOperation(request.PresentationContract, calendarPresentationFamily)
+	if operation == "" || json.Unmarshal(request.Arguments, &args) != nil {
 		return nil, invalidRequest("request has no matching Calendar preview")
 	}
 	var eventID string
 	hasEvent := true
-	switch request.Action.Name {
+	switch operation {
 	case "get_event", "update_event", "delete_event":
 		eventID = args.EventID
 	case "list_event_instances":
@@ -439,7 +455,8 @@ func (s *OperatorService) GetGoogleCalendarEventPreview(ctx context.Context, inp
 	if (hasEvent && !previewID.MatchString(eventID)) || strings.TrimSpace(calendarID) == "" || len(calendarID) > 1024 {
 		return nil, invalidRequest("request has no valid calendar or event ID")
 	}
-	if request.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING || s.previews.GoogleCalendar == nil {
+	provider := s.previews.GoogleCalendar[request.PresentationBindingID]
+	if request.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING || provider == nil {
 		return response, nil
 	}
 
@@ -448,12 +465,12 @@ func (s *OperatorService) GetGoogleCalendarEventPreview(ctx context.Context, inp
 	var lookups sync.WaitGroup
 	if calendarID != "primary" {
 		lookups.Go(func() {
-			response.Calendar = s.previews.GoogleCalendar.GoogleCalendarSummary(ctx, calendarID)
+			response.Calendar = provider.GoogleCalendarSummary(ctx, calendarID)
 		})
 	}
 	if hasEvent {
 		lookups.Go(func() {
-			response.Event = s.previews.GoogleCalendar.GoogleCalendarEventPreview(ctx, calendarID, eventID)
+			response.Event = provider.GoogleCalendarEventPreview(ctx, calendarID, eventID)
 		})
 	}
 	lookups.Wait()

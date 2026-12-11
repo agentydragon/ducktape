@@ -713,12 +713,14 @@ async def test_github_push_compact_diff(view: VisualPage, app: AgentplaneFixture
                 ],
             }
         },
+        presentation_contract="github.push_files",
     )
     await app.show_action_receipt(
         "github",
         "push_files",
         args,
         {"content": [], "structuredContent": {"ref": "refs/heads/docs", "object": {"sha": sha, "type": "commit"}}},
+        presentation_contract="github.push_files",
     )
     sidebar_width = (viewport.width if viewport == MOBILE else 240) - 16
     detail_width = viewport.width - (0 if viewport == MOBILE else 240) - 32
@@ -783,9 +785,14 @@ async def test_issue_update_compact(view: VisualPage, app: AgentplaneFixture, vi
                 ]
             }
         },
+        presentation_contract="github.issue_write",
     )
     await app.show_action_receipt(
-        "github", "issue_write", args, {"content": [], "structuredContent": {"id": "7700"}, "isError": False}
+        "github",
+        "issue_write",
+        args,
+        {"content": [], "structuredContent": {"id": "7700"}, "isError": False},
+        presentation_contract="github.issue_write",
     )
     sidebar_width = (viewport.width if viewport == MOBILE else 240) - 16
     detail_width = viewport.width - (0 if viewport == MOBILE else 240) - 32

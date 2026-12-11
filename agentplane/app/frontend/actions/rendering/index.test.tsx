@@ -20,6 +20,9 @@ function identity(group: string, name: string): PresentedAction {
   const action = create(ActionIdentitySchema, { group, name });
   if (group === "gmail") return { ...action, presentationContract: `gmail.${name}` };
   if (group === "grocy_sf") return { ...action, presentationContract: `grocy.${name}` };
+  if (["github", "tana", "google_calendar"].includes(group)) {
+    return { ...action, presentationContract: `${group}.${name}` };
+  }
   return action;
 }
 

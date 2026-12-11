@@ -129,7 +129,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "github",
+    "contract:github",
     new Map([
       ["push_files", pushFilesNotification],
       ["update_pull_request", updatePullRequestNotification],
@@ -319,7 +319,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "google_calendar",
+    "contract:google_calendar",
     new Map([
       ["create_event", fixedActionNotification("Create Google Calendar event")],
       ["delete_event", fixedActionNotification("Delete Google Calendar event")],
@@ -364,7 +364,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "tana",
+    "contract:tana",
     new Map([
       ["get_or_create_calendar_node", fixedActionNotification("Get or create calendar node")],
       ["move_node", tanaMoveNodeNotification],

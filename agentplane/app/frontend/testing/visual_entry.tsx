@@ -746,6 +746,7 @@ const ACTIONS: ActionRequest[] = [
   fromJson(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000004",
     action: { group: "github", name: "search_code" },
+    presentationContract: "github.search_code",
     arguments: { repository: "test-owner/test-repository", query: "auto_allow" },
     title: "search test-repository for auto_allow",
     idempotencyKey: "visual-auto-approved",

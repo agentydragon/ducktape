@@ -8,7 +8,10 @@ import { answerApi, mount, toolResult } from "../testing/harness";
 import { eventTime, formatEventRange, formatEventTime } from "./google_calendar_time";
 import { appActionRendering } from "./index";
 
-const identity = (name: string) => create(ActionIdentitySchema, { group: "google_calendar", name });
+const identity = (name: string) => ({
+  ...create(ActionIdentitySchema, { group: "calendar-alias", name }),
+  presentationContract: `google_calendar.${name}`,
+});
 const target = { event_id: "occurrence-1", calendar_id: "facilities@example.test" };
 const link = "https://calendar.google.com/calendar/event?eid=occurrence-1";
 const calendarLink = "https://calendar.google.com/calendar?cid=ZmFjaWxpdGllc0BleGFtcGxlLnRlc3Q";

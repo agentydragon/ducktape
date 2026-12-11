@@ -326,6 +326,7 @@ it("shows compact decisions for a simple Calendar creation", async () => {
   const makeRequest = (i: number, args: ActionRequest["arguments"]) => ({
     ...request(ActionState.DECISION_PENDING, i),
     action: calendar,
+    presentationContract: "google_calendar.create_event",
     arguments: args,
   });
   const requests = [
@@ -517,7 +518,9 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
           ? `gmail.${example.name}`
           : example.group === "grocy_sf"
             ? `grocy.${example.name}`
-            : "",
+            : example.group === "tana"
+              ? `tana.${example.name}`
+              : "",
       arguments: argumentsValue,
     })
   );
@@ -636,7 +639,13 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     ...request(ActionState.DECISION_PENDING, index + 1),
     action,
     presentationContract:
-      example.group === "gmail" ? `gmail.${example.name}` : example.group === "grocy_sf" ? `grocy.${example.name}` : "",
+      example.group === "gmail"
+        ? `gmail.${example.name}`
+        : example.group === "grocy_sf"
+          ? `grocy.${example.name}`
+          : example.group === "tana"
+            ? `tana.${example.name}`
+            : "",
     arguments: argumentsValue,
   }));
   let completeLookup!: (value: unknown) => void;

@@ -96,7 +96,7 @@ func TestTanaSummariesCallTheReadToolAndKeepPartialResults(t *testing.T) {
 			&mcp.TextContent{Text: "- Draft notes <!-- node-id: draft -->"},
 		}}, nil
 	})
-	executor := previewExecutor(t, "tana", server)
+	executor := previewExecutor(t, "tana-alias", server)
 	got := executor.TanaNodeSummaries(t.Context(), []string{"missing", "draft"})
 	if len(got) != 1 || got[0].GetName() != "Draft notes" {
 		t.Errorf("Tana summaries = %v", got)
@@ -158,7 +158,7 @@ func TestGoogleCalendarSummaryReadsOnePageFromTheExactCalendar(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: result}}}, nil
 	})
-	executor := previewExecutor(t, "google_calendar", server)
+	executor := previewExecutor(t, "google_calendar-alias", server)
 	got := executor.GoogleCalendarSummary(t.Context(), "facilities@example.test")
 	if got.GetCalendarId() != "facilities@example.test" || got.GetSummary() != "Facilities calendar" {
 		t.Errorf("calendar summary = %v", got)
@@ -403,7 +403,7 @@ func TestGitHubLabelSummariesUseRecordedNames(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(`{"name":%q,"color":"d73a4a"}`, args.Name)}}}, nil
 	})
-	executor := previewExecutor(t, "github", server)
+	executor := previewExecutor(t, "github-alias", server)
 	got := executor.GitHubLabelSummaries(t.Context(), "owner", "repo", []string{"bug", "missing"})
 	if len(got) != 1 || got[0].GetName() != "bug" || got[0].GetColor() != "d73a4a" {
 		t.Errorf("GitHub labels = %v", got)
@@ -454,7 +454,7 @@ func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: marker}, &mcp.EmbeddedResource{Resource: block}}}, nil
 	})
-	executor := previewExecutor(t, "github", server)
+	executor := previewExecutor(t, "github-alias", server)
 	preview := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"docs/guide one", "empty", "wrong", "symlink", "binary", "missing"})
 	if preview.GetBaseCommitSha() != sha || len(preview.GetFiles()) != 2 ||
 		preview.GetFiles()[0].GetPath() != "docs/guide one" || preview.GetFiles()[0].GetContent() != "previous text\n" ||
