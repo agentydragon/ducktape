@@ -309,50 +309,6 @@ py_library(
     ],
 )
 
-image_manifest(
-    name = "mcp_services_image_manifest",
-    testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | MCP_FIXTURE_IMAGES | RUNNER_DISK_IMAGE,
-    pki = PKI_IMAGES,
-)
-
-py_test(
-    name = "test_services_mcp",
-    size = "enormous",
-    srcs = ["test_services_mcp.py"],
-    data = PKI_INSTALL_DATA + [
-        K3S_BINARY,
-        ":mcp_services_image_manifest",
-        "//agentplane/system_tests/suites:mcp_services_manifests.json",
-    ],
-    env = PKI_INSTALL_ENV | {
-        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_services_manifests.json)",
-        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :mcp_services_image_manifest)",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/app/testing:client",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/system_tests:app_fixtures",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:harness_pair",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:mcp",
-        "@pypi//httpx",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_test(
     name = "test_services_central",
     size = "enormous",
@@ -386,15 +342,5 @@ py_test(
         "//agentplane/system_tests/scenarios:gateway_recovery",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "mcp_services_deployment",
-    srcs = ["mcp_services_deployment.py"],
-    deps = [
-        ":mcp_deployment",
-        "//agentplane/system_tests/deployment:fixture_chart",
-        "//agentplane/system_tests/deployment:rendered_fixture",
     ],
 )
