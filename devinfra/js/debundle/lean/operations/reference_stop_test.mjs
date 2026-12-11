@@ -432,6 +432,21 @@ test("the reference world visits Set entries added by a callback", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference world reads the messages of distinct Error objects", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const first = Error("first");
+      const other = Error("second");
+      const duplicate = Error("first");
+      if (typeof first !== "object" || first === duplicate || !first) throw 1;
+      if (first.message !== "first" || other.message !== "second" || duplicate.message !== "first") throw 2;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world pushes multiple values onto an array", () => {
   const files = {
     "entry.mjs": `const marker = 1;

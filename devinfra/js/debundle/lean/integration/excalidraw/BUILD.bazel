@@ -605,19 +605,11 @@ js_test(
 )
 
 lean_library(
-    name = "editor_init_host_errors",
-    srcs = ["EditorInit/HostErrors.lean"],
-    module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime"],
-)
-
-lean_library(
     name = "editor_init_page",
     srcs = ["EditorInit/Page.lean"],
     module_system = True,
     deps = [
         ":editor_init_deployment",
-        ":editor_init_host_errors",
         ":editor_init_page_reads",
         ":editor_init_react_root",
         "//devinfra/js/debundle/lean:corejs_host_promise",
@@ -625,6 +617,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_host_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_sequence",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_slice",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_error_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_finalization_registry",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
