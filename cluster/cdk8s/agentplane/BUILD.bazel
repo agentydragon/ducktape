@@ -327,6 +327,7 @@ py_library(
         "//cluster/cdk8s:probes",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:settings_file",
+        "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "@pypi//cdk8s",

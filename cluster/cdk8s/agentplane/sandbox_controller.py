@@ -25,6 +25,7 @@ from agentplane.environments.settings import (
     EnvironmentService,
     IdentityClaimsEnabled,
     RecordStore,
+    ResourceMetrics,
     RuntimeProxy,
     Settings,
 )
@@ -61,6 +62,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -294,6 +296,13 @@ class SandboxController(Construct):
                 executor_callers=(CENTRAL_SAMPLER_URI,) if env.central_sampler is not None else (),
             ),
             runtime_catalog=env.runtime_catalog,
+            resource_metrics=(
+                ResourceMetrics(
+                    url=f"{mimir.GATEWAY_URL}/prometheus", request_timeout_seconds=3, max_sample_age_seconds=150
+                )
+                if env.resource_metrics_enabled
+                else None
+            ),
             template_writers=tuple(sorted(template_writers)),
         )
         environments_settings = Settings(
@@ -351,6 +360,8 @@ class SandboxController(Construct):
                 environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
             ),
         ]
+        if self.env.resource_metrics_enabled:
+            outbound.append(mimir.GATEWAY.egress())
         NetworkPolicy(
             self,
             "environments-network-policy",
