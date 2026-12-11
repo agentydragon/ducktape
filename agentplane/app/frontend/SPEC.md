@@ -71,7 +71,9 @@ members. The App metadata watch refreshes cached metadata; the scoped History wa
 summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
 window without refetching App metadata. A replacement summary watch retains the previous view until
 its snapshot is ready. Between snapshots, the browser applies changed summary fields, including
-clears, while retaining unchanged metadata; it also accepts full summary updates.
+clears, while retaining unchanged metadata; it also accepts full summary updates. The sidebar watches
+status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
+Thread alone watches model activity and idle timestamps.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity

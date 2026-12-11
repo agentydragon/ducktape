@@ -140,7 +140,7 @@ export function SandboxPage({
     () => (threadUID ? { sandboxUID: threadUID, limit: threadLimit, search: null, includeArchived } : null),
     [threadUID, threadLimit, includeArchived]
   );
-  const threadLive = useThreadsLive(threadRequest, null);
+  const threadLive = useThreadsLive(threadRequest, null, true);
   // Never combine policy or thread data from an old incarnation with its same-name replacement.
   const observation = useEnvironmentWatch(target);
   const sandbox =

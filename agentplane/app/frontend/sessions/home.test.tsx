@@ -156,6 +156,10 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
 
 it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
   await render();
+  const fields = summaryWatch?.url.searchParams.get("selected.field_mask")?.split(",") ?? [];
+  expect(fields).toContain("last_event_at");
+  expect(fields).not.toContain("last_model_activity_at");
+  expect(fields).not.toContain("idle_since");
   const alpha = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
   expect(alpha?.textContent).toContain("Claude");
   expect(alpha?.textContent).toContain("test-model");
