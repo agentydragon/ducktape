@@ -35,6 +35,7 @@ open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 private inductive ReferencePending where
   | forward
   | eventOptions (read : EventTarget.OptionsRead)
+  | enqueueMicrotask (callback : WVal)
   | typedArrayCopy
   | arrayConcat (pending : ArrayConcat.Pending)
   | arrayFlat (pending : ArrayFlat.Pending)
@@ -50,6 +51,8 @@ private structure ReferenceState where
   memory : TypedArrays.Memory := { littleEndian := true }
   canvasImage : DetachedCanvasImage.State := {}
   events : EventTarget.State := {}
+  /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
+  microtasks : Array WVal := #[]
   pending : List ReferencePending := []
 
 /-- Keep an outer step pending while a getter or target makes nested host requests. -/
@@ -103,6 +106,14 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     let state := { state with pending := rest }
     match reply with
     | .value value => referenceEventStep state (read.resume value state.events)
+    | _ => (forwarded, state)
+  | .enqueueMicrotask callback :: rest =>
+    let state := { state with pending := rest }
+    match reply with
+    | .value (.prim (.str "function")) =>
+      (.done (.prim .undef), { state with microtasks := state.microtasks.push callback })
+    | .value (.prim (.str _)) => (.throw (.error .type "queueMicrotask callback is not a function"), state)
+    | .value _ => (.unknown "unexpected queueMicrotask callback type", state)
     | _ => (forwarded, state)
   | .apply pending :: rest =>
     referenceContinue { state with pending := rest } .apply (ApplyArrayLike.resume pending reply)
@@ -171,6 +182,12 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     match ObjectAssign.start args with
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
+  | .host "queueMicrotask" (.prim .undef) args false
+  | .host "queueMicrotask" (.host "window") args false =>
+    if withWindow then
+      let callback := args.headD (.prim .undef)
+      referenceRequest state (.prim .valueTypeof [callback]) (.enqueueMicrotask callback)
+    else (.unknown "host function queueMicrotask", state)
   | .host fn receiver args false =>
     if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
       referenceEventStep state (EventTarget.listenerCall windowEventTargetKind []
