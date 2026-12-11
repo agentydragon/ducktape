@@ -564,6 +564,7 @@ private theorem replay_lift {source target : World} {α : Type} (result : Except
     cases why with
     | error kind msg => exact replay_throwErr kind msg
     | unknown why => exact replay_unknown why
+    | declined why => exact fun _ _ => rfl
 
 private theorem replay_alloc {source target : World} (obj : Obj) :
     ReplayEquivalent (alloc obj : M source Addr) (alloc obj : M target Addr) := by

@@ -194,7 +194,7 @@ theorem scopes_from_link {p : Program} {w : World} (after : LinkedBehavior.Check
       .ok after.linked after.ready at linked
   cases result : p.scopes frames p.loaded with
   | error why =>
-    cases why <;> simp [result, lift, M.bind_apply, throwErr, throwVal, unknown] at linked
+    cases why <;> simp [result, lift, M.bind_apply, throwErr, throwVal, unknown, worldUnknown] at linked
   | ok scopes =>
     rw [result] at linked
     change
