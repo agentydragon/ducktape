@@ -873,6 +873,10 @@ the end of modeled execution if initialization reaches the request. Chromium
 exercises the rejected promise and a scoped map that instead resolves only
 the relocated call. Browser-specific error stacks remain outside the model.
 
+Bazel publication declares the same deployment premise with
+`browser_empty_import_map = True` on `lean_debundle`. The opt-in applies to
+both the source and emitted module graphs for the lifetime of those requests.
+
 Under the [`import-meta-absent-env`](#host-promises) premise, an
 `import.meta.env` read does not pin its unit either.
 

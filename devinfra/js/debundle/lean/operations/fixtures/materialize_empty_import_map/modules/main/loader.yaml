@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      function load() { return import("@fixture/diagram"); }
+    bindings: [load]
