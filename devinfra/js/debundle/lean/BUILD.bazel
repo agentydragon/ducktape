@@ -2216,6 +2216,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_date_now",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Date/Now.lean"],
+    module_system = True,
+    deps = [":corejs_world"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_error",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Error.lean"],
     module_system = True,

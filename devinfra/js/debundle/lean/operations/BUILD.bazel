@@ -1241,6 +1241,7 @@ lean_library(
     srcs = ["Operations/Deployment.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
         "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
@@ -1291,6 +1292,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_host_calls",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_error_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",

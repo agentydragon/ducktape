@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import Lean.Data.Json
@@ -34,10 +35,7 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let platform ← (← json.getObjVal? "platform").getStr?
   let userAgent ← (← json.getObjVal? "userAgent").getStr?
   let now ← match json.getObjVal? "now" with
-    | .ok value => do
-      let times ← (← value.getArr?).mapM Json.getNat?
-      unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
-      pure times
+    | .ok value => DateNow.parse value
     | .error _ => pure #[]
   let clipboard ← match json.getObjVal? "clipboard" with
     | .ok value =>

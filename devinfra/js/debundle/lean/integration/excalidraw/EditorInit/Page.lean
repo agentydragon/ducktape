@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
@@ -282,9 +283,9 @@ def domFeatures : DOM.Features := {
       | some b => (.done (.prim (.bool b)), s)
       | none => (.unknown "Object.is requires known JavaScript identities", s)
     | .host "Date.now" _ [] false =>
-      match deployment.now[s.nowConsumed]? with
-      | none => (.unknown "Date.now exhausted the deployment input", s)
-      | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1, calls := s.calls.push "Date.now"})
+      let (request, nowConsumed) := DateNow.step deployment.now s.nowConsumed
+      let calls := if nowConsumed != s.nowConsumed then s.calls.push "Date.now" else s.calls
+      (request, {s with nowConsumed, calls})
     | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
     | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
       match asciiLocaleUpperCase text with
