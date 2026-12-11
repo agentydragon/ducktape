@@ -38,9 +38,10 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- IsArray follows the target of a modeled Proxy. constructProxy accepts only
-non-Proxy targets. An opaque object may be a Proxy
-whose target and revocation state belong to the host. -/
+/-- [IsArray](https://tc39.es/ecma262/#sec-isarray) follows a Proxy's target without
+looking up any handler traps. CoreJS constructs live proxies with non-Proxy targets,
+so one target lookup reaches the array brand. The host owns opaque proxies and
+their revocation state. -/
 def arrayIsArray : Val → M W Val
   | .obj a => do
     let proxy ← inspectProxy (.obj a)
