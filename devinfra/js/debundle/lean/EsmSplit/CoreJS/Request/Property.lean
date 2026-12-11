@@ -1152,6 +1152,65 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
   exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
     fun result _ => reachFrame_requireSetSuccess result
 
+theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base value,
+        SafeVal A f → SafeVal A base → SafeVal A value →
+          ReachFrame G r R cells A (SafeVal A) (call f base [value]))
+    (args : List Val) (safe : ∀ value ∈ args, SafeVal A value) :
+    ReachFrame G r R cells A (SafeVal A)
+      (reflectedSetWith (W := W) (m := M W) (fun run => run) call args) := by
+  cases args with
+  | nil =>
+    change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.set target must be an object")
+    exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.set target must be an object"
+  | cons target rest =>
+    cases target with
+    | obj a =>
+      let value := rest[1]?.getD .undef
+      let receiver := rest[2]?.getD (.obj a)
+      have targetSafe : SafeVal A (.obj a) := safe _ (by simp)
+      have undefSafe : SafeVal A .undef := by simp [SafeVal, Val.nodes]
+      have valueSafe : SafeVal A value := by
+        cases rest with
+        | nil => simpa [value] using undefSafe
+        | cons _ tail =>
+          cases tail with
+          | nil => simpa [value] using undefSafe
+          | cons _ tail =>
+            cases tail with
+            | nil => simpa [value] using undefSafe
+            | cons explicit _ => exact safe explicit (by simp)
+      have receiverSafe : SafeVal A receiver := by
+        cases rest with
+        | nil => simpa [receiver] using targetSafe
+        | cons _ tail =>
+          cases tail with
+          | nil => simpa [receiver] using targetSafe
+          | cons _ tail =>
+            cases tail with
+            | nil => simpa [receiver] using targetSafe
+            | cons explicit _ => exact safe explicit (by simp)
+      change ReachFrame G r R cells A (SafeVal A)
+        (do
+          let key ← toKey (rest[0]?.getD .undef)
+          let receiver := rest[2]?.getD (.obj a)
+          let value := rest[1]?.getD .undef
+          return .bool (← setFromResult call a receiver key value))
+      exact (reachFrame_toKey r R cells A (rest[0]?.getD .undef)).bind fun key _ =>
+        (reachFrame_ordinarySetOutcome away call framed (safeVal_obj.1 targetSafe)
+          receiver receiverSafe key value valueSafe).bind fun outcome _ =>
+          reachFrame_pure r R cells A (.bool outcome.toBool) trivial
+    | host name =>
+      change ReachFrame G r R cells A (SafeVal A) (unknown s!"Reflect.set reaches opaque host object {name}")
+      exact reachFrame_unknown r R cells A (SafeVal A) _
+    | error _ _ =>
+      change ReachFrame G r R cells A (SafeVal A) (unknown "Reflect.set reaches an engine error")
+      exact reachFrame_unknown r R cells A (SafeVal A) _
+    | _ =>
+      change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.set target must be an object")
+      exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.set target must be an object"
+
 private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
     (owner key : String) (value : Val) (safe : SafeVal A value) :
     ReachFrame G r R cells A (fun _ => True) (setHostProperty owner key value : M W Unit) := by

@@ -246,7 +246,8 @@ def errorKind : String → Except String ErrorKind
 Only prototype methods and cataloged namespace members use intrinsic handles here.
 Scripted host values retain the names used by hostScripts and hostTypes. -/
 private def recordedMemberHandle (owner key : String) : String :=
-  if owner.endsWith ".prototype" || ((hostNamespaces.lookup owner).getD []).contains key then
+  if owner.endsWith ".prototype" || owner == "Reflect" ||
+      ((hostNamespaces.lookup owner).getD []).contains key then
     (IntrinsicIdentity.member owner key).handle
   else owner ++ "." ++ key
 
@@ -433,8 +434,11 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
         | [.str receiver, .str key] =>
-          let owner := if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
-            IntrinsicName.math else receiver
+          let owner :=
+            if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
+              IntrinsicName.math
+            else if receiver == "Reflect" then IntrinsicName.reflect
+            else receiver
           pure (HostRef.property owner key, recordedMemberHandle receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
