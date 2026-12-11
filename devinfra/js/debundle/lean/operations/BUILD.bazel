@@ -1126,6 +1126,7 @@ lean_library(
     deps = [
         ":operations_move",
         ":operations_physical_execution",
+        ":operations_physical_presentation",
         ":operations_rename",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_constructed_output",

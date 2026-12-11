@@ -196,6 +196,7 @@ private structure ReportSink where
   placementOnly : Bool
   reportExchanges : Bool
   orderedReadback : IO.Ref Bool
+  physicalSyntax : IO.Ref (Option (Except String StockReadback.Receipt))
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
 
@@ -336,19 +337,23 @@ private def checkCallableSource (layout : OutputLayout) (readback : Readback) : 
     let ⟨_evidence⟩ ← CallableReadback.check input physical placement verbatim
     pure ()
 
-private def checkLinkedPhysical (layout : OutputLayout) (readback : Readback)
-    (absentKeys : List String) (emptyMap : Bool) : IO (Except String Unit) := do
-  let some ordered := layout.ordered | return .error "linked physical context requires an ordered actual-link witness"
-  unless layout.standIns.isEmpty do return .error "linked physical context needs full original modules"
+private structure PhysicalSources where
+  original : PhysicalContext.Sources
+  emitted : PhysicalContext.Sources
+  display : PhysicalPresentation.Display
+
+private def physicalSources (layout : OutputLayout) (readback : Readback) : IO (Except String PhysicalSources) := do
+  unless layout.standIns.isEmpty do return .error "physical syntax readback requires complete original modules"
   let mut emitted := {}
-  for name in readback.files.keys do
-    emitted := emitted.insert name (← IO.FS.readFile (readback.directory / name))
+  for name in readback.files.keys do emitted := emitted.insert name (← IO.FS.readFile (readback.directory / name))
   return do
-    let sources ← layout.parts.foldlM (init := {}) fun (acc : PhysicalContext.Sources) part => do
+    let mut original := {}
+    let mut display := []
+    for part in layout.parts do
       let [name] := part.programs.keys.filter layout.pinned.contains | throw "ambiguous original module path"
-      return acc.insert name part.source
-    let ⟨_certificate⟩ ← ordered.checkPhysical sources emitted layout.pinned absentKeys emptyMap
-    pure ()
+      original := original.insert name part.source
+      display := (name, part.renames) :: display
+    return ⟨original, emitted, display⟩
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
@@ -371,21 +376,36 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
   let result ← certifyOutput parts out work (nativePrinter := nativePrinter)
     (collectConstructorOffsets := guarantees.frameMap.isSome)
     fun readback => do
-      let callable ← if guarantees.linkedPhysicalContext then checkLinkedPhysical layout readback absentKeys emptyMap
-        else if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String Bool := do
+      let verified := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+        CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
-        callable
+      let .ok ⟨same⟩ := verified | return verified.map fun _ => ()
+      let pair ← if !guarantees.placementOnly && layout.ordered.isSome then physicalSources layout readback
+        else pure (.error "physical syntax readback requires an ordered actual-link witness")
+      let presentation : Except String StockReadback.Receipt := do
+        let some ordered := layout.ordered | throw "physical syntax readback requires an ordered actual-link witness"
+        let bytes ← pair
+        let ⟨certificate⟩ ← StockReadback.check ordered same bytes.original bytes.emitted bytes.display pinned absentKeys emptyMap
+        return certificate.receipt
+      unless guarantees.placementOnly do guarantees.physicalSyntax.set (some presentation)
+      let extra ← if guarantees.linkedPhysicalContext then pure <| do
+          let _receipt ← presentation
+          let some ordered := layout.ordered | throw "linked physical context requires an ordered actual-link witness"
+          let bytes ← pair
+          let ⟨_certificate⟩ ← ordered.checkPhysical bytes.original bytes.emitted pinned absentKeys emptyMap
+          pure ()
+        else if guarantees.requireCallableSource then checkCallableSource layout readback else pure (.ok ())
+      let completed : Except String Bool := do
+        extra
         checkReadback _ same
-        return layout.ordered.any fun output => orderedReadbackVerified (output.readback same)
-      if let .ok ordered := verified then
+        return layout.ordered.any fun output => orderedReadbackVerified (OrderedOutput.readback output same)
+      if let .ok ordered := completed then
         guarantees.orderedReadback.set ordered
         if let some sink := guarantees.frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
-      pure (verified.map fun _ => ())
+      pure (completed.map fun _ => ())
   if let .error refusal := result then throw (IO.userError refusal)
 
   return program
@@ -849,6 +869,7 @@ normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 def main (args : List String) : IO UInt32 := do
   let orderedReadback ← IO.mkRef false
+  let physicalSyntax ← IO.mkRef none
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -880,13 +901,19 @@ def main (args : List String) : IO UInt32 := do
     { budgetMs := flagged.referenceBudgetMs, report := reported, requireCallableSource := flagged.requireCallableSource
       linkedPhysicalContext := flagged.linkedPhysicalContext
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, orderedReadback, startup, referenceDeployment }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, orderedReadback, physicalSyntax, startup, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.linkedPhysicalContext then "linked-physical-context" else if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
+    let fields := match ← physicalSyntax.get with
+      | none => fields
+      | some (.ok receipt) => fields ++ [("physicalSyntaxReadback", Json.mkObj [
+          ("status", .str "verified"), ("units", Lean.toJson receipt.units), ("emittedModules", Lean.toJson receipt.modules),
+          ("authoredNames", Lean.toJson receipt.authoredNames)])]
+      | some (.error why) => fields ++ [("physicalSyntaxReadback", Json.mkObj [("status", .str "unavailable"), ("obligation", .str why)])]
     let converted ← moves.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []

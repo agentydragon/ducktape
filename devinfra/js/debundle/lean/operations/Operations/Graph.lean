@@ -1,4 +1,5 @@
 import Operations.PhysicalExecution
+import Operations.PhysicalPresentation
 import EsmSplit.CoreJS.ConstructedOutput
 import Operations.ScheduleReport
 import Operations.Move
@@ -569,6 +570,60 @@ theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
       (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧ OrderedLinks source candidate := by
   rw [read]
   exact output.proof
+
+namespace StockReadback
+
+def originalDecoder {raw} (ordered : OrderedOutput raw) (sources : PhysicalContext.Sources)
+    (pinned absentKeys : List String) (emptyMap : Bool) : PhysicalPresentation.Decoder := fun files => do
+  let input ← PhysicalContext.sourceUnits sources files pinned
+  let ⟨_original⟩ ← ConstructedOutput.checkConstructedOutput files ordered.baseline .openWorldReferences
+    (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap
+  return (ordered.baseline, ← LinkedInput.installTemplates ordered.baseline ordered.templates)
+
+def emittedDecoder (raw : Program) (pinned absentKeys : List String) (emptyMap : Bool) :
+    PhysicalPresentation.Decoder := fun files => do
+  let placement := raw.modules.map fun m => (m.name, m.body.map Prod.fst)
+  let printed ← LinkedInput.decodePhysicalNames files raw.entry placement pinned absentKeys emptyMap
+  return (printed, printed)
+
+/-- Ordinary publisher evidence for this actual canonical decode result and these exact source
+trees. The ordered link relates canonical programs; the syntax witness resolves physical names. -/
+structure Certificate {raw : Program} (ordered : OrderedOutput raw) (actual : Except String Program)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (pinned absentKeys : List String) (emptyMap : Bool) : Prop where
+  decoded : actual = .ok raw
+  orderedLinks : ∃ source candidate, LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
+    (actual >>= (LinkedInput.installTemplates · ordered.templates)) = .ok candidate ∧ OrderedLinks source candidate
+  physical : PhysicalPresentation.Readback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
+    (emittedDecoder raw pinned absentKeys emptyMap) display .resolvedTargets
+
+def check {raw actual} (ordered : OrderedOutput raw) (decoded : actual = .ok raw)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (pinned absentKeys : List String) (emptyMap : Bool) :
+    Except String (PLift (Certificate ordered actual original emitted display pinned absentKeys emptyMap)) := do
+  let ⟨physical⟩ ← PhysicalPresentation.checkReadback original emitted (originalDecoder ordered original pinned absentKeys emptyMap)
+    (emittedDecoder raw pinned absentKeys emptyMap) display .resolvedTargets
+  return ⟨decoded, ordered.readback decoded, physical⟩
+
+/-- The report can outlive the layout's dependent type. Its counts remain attached to the proof
+of the concrete stock publication that produced them; the proof fields erase at runtime. -/
+structure Receipt where
+  units : Nat
+  modules : Nat
+  authoredNames : Nat
+  witnessed : ∃ (raw : Program) (ordered : OrderedOutput raw) (actual : Except String Program)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (pinned absentKeys : List String) (emptyMap : Bool),
+    Certificate ordered actual original emitted display pinned absentKeys emptyMap ∧
+    units = (raw.modules.map (·.body.length)).sum ∧ modules = emitted.size ∧
+    authoredNames = (display.map (·.2.length)).sum
+
+def Certificate.receipt {raw : Program} {ordered : OrderedOutput raw} {actual original emitted display pinned absentKeys emptyMap}
+    (proof : Certificate ordered actual original emitted display pinned absentKeys emptyMap) : Receipt :=
+  ⟨(raw.modules.map (·.body.length)).sum, emitted.size, (display.map (·.2.length)).sum,
+    raw, ordered, actual, original, emitted, display, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
+
+end StockReadback
 
 /-- Both native parses, both decodes, source identity, physical contexts and
 the installed programs' execution are checked before replay-free publication. -/

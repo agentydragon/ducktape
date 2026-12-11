@@ -2182,6 +2182,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.PhysicalContext.check",
         "CoreJS.ImportSyntax.Permitted.sameInstruction",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.checkReadback",
+        "EsmSplit.Approaches.Operations.StockReadback.check",
+        "EsmSplit.Approaches.Operations.StockReadback.Certificate.receipt",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.MatchRows.retained",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
         "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",

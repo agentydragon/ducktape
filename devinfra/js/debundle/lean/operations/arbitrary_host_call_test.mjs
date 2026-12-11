@@ -34,6 +34,7 @@ test("a moved direct host-call initializer keeps its receiver, return value and 
     const preview = split(name, ["--placement-only"]);
     assert.equal(preview.status, 0, JSON.stringify(preview.verdict));
     assert.equal(preview.verdict.mode, "placement-only");
+    assert.equal(preview.verdict.physicalSyntaxReadback, undefined);
     assert.equal(preview.verdict.certificateStartup, undefined);
     assert.equal(preview.verdict.orderedLinkedReadback, true);
     assert.equal(preview.verdict.status, "accepted");
@@ -41,6 +42,9 @@ test("a moved direct host-call initializer keeps its receiver, return value and 
     assert.equal(structural.status, 0, JSON.stringify(structural.verdict));
     assert.equal(structural.verdict.mode, "linked-physical-context");
     assert.equal(structural.verdict.orderedLinkedReadback, true);
+    assert.equal(structural.verdict.physicalSyntaxReadback.status, "verified");
+    assert.equal(structural.verdict.physicalSyntaxReadback.authoredNames, 0);
+    assert.equal(structural.verdict.physicalSyntaxReadback.emittedModules, structural.verdict.modules.length);
     assert.equal(structural.verdict.reference, undefined);
     assert.equal(structural.verdict.certificateStartup, undefined);
     assert.deepEqual(observeModule(path.join(structural.out, name), host), observation);
@@ -62,6 +66,7 @@ test("ordinary certified startup currently refuses an arbitrary host call before
     assert.equal(verdict.mode, "certified-startup");
     assert.equal(existsSync(out), false);
     assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.physicalSyntaxReadback, undefined);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(verdict.orderedLinkedReadback, undefined);
     stops.push(verdict.reference);
@@ -93,6 +98,8 @@ test("strict readback checks callable naming after the emitted binding resolves"
   assert.deepEqual(await callback(path.join(shown.out, "entry.mjs")), ["inspect", text]);
   const strict = split("entry.mjs", ["--linked-physical-context"], rename);
   assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  assert.equal(strict.verdict.physicalSyntaxReadback.status, "verified");
+  assert.equal(strict.verdict.physicalSyntaxReadback.authoredNames, 1);
   assert.match(strict.verdict.reason, /entry.mjs.*unit 2 in state.mjs.*callable naming context changed/);
   assert.equal(existsSync(strict.out), false);
 });

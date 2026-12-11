@@ -822,6 +822,15 @@ values, public names and unrenamed lexical spellings remain observable in this c
 describes syntax under the supplied display. Native class names, callable source bytes, module locations
 and host execution require separate evidence. The existing publication flags keep their respective checks.
 
+The ordinary publisher checks `StockReadback.Certificate` for a complete graph with ordered
+links. It joins the actual restored-name decode equality and its ordered-link witness to an
+independent physical readback under the authored display and relative-import policy. The report
+sets `physicalSyntaxReadback.status` to `verified` with the certified counts of executable units,
+emitted modules and authored names. If the check cannot produce that certificate, `unavailable` carries the outstanding obligation. Ordinary startup may still have
+its own reference or deployment evidence. The replay-free physical mode requires the syntax
+receipt as well as its stricter callable, location and execution checks. Placement previews and
+proposals rejected before readback omit the field.
+
 With `ImportPolicy.resolvedTargets`, the checker may also rebase a relative string literal at the
 argument of an `import()` without options. It authenticates each token against its physical source
 range, verifies its ESTree position and the resolved CoreJS instruction on both sides, and requires

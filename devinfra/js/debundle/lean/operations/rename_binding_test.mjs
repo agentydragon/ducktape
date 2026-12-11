@@ -20,6 +20,11 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   const out = path.join(process.env.TEST_TMPDIR, "rename-split");
   const run = operations(path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  const receipt = JSON.parse(run.stdout).physicalSyntaxReadback;
+  assert.equal(receipt.status, "verified");
+  assert.equal(receipt.emittedModules, 3);
+  assert.ok(receipt.units > 0);
+  assert.ok(receipt.authoredNames > 0);
   assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);
   const counter = readFileSync(path.join(out, "counter.mjs"), "utf8");
   assert.match(counter, /count \+= values\.length;/);
