@@ -22,7 +22,7 @@ open CoreJS.LinkedBehavior (CheckedLink run_after_link)
 /-- The standard startup realm, optionally with Window interfaces. Selected
 promises supply stable ambient bindings independently of the executable model. -/
 def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : World :=
-  Startup.world {window := withWindow, dom}
+  if withWindow then Startup.world {dom} else ECMAScriptStartup.world
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/

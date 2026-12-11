@@ -72,11 +72,15 @@ need before switching defaults.
 3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
 4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
 
-CoreJS owns the shared executable ECMAScript and browser startup world. The
-fixture owns the HTML root, assets, application bindings, measured inputs,
-and expected observations. Stable host facts used by placement are separate
-from implemented host calls: the browser name catalog by itself supplies
-neither an observation nor a call model.
+The [ECMAScript startup realm](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean)
+owns standard operations and their call continuations. Array methods register
+with the [Array family](../EsmSplit/CoreJS/Runtime/ECMAScript/Array/HostCalls.lean).
+The [Window layer](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) adds browser APIs
+using the same [request driver](../EsmSplit/CoreJS/Runtime/Host/Dispatch.lean).
+The driver resumes the handler that issued a request, including after getters
+or callbacks reenter a different layer. The fixture declares its root, assets,
+application bindings, measured inputs, and expected observations. Stable host
+facts used by placement are separate from implemented host calls.
 
 The [DOM EventTarget capability](../EsmSplit/CoreJS/Runtime/Web/EventTarget.lean) implements
 synchronous listener registration, removal and options-dictionary reads. Each

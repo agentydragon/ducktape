@@ -73,7 +73,7 @@ private def publicationTest : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let state ← IO.ofExcept (GraphState.init [] name input)
-  let deployment : WindowDeployment := {window := {}, startup := {window := true}, checkStartup := true, json := .null}
+  let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
   let startup ← IO.ofExcept (state.checkDeploymentStartup deployment)
   unless (SyntaxMatch.programEq startup.candidate state.installed).isSome do
     throw (IO.userError "wrong installed program in the deployment startup witness")
@@ -89,7 +89,7 @@ private def publicationTest : IO Unit := do
 /-- Exercise a host target directly; its owning realm supplies `push`, but
 no test needs to promise a separate property lookup for `push.apply`. -/
 private def hostApplyTest : IO Unit := do
-  let world := Startup.world {window := true}
+  let world := Startup.world
   let target := WVal.host "Array.prototype.push"
   let receiver := WVal.handle 1
   let list := WVal.handle 2

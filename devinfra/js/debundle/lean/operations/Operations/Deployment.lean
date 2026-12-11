@@ -190,7 +190,7 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String Star
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
   let numericTupleSort ← optionalField path json "numericTupleSort" Json.getBool?
   return {
-    window := true, dom, errorRealm, root := root.map (·, "root")
+    dom, errorRealm, root := root.map (·, "root")
     readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD [], random := random.getD #[], now := now.getD #[], arraySorts := arraySorts.getD #[]
@@ -214,7 +214,7 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
   let startup ← optionalField "deployment" json "startup" (parseStartup dom)
-  return { json, startup := startup.getD {window := true, dom}, checkStartup := startup.isSome, window }
+  return { json, startup := startup.getD {dom}, checkStartup := startup.isSome, window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/

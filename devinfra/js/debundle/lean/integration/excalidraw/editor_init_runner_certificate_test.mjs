@@ -97,6 +97,36 @@ import_order:
   );
   assert.equal((await import(pathToFileURL(path.join(certifiedOutput, "main.js")))).answer, 42);
 
+  // The ECMAScript apply frame waits on a getter that enters EventTarget.
+  // Its options getter enters Array.push before either outer call is done.
+  writeFileSync(
+    entry,
+    `const answer = 42;
+const markers = [];
+const args = {
+  get length() {
+    const node = document.createTextNode("ready");
+    window.addEventListener("change", () => {}, {
+      get capture() { return markers.push(node.data) === 0; },
+    });
+    return markers[0] === "ready" ? 2 : 0;
+  },
+  get 0() { return {}; },
+  get 1() { return { value: answer }; },
+};
+if (Object.assign.apply(null, args).value !== answer || markers.length !== 1) throw "lost host frame";
+export { answer };`
+  );
+  const crossed = certify(path.join(certificateFixture, "crossed-layers"), pagePromises);
+  assert.equal(crossed.status, 0, crossed.stderr || crossed.stdout);
+  assert.deepEqual(JSON.parse(crossed.stdout).certificateStartup.registrations, [{ target: "window", type: "change" }]);
+
+  writeFileSync(
+    entry,
+    `const answer = 42;
+if (typeof require !== "undefined") throw "unexpected loader";
+export { answer };`
+  );
   const rejectedOutput = path.join(certificateFixture, "incorrect-promises");
   const rejected = certify(
     rejectedOutput,

@@ -23,7 +23,6 @@ abbrev PageState := Startup.State
 
 /-- The pinned HTML's declarative additions to the standard startup realm. -/
 def pageConfig (deployment : Deployment) : Startup.Config := {
-  window := true
   dom := domFeatures
   errorRealm := some .chromium
   root := some ("root", "root")

@@ -905,15 +905,14 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_host_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/HostCalls.lean"],
     module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/operations:__pkg__",
-    ],
     deps = [
         ":corejs_runtime_ecmascript_array_callbacks",
         ":corejs_runtime_ecmascript_array_concat",
+        ":corejs_runtime_ecmascript_array_flat",
         ":corejs_runtime_ecmascript_array_includes",
         ":corejs_runtime_ecmascript_array_push",
+        ":corejs_runtime_ecmascript_array_sequence",
+        ":corejs_runtime_ecmascript_array_slice",
     ],
 )
 
@@ -2610,15 +2609,20 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_runtime_web_startup",
-    srcs = ["EsmSplit/CoreJS/Runtime/Web/Startup.lean"],
+    name = "corejs_runtime_host_dispatch",
+    srcs = ["EsmSplit/CoreJS/Runtime/Host/Dispatch.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_promise",
-        ":corejs_runtime_ecmascript_array_flat",
+        ":corejs_world",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_startup",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean"],
+    module_system = True,
+    deps = [
         ":corejs_runtime_ecmascript_array_host_calls",
-        ":corejs_runtime_ecmascript_array_sequence",
-        ":corejs_runtime_ecmascript_array_slice",
         ":corejs_runtime_ecmascript_error_calls",
         ":corejs_runtime_ecmascript_finalization_registry",
         ":corejs_runtime_ecmascript_function_apply",
@@ -2626,16 +2630,28 @@ lean_library(
         ":corejs_runtime_ecmascript_native_calls",
         ":corejs_runtime_ecmascript_object_assign",
         ":corejs_runtime_ecmascript_object_own_enumeration",
+        ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_ecmascript_primitive_calls",
         ":corejs_runtime_ecmascript_promise_setup",
         ":corejs_runtime_ecmascript_regexp_match",
         ":corejs_runtime_ecmascript_regexp_test",
         ":corejs_runtime_ecmascript_set_for_each",
         ":corejs_runtime_ecmascript_typed_arrays",
+        ":corejs_runtime_host_dispatch",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_web_startup",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Startup.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_startup",
         ":corejs_runtime_web_dom",
         ":corejs_runtime_web_event_target",
         ":corejs_runtime_web_message_channels",
         ":corejs_runtime_web_mutation_observer",
+        ":corejs_runtime_web_window_premises",
     ],
 )
 
