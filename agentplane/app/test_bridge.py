@@ -1092,7 +1092,7 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
     control = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
     client = Client(http)
 
-    for thread_id, has_instruction in ((instructed, True), (control, False)):
+    async def check(thread_id: UUID, *, has_instruction: bool) -> None:
         command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
         await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
         request = await model.request()
@@ -1102,11 +1102,14 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
         await model.reply(request, Text(answer))
         rows = await _history_until(
             SessionEventReader(client, thread_id),
-            lambda _entry, prefix, command_id=command.command_id: _turn_completed_for_command(
-                prefix, command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
             ),
         )
         assert _texts(rows) == [answer]
+
+    await check(instructed, has_instruction=True)
+    await check(control, has_instruction=False)
 
 
 if __name__ == "__main__":
