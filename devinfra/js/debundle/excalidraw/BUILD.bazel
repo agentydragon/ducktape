@@ -303,6 +303,61 @@ sh_test(
     use_bash_launcher = True,
 )
 
+py_library(
+    name = "physical_home_accounting_lib",
+    srcs = ["physical_home_accounting.py"],
+)
+
+py_binary(
+    name = "physical_home_accounting_bin",
+    main_module = "devinfra.js.debundle.excalidraw.physical_home_accounting",
+    deps = [":physical_home_accounting_lib"],
+)
+
+run_binary(
+    name = "candidate_23384_physical_home_accounting",
+    srcs = [
+        "candidate_23384_physical_plan.json",
+        "startup_source_inventory.tsv",
+        ":bundle",
+    ],
+    outs = [
+        "candidate_23384_home_accounting.json",
+        "candidate_23384_source_inventory.tsv",
+    ],
+    args = [
+        "$(execpath startup_source_inventory.tsv)",
+        "$(RULEDIR)/bundle",
+        "$(execpath candidate_23384_physical_plan.json)",
+        "$(execpath candidate_23384_source_inventory.tsv)",
+        "$(execpath candidate_23384_home_accounting.json)",
+    ],
+    tool = ":physical_home_accounting_bin",
+)
+
+py_test(
+    name = "physical_home_accounting_test",
+    srcs = ["physical_home_accounting_test.py"],
+    data = [
+        "candidate_23384_home_accounting.json",
+        "candidate_23384_physical_plan.json",
+        "candidate_23384_source_inventory.tsv",
+        "startup_source_inventory.tsv",
+        ":candidate_23384_physical_home_accounting",
+    ],
+    env = {
+        "CANDIDATE": "$(rlocationpath candidate_23384_physical_plan.json)",
+        "OUTPUT_INVENTORY": "$(rlocationpath candidate_23384_source_inventory.tsv)",
+        "SOURCE_INVENTORY": "$(rlocationpath startup_source_inventory.tsv)",
+        "SUMMARY": "$(rlocationpath candidate_23384_home_accounting.json)",
+    },
+    deps = [
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
 _CHUNK_IMPORTS_FIXTURE = "fixtures/chunk_imports"
 
 filegroup(

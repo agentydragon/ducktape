@@ -48,6 +48,59 @@ loads the emitted editor and checks startup and browser behavior.
 For the 970 executable units still in editor and main, see the
 [blocker report and proposed checker features](remaining_startup_blockers.md).
 
+## Physical upstream-home accounting
+
+`startup_source_inventory.tsv` records `editor` and `main` source ordinals and
+upstream locations from [#22909](https://github.com/agentydragon/ducktape/pull/22909)
+head `799d9884d6d4e65d05ac84b6c6db05082954c2f6`; its SHA-256 is
+`a6b43aa298996fa913a0933822e114e178c01d6db935f60a4a81ad32ddc4a915`.
+`candidate_23384_physical_plan.json` is a reduced projection of the actual
+`operations_placement_preview.json` from current [#23384](https://github.com/agentydragon/ducktape/pull/23384)
+head `0ccc8a541eec3ca02c639dac0d76b63740e5aced`. Its provenance pins merge
+commit `a5989351acfa65f5ae9dd0c4534077c8c6cb43ae`, BuildBuddy invocation
+[`fdda0d7c`](https://app.buildbuddy.io/invocation/fdda0d7c-fa3c-59a4-96a8-fcc84433b7ff)
+and the source report digest. The reduced fixture SHA-256 is
+`913040916a862f46b1073b25875d09f2cf5dc7ef81233b385462765c3aa1e966`. The
+fixture contains startup phases and owner fragments only; it does not represent `devel` output.
+
+Run `bbr test //devinfra/js/debundle/excalidraw:physical_home_accounting_test`.
+The action verifies the pinned inventory and projection digests, checks the
+inventory ordinals and editor/main bundle SHA-256 values, and joins the
+candidate phases and fragments by ordinal, and writes
+`candidate_23384_source_inventory.tsv` plus
+`candidate_23384_home_accounting.json` under `bazel-bin`.
+`physical_home_status` distinguishes `generated_phase`, `residual`,
+`correctly_assigned`, `different` and `not_applicable`. A child module path under
+the mapped upstream file counts as correctly assigned, so split owner fragments
+are accounted per unit. `previous_home_status` gives the same classification
+for the output module recorded by #22909.
+
+For this pinned projection, 611 startup phases assign 3,141 units: 833 to
+generated phase files and 2,308 to named modules; 260 units remain residual.
+The 362 owner moves are represented by 455 physical fragments, with 43 owners
+split across multiple modules. Home statuses by origin are:
+
+| Origin          | #22909 snapshot                        | #23384 candidate                                           |
+| --------------- | -------------------------------------- | ---------------------------------------------------------- |
+| First-party     | 1,097 correctly assigned; 840 residual | 1,189 correctly assigned; 725 generated phase; 23 residual |
+| Source lowering | 16 correctly assigned; 51 residual     | 24 correctly assigned; 39 generated phase; 4 residual      |
+| Dependency      | 824 correctly assigned                 | 768 correctly assigned; 56 generated phase                 |
+
+Single-run resource samples around one real Linux Operations subprocess:
+
+| Candidate                     | BuildBuddy invocation                                                                 |  Elapsed | Child `ru_maxrss` |
+| ----------------------------- | ------------------------------------------------------------------------------------- | -------: | ----------------: |
+| Standalone #23384             | [cdee7f21](https://app.buildbuddy.io/invocation/cdee7f21-19c9-43d5-b4ae-20200cfe0552) | 28.032 s |       255,736 KiB |
+| #23384 integrated with #23394 | [372230dc](https://app.buildbuddy.io/invocation/372230dc-ea4c-4383-8a0a-e43c8e9d8359) | 41.038 s |       258,468 KiB |
+
+Each value is one uncached run using default RBE. The clock and `ru_maxrss`
+cover only that Operations subprocess; they are not application or browser
+proof and do not establish a stable performance delta.
+
+This covers the executable editor and main startup ordinals only. Upstream homes
+come from the #22909 source-map evidence; a matching path measures placement and
+does not certify semantic ownership or runtime equivalence.
+
 ## Bundle shape
 
 Measured at `@excalidraw/excalidraw` 0.18.1 (2026-11-10):
