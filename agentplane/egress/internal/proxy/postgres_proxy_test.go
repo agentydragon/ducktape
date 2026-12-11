@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgtest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
@@ -137,6 +138,29 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	}
 	if got := startups.Load(); got != 1 {
 		t.Fatalf("fake PostgreSQL startup count = %d, want 1 active session", got)
+	}
+
+	_, err = connectProxyTestPostgres(t, l, "wrong-placeholder")
+	var badPassword *pgconn.PgError
+	if !errors.As(err, &badPassword) || badPassword.Code != "28P01" {
+		t.Fatalf("wrong placeholder got %v, want SQLSTATE 28P01", err)
+	}
+	var admissions, refusals int
+	for _, record := range l.records.all() {
+		if record.Method != "POSTGRES" {
+			continue
+		}
+		if record.Phase != decision.PostgresStartup || record.Host != postgresProxyTestHost {
+			t.Fatalf("unexpected PostgreSQL startup audit record: %+v", record)
+		}
+		if record.Outcome == decision.Allow {
+			admissions++
+		} else if record.Reason != nil && *record.Reason == decision.PlaceholderUnresolved {
+			refusals++
+		}
+	}
+	if admissions != 1 || refusals != 1 {
+		t.Fatalf("PostgreSQL startup audit recorded %d admissions and %d bad placeholder refusals, want one each", admissions, refusals)
 	}
 
 	failWatch(l, policy.Credentials)

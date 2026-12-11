@@ -177,9 +177,13 @@ func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
 func podUID(subject auth.IdentityPrincipal) string { return subject.PodUID }
 
 func (p *Proxy) recordDenial(req *http.Request, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
-	p.options.RecordDenial(decisionRecord(p.producer, req, client, host, port, outcome{
-		decision: policy.Denied{Reason: reason}, caller: caller,
-	}))
+	p.recordDenialAt(httpPhase(req.Method), req.Method, client, host, port, reason, caller)
+}
+
+func (p *Proxy) recordDenialAt(phase decision.Phase, method string, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
+	record := newDecisionRecord(p.producer, phase, method, client, host, port, caller)
+	record.Outcome, record.Reason = decision.Deny, &reason
+	p.options.RecordDenial(record)
 }
 
 func (p *Proxy) commitAdmission(req *http.Request, client *connection, host string, port int, result outcome) bool {
@@ -204,19 +208,23 @@ func (p *Proxy) commitRecord(ctx context.Context, client *connection, record dec
 	return true
 }
 
-func newDecisionRecord(producer uuid.UUID, method string, client *connection, host string, port int, caller *authenticated) decision.Record {
+func httpPhase(method string) decision.Phase {
+	if method == http.MethodConnect {
+		return decision.Connect
+	}
+	return decision.HTTPRequest
+}
+
+func newDecisionRecord(producer uuid.UUID, phase decision.Phase, method string, client *connection, host string, port int, caller *authenticated) decision.Record {
 	record := decision.Record{
 		EventID:      uuid.New(),
 		At:           time.Now(),
 		ProducerID:   producer,
 		ConnectionID: client.id,
-		Phase:        decision.HTTPRequest,
+		Phase:        phase,
 		Method:       truncate(method, 32),
 		Host:         truncate(strings.ToLower(host), 253),
 		Port:         port,
-	}
-	if method == http.MethodConnect {
-		record.Phase = decision.Connect
 	}
 	if caller != nil {
 		record.Subject = decisionSubject(caller.subject)
@@ -229,7 +237,7 @@ func newDecisionRecord(producer uuid.UUID, method string, client *connection, ho
 }
 
 func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
-	record := newDecisionRecord(producer, req.Method, client, host, port, result.caller)
+	record := newDecisionRecord(producer, httpPhase(req.Method), req.Method, client, host, port, result.caller)
 	switch d := result.decision.(type) {
 	case policy.Allowed:
 		address := result.pin.Address.String()

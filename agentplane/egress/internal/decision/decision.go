@@ -48,8 +48,9 @@ const (
 type Phase string
 
 const (
-	Connect     Phase = "connect"
-	HTTPRequest Phase = "http_request"
+	Connect         Phase = "connect"
+	HTTPRequest     Phase = "http_request"
+	PostgresStartup Phase = "postgres_startup"
 )
 
 // Subject is who a request authenticated as: a ServiceAccount or an Identity.

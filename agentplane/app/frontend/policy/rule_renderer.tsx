@@ -504,6 +504,22 @@ function renderActionPolicyDetails({ rule }: { rule: Rule }): JSX.Element | null
   }
 }
 
+function PrivateAddressDetail({
+  clusterInternal,
+  hostScope,
+}: {
+  clusterInternal: boolean;
+  hostScope: "this host" | "these hosts";
+}): JSX.Element {
+  return (
+    <Detail label="Private-address handling">
+      {clusterInternal
+        ? `Private-address refusal is lifted for ${hostScope}; loopback and link-local remain refused.`
+        : "Private-address refusal remains in force."}
+    </Detail>
+  );
+}
+
 function renderRuleDetails({
   rule,
   credentials,
@@ -518,11 +534,7 @@ function renderRuleDetails({
           <Detail label="Hosts">{valueList(rule.hosts, "none configured")}</Detail>
           <Detail label="HTTP methods">{valueList(rule.methods, "any method")}</Detail>
           <Detail label="Paths">{valueList(rule.paths, "any path")}</Detail>
-          <Detail label="Private-address handling">
-            {rule.clusterInternal
-              ? "Private-address refusal is lifted for these hosts; loopback and link-local remain refused."
-              : "Private-address refusal remains in force."}
-          </Detail>
+          <PrivateAddressDetail clusterInternal={rule.clusterInternal} hostScope="these hosts" />
           <CredentialDetails name={rule.credentialRef?.name} credentials={credentials} />
         </Stack>
       );
@@ -537,11 +549,7 @@ function renderRuleDetails({
           <Detail label="Databases">
             {valueList(postgres.databases.map(postgresIdentifierLabel), "none configured")}
           </Detail>
-          <Detail label="Private-address handling">
-            {postgres.clusterInternal
-              ? "Private-address refusal is lifted for this host; loopback and link-local remain refused."
-              : "Private-address refusal remains in force."}
-          </Detail>
+          <PrivateAddressDetail clusterInternal={postgres.clusterInternal} hostScope="this host" />
           <CredentialDetails name={rule.credentialRef?.name} credentials={credentials} />
         </Stack>
       );

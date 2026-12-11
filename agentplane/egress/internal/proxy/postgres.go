@@ -50,7 +50,7 @@ func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client
 	// policy-watch outage; authorizePostgres still gates every new startup on healthy policy.
 	// This commits the authenticated protocol tunnel, not an upstream connection. The requested
 	// destination and its credential are checked and committed separately after PostgreSQL startup.
-	record := newDecisionRecord(p.producer, http.MethodConnect, client, "postgres.agentplane.invalid", 5432, caller)
+	record := newDecisionRecord(p.producer, decision.Connect, http.MethodConnect, client, "postgres.agentplane.invalid", 5432, caller)
 	record.Outcome = decision.Allow
 	if !p.commitRecord(req.Context(), client, record) {
 		deny(w, decision.Unavailable)
@@ -77,7 +77,7 @@ func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client
 		return p.leaves.issue(hello.ServerName)
 	},
 		func(ctx context.Context, input pgwire.ClientIdentity) (*pgwire.Upstream, error) {
-			return p.authorizePostgres(ctx, req, client, caller, input)
+			return p.authorizePostgres(ctx, client, caller, input)
 		},
 		func(ctx context.Context, request pgwire.CancelRequest) error {
 			if _, err := p.authenticate(ctx, client, false); err != nil {
@@ -93,7 +93,7 @@ func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client
 	}
 }
 
-func (p *Proxy) authorizePostgres(ctx context.Context, req *http.Request, client *connection, caller *authenticated, input pgwire.ClientIdentity) (*pgwire.Upstream, error) {
+func (p *Proxy) authorizePostgres(ctx context.Context, client *connection, caller *authenticated, input pgwire.ClientIdentity) (*pgwire.Upstream, error) {
 	if _, err := p.authenticate(ctx, client, false); err != nil || !p.options.Policy.Health.Available() {
 		return nil, errors.New("PostgreSQL authorization unavailable")
 	}
@@ -101,7 +101,7 @@ func (p *Proxy) authorizePostgres(ctx context.Context, req *http.Request, client
 	request := policy.PostgresRequest{Host: input.TLSName, Username: input.User, Database: input.Database}
 	admission, reason := p.options.Policy.EvaluatePostgres(subject, request, false)
 	if reason != "" {
-		p.recordPostgresDenial(req, client, input.TLSName, 0, reason, caller)
+		p.recordDenialAt(decision.PostgresStartup, "POSTGRES", client, input.TLSName, 0, reason, caller)
 		code := pgwire.DenyNotAuthorized
 		if reason == decision.NoRule {
 			code = pgwire.DenyNoRule
@@ -118,7 +118,7 @@ func (p *Proxy) authorizePostgres(ctx context.Context, req *http.Request, client
 		} else if errors.Is(err, upstream.ErrHostUnresolved) {
 			reason = decision.HostUnresolved
 		}
-		p.recordPostgresDenial(req, client, input.TLSName, admission.Port, reason, caller)
+		p.recordDenialAt(decision.PostgresStartup, "POSTGRES", client, input.TLSName, admission.Port, reason, caller)
 		return nil, errors.New("PostgreSQL destination unavailable")
 	}
 	authorized := func(known bool) bool {
@@ -135,12 +135,12 @@ func (p *Proxy) authorizePostgres(ctx context.Context, req *http.Request, client
 		Password: admission.Password, ClientPassword: admission.Placeholder,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: input.TLSName, RootCAs: p.options.UpstreamRoots},
 		OnAuthenticationFailure: func() {
-			p.recordPostgresDenial(req, client, input.TLSName, admission.Port, decision.PlaceholderUnresolved, caller)
+			p.recordDenialAt(decision.PostgresStartup, "POSTGRES", client, input.TLSName, admission.Port, decision.PlaceholderUnresolved, caller)
 		},
 	}
 	up.AfterAuthentication = func(setupCtx, sessionCtx context.Context) error {
 		address := pin.Address.String()
-		record := newDecisionRecord(p.producer, "POSTGRES", client, input.TLSName, admission.Port, caller)
+		record := newDecisionRecord(p.producer, decision.PostgresStartup, "POSTGRES", client, input.TLSName, admission.Port, caller)
 		record.Outcome, record.Binding, record.Policy, record.Rule = decision.Allow, &admission.Binding, &admission.Policy, &admission.Rule
 		record.Substituted, record.Address = true, &address
 		if !p.commitRecord(setupCtx, client, record) {
@@ -165,12 +165,6 @@ func (p *Proxy) authorizePostgres(ctx context.Context, req *http.Request, client
 		})
 	}
 	return up, nil
-}
-
-func (p *Proxy) recordPostgresDenial(req *http.Request, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
-	request := req.Clone(req.Context())
-	request.Method = "POSTGRES"
-	p.recordDenial(request, client, host, port, reason, caller)
 }
 
 // sendPostgresCancel sends the real cancellation key only to the original pinned upstream, over
