@@ -15,7 +15,7 @@ inductive Pending where
   | formatter | name | message (name : JSString)
 
 structure ProbeState where
-  pageState : PageState := {}
+  pageState : PageState := (basePage {}).init
   ctor : WVal := .prim .undef
   proto : WVal := .prim .undef
   descriptor : WVal := .prim .undef

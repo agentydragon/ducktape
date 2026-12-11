@@ -28,6 +28,34 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev reflect : String := "%Reflect%"
 @[match_pattern] abbrev reflectOwnKeys : String := "%Reflect.ownKeys%"
 
+-- These modeled identities retain the runtime's stable handle encoding.
+-- A visible binding or property key is a separate name.
+@[match_pattern] abbrev arrayPrototypeSort : String := "Array.prototype.sort"
+@[match_pattern] abbrev setPrototypeForEach : String := "Set.prototype.forEach"
+@[match_pattern] abbrev numberPrototypeToString : String := "Number.prototype.toString"
+@[match_pattern] abbrev dateNow : String := "Date.now"
+@[match_pattern] abbrev stringFromCharCode : String := "%String.fromCharCode%"
+@[match_pattern] abbrev mathRandom : String := "%Math.random%"
+@[match_pattern] abbrev encodeURIComponent : String := "encodeURIComponent"
+@[match_pattern] abbrev stringPrototypeLocaleUpperCase : String := "String.prototype.toLocaleUpperCase"
+@[match_pattern] abbrev arrayPrototypeIncludes : String := "Array.prototype.includes"
+@[match_pattern] abbrev arrayPrototypeConcat : String := "Array.prototype.concat"
+@[match_pattern] abbrev arrayPrototypePush : String := "Array.prototype.push"
+@[match_pattern] abbrev arrayPrototypeFlat : String := "Array.prototype.flat"
+@[match_pattern] abbrev arrayPrototypeFilter : String := "Array.prototype.filter"
+@[match_pattern] abbrev arrayPrototypeMap : String := "Array.prototype.map"
+@[match_pattern] abbrev arrayPrototypeReduce : String := "Array.prototype.reduce"
+@[match_pattern] abbrev arrayPrototypeForEach : String := "Array.prototype.forEach"
+
+@[match_pattern] abbrev objectCreate : String := "%Object.create%"
+@[match_pattern] abbrev objectDefineProperty : String := "%Object.defineProperty%"
+@[match_pattern] abbrev objectGetOwnPropertyDescriptor : String := "%Object.getOwnPropertyDescriptor%"
+@[match_pattern] abbrev objectGetPrototypeOf : String := "%Object.getPrototypeOf%"
+@[match_pattern] abbrev objectSetPrototypeOf : String := "%Object.setPrototypeOf%"
+@[match_pattern] abbrev objectHasOwnProperty : String := "Object.prototype.hasOwnProperty"
+@[match_pattern] abbrev stringSplit : String := "String.prototype.split"
+@[match_pattern] abbrev functionCall : String := "Function.prototype.call"
+
 def prototypeMethod : String → String → String
   | "Array.prototype" => fun
     | "slice" => arrayPrototypeSlice

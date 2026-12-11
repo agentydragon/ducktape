@@ -165,7 +165,7 @@ export { answer };`
   assert.match(refusal.reason, /Math.random exhausted the deployment input/);
   assert.equal(existsSync(stoppedOutput), false);
 
-  writeDeployment([{ bits: "3fe0000000000000", radix36: "0.i" }]);
+  writeDeployment(["3fe0000000000000"]);
   const replayedOutput = path.join(certificateFixture, "replayed");
   const replayed = certify(replayedOutput, pagePromises);
   assert.equal(replayed.status, 0, replayed.stderr || replayed.stdout);

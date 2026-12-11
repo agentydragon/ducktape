@@ -1087,7 +1087,10 @@ async def test_operations_split_editor(
                 "errorRealm": "chromium",
                 "recordListenerArguments": True,
                 "numericTupleSort": True,
-                "random": startup_inputs["random"],
+                "random": [draw["bits"] for draw in startup_inputs["random"]],
+                "numberFormatting": [
+                    {"bits": draw["bits"], "radix": 36, "text": draw["radix36"]} for draw in startup_inputs["random"]
+                ],
                 "now": startup_inputs["now"],
                 "arraySorts": original_startup["arraySorts"],
             },

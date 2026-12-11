@@ -203,7 +203,7 @@ theorem DeploymentStartup.readback {ps world program templates} (startup : Deplo
 handles are local to each run. Primitive values are compared as JS values. -/
 private def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).specialize deployment.world)) :
     List (String × Lean.Json) :=
-  let state : Startup.State := s.world.state
+  let state : ReplayWindowState := s.world.state
   [("output", Lean.toJson s.out),
     ("expandos", Lean.toJson (deployment.startup.expandos.map fun e =>
       Lean.Json.mkObj [("owner", .str e.owner), ("key", .str e.key),
@@ -219,19 +219,17 @@ private def deployedObservations (deployment : WindowDeployment) (ps : List Host
     ("registrations", Lean.toJson state.events.calls),
     ("removals", Lean.toJson state.events.removals),
     ("listenerArguments", Lean.toJson state.events.arguments),
-    ("nowConsumed", Lean.toJson state.nowConsumed),
-    ("randomConsumed", Lean.toJson state.randomConsumed),
-    ("arraySortsConsumed", Lean.toJson state.arraySortsConsumed),
+    ("nowConsumed", Lean.toJson state.input.nowConsumed),
+    ("randomConsumed", Lean.toJson state.input.randomConsumed),
+    ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
     ("messageChannels", Lean.Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
 
-private def checkConsumed (config : Startup.Config) (s : Startup.State) : Except String Unit := do
-  unless s.mutationObservers.observations.isEmpty do
+private def checkConsumed (replay : StartupReplay) (state : ReplayWindowState) : Except String Unit := do
+  unless state.mutationObservers.observations.isEmpty do
     throw "MutationObserver delivery outside startup certification"
-  unless s.nowConsumed == config.now.size do throw "unused Date.now deployment inputs"
-  unless s.arraySortsConsumed == config.arraySorts.size do throw "unused Array.sort deployment inputs"
-  unless s.randomConsumed == config.random.size do throw "unused Math.random deployment inputs"
+  replay.checkConsumed state.input
 
 private def traceStopText : GraphTraceStop → String
   | .unknown reason => reason
@@ -264,7 +262,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
     throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
   | .normal units final =>
-    checkConsumed deployment.startup final.world.state
+    checkConsumed deployment.replay final.world.state
     match installed : LinkedInput.installTemplates state.checked.program state.templates with
     | .error why => throw why
     | .ok candidate =>
@@ -276,7 +274,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
       match replay with
       | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
       | .normal _ observed =>
-        checkConsumed deployment.startup observed.world.state
+        checkConsumed deployment.replay observed.world.state
         let expected := deployedObservations (deployment := deployment) (ps := state.promises) final
         let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
         for ((name, a), (_, b)) in expected.zip actual do

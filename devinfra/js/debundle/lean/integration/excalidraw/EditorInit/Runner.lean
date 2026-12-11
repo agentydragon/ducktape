@@ -18,14 +18,14 @@ namespace EditorInit
 
 /-- The synchronous observations shared by the two replays. Unit ownership and
 declaration locations are deliberately layout-specific and reported separately. -/
-private def observations {world : World} (s : State world) (state : Startup.State)
-    (config : Startup.Config) : List (String × Json) :=
-  let deployment : Deployment := {random := config.random}
+private def observations {world : World} (s : State world) (state : ReplayWindowState)
+    (replay : StartupReplay) : List (String × Json) :=
+  let deployment : Deployment := {toStartupReplay := replay}
   [("output", Lean.toJson s.out),
     ("reactRoot", Json.mkObj [
-      ("containerObject", Lean.toJson (ReactRoot.containerObject deployment state)),
-      ("rootListening", Lean.toJson (ReactRoot.listening deployment state "root")),
-      ("documentListening", Lean.toJson (ReactRoot.listening deployment state "document"))]),
+      ("containerObject", Lean.toJson (ReactRoot.containerObject deployment state.toWindow)),
+      ("rootListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "root")),
+      ("documentListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "document"))]),
     ("queuedMicrotasks", Lean.toJson state.microtasks.size),
     ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
     ("imageSources", Lean.toJson state.dom.canvasImage.images),
@@ -34,15 +34,15 @@ private def observations {world : World} (s : State world) (state : Startup.Stat
     ("registrations", Lean.toJson state.events.calls),
     ("removals", Lean.toJson state.events.removals),
     ("listenerArguments", Lean.toJson state.events.arguments),
-    ("nowConsumed", Lean.toJson state.nowConsumed),
-    ("randomConsumed", Lean.toJson state.randomConsumed),
-    ("arraySortsConsumed", Lean.toJson state.arraySortsConsumed),
+    ("nowConsumed", Lean.toJson state.input.nowConsumed),
+    ("randomConsumed", Lean.toJson state.input.randomConsumed),
+    ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
     ("messageChannels", Json.mkObj [
       ("created", Lean.toJson (MessageChannels.count state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
 
-private def traceGraph (state : GraphState) (world : World) (view : world.σ → Startup.State)
-    (config : Startup.Config) : IO Json := do
+private def traceGraph (state : GraphState) (world : World) (view : world.σ → ReplayWindowState)
+    (replay : StartupReplay) : IO Json := do
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
@@ -51,11 +51,10 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
   let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
   let (s, ending) ← match traced with
     | .normal _ s =>
-      let startup := view s.world.state
-      pure (s, if startup.nowConsumed != config.now.size then incomplete "unused Date.now deployment inputs"
-        else if startup.arraySortsConsumed != config.arraySorts.size then incomplete "unused Array.sort deployment inputs"
-        else if startup.randomConsumed != config.random.size then incomplete "unused Math.random deployment inputs"
-        else [("end", Json.str "normal")])
+      let fields := match replay.checkConsumed (view s.world.state).input with
+        | .ok () => [("end", Json.str "normal")]
+        | .error why => incomplete why
+      pure (s, fields)
     | .stopped _ s _ stop => do
       let fields := match stop with
         | .unknown reason => incomplete reason
@@ -73,7 +72,7 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
     declarations := declarations.insert unit.module
       ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  let json := Json.mkObj (ending ++ observations s (view s.world.state) config ++ [
+  let json := Json.mkObj (ending ++ observations s (view s.world.state) replay ++ [
     ("units", Lean.toJson report.count),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
@@ -91,8 +90,8 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
   if let some configured := configured then
     let world := (HostPromise.premisesFor promises).specialize configured.world
-    traceGraph state world id configured.startup
-  else traceGraph state (page origin deployment) id (pageConfig deployment)
+    traceGraph state world id configured.replay
+  else traceGraph state (page origin deployment) id deployment.toStartupReplay
 
 end EditorInit
 

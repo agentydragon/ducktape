@@ -21,7 +21,7 @@ def ecmascriptBindings : List (String × String) :=
    ("Function", IntrinsicName.function), ("Error", Error.identity), ("Promise", Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
-  sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
+  sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
   IntegerViewKind.all.map (fun kind => (kind.name, kind.identity))
 
 def mapIteratorFunctions : List String :=
@@ -33,7 +33,7 @@ def ecmascript : HostPremises := Id.run do
     fun owner key handle => (.property owner key, .identity handle)
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
-  let fromCharCode := (IntrinsicIdentity.staticMethod "String" "fromCharCode").handle
+  let fromCharCode := IntrinsicName.stringFromCharCode
   let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round"].map fun key =>
     member IntrinsicName.math key (IntrinsicIdentity.staticMethod "Math" key).handle
   return {
@@ -66,7 +66,7 @@ def ecmascript : HostPremises := Id.run do
       members Promise.identity [("resolve", Promise.resolve), ("reject", Promise.reject)] ++
       members "Symbol" [("replace", "Symbol.replace"), ("split", "Symbol.split"),
         ("isConcatSpreadable", "Symbol.isConcatSpreadable")] ++
-      [member "Date" "now" "Date.now"] ++
+      [member "Date" "now" IntrinsicName.dateNow] ++
       mathMethods ++
        [member IntrinsicName.object "toString" IntrinsicName.functionPrototypeToString,
         (.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),

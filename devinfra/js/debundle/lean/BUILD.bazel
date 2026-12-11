@@ -1002,6 +1002,7 @@ lean_library(
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_web_dom_exception",
         ":corejs_runtime_web_mutation_observer",
+        ":corejs_runtime_web_names",
         ":corejs_runtime_web_window_globals",
     ],
 )
@@ -2525,7 +2526,10 @@ lean_library(
     name = "corejs_runtime_web_message_channels",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/MessageChannels.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_runtime",
+        ":corejs_runtime_web_names",
+    ],
 )
 
 lean_library(
@@ -2642,6 +2646,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_web_names",
+    srcs = ["EsmSplit/CoreJS/Runtime/Web/Names.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "corejs_runtime_web_startup",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Startup.lean"],
     module_system = True,
@@ -2651,6 +2661,7 @@ lean_library(
         ":corejs_runtime_web_event_target",
         ":corejs_runtime_web_message_channels",
         ":corejs_runtime_web_mutation_observer",
+        ":corejs_runtime_web_names",
         ":corejs_runtime_web_window_premises",
     ],
 )
@@ -2662,6 +2673,7 @@ lean_library(
     deps = [
         ":corejs_runtime",
         ":corejs_runtime_web_detached_canvas_image",
+        ":corejs_runtime_web_names",
         ":corejs_runtime_web_text_nodes",
     ],
 )
@@ -2670,7 +2682,10 @@ lean_library(
     name = "corejs_runtime_web_detached_canvas_image",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/DetachedCanvasImage.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_runtime",
+        ":corejs_runtime_web_names",
+    ],
 )
 
 lean_library(

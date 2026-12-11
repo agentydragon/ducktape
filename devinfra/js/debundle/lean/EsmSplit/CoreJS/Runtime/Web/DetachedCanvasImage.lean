@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.Names
 public import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
@@ -23,7 +24,7 @@ def contextName (id : Nat) : String := s!"dom.context2d.{id}"
 def imageName (id : Nat) : String := s!"dom.img.{id}"
 
 def hostFunction (name : String) : Bool :=
-  ["Document.prototype.createElement", "HTMLCanvasElement.prototype.getContext"].contains name
+  [WebName.documentCreateElement, WebName.canvasGetContext].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
   if hostFunction name || name.startsWith "dom.canvas." ||
@@ -37,10 +38,10 @@ def hostTypeof (name : String) : Option String :=
   else none
 
 def read (state : State) : HostRef → Option HostValue
-  | .property "document" "createElement" => some (.identity "Document.prototype.createElement")
+  | .property "document" "createElement" => some (.identity WebName.documentCreateElement)
   | .property owner "getContext" => do
     guard ((List.range state.canvases).any (fun id => owner == canvasName id))
-    some (.identity "HTMLCanvasElement.prototype.getContext")
+    some (.identity WebName.canvasGetContext)
   | _ => none
 
 def canObserveIn (owner : String) : Bool := owner.startsWith "dom.context2d."
@@ -60,16 +61,16 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
-  | .host "Document.prototype.createElement" (.host "document") [.prim (.str tag)] false =>
+  | .host WebName.documentCreateElement (.host "document") [.prim (.str tag)] false =>
     if tag == "canvas" then
       some (.done (.host (canvasName state.canvases)), {state with canvases := state.canvases + 1})
     else if tag == "img" then
       some (.done (.host (imageName state.images.size)), {state with images := state.images.push none})
     else some (.unknown "document.createElement requests another tag", state)
-  | .host "HTMLCanvasElement.prototype.getContext" (.host owner) [.prim (.str "2d")] false => do
+  | .host WebName.canvasGetContext (.host owner) [.prim (.str "2d")] false => do
     let id ← (List.range state.canvases).find? (fun id => owner == canvasName id)
     some (.done (.host (contextName id)), {state with contexts := state.contexts.push id})
-  | .host "Document.prototype.createElement" _ _ _ =>
+  | .host WebName.documentCreateElement _ _ _ =>
     some (.unknown "document.createElement requires a supported tag on the document", state)
   | _ => none
 

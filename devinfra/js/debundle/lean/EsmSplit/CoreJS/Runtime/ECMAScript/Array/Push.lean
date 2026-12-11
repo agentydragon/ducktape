@@ -32,7 +32,7 @@ abbrev Next := Request × Option Pending
 
 /-- Start the modeled `Array.prototype.push` path. -/
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
-  if fn != "Array.prototype.push" then none
+  if fn != IntrinsicName.arrayPrototypePush then none
   return (.call (.host Array.isArrayHandle) (.prim .undef) [array],
     some ⟨{ array, remaining := args }, .brand⟩)
 

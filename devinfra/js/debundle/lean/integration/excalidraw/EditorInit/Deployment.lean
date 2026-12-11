@@ -7,7 +7,7 @@ public import Lean.Data.Json
 public section
 
 open Lean (Json)
-open CoreJS
+open CoreJS EsmSplit.Approaches.Operations
 
 namespace EditorInit
 
@@ -16,20 +16,14 @@ def editorWindow : WindowEnvironment :=
   { topWindow := some "window", devicePixelRatioBits := some 0x3ff0000000000000, outsideEvent := true }
 
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
-structure Deployment where
-  random : Array Startup.RandomDraw := #[]
-  now : Array Nat := #[]
+structure Deployment extends StartupReplay where
   window : WindowEnvironment := editorWindow
-  arraySorts : Array Startup.ArraySortObservation := #[]
 
 def Deployment.parse (input : String) : Except String Deployment := do
   let json ← Json.parse input
-  let random ← EsmSplit.Approaches.Operations.parseRandomDraws (← json.getObjVal? "random")
+  let replay ← StartupReplay.parse json
   let platform ← (← json.getObjVal? "platform").getStr?
   let userAgent ← (← json.getObjVal? "userAgent").getStr?
-  let now ← match json.getObjVal? "now" with
-    | .ok value => EsmSplit.Approaches.Operations.parseStartupTimes value
-    | .error _ => pure #[]
   let clipboard ← match json.getObjVal? "clipboard" with
     | .ok value =>
       pure (some {
@@ -46,10 +40,9 @@ def Deployment.parse (input : String) : Except String Deployment := do
       let some tag := TypeofTag.ofText? name | throw "invalid typeof Worker observation"
       pure (some tag)
     | .error _ => pure none
-  let arraySorts ← match json.getObjVal? "arraySorts" with
-    | .ok value => Lean.fromJson? value
-    | .error _ => pure #[]
-  return { random, now, arraySorts, window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
+  return {
+    toStartupReplay := {replay with numericTupleSort := true}
+    window := { editorWindow with clipboard, workerType, navigator := { platform := some platform, userAgent := some userAgent } } }
 
 end EditorInit
 

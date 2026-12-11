@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.Names
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.EventTarget
@@ -10,9 +11,6 @@ public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public section
 
 namespace CoreJS.Startup
-
-abbrev RandomDraw := ECMAScriptStartup.RandomDraw
-abbrev ArraySortObservation := ECMAScriptStartup.ArraySortObservation
 
 inductive ExpandoKind where
   | primitive
@@ -66,6 +64,9 @@ structure State extends ECMAScriptStartup.State where
   dom : DOM.State := {}
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
+structure RealmState (Input : Type) extends toWindow : State where
+  input : Input
+
 abbrev Next := HostDispatch.Next State Frame
 
 def State.expando? (s : State) (owner key : String) : Option WVal :=
@@ -109,10 +110,17 @@ def addListener (config : Config) (s : State) (receiver : WVal) (args : List WVa
     else {s with events := {s.events with arguments := s.events.arguments.push ⟨kind, option⟩}}
   eventRequest s (step, listeners)
 
-/-- Only the Window-owned function identities are registered here. -/
-def callable (name : String) : Bool :=
-  ["queueMicrotask", "EventTarget.prototype.addEventListener", "EventTarget.prototype.removeEventListener",
-    "Document.prototype.getElementById"].contains name
+inductive WindowCall where
+  | queueMicrotask | getElementById | addEventListener | removeEventListener
+
+def windowCall? : String → Option WindowCall
+  | WebName.queueMicrotask => some .queueMicrotask
+  | WebName.documentGetElementById => some .getElementById
+  | WebName.eventTargetAdd => some .addEventListener
+  | WebName.eventTargetRemove => some .removeEventListener
+  | _ => none
+
+def callable (name : String) : Bool := (windowCall? name).isSome
 
 def start (config : Config) (msg : Told) (s : State) : Option Next := do
   if let some (next, dom) := DOM.talk msg s.dom then
@@ -125,27 +133,27 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
       (fun name => config.root.any (fun root => root.2 == name) || DOM.isNode s.dom name)
       msg s.mutationObservers then
     return mutationObserverStep s next
-  match msg with
-  | .host "queueMicrotask" (.prim .undef) args false
-  | .host "queueMicrotask" (.host "window") args false =>
+  let .host name self args false := msg | none
+  match ← windowCall? name, self, args with
+  | .queueMicrotask, .prim .undef, _ | .queueMicrotask, .host "window", _ =>
     let callback := args.headD (.prim .undef)
     return ⟨.prim .valueTypeof [callback], s, some (.enqueueMicrotask callback)⟩
-  | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
+  | .getElementById, .host "document", [.prim (.str key)] =>
     match config.root with
     | some (id, name) =>
       if key == id then return ⟨.done (.host name), s, none⟩
       else return ⟨.unknown "document.getElementById queries an unmodeled element", s, none⟩
     | none => return ⟨.unknown "no modeled element for document.getElementById", s, none⟩
-  | .host "EventTarget.prototype.addEventListener" self args false =>
+  | .addEventListener, _, _ =>
     let s := {s with calls := s.calls.push "addEventListener"}
     if config.recordListenerArguments then
       return ⟨.prim .valueTypeof [args.getD 1 (.prim .undef)], s, some (.listenerKind self args)⟩
     else return addListener config s self args "" .null
-  | .host "EventTarget.prototype.removeEventListener" self args false =>
+  | .removeEventListener, _, _ =>
     return eventRequest {s with calls := s.calls.push "removeEventListener"}
       (EventTarget.listenerCall (eventTargetKind config) (ECMAScriptStartup.boundIdentities s.toState)
         true self args s.events.toState)
-  | _ => none
+  | _, _, _ => none
 
 def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :=
   match frame, reply with
@@ -175,8 +183,8 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
       match key with
       | "nodeType" => return (.number 0x3ff0000000000000, s)
       | "ownerDocument" => return (.identity "document", s)
-      | "addEventListener" | "removeEventListener" => return (.identity s!"EventTarget.prototype.{key}", s)
-      | _ => pure ()
+      | _ =>
+        if let some fn := WebName.eventTargetMember key then return (.identity fn, s)
   if let some value := DOM.read config.dom s.dom r then return (value, s)
   if let .property "window" name := r then
     if let some value := ECMAScriptStartup.errorConstructor config.toConfig name then return (value, s)
@@ -201,8 +209,8 @@ def windowGetValue (config : Config) (owner key : String) (s : State) : Option (
 
 def windowObject (config : Config) (name : String) : Option HostObjectIdentity :=
   if callable name ||
-      ["window", "document", "location", "navigator", "performance", "AbortController",
-        "requestAnimationFrame"].contains name || HostPremises.windowFeatureFunctions.contains name ||
+      ["window", "document", "location", "navigator", "performance", WebName.abortController,
+        WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       name == MutationObserver.observe then some {identity := name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
@@ -216,26 +224,27 @@ def windowTypeof (config : Config) (name : String) : Option String :=
 /-- ECMAScript supplies native calls and the heap-facing host operations. The
 Window layer supplies additional host identities and handlers. Both use one
 continuation stack, so calls can cross the boundary in either direction. -/
-@[expose] def world (config : Config := {}) : World where
-  σ := State
-  init := {}
+@[expose] def worldWith (config : Config) (services : ECMAScriptStartup.Services Input) : World where
+  σ := RealmState Input
+  init := {input := services.initial}
   errorRealm := config.errorRealm
   hostRef := fun r s =>
-    ((ECMAScriptStartup.hostRef config.toConfig r s.toState).map fun (v, js) => (v, {s with toState := js})).orElse
-      fun _ => windowRef config r s
-  integerElement := fun backing index s => ECMAScriptStartup.integerElement backing index s.toState
+    ((ECMAScriptStartup.hostRef config.toConfig r s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
+      fun _ => (windowRef config r s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
+  integerElement := fun backing index s => ECMAScriptStartup.integerElement backing index s.toWindow.toState
   hostSet := fun owner key value s =>
-    ((ECMAScriptStartup.hostSet owner key value s.toState).map fun (v, js) => (v, {s with toState := js})).orElse
-      fun _ => windowSet config owner key value s
+    ((ECMAScriptStartup.hostSet owner key value s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
+      fun _ => (windowSet config owner key value s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   hostSetHandle := fun owner key handle isCallable s =>
-    match MessageChannels.setHandle s.channels owner key handle isCallable with
-    | some assignment => some (tracePortAssignment s assignment)
-    | none =>
-      if config.allowsExpando owner key .handle then some (setExpando s owner key (.handle handle) isCallable)
-      else none
+    let result := match MessageChannels.setHandle s.channels owner key handle isCallable with
+      | some assignment => some (tracePortAssignment s.toWindow assignment)
+      | none =>
+        if config.allowsExpando owner key .handle then some (setExpando s.toWindow owner key (.handle handle) isCallable)
+        else none
+    result.map fun (v, window) => (v, {s with toWindow := window})
   hostGetValue := fun owner key s =>
-    ((ECMAScriptStartup.hostGetValue owner key s.toState).map fun (v, js) => (v, {s with toState := js})).orElse
-      fun _ => windowGetValue config owner key s
+    ((ECMAScriptStartup.hostGetValue owner key s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
+      fun _ => (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   globalTypeof := fun n s =>
     let tag := (DOM.globalTypeof config.dom n).orElse fun _ =>
       if config.undefinedGlobals.contains n then some "undefined" else none
@@ -245,18 +254,22 @@ continuation stack, so calls can cross the boundary in either direction. -/
   hostInObject := DOM.canObserveIn
   hostIn := fun owner key s => (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
-    let (result, js) := ECMAScriptStartup.deploymentCall config.toConfig fn self args s.toState
-    (result, {s with toState := js})
+    let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
+    (result, {s with toWindow := {s.toWindow with toState := js}, input})
   talk := HostDispatch.talk
     (fun msg s =>
-      ((ECMAScriptStartup.start config.toConfig callable msg s.toState).map fun next =>
-        next.map (fun js => {s with toState := js}) Sum.inl).orElse fun _ =>
-        (start config msg s).map fun next => next.map id Sum.inr)
+      ((ECMAScriptStartup.start services callable msg s.toWindow.toState s.input).map fun next =>
+        next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
+        (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)
     (fun frame msg s =>
       match frame with
-      | .inl js => (ECMAScriptStartup.resume js msg s.toState).map (fun js => {s with toState := js}) Sum.inl
-      | .inr web => (resume config web msg s).map id Sum.inr)
+      | .inl js => (ECMAScriptStartup.resume js msg s.toWindow.toState).map
+          (fun js => {s with toWindow := {s.toWindow with toState := js}}) Sum.inl
+      | .inr web => (resume config web msg s.toWindow).map (fun window => {s with toWindow := window}) Sum.inr)
     (·.pending) (fun s pending => {s with pending})
+
+@[expose] def world (config : Config := {}) : World :=
+  worldWith config ECMAScriptStartup.Services.empty
 
 end CoreJS.Startup
 

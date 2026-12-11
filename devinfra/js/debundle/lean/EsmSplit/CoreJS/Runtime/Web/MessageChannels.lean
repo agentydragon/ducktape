@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.Names
 public import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
@@ -38,7 +39,7 @@ def identity? (name : String) : Option HostObjectIdentity := do
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
-  | .host "MessageChannel" (.host "MessageChannel") [] true =>
+  | .host WebName.messageChannel (.host WebName.messageChannel) [] true =>
     some (.done (.host s!"{channelPrefix}{count state}"), { ports := (state.ports.push {}).push {} })
   | _ => none
 

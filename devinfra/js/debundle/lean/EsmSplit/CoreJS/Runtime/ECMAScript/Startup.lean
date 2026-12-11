@@ -24,24 +24,24 @@ namespace CoreJS.ECMAScriptStartup
 
 open NativePrimitiveCalls
 
-structure RandomDraw where
-  bits : UInt64
-  radix36 : String
-
-structure ArraySortObservation where
-  property : String
-  keys : List (List Nat)
-  order : List Nat
-  deriving Lean.FromJson
-
-/-- Deterministic inputs for calls that depend on the deployment. Native
-identity observations are installed independently through HostPremises. -/
 structure Config where
   errorRealm : Option ErrorRealmSnapshot := none
-  random : Array RandomDraw := #[]
-  now : Array Nat := #[]
-  arraySorts : Array ArraySortObservation := #[]
-  numericTupleSort : Bool := false
+
+inductive SortPlan where
+  | distinctStringRecords
+  | numericTuples
+  | permutation (property : String) (keys : List (List Nat)) (order : List Nat)
+
+/-- The embedding supplies implementation-defined choices and external inputs.
+Its state is independent of the ECMAScript heap and native continuations. -/
+structure Services (Input : Type) where
+  initial : Input
+  entropy : Input → Option (Float × Input) := fun _ => none
+  clock : Input → Option (Float × Input) := fun _ => none
+  formatNumber : Float → Nat → Option JSString := fun _ _ => none
+  sortPlan : Input → SortPlan × Input := fun input => (.distinctStringRecords, input)
+
+def Services.empty : Services Unit := {initial := ()}
 
 inductive Frame where
   | typedArrayCopy
@@ -64,9 +64,6 @@ structure State where
   calls : Array String := #[]
   memory : TypedArrays.Memory := { littleEndian := true }
   errorMessages : Array JSString := #[]
-  randomConsumed : Nat := 0
-  nowConsumed : Nat := 0
-  arraySortsConsumed : Nat := 0
   imports : Array JSString := #[]
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
@@ -97,36 +94,59 @@ def objectIs : WVal → WVal → Option Bool
   | .handle _, .prim _ | .prim _, .handle _ => some false
   | _, _ => none
 
-def deploymentCall (config : Config) (fn : String) (self : Primitive)
-    (args : List Primitive) (s : State) : HostResult × State :=
+def step (services : Services Input) (fn : String) (self : Primitive)
+    (args : List Primitive) (s : State) (input : Input) : HostResult × (State × Input) :=
   match fn, self, args with
   -- CoreJS has allocated the pending Promise. Only the request is synchronous.
-  | "import()", .undef, [.str specifier] => (.ret .undef, {s with imports := s.imports.push specifier})
-  | "%Math.random%", _, [] =>
-    match config.random[s.randomConsumed]? with
-    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
-    | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "Number.prototype.toString", .num n, [.num radix] =>
-    if radix == 36 then
-      match config.random.find? (fun draw => draw.bits == n.toBits) with
-      | some draw => (.ret (.str draw.radix36), s)
-      | none => (.unknown "no radix-36 observation for these Number bits", s)
-    else (.unknown "unsupported Number.toString radix", s)
+  | "import()", .undef, [.str specifier] => (.ret .undef, {s with imports := s.imports.push specifier}, input)
+  | IntrinsicName.mathRandom, _, [] =>
+    match services.entropy input with
+    | some (n, next) =>
+      if 0 ≤ n && n < 1 then (.ret (.num n), {s with calls := s.calls.push "Math.random"}, next)
+      else (.unknown "Math.random entropy must be in [0, 1)", s, input)
+    | none => (.unknown "Math.random exhausted the deployment input", s, input)
+  | IntrinsicName.numberPrototypeToString, .num n, [.num radix] =>
+    let r := radix.toUInt64.toNat
+    if radix == Float.ofNat r && 2 ≤ r && r ≤ 36 then
+      match services.formatNumber n r with
+      | some spelling => (.ret (.str spelling), s, input)
+      | none => (.unknown "no Number.toString observation for these Number bits and radix", s, input)
+    else (.unknown "unsupported Number.toString radix", s, input)
   | _, _, _ =>
-    ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
+    ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s, input)
 
-/-- The registry of actually modeled function identities, independent of lookup
-premises. A recognized identity can still refuse an unsupported receiver,
-argument shape, or operation. -/
+inductive Call where
+  | object | error | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
+  | proxy | assign | setForEach | apply | mapValues | mapNext | iterator | dateNow | arraySort
+
+/-- Resolve the calls owned by this dispatcher before inspecting the receiver
+or arguments. Other families supply their own identity lookup. -/
+def call? : String → Option Call
+  | IntrinsicName.object => some .object
+  | Error.identity => some .error
+  | Function.prototypeBindHandle => some .bind
+  | "%TypedArray%" => some .typedArrayBase
+  | Object.isHandle => some .objectIs
+  | IntrinsicName.encodeURIComponent => some .encodeURIComponent
+  | IntrinsicName.stringPrototypeLocaleUpperCase => some .localeUpperCase
+  | "Proxy" => some .proxy
+  | Object.assignHandle => some .assign
+  | IntrinsicName.setPrototypeForEach => some .setForEach
+  | Function.prototypeApplyHandle => some .apply
+  | Collection.mapPrototypeValuesHandle => some .mapValues
+  | Collection.mapIteratorPrototypeNextHandle => some .mapNext
+  | Iterator.prototypeIteratorHandle => some .iterator
+  | IntrinsicName.dateNow => some .dateNow
+  | IntrinsicName.arrayPrototypeSort => some .arraySort
+  | _ => none
+
 def callable (name : String) : Bool :=
-  ArrayHostCalls.recognizes name || name == "Array.prototype.sort" ||
-    name == "%String.fromCharCode%" || name == Function.prototypeApplyHandle ||
-    name == Function.prototypeBindHandle || name == Object.assignHandle || name == Object.isHandle ||
-    name == RegExpTest.identity || PromiseSetup.isResolver name ||
-    [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name ||
-    (numericCall name []).isSome || name == "Set.prototype.forEach" ||
-    (OwnEnumeration.kindFor name).isSome || (NativeCalls.request? name (.prim .undef) []).isSome ||
-    HostPremises.mapIteratorFunctions.contains name
+  (call? name).isSome || ArrayHostCalls.recognizes name ||
+    name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
+    name == IntrinsicName.numberPrototypeToString ||
+    name == RegExpTest.identity || PromiseSetup.recognizes name ||
+    (numericOperation? name).isSome || (OwnEnumeration.kindFor name).isSome ||
+    (NativeCalls.operation? name).isSome
 
 def errorConstructor (config : Config) (name : String) : Option HostValue := do
   guard config.errorRealm.isSome
@@ -169,7 +189,7 @@ def hostTypeof (name : String) : Option String :=
 
 open HostDispatch (continueWith)
 
-def start (config : Config) (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
+def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
@@ -179,57 +199,44 @@ def start (config : Config) (platformCallable : String → Bool) (msg : Told) (s
     return request s next (.finalizationRegistry callback)
   if let some next := RegExpMatch.start msg then return continueWith .regexMatch s next
   if let some next := RegExpTest.start msg then return continueWith .regexTest s next
-  match msg with
-  | .host IntrinsicName.object target@(.handle _) _ true =>
+  match call? fn, receiver, args, construct with
+  | some .object, target@(.handle _), _, true =>
     -- A different new target allocates from its prototype without coercing the first argument.
     return request s (.get target (.prim (.str "prototype"))) .objectNewTargetPrototype
-  | .host Error.identity _ [.prim (.str message)] false =>
+  | some .error, _, [.prim (.str message)], false =>
     let (next, messages) := HostErrors.call s.errorMessages message
     return ⟨next, {s with errorMessages := messages}, none⟩
-  | .host Function.prototypeBindHandle target args false =>
+  | some .bind, target, args, false =>
     return bindStep s (BoundFunctions.start s.boundFunctions target args)
-  | .host "%TypedArray%" _ _ _ =>
+  | some .typedArrayBase, _, _, _ =>
     return ⟨.throw (.error .type "TypedArray is not directly constructible"), s, none⟩
-  | .host Object.isHandle _ args false =>
+  | some .objectIs, _, args, false =>
     match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
     | some b => return ⟨.done (.prim (.bool b)), s, none⟩
     | none => return ⟨.unknown "Object.is requires known JavaScript identities", s, none⟩
-  | .host "Date.now" _ [] false =>
-    match config.now[s.nowConsumed]? with
-    | none => return ⟨.unknown "Date.now exhausted the deployment input", s, none⟩
-    | some ms => return ⟨.done (.prim (.num (Float.ofNat ms))),
-        {s with nowConsumed := s.nowConsumed + 1, calls := s.calls.push "Date.now"}, none⟩
-  | .host "encodeURIComponent" _ [.prim (.str input)] false => return ⟨encodeComponent input, s, none⟩
-  | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
+  | some .encodeURIComponent, _, [.prim (.str input)], false => return ⟨encodeComponent input, s, none⟩
+  | some .localeUpperCase, (.prim (.str text)), [], false =>
     match asciiLocaleUpperCase text with
     | some upper => return ⟨.done (.prim (.str upper)), s, none⟩
     | none => return ⟨.unknown "toLocaleUpperCase requires locale-independent ASCII", s, none⟩
-  | .host "String.prototype.toLocaleUpperCase" _ _ _ =>
+  | some .localeUpperCase, _, _, _ =>
     return ⟨.unknown "unsupported toLocaleUpperCase receiver or arguments", s, none⟩
-  | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
+  | some .proxy, _, [target@(.handle _), handler@(.handle _)], true =>
     return request s (.prim .valueTypeof [target]) (.proxyType target handler)
-  | .host Object.assignHandle _ args false =>
+  | some .assign, _, args, false =>
     match ObjectAssign.start args with
     | some next => return continueWith .objectAssign s next
     | none => return ⟨.unknown "unimplemented host function %Object.assign%", s, none⟩
-  | .host "Set.prototype.forEach" receiver args false => return continueWith .setIteration s (SetMethods.start receiver args)
-  | .host "Array.prototype.sort" receiver (compareFn :: _) false =>
-    match config.arraySorts[s.arraySortsConsumed]? with
-    | some sample =>
-      return request {s with arraySortsConsumed := s.arraySortsConsumed + 1}
-        (.prim (.replayArraySort sample.property sample.keys sample.order) [receiver, compareFn])
-    | none =>
-      return request s (.prim (if config.numericTupleSort then .sortNumericTuples else .sortDistinctStringRecords)
-        [receiver, compareFn])
-  | .host Function.prototypeApplyHandle target args false =>
+  | some .setForEach, receiver, args, false => return continueWith .setIteration s (SetMethods.start receiver args)
+  | some .apply, target, args, false =>
     let hostCallable := fun name => callable name || platformCallable name ||
       (BoundFunctions.identities s.boundFunctions).contains name
     return continueWith .apply s (ApplyArrayLike.start hostCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
-  | .host Collection.mapPrototypeValuesHandle receiver _ false => return request s (.prim .mapValues [receiver])
-  | .host Collection.mapIteratorPrototypeNextHandle receiver _ false => return request s (.prim .mapIteratorNext [receiver])
-  | .host Iterator.prototypeIteratorHandle receiver _ false => return ⟨.done receiver, s, none⟩
-  | .host fn self args false =>
+  | some .mapValues, receiver, _, false => return request s (.prim .mapValues [receiver])
+  | some .mapNext, receiver, _, false => return request s (.prim .mapIteratorNext [receiver])
+  | some .iterator, receiver, _, false => return ⟨.done receiver, s, none⟩
+  | _, self, args, false =>
     if let some next := BoundFunctions.call? s.boundFunctions fn args then return request s next
     if BoundFunctions.isIdentity fn then return ⟨.unknown "unknown bound function identity", s, none⟩
     if let some kind := OwnEnumeration.kindFor fn then
@@ -238,7 +245,27 @@ def start (config : Config) (platformCallable : String → Bool) (msg : Told) (s
       | none => return ⟨.unknown s!"{fn} needs a modeled object", s, none⟩
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
-  | _ => none
+  | _, _, _, _ => none
+
+def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
+    (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=
+  let startOther := fun (_ : Unit) => (startNative platformCallable msg s).map (·.map (·, input) id)
+  match msg with
+  | .host name receiver args construct =>
+    match call? name, receiver, args, construct with
+    | some .dateNow, _, [], false =>
+      some <| match services.clock input with
+      | none => ⟨.unknown "Date.now exhausted the deployment input", (s, input), none⟩
+      | some (ms, next) => ⟨.done (.prim (.num ms)), ({s with calls := s.calls.push "Date.now"}, next), none⟩
+    | some .arraySort, receiver, (compareFn :: _), false =>
+      let (plan, next) := services.sortPlan input
+      let prim := match plan with
+        | .distinctStringRecords => Prim.sortDistinctStringRecords
+        | .numericTuples => Prim.sortNumericTuples
+        | .permutation property keys order => Prim.replayArraySort property keys order
+      some ((request s (.prim prim [receiver, compareFn])).map (·, next) id)
+    | _, _, _, _ => startOther ()
+  | _ => startOther ()
 
 def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   let forwarded := match reply with
@@ -293,10 +320,11 @@ the same driver. Neither model supplies the ambient binding premises. -/
   integerElement := fun backing index s => integerElement backing index s.toState
   globalTypeof := fun n s => some (.unknown s!"typeof {n}", s)
   step := fun fn self args s =>
-    let (result, js) := deploymentCall config fn self args s.toState
+    let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})
   talk := HostDispatch.talk
-    (fun msg s => (start config (fun _ => false) msg s.toState).map fun next => next.map (fun js => {s with toState := js}) id)
+    (fun msg s => (start Services.empty (fun _ => false) msg s.toState ()).map fun next =>
+      next.map (fun (js, _) => {s with toState := js}) id)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
 

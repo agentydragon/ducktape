@@ -25,12 +25,12 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
-def includesIdentity : String := "Array.prototype.includes"
+def includesIdentity : String := IntrinsicName.arrayPrototypeIncludes
 
 def recognizes (fn : String) : Bool :=
-  fn == includesIdentity || fn == "Array.prototype.concat" || fn == "Array.prototype.push" ||
-    (ArrayCallbacks.start fn (.prim .undef) [.prim .undef]).isSome ||
-    ["Array.prototype.flat", IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeJoin,
+  fn == includesIdentity || fn == IntrinsicName.arrayPrototypeConcat || fn == IntrinsicName.arrayPrototypePush ||
+    (ArrayCallbacks.method? fn).isSome ||
+    [IntrinsicName.arrayPrototypeFlat, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeJoin,
       IntrinsicName.arrayPrototypeReverse].contains fn
 
 private def wrap (tag : α → Pending) (next : Request × Option α) : Next :=

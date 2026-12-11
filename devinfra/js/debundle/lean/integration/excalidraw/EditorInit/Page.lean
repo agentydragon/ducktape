@@ -5,7 +5,7 @@ public import EditorInit.ReactRoot
 
 public section
 
-open CoreJS
+open CoreJS EsmSplit.Approaches.Operations
 
 namespace EditorInit
 
@@ -19,7 +19,7 @@ def domFeatures : DOM.Features := {
   inlineStyle := [("animation", true), ("WebkitAnimation", true), ("transition", true),
     ("WebkitTransition", true), ("MozAnimation", false), ("MozTransition", false)]
   nativeReplaceChildren := true }
-abbrev PageState := Startup.State
+abbrev PageState := ReplayWindowState
 
 /-- The pinned HTML's declarative additions to the standard startup realm. -/
 def pageConfig (deployment : Deployment) : Startup.Config := {
@@ -30,14 +30,10 @@ def pageConfig (deployment : Deployment) : Startup.Config := {
   readOnlyValues := [(("window", "EXCALIDRAW_ASSET_PATH"), .str "/")]
   undefinedGlobals := ["define", "exports", "module", "global", "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"]
   expandos := ReactRoot.expandos deployment
-  recordListenerArguments := true
-  random := deployment.random
-  now := deployment.now
-  arraySorts := deployment.arraySorts
-  numericTupleSort := true }
+  recordListenerArguments := true }
 
 @[expose] def basePage (deployment : Deployment) : World :=
-  Startup.world (pageConfig deployment)
+  Startup.worldWith (pageConfig deployment) ({deployment.toStartupReplay with numericTupleSort := true} : StartupReplay).services
 
 def pageWindow (origin : String) (deployment : Deployment) : WindowEnvironment :=
   { deployment.window with origin := some origin }
