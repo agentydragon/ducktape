@@ -30,6 +30,34 @@ func TestFreshSamplerBaseline(t *testing.T) {
 	}
 }
 
+func TestDropLegacyEnvironmentContextKeepsRawJSON(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	db := store.DB()
+	postgres.Exec(t, db, `ALTER TABLE sampler_conversation ADD COLUMN environment_context_jsonb jsonb;
+		CREATE FUNCTION sampler_environment_context_mirror() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+		DELETE FROM central_sampler_goose_version WHERE version_id=40`)
+	raw := `{"cwd":"/new\u0000path"}`
+	postgres.Exec(t, db, `UPDATE sampler_conversation
+		SET environment_context=$2::json, environment_context_jsonb='{"cwd":"/old"}'
+		WHERE id=$1`, session.ConversationID, raw)
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name='sampler_conversation' AND column_name='environment_context_jsonb'`); count != 0 {
+		t.Fatal("legacy environment context column remains")
+	}
+	var got string
+	if err := db.QueryRowContext(t.Context(), `SELECT environment_context::text
+		FROM sampler_conversation WHERE id=$1`, session.ConversationID).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != raw {
+		t.Fatalf("environment context = %q, want %q", got, raw)
+	}
+}
+
 func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "index-migration-command", false)
@@ -38,7 +66,7 @@ func TestProviderCommandIndexMigrationResumesInterruptedBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := store.DB()
-	restoreLegacyEffectSchema(t, db)
+	restoreLegacyPayloadSchema(t, db)
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
 	// Replay version 28 and later migrations with a contiguous history.
 	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=28`)
@@ -240,7 +268,7 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	t.Helper()
 	// Fixtures replay from before version 18. Undo later schema changes as well
 	// so Goose sees a contiguous predecessor history.
-	restoreLegacyEffectSchema(t, db)
+	restoreLegacyPayloadSchema(t, db)
 	postgres.Exec(t, db, `DROP INDEX sampler_intent_provider_command_idx`)
 	postgres.Exec(t, db, `DROP INDEX sampler_process_blocking_cause_idx`)
 	postgres.Exec(t, db, `DROP INDEX sampler_cell_live_conversation_idx`)
@@ -262,10 +290,12 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	postgres.Exec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=18`)
 }
 
-// Restore legacy payload fields before replaying a migration that expected them.
-func restoreLegacyEffectSchema(t *testing.T, db *sql.DB) {
+// Restore the schema needed to replay migrations from before the raw payload cutovers.
+func restoreLegacyPayloadSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
 	postgres.Exec(t, db, `
+		ALTER TABLE sampler_conversation RENAME COLUMN environment_context TO environment_context_json;
+		ALTER TABLE sampler_conversation ADD COLUMN environment_context jsonb;
 		ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_effect_input_check,
 			ADD COLUMN request jsonb, ADD COLUMN result jsonb;
 		ALTER TABLE sampler_interrupt ADD COLUMN result jsonb;
