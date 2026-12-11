@@ -161,9 +161,29 @@ def physicalBindingProbe (original emitted : System.FilePath) (displayFile : Opt
   let ⟨_cells⟩ ← IO.ofExcept rows.checkBindings
   pure ()
 
+/-- The fixture retains the entry namespace and, for a move, places its sole executable
+unit in a worker. Both byte trees use their own concrete name decoder. -/
+def importSyntaxProbe (original emitted : System.FilePath) (home : String) : IO Unit := do
+  let read (root : System.FilePath) (names : List String) := do
+    let mut bytes : PhysicalContext.Sources := {}
+    for name in names do bytes := bytes.insert name (← IO.FS.readFile (root / name))
+    return bytes
+  let originalPlacement : CallableReadback.Placement := [("entry.mjs", [0])]
+  let emittedPlacement := if home == "entry.mjs" then originalPlacement else [("entry.mjs", []), (home, [0])]
+  let originalBytes ← read original ["entry.mjs"]
+  let emittedBytes ← read emitted (emittedPlacement.map Prod.fst)
+  let decode (placement : CallableReadback.Placement) (files : Files) := do
+    let p ← LinkedInput.decodePhysicalNames files "entry.mjs" placement ["entry.mjs"] [] false
+    return (p,p)
+  let ⟨_readback⟩ ← IO.ofExcept (PhysicalPresentation.checkReadback originalBytes emittedBytes
+    (decode originalPlacement) (decode emittedPlacement) [] .resolvedTargets)
+  pure ()
+
 end EsmSplit.Approaches.Operations
 
 def main (args : List String) : IO Unit := do
+  if let ["--physical-import-syntax", before, after, home] := args then
+    return ← EsmSplit.Approaches.Operations.importSyntaxProbe before after home
   if let ["--physical-bindings", before, after] := args then
     return ← EsmSplit.Approaches.Operations.physicalBindingProbe before after none
   if let ["--physical-presentation", before, after, table] := args then

@@ -497,6 +497,13 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_import_syntax",
+    srcs = ["EsmSplit/CoreJS/ImportSyntax.lean"],
+    module_system = True,
+    deps = [":corejs_import_surface"],
+)
+
+lean_library(
     name = "corejs_import_surface",
     srcs = ["EsmSplit/CoreJS/ImportSurface.lean"],
     module_system = True,
@@ -2153,6 +2160,7 @@ lean_proof_test(
     modules = [
         "Operations.PhysicalContext",
         "Operations.PhysicalPresentation",
+        "EsmSplit.CoreJS.ImportSyntax",
         "Operations.CallableReadback",
         "Operations.Graph",
         "Operations.GraphTrace",
@@ -2172,6 +2180,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.PhysicalContext.Bindings.retained",
         "EsmSplit.Approaches.Operations.PhysicalContext.CheckedSites.checkBindings",
         "EsmSplit.Approaches.Operations.PhysicalContext.check",
+        "CoreJS.ImportSyntax.Permitted.sameInstruction",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.checkReadback",
         "EsmSplit.Approaches.Operations.PhysicalPresentation.MatchRows.retained",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
@@ -2190,6 +2199,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkMoveNaming",
     ],
     deps = [
+        ":corejs_import_syntax",
         "//devinfra/js/debundle/lean/operations:operations_callable_readback",
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",

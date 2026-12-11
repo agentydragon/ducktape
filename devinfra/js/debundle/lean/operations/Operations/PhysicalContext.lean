@@ -84,6 +84,7 @@ structure Site where
   moduleName : String
   item : ModuleItem
   cells : Std.HashMap CoreJS.Name Addr
+  originalText : Option OutputCheck.Original
   context : Context
 
 def Site.syntaxTree (site : Site) : ModuleItem := OutputCheck.physicalUnitSyntax site.item
@@ -96,6 +97,7 @@ def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × 
     let some file := files.get? m.name | throw s!"missing physical file {m.name}"
     let some env := scopes[m.name]? | throw s!"{m.name}: original execution scope is unavailable"
     let cells := bindingMap env.vars
+    let text := file.sourceText.map OutputCheck.unedited
     let units ← ESTreeUnits.nodes file
     let slots := ESTreeUnits.executableSlots units
     unless slots.size == m.body.length do throw s!"{m.name}: physical executable count differs"
@@ -103,7 +105,7 @@ def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × 
       let item := units[slot]!.item
       let s ← (scan cells {} (Node.ofModuleItem item)).mapError fun why => s!"{m.name} (unit {id}): {why}"
       let ctx := ⟨s.occurrences, env.this, env.home, if s.locationDependent then some m.name else none⟩
-      result := result.push ⟨id, m.name, item, cells, ctx⟩
+      result := result.push ⟨id, m.name, item, cells, text, ctx⟩
   return result.toList.mergeSort fun a b => decide (a.id ≤ b.id)
 
 def Same : List Site → List Site → Prop

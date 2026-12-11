@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -195,4 +195,140 @@ test("same-directory literal import keeps callable source but moves the physical
   assert.equal(checked.status, 1, checked.stdout + checked.stderr);
   assert.match(JSON.parse(checked.stdout).reason, /entry.mjs.*unit 2 in worker.mjs.*location context differs/);
   assert.equal(existsSync(output), false);
+});
+
+test("physical display readback checks both conditional import roles and their canonical request tokens", () => {
+  function stage(home, first, second, tag, extra = "") {
+    const root = mkdtempSync(path.join(tmp, "import-role-"));
+    mkdirSync(path.join(root, "deep"));
+    for (const name of ["first", "second"]) {
+      writeFileSync(path.join(root, name + ".mjs"), `export default "${name}";`);
+      writeFileSync(path.join(root, "deep", name + ".mjs"), `export default "other-${name}";`);
+    }
+    if (home !== "entry.mjs")
+      writeFileSync(
+        path.join(root, "entry.mjs"),
+        `import { chosen as fromWorker } from "./${home}"; export { fromWorker as chosen };`
+      );
+    writeFileSync(
+      path.join(root, home),
+      `export const chosen = { tag: "${tag}", job: globalThis.chooseBranch ? import(${first}) : import(${second})${extra} };`
+    );
+    return root;
+  }
+  function observeBoth(root) {
+    const program = `
+      globalThis.chooseBranch = process.argv[2] === "true";
+      const ns = await import(process.argv[1]);
+      console.log(JSON.stringify([ns.chosen.tag, (await ns.chosen.job).default]));
+    `;
+    return [true, false].map((flag) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          ["--input-type=module", "-e", program, pathToFileURL(path.join(root, "entry.mjs")).href, String(flag)],
+          { encoding: "utf8" }
+        )
+      )
+    );
+  }
+  const tag = "./first.mjs";
+  const original = stage("entry.mjs", '"./first.mjs"', '"./second.mjs"', tag);
+  const stable = [
+    [tag, "first"],
+    [tag, "second"],
+  ];
+  assert.deepEqual(observeBoth(original), stable);
+  for (const [label, home, first, second, labelValue, extra, expected, refusal] of [
+    ["required canonical edits", "deep/worker.mjs", '"../first.mjs"', '"../second.mjs"', tag, "", stable],
+    ["unchanged and still correct", "entry.mjs", '"./first.mjs"', '"./second.mjs"', tag, "", stable],
+    [
+      "unchanged but now wrong",
+      "deep/worker.mjs",
+      '"./first.mjs"',
+      '"../second.mjs"',
+      tag,
+      "",
+      [
+        [tag, "other-first"],
+        [tag, "second"],
+      ],
+      /targets differ/,
+    ],
+    [
+      "same target unnecessary edit",
+      "entry.mjs",
+      '"././first.mjs"',
+      '"./second.mjs"',
+      tag,
+      "",
+      stable,
+      /unnecessary or noncanonical/,
+    ],
+    [
+      "same target noncanonical path",
+      "deep/worker.mjs",
+      '".././first.mjs"',
+      '"../second.mjs"',
+      tag,
+      "",
+      stable,
+      /unnecessary or noncanonical/,
+    ],
+    [
+      "same target noncanonical token",
+      "deep/worker.mjs",
+      "'../first.mjs'",
+      '"../second.mjs"',
+      tag,
+      "",
+      stable,
+      /unnecessary or noncanonical/,
+    ],
+    [
+      "swapped branch targets",
+      "deep/worker.mjs",
+      '"../second.mjs"',
+      '"../first.mjs"',
+      tag,
+      "",
+      [
+        [tag, "second"],
+        [tag, "first"],
+      ],
+      /targets differ/,
+    ],
+    [
+      "new import position",
+      "deep/worker.mjs",
+      '"../first.mjs"',
+      '"../second.mjs"',
+      tag,
+      ', "extra": import("../first.mjs")',
+      stable,
+      /positions or resolved targets/,
+    ],
+    [
+      "ordinary string edited",
+      "deep/worker.mjs",
+      '"../first.mjs"',
+      '"../second.mjs"',
+      "../first.mjs",
+      "",
+      [
+        ["../first.mjs", "first"],
+        ["../first.mjs", "second"],
+      ],
+      /executable syntax/,
+    ],
+  ]) {
+    const candidate = stage(home, first, second, labelValue, extra);
+    assert.deepEqual(observeBoth(candidate), expected, label);
+    const result = spawnSync(process.env.IMPORT_SYNTAX_PROBE, ["--physical-import-syntax", original, candidate, home], {
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, refusal ? 1 : 0, label + ": " + result.stderr);
+    if (refusal) assert.match(result.stderr, refusal);
+  }
 });

@@ -212,10 +212,14 @@ js_test(
         "fixtures/dynamic_import/lazy.mjs",
         "fixtures/dynamic_import/operations.json",
         "fixtures/dynamic_import/shared.mjs",
+        ":operations_graph_trace_test_runner",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "dynamic_import_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "IMPORT_SYNTAX_PROBE": "$(rootpath :operations_graph_trace_test_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -1325,6 +1329,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_physical_context",
+        "//devinfra/js/debundle/lean:corejs_import_syntax",
         "//devinfra/js/debundle/lean:estree_class_self",
         "//devinfra/js/debundle/lean:estree_encode",
         "//devinfra/js/debundle/lean:estree_map",

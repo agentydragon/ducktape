@@ -822,6 +822,15 @@ values, public names and unrenamed lexical spellings remain observable in this c
 describes syntax under the supplied display. Native class names, callable source bytes, module locations
 and host execution require separate evidence. The existing publication flags keep their respective checks.
 
+With `ImportPolicy.resolvedTargets`, the checker may also rebase a relative string literal at the
+argument of an `import()` without options. It authenticates each token against its physical source
+range, verifies its ESTree position and the resolved CoreJS instruction on both sides, and requires
+the emitter's canonical spelling when a move makes the old request resolve differently. An unchanged
+request must still resolve to its original target. A string elsewhere in the executable unit keeps
+its original AST value. This covers top-level conditional imports and imports inside callables.
+`ImportSyntax.Permitted.sameInstruction` exposes the checked instruction at an individual syntax
+position. Host acknowledgement, module evaluation and promise settlement are separate execution steps.
+
 ### Original callable source
 
 Pass `--require-callable-source` before the input path to check the physical

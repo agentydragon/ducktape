@@ -195,13 +195,14 @@ def unedited (text : String) : Original := ⟨Source.ofText text, #[]⟩
 
 /-- Retain the full executable syntax, including inferred naming contexts.
 Inline named exports can move their public name to a separate export list. -/
-def physicalUnitSyntax (item : ModuleItem) : ModuleItem :=
-  let context := match item with
+def executableItem (item : ModuleItem) : ModuleItem :=
+  match item with
     | .exportNamed { declaration := some d, .. } => .statement (.declaration d)
     | .exportDefault (.function_ f) => if f.id.isSome then .statement (.declaration (.function_ f)) else item
     | .exportDefault (.class_ c) => if c.id.isSome then .statement (.declaration (.class_ c)) else item
     | _ => item
-  comparableItem context
+
+def physicalUnitSyntax (item : ModuleItem) : ModuleItem := comparableItem (executableItem item)
 
 def Original.callableUnit (source : Original) (item : ModuleItem) : Except String (Option CallableUnit) := do
   let node := Node.ofModuleItem item
