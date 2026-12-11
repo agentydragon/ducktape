@@ -460,10 +460,8 @@ private def GraphPart.current (part : GraphPart) : Except String Program := do
 move, as a side-effect import where it no longer uses a binding. Its last named
 use may have moved into a later worker, which would otherwise load that module
 after the modules this one still requests directly. -/
-private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
-    Except String GraphPart := do
-  let current ← part.current
-  request.checkSelection current part.location (some part.file.nodes) part.absent
+private def GraphPart.move (part : GraphPart) (current : Program) (request : MoveOperation)
+    (retainRequests : Bool) : Except String GraphPart := do
   let modules ← part.build (placement current request)
     (fun name => (part.declared[name]?).getD (request.importPriority current name))
     (fun name => retainRequests && name != request.target && !part.declared.contains name)
@@ -833,23 +831,40 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
       cases resolved
       exact ⟨b, by rwa [afterScopes], same⟩ }
 
-/-- Apply `request` to `parts` without checking the layout. Also returns the
-graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
-private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List GraphUnitId) := do
+private structure ValidatedMove where
+  part : GraphPart
+  index : Nat
+  current : Program
+  units : List GraphUnitId
+
+/-- Validate a move against a layout before constructing it. The batch planner
+also supplies the targets taken by preceding moves it has not built yet. -/
+private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
+    (existing : List String) (taken : String → Bool) (request : MoveOperation) :
+    Except String ValidatedMove := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
-  unless ((state.together parts).find request.target).isNone do
+  if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target
-  let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
-      pair.1.modules.any (·.name == request.source)) |
+  let some (index, part) := (parts.findIdx? (·.modules.any (·.name == request.source))).bind
+      (fun index => (parts[index]?).map (index, ·)) |
     throw s!"the operation source `{request.source}` does not name a current module"
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-  let moved ← (part.move request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
-  return (parts.set! index moved, request.units.map fun unit =>
-    GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
+  let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
+  (request.checkSelection current part.location (some part.file.nodes) part.absent).mapError
+    fun why => s!"{part.file.name}: {why}"
+  return { part, index, current, units := request.units.map fun unit =>
+    GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit) }
+
+/-- Apply `request` to `parts` without checking the layout, returning its graph-wide units. -/
+private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List GraphUnitId) := do
+  let ⟨part, index, current, units⟩ ← state.validateMove parts existing
+    (fun name => ((state.together parts).find name).isSome) request
+  let moved ← (part.move current request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
+  return (parts.set! index moved, units)
 
 /-- Declare the import lists of modules that exist before a batch, replacing earlier declarations. -/
 private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
@@ -919,26 +934,18 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
   let mut selected := #[]
   for request in moves do
     guard (request.importOrder matches .declared _)
-    guard (validateModulePaths [request.target]).toBool
-    guard (request.target.endsWith ".mjs" && !taken.contains request.target)
-    guard (state.uses.checkTarget existing request.target).toBool
-    let index ← parts.findIdx? (·.modules.any (·.name == request.source))
-    let part ← parts[index]?
-    guard (request.source == part.file.name && !part.standIn)
+    let ⟨part, index, _, units⟩ ← (state.validateMove parts existing taken.contains request).toOption
+    guard (request.source == part.file.name)
     guard (part.modules.all fun m => part.declared.contains m.name)
     -- The original layout shows every unit-local condition; a unit an earlier
     -- move of the batch took is no longer in the original module.
-    let current ← part.current.toOption
-    guard (request.checkSelection current part.location (some part.file.nodes)
-      part.absent).toBool
     guard (request.units.all fun unit =>
       !moved.contains (index, FileUnitOrdinal.ofNat unit))
     moved := request.units.foldl (fun s unit =>
       s.insert (index, FileUnitOrdinal.ofNat unit)) moved
     taken := taken.insert request.target
     byPart := byPart.insert index ((byPart.getD index #[]).push request)
-    selected := selected.push (request.units.map fun unit =>
-      GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
+    selected := selected.push units
   let mut parts := parts
   for (index, requests) in byPart.toList do
     let part ← parts[index]?
