@@ -285,7 +285,9 @@ class Store:
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
-                    text("SELECT id::text, request::text, result::text FROM sampler_intent ORDER BY id")
+                    text(
+                        "SELECT id::text, request_json::text AS request, result_json::text AS result FROM sampler_intent ORDER BY id"
+                    )
                 )
             ).all()
         parsed: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []

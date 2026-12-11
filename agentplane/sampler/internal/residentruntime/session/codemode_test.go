@@ -163,7 +163,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 
 			var id, request, result string
 			if err := store.DB().QueryRowContext(t.Context(), `SELECT id, request_json::text, result_json::text
-				FROM sampler_intent WHERE conversation_id=$1 AND request->>'kind'='tool'`, owner.ConversationID).Scan(&id, &request, &result); err != nil {
+				FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, owner.ConversationID).Scan(&id, &request, &result); err != nil {
 				t.Fatal(err)
 			}
 			var invocation codemode.ToolInvocation
@@ -602,8 +602,8 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	}
 	assertToolResultSucceeded(t, store, owner, call.CallID, false)
 	var rejectedResultRaw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-		WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+		WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
 		t.Fatal(err)
 	}
 	var rejectedResult map[string]any
@@ -696,8 +696,8 @@ func TestHostWaitAndTerminateErrorsAreToolOutputsWithoutLifecycleClaims(t *testi
 				t.Fatalf("%s error failed its JavaScript binding: %v", test.name, code.Err())
 			}
 			var resultRaw []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-				WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+				WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
 				t.Fatal(err)
 			}
 			var intentResult map[string]any
