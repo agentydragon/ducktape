@@ -204,7 +204,7 @@ def referenceWorld (withWindow : Bool := false) : World where
       let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
       return (result, { state with canvasImage })
   hostObject := fun name =>
-    if referenceCallable name then some { identity := name }
+    if name == Array.prototypeAtHandle || referenceCallable name then some { identity := name }
     else if withWindow then DetachedCanvasImage.hostObject name else none
   hostTypeof := fun name =>
     if withWindow then DetachedCanvasImage.hostTypeof name else none
