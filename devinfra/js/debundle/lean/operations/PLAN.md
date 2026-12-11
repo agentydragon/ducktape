@@ -116,8 +116,8 @@ named obligation is a real behavior change.
        `Runtime.lean` (22), `Runtime/Object/Properties.lean` (17).
        a. Refuse syntax CoreJS cannot evaluate before checking; list all sites.
        b. Extend [open dispatch](../EsmSplit/CoreJS/DirectCallSchedule.lean)
-          from `const x = f(...args)` to every call and host reference, so an
-          unanswered host operation is a request with a continuation.
+       from `const x = f(...args)` to every call and host reference, so an
+       unanswered host operation is a request with a continuation.
        c. Delete `Res.unknown`; `Execution` then has no vacuous case.
 4. [ ] **Moved `import()`.** Owner decision: the replay-free gate keeps every
        unit with `import()` or `import.meta` in its module
