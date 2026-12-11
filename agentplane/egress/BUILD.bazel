@@ -152,6 +152,7 @@ py_library(
     srcs = ["settings.py"],
     visibility = [
         "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [

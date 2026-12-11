@@ -154,7 +154,6 @@ def add_sidecar_settings(
     proxy_transport: sidecar_config.TLSProxyTransport,
     workload_routes: Mapping[str, sidecar_config.WorkloadRoute] | None = None,
     listen_address: str | None = None,
-    postgres_listen_address: str | None = None,
 ) -> SettingsFile:
     """Keep the legacy ConfigMap and return the PostgreSQL-enabled map for new Pods.
 
@@ -169,11 +168,7 @@ def add_sidecar_settings(
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
-        postgres_listen_address=(
-            postgres_listen_address
-            if postgres_listen_address is not None
-            else _postgres_listener_address(listen_address)
-        ),
+        postgres_listen_address=_postgres_listener_address(listen_address),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
         workload_routes=dict(workload_routes) if workload_routes is not None else {},

@@ -14,6 +14,7 @@ from cdk8s import App
 from more_itertools import one
 
 from agentplane.egress import sidecar_config
+from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -33,7 +34,7 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s.agentplane import egress, runner_gateway, staging
 from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.cert_manager import cluster_ca
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_yaml
 
 Body = dict[str, Any]
 
@@ -193,7 +194,7 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("history-service", "history-service-config", "config.yaml", HISTORY_SERVICE_URI),
         ("llm-ingress", "llm-ingress-settings", "settings.yaml", LLM_INGRESS_URI),
         ("notifications", "notifications-settings", "settings.yaml", NOTIFICATIONS_URI),
-        (egress.NAME, egress.POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml", EGRESS_PROXY_URI),
+        (egress.NAME, None, "settings.yaml", EGRESS_PROXY_URI),
         ("actions", "actions-settings", "settings.yaml", ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
         (runner_gateway.NAME, "sessions-settings", "settings.yaml", GATEWAY_SESSIONS_URI),
@@ -201,10 +202,15 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
     ],
 )
 def test_service_reaches_policy_service_as_itself(
-    staging_manifests: list[Body], deployment: str, settings_map: str, settings_key: str, client_uri: str
+    staging_manifests: list[Body], deployment: str, settings_map: str | None, settings_key: str, client_uri: str
 ) -> None:
     _, mounts = _service_container(staging_manifests, deployment)
-    peer = config_map_yaml(staging_manifests, settings_map, settings_key)["policy_service"]
+    settings = (
+        config_map_yaml(staging_manifests, settings_map, settings_key)
+        if settings_map is not None
+        else mounted_config_yaml(staging_manifests, deployment, "proxy", EgressSettings.config_file_env)
+    )
+    peer = settings["policy_service"]
     _assert_mounted_tls(staging_manifests, mounts, peer["tls"], client_uri)
     assert peer["tls"]["client_uri"] == client_uri
     assert peer["tls"]["server_uri"] == POLICY_CONTROLLER_URI

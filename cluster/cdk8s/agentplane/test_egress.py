@@ -35,12 +35,11 @@ from cluster.cdk8s.agentplane.egress import (
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
     KUBERNETES_HOST,
-    POSTGRES_SETTINGS_CONFIG_MAP,
     PROXY_PORT,
     PUBLIC_INTERNET_POLICY,
     admin,
 )
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_yaml
 
 
 def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str, Any]]) -> None:
@@ -55,19 +54,16 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     assert database == {"name": "postgres-egress", "key": "uri"}
     legacy_config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     assert "postgres" not in legacy_config
-    config = config_map_yaml(staging_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    config = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
     assert config["postgres"] == {
         "cancel_capacity": 2000,
         "cancel_workers": 8,
         "cancel_timeout_seconds": 10,
-        "cancel_reconnect_min_seconds": 1,
-        "cancel_reconnect_max_seconds": 30,
         "setup_timeout_seconds": 30,
         "drain_grace_seconds": 3,
     }
     assert {**legacy_config, "postgres": config["postgres"]} == config
     settings_volumes = [volume.get("configMap", {}).get("name") for volume in pod["volumes"] if "configMap" in volume]
-    assert POSTGRES_SETTINGS_CONFIG_MAP in settings_volumes
     assert "egress-go-settings" not in settings_volumes
     assert config["rules_namespace"] == staging.ENV.namespace
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
@@ -89,7 +85,7 @@ def test_staging_requires_the_tls_hop(staging_manifests: list[dict[str, Any]]) -
     )
     ports = {port["containerPort"] for port in proxy["ports"]}
     assert admin(staging.ENV.namespace).pod_port in ports
-    settings = config_map_yaml(staging_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    settings = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
     assert settings["forward"]["listen_address"] == f"0.0.0.0:{PROXY_PORT}"
     assert {method["mode"] for method in settings["forward"]["auth"]} == {"spiffe"}
     api = admin(staging.ENV.namespace)
@@ -202,7 +198,7 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
         item["kind"] == "EgressCredential" and item["metadata"]["name"] == "agentplane-notifications-workload"
         for item in catalog_manifests
     )
-    proxy_settings = config_map_yaml(catalog_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    proxy_settings = mounted_config_yaml(catalog_manifests, "egress", "proxy", EgressSettings.config_file_env)
     endpoint = notifications.service(staging.ENV.namespace)
     assert endpoint.authority in proxy_settings["tls_passthrough_targets"]
     notification_settings = config_map_yaml(catalog_manifests, f"{notifications.NAME}-settings", "settings.yaml")
@@ -213,7 +209,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     llm_service = find_resource(staging_manifests, "Service", "llm-ingress")
     llm_port = one(port["port"] for port in llm_service["spec"]["ports"])
 
-    settings = config_map_yaml(staging_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    settings = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
     workload = llm_ingress.service(staging.ENV.namespace)
     assert workload.authority in settings["tls_passthrough_targets"]
 
@@ -267,7 +263,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     environments = environment_service.environments_service(namespace)
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(sessions.fqdn not in rule.get("hosts", []) for rule in basic["spec"]["forProvider"]["rules"])
-    proxy_settings = config_map_yaml(staging_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    proxy_settings = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
     assert {sessions_authority, history.authority, environments.authority} <= set(
         proxy_settings["tls_passthrough_targets"]
     )

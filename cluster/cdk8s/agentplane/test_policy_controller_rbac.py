@@ -6,6 +6,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
+from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -19,9 +20,8 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import policy_controller
-from cluster.cdk8s.agentplane.egress import POSTGRES_SETTINGS_CONFIG_MAP
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_yaml
 
 
 @pytest.fixture(scope="module")
@@ -90,7 +90,7 @@ def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
 def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
-    egress_settings = config_map_yaml(staging_manifests, POSTGRES_SETTINGS_CONFIG_MAP, "settings.yaml")
+    egress_settings = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
     assert "resolve_workloads_via_policy_service" not in egress_settings
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")

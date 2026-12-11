@@ -2426,9 +2426,9 @@ py_test(
     deps = [
         ":agent_rbac_test_support",
         ":conftest",
+        "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s/agentplane:actions_staging_policies",
-        "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/haku:namespace",
         "//cluster/cdk8s/haku:rbac",
