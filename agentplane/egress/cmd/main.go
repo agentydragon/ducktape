@@ -300,9 +300,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	if c.Postgres != nil {
 		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, time.Duration(c.Postgres.SetupTimeoutSeconds)*time.Second)
 		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.DatabaseURL, ca.PrivateKey, c.Postgres.CancelCapacity, c.Postgres.CancelWorkers,
-			time.Duration(c.Postgres.CancelTimeoutSeconds)*time.Second,
-			time.Duration(c.Postgres.CancelReconnectMinSeconds)*time.Second,
-			time.Duration(c.Postgres.CancelReconnectMaxSeconds)*time.Second)
+			time.Duration(c.Postgres.CancelTimeoutSeconds)*time.Second)
 		cancelListenerStartup()
 		if err != nil {
 			return err

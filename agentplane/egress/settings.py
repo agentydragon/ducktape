@@ -48,17 +48,13 @@ class PostgresSettings(BaseModel):
     cancel_capacity: int = Field(strict=True, ge=1, le=100000)
     cancel_workers: int = Field(strict=True, ge=1, le=32)
     cancel_timeout_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
-    cancel_reconnect_min_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
-    cancel_reconnect_max_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
     setup_timeout_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
     drain_grace_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
 
     @model_validator(mode="after")
-    def check_reconnect_bounds(self) -> PostgresSettings:
+    def check_capacity(self) -> PostgresSettings:
         if self.cancel_workers > self.cancel_capacity:
             raise ValueError("PostgreSQL cancel workers must not exceed cancellation capacity")
-        if self.cancel_reconnect_max_seconds < self.cancel_reconnect_min_seconds:
-            raise ValueError("PostgreSQL cancel reconnect maximum must be at least the minimum")
         return self
 
 

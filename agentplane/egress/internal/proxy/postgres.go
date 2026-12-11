@@ -138,28 +138,27 @@ func (p *Proxy) authorizePostgres(ctx context.Context, client *connection, calle
 			p.recordDenialAt(decision.PostgresStartup, "POSTGRES", client, input.TLSName, admission.Port, decision.PlaceholderUnresolved, caller)
 		},
 	}
-	up.AfterAuthentication = func(setupCtx, sessionCtx context.Context) error {
+	up.AfterAuthentication = func(setupCtx, sessionCtx context.Context) (pgwire.SessionLease, error) {
 		address := pin.Address.String()
 		record := newDecisionRecord(p.producer, decision.PostgresStartup, "POSTGRES", client, input.TLSName, admission.Port, caller)
 		record.Outcome, record.Binding, record.Policy, record.Rule = decision.Allow, &admission.Binding, &admission.Policy, &admission.Rule
 		record.Substituted, record.Address = true, &address
 		if !p.commitRecord(setupCtx, client, record) {
-			return errors.New("PostgreSQL admission unavailable")
+			return pgwire.SessionLease{}, errors.New("PostgreSQL admission unavailable")
 		}
 		active, stop, ok := p.track(sessionCtx, authorized, client.abort)
 		if !ok {
-			return errors.New("PostgreSQL authorization changed")
+			return pgwire.SessionLease{}, errors.New("PostgreSQL authorization changed")
 		}
-		up.Context, up.Close = active, stop
-		return nil
+		return pgwire.SessionLease{Context: active, Close: stop}, nil
 	}
-	up.RegisterCancel = func(ctx context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
+	up.RegisterCancel = func(sessionCtx context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
 		return p.options.PostgresCancels.Register(caller.subject.Identity.Name, caller.subject.Identity.UID, func(cancelCtx context.Context) {
-			// p.track owns revocation and cancels up.Context when the session stops being
+			// p.track owns revocation and cancels sessionCtx when the session stops being
 			// authorized. Recheck known policy as well, so a locally observed revocation wins
 			// even before the tracker processes its change notification. During a watch outage,
 			// KnownGrants preserves the session's last observed grant and its local expiries.
-			if up.Context.Err() == nil && authorized(true) {
+			if sessionCtx.Err() == nil && authorized(true) {
 				_ = p.sendPostgresCancel(cancelCtx, pin, input.TLSName, pid, secret)
 			}
 		})

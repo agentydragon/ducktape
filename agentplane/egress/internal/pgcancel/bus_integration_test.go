@@ -23,12 +23,12 @@ func TestCancelBusRoutesAcrossReplicasAndChecksIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second, time.Second, 2*time.Second)
+	first, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(first.Close)
-	second, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second, time.Second, 2*time.Second)
+	second, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestCancelBusSlowCallbackDoesNotBlockAnotherCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bus, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second, time.Second, 2*time.Second)
+	bus, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

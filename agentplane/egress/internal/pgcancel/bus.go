@@ -70,8 +70,8 @@ const (
 // NewBus opens an independent listener. limit bounds live registrations and queued
 // cancellations, workers bounds concurrent upstream I/O, and timeout bounds each cancellation.
 // No database rows or long-lived secrets are added.
-func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.PrivateKey, limit, workers int, timeout, reconnectMin, reconnectMax time.Duration) (*Bus, error) {
-	if ctx == nil || db == nil || limit <= 0 || workers <= 0 || workers > maxCancelWorkers || workers > limit || timeout <= 0 || reconnectMin <= 0 || reconnectMax < reconnectMin {
+func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.PrivateKey, limit, workers int, timeout time.Duration) (*Bus, error) {
+	if ctx == nil || db == nil || limit <= 0 || workers <= 0 || workers > maxCancelWorkers || workers > limit || timeout <= 0 {
 		return nil, errors.New("cancel bus requires database, positive capacity, 1 to 32 workers within capacity, and positive timeouts")
 	}
 	encoded, err := x509.MarshalPKCS8PrivateKey(caKey)
@@ -91,29 +91,12 @@ func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.Pr
 	if err != nil {
 		return nil, err
 	}
-	hub, err := wakeups.ListenWithReconnect(ctx, dsn, reconnectMin, reconnectMax, cancelChannel)
+	hub, err := wakeups.Listen(ctx, dsn, cancelChannel)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("PostgreSQL cancellation listener startup: %w", ctx.Err())
 		}
 		return nil, errors.New("cannot listen for PostgreSQL cancellations")
-	}
-	connected := time.NewTicker(10 * time.Millisecond)
-	defer connected.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			_ = hub.Close()
-			return nil, fmt.Errorf("PostgreSQL cancellation listener startup: %w", err)
-		}
-		if hub.Connected() {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			_ = hub.Close()
-			return nil, fmt.Errorf("PostgreSQL cancellation listener startup: %w", ctx.Err())
-		case <-connected.C:
-		}
 	}
 	busCtx, cancel := context.WithCancel(context.Background())
 	bus := &Bus{

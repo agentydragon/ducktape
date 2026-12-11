@@ -110,13 +110,10 @@ type Options struct {
 // Host is used for TLS certificate verification and SNI. PinnedIP is the only
 // address pgwire will dial, even when Host is a DNS name.
 //
-// AfterAuthentication runs after client SCRAM succeeds and before pgwire
-// opens the upstream connection. setupCtx bounds admission commit work to the
-// connection setup deadline; sessionCtx has the lifetime of the active
-// connection. It may establish an admission lease and set Context and Close;
-// those fields are read immediately afterward. Close runs once ServeConn
-// finishes. RegisterCancel must install a durable mapping from the actual
-// upstream key to a client-visible key and return a cleanup hook.
+// AfterAuthentication acquires a lease before dialing the upstream. The
+// setup context bounds admission; the lease must derive from the session
+// context, which does not carry the setup deadline.
+// RegisterCancel installs an opaque mapping for the lifetime of that session.
 type Upstream struct {
 	Host           string
 	Port           uint16
@@ -128,10 +125,14 @@ type Upstream struct {
 	// fails verification. It receives no password, proof, or raw error.
 	OnAuthenticationFailure func()
 
-	AfterAuthentication func(setupCtx, sessionCtx context.Context) error
-	Context             context.Context
-	Close               func()
-	RegisterCancel      func(context.Context, uint32, uint32) (clientPID, clientSecret uint32, cleanup func(), err error)
+	AfterAuthentication func(setupCtx, sessionCtx context.Context) (SessionLease, error)
+	RegisterCancel      func(sessionCtx context.Context, pid, secret uint32) (clientPID, clientSecret uint32, cleanup func(), err error)
+}
+
+// SessionLease ends when the caller revokes the session or closes the lease.
+type SessionLease struct {
+	Context context.Context
+	Close   func()
 }
 
 // ServeConn handles one client PostgreSQL connection. The caller owns rule
@@ -146,11 +147,6 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 	defer stopClose()
 	setupCtx, cancelSetup := context.WithTimeout(ctx, options.HandshakeTimeout)
 	defer cancelSetup()
-	// This no-op callback provides a stop/expiry gate at the setup-to-session
-	// handoff. The socket deadline bounds setup I/O; keeping the callback from
-	// closing the socket leaves room to send a bounded, sanitized timeout error.
-	stopSetupClose := context.AfterFunc(setupCtx, func() {})
-	defer stopSetupClose()
 	setupDeadline, _ := setupCtx.Deadline()
 	if err := client.SetDeadline(setupDeadline); err != nil {
 		return errors.New("failed to bound PostgreSQL handshake")
@@ -250,128 +246,7 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 				sendFatal(wire, "08004", "TLS is required")
 				return errTLSRequired
 			}
-			if tlsName == "" {
-				sendFatal(wire, "08004", "TLS SNI is required")
-				return errors.New("PostgreSQL client did not provide TLS SNI")
-			}
-			// Physical replication ignores the database name we authorize below.
-			// Support ordinary database sessions only.
-			if _, present := msg.Parameters["replication"]; present {
-				sendFatal(wire, "0A000", "PostgreSQL replication startup is unsupported")
-				return errors.New("PostgreSQL replication startup is unsupported")
-			}
-			params := cloneParameters(msg.Parameters)
-			user := params["user"]
-			if user == "" {
-				sendFatal(wire, "08004", "a PostgreSQL user is required")
-				return errors.New("PostgreSQL startup packet has no user")
-			}
-			database := params["database"]
-			if database == "" {
-				// PostgreSQL defaults the database to the user when omitted.
-				database = user
-				params["database"] = database
-			}
-			identity := ClientIdentity{
-				TLSName:           tlsName,
-				User:              user,
-				Database:          database,
-				StartupParameters: params,
-			}
-			upstream, err := authorize(setupCtx, identity)
-			if upstream != nil {
-				defer func() {
-					if upstream.Close != nil {
-						upstream.Close()
-					}
-				}()
-			}
-			if err != nil || upstream == nil {
-				sendFatal(wire, "28000", authorizationFailureMessage(err))
-				return errUnauthorized
-			}
-			if err := validateUpstream(upstream); err != nil {
-				sendFatal(wire, "28000", "connection is not authorized")
-				return errUnauthorized
-			}
-
-			if err := authenticateClient(wire, user, upstream.ClientPassword, serverBinding); err != nil {
-				if errors.Is(err, errClientPassword) && upstream.OnAuthenticationFailure != nil {
-					upstream.OnAuthenticationFailure()
-				}
-				sendFatal(wire, "28P01", "password authentication failed")
-				return errAuthentication
-			}
-			if upstream.AfterAuthentication != nil {
-				// Admission work can be bounded by setupCtx while any tracking
-				// context it creates inherits the lifetime of the active session.
-				if err := upstream.AfterAuthentication(setupCtx, ctx); err != nil {
-					sendFatal(wire, "28000", "connection is not authorized")
-					return errUnauthorized
-				}
-			}
-			if setupCtx.Err() != nil {
-				return sendUpstreamFailure(wire, setupCtx.Err())
-			}
-			setupUpstreamCtx, cancelSetupUpstream, stopSetupUpstream := mergedContext(setupCtx, upstream.Context)
-			defer cancelSetupUpstream()
-			defer stopSetupUpstream()
-			config, err := makeUpstreamConfig(upstream, identity)
-			if err != nil {
-				return sendUpstreamFailure(wire, nil)
-			}
-			pgConn, err := pgconn.ConnectConfig(setupUpstreamCtx, config)
-			if err != nil {
-				return sendUpstreamFailure(wire, err)
-			}
-			hijacked := false
-			defer func() {
-				if !hijacked {
-					_ = pgConn.Close(setupUpstreamCtx)
-				}
-			}()
-			if err := pgConn.SyncConn(setupUpstreamCtx); err != nil {
-				return sendUpstreamFailure(wire, err)
-			}
-			hijackedConn, err := pgConn.Hijack()
-			if err != nil {
-				return sendUpstreamFailure(wire, nil)
-			}
-			hijacked = true
-			defer hijackedConn.Conn.Close()
-
-			clientPID, clientSecret, cleanup, err := upstream.RegisterCancel(setupUpstreamCtx, hijackedConn.PID, hijackedConn.SecretKey)
-			if err != nil || cleanup == nil || clientPID == 0 || clientPID == hijackedConn.PID || clientSecret == hijackedConn.SecretKey {
-				if cleanup != nil {
-					cleanup()
-				}
-				return sendUpstreamFailure(wire, nil)
-			}
-			defer cleanup()
-			if err := setupHandoffError(setupCtx, setupUpstreamCtx, stopSetupClose); err != nil {
-				return sendUpstreamFailure(wire, err)
-			}
-			if err := sendStartupComplete(wire, hijackedConn, clientPID, clientSecret); err != nil {
-				return errors.New("failed to complete PostgreSQL startup")
-			}
-			if err := client.SetDeadline(time.Time{}); err != nil {
-				return errors.New("failed to clear PostgreSQL setup deadline")
-			}
-			if err := hijackedConn.Conn.SetDeadline(time.Time{}); err != nil {
-				return errors.New("failed to clear PostgreSQL upstream setup deadline")
-			}
-			if !time.Now().Before(setupDeadline) || setupUpstreamCtx.Err() != nil || (upstream.Context != nil && upstream.Context.Err() != nil) {
-				return errors.New("PostgreSQL setup ended during startup response")
-			}
-			cancelSetup()
-			cancelSetupUpstream()
-			sessionCtx, cancelSession, stopSession := mergedContext(ctx, upstream.Context)
-			defer cancelSession()
-			defer stopSession()
-			if err := duplex.Copy(sessionCtx, duplex.Endpoint{Conn: wire}, duplex.Endpoint{Conn: hijackedConn.Conn}); err != nil {
-				return errors.New("PostgreSQL relay ended with a transport error")
-			}
-			return nil
+			return serveSession(ctx, setupCtx, cancelSetup, wire, tlsName, serverBinding, msg.Parameters, authorize)
 
 		default:
 			sendFatal(wire, "08004", "invalid PostgreSQL startup packet")
@@ -381,6 +256,119 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 
 	sendFatal(wire, "08004", "too many PostgreSQL startup negotiations")
 	return errors.New("too many PostgreSQL startup negotiations")
+}
+
+func serveSession(ctx, setupCtx context.Context, cancelSetup context.CancelFunc, wire net.Conn, tlsName string, serverBinding scram.ChannelBinding, parameters map[string]string, authorize AuthorizeFunc) error {
+	// Physical replication ignores the database name we authorize below.
+	// Support ordinary database sessions only.
+	if _, present := parameters["replication"]; present {
+		sendFatal(wire, "0A000", "PostgreSQL replication startup is unsupported")
+		return errors.New("PostgreSQL replication startup is unsupported")
+	}
+	params := cloneParameters(parameters)
+	user := params["user"]
+	if user == "" {
+		sendFatal(wire, "08004", "a PostgreSQL user is required")
+		return errors.New("PostgreSQL startup packet has no user")
+	}
+	database := params["database"]
+	if database == "" {
+		// PostgreSQL defaults the database to the user when omitted.
+		database = user
+		params["database"] = database
+	}
+	identity := ClientIdentity{
+		TLSName:           tlsName,
+		User:              user,
+		Database:          database,
+		StartupParameters: params,
+	}
+	upstream, err := authorize(setupCtx, identity)
+	if err != nil || upstream == nil {
+		sendFatal(wire, "28000", authorizationFailureMessage(err))
+		return errUnauthorized
+	}
+	if err := validateUpstream(upstream); err != nil {
+		sendFatal(wire, "28000", "connection is not authorized")
+		return errUnauthorized
+	}
+
+	if err := authenticateClient(wire, user, upstream.ClientPassword, serverBinding); err != nil {
+		if errors.Is(err, errClientPassword) && upstream.OnAuthenticationFailure != nil {
+			upstream.OnAuthenticationFailure()
+		}
+		sendFatal(wire, "28P01", "password authentication failed")
+		return errAuthentication
+	}
+	sessionCtx := ctx
+	if upstream.AfterAuthentication != nil {
+		lease, err := upstream.AfterAuthentication(setupCtx, ctx)
+		if err != nil {
+			sendFatal(wire, "28000", "connection is not authorized")
+			return errUnauthorized
+		}
+		defer lease.Close()
+		sessionCtx = lease.Context
+	}
+	setupDeadline, _ := setupCtx.Deadline()
+	upstreamSetup, cancelUpstreamSetup := context.WithDeadline(sessionCtx, setupDeadline)
+	defer cancelUpstreamSetup()
+	if err := upstreamSetup.Err(); err != nil {
+		return sendUpstreamFailure(wire, err)
+	}
+	config, err := makeUpstreamConfig(upstream, identity)
+	if err != nil {
+		return sendUpstreamFailure(wire, nil)
+	}
+	pgConn, err := pgconn.ConnectConfig(upstreamSetup, config)
+	if err != nil {
+		return sendUpstreamFailure(wire, err)
+	}
+	hijacked := false
+	defer func() {
+		if !hijacked {
+			_ = pgConn.Close(upstreamSetup)
+		}
+	}()
+	if err := pgConn.SyncConn(upstreamSetup); err != nil {
+		return sendUpstreamFailure(wire, err)
+	}
+	hijackedConn, err := pgConn.Hijack()
+	if err != nil {
+		return sendUpstreamFailure(wire, nil)
+	}
+	hijacked = true
+	defer hijackedConn.Conn.Close()
+
+	clientPID, clientSecret, cleanup, err := upstream.RegisterCancel(sessionCtx, hijackedConn.PID, hijackedConn.SecretKey)
+	if err != nil || cleanup == nil || clientPID == 0 || clientPID == hijackedConn.PID || clientSecret == hijackedConn.SecretKey {
+		if cleanup != nil {
+			cleanup()
+		}
+		return sendUpstreamFailure(wire, nil)
+	}
+	defer cleanup()
+	if err := upstreamSetup.Err(); err != nil {
+		return sendUpstreamFailure(wire, err)
+	}
+	if err := sendStartupComplete(wire, hijackedConn, clientPID, clientSecret); err != nil {
+		return errors.New("failed to complete PostgreSQL startup")
+	}
+	if err := wire.SetDeadline(time.Time{}); err != nil {
+		return errors.New("failed to clear PostgreSQL setup deadline")
+	}
+	if err := hijackedConn.Conn.SetDeadline(time.Time{}); err != nil {
+		return errors.New("failed to clear PostgreSQL upstream setup deadline")
+	}
+	if !time.Now().Before(setupDeadline) || upstreamSetup.Err() != nil {
+		return errors.New("PostgreSQL setup ended during startup response")
+	}
+	cancelSetup()
+	cancelUpstreamSetup()
+	if err := duplex.Copy(sessionCtx, duplex.Endpoint{Conn: wire}, duplex.Endpoint{Conn: hijackedConn.Conn}); err != nil {
+		return errors.New("PostgreSQL relay ended with a transport error")
+	}
+	return nil
 }
 
 func authorizationFailureMessage(err error) string {
@@ -472,19 +460,6 @@ func sendUpstreamFailure(conn net.Conn, cause error) error {
 	}
 	sendFatal(conn, failure.sqlState(), failure.Error())
 	return failure
-}
-
-func setupHandoffError(setupCtx, upstreamCtx context.Context, stopSetupCallback func() bool) error {
-	if err := setupCtx.Err(); err != nil {
-		return err
-	}
-	if err := upstreamCtx.Err(); err != nil {
-		return err
-	}
-	if !stopSetupCallback() {
-		return context.DeadlineExceeded
-	}
-	return nil
 }
 
 func handshakeClientTLS(ctx context.Context, transport net.Conn, certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error), requireALPN bool) (*tls.Conn, string, scram.ChannelBinding, error) {
@@ -750,15 +725,6 @@ func sendStartupComplete(conn net.Conn, upstream *pgconn.HijackedConn, clientPID
 	backend.Send(&pgproto3.BackendKeyData{ProcessID: clientPID, SecretKey: clientSecret})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: upstream.TxStatus})
 	return backend.Flush()
-}
-
-func mergedContext(parent, upstream context.Context) (context.Context, context.CancelFunc, func() bool) {
-	ctx, cancel := context.WithCancel(parent)
-	if upstream == nil {
-		return ctx, cancel, func() bool { return true }
-	}
-	stop := context.AfterFunc(upstream, cancel)
-	return ctx, cancel, stop
 }
 
 func sendFatal(conn net.Conn, code, message string) {

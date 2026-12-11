@@ -34,6 +34,12 @@ const (
 type testContextKey struct{}
 
 func TestServeConnUsesSNIIdentityAndAnIndependentUpstreamPassword(t *testing.T) {
+	t.Run("SSLRequest", func(t *testing.T) { testServeConn(t, false) })
+	t.Run("direct TLS", func(t *testing.T) { testServeConn(t, true) })
+}
+
+func testServeConn(t *testing.T, directTLS bool) {
+	t.Helper()
 	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
 	postgres := startFakePostgres(t, certificate)
 	upstreamPort := postgres.port
@@ -61,19 +67,18 @@ func TestServeConnUsesSNIIdentityAndAnIndependentUpstreamPassword(t *testing.T) 
 			}, nil
 		},
 	}
-	target.AfterAuthentication = func(setupCtx, sessionCtx context.Context) error {
+	target.AfterAuthentication = func(setupCtx, sessionCtx context.Context) (SessionLease, error) {
 		if _, ok := setupCtx.Deadline(); !ok {
-			return errors.New("admission setup context has no deadline")
+			return SessionLease{}, errors.New("admission setup context has no deadline")
 		}
 		if sessionCtx.Value(testContextKey{}) != "session-context" {
-			return errors.New("admission tracking received a setup context")
+			return SessionLease{}, errors.New("admission tracking received a setup context")
 		}
 		if _, ok := sessionCtx.Deadline(); ok {
-			return errors.New("admission tracking context inherited the setup deadline")
+			return SessionLease{}, errors.New("admission tracking context inherited the setup deadline")
 		}
 		trackedCtx, cancel := context.WithCancel(sessionCtx)
-		target.Context = trackedCtx
-		target.Close = func() {
+		closeLease := func() {
 			cancel()
 			mu.Lock()
 			closed++
@@ -82,7 +87,7 @@ func TestServeConnUsesSNIIdentityAndAnIndependentUpstreamPassword(t *testing.T) 
 		mu.Lock()
 		afterAuth++
 		mu.Unlock()
-		return nil
+		return SessionLease{Context: trackedCtx, Close: closeLease}, nil
 	}
 
 	proxy, proxyAddress := startProxy(t, certificate, serveCtx, func(_ context.Context, identity ClientIdentity) (*Upstream, error) {
@@ -98,7 +103,7 @@ func TestServeConnUsesSNIIdentityAndAnIndependentUpstreamPassword(t *testing.T) 
 
 	// Send the first post-auth message in the same TLS write as the final SCRAM frame.
 	payload := []byte{0, 0xff, 0x80, 0, 'a'}
-	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
+	clientConn, frontend := connectAndStartSCRAMMode(t, proxyAddress, roots, proxySNI, directTLS)
 	if err := finishSCRAM(t, clientConn, frontend, clientPassword, &pgproto3.Bind{
 		ParameterFormatCodes: []int16{1}, Parameters: [][]byte{payload},
 	}); err != nil {
@@ -174,9 +179,9 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	}
 	var afterAuth int
 	var authFailures int
-	target.AfterAuthentication = func(context.Context, context.Context) error {
+	target.AfterAuthentication = func(context.Context, context.Context) (SessionLease, error) {
 		afterAuth++
-		return nil
+		return SessionLease{}, errors.New("unexpected admission after bad proof")
 	}
 	target.OnAuthenticationFailure = func() { authFailures++ }
 	proxy, proxyAddress := startProxy(t, certificate, context.Background(), func(context.Context, ClientIdentity) (*Upstream, error) {
@@ -210,45 +215,6 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	}
 	if authFailures != 1 {
 		t.Fatalf("OnAuthenticationFailure ran %d times, want 1", authFailures)
-	}
-}
-
-func TestServeConnSupportsDirectTLSNegotiation(t *testing.T) {
-	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
-	postgres := startFakePostgres(t, certificate)
-	target := &Upstream{
-		Host:           upstreamSNI,
-		Port:           postgres.port,
-		PinnedIP:       net.ParseIP("127.0.0.1"),
-		Password:       actualPassword,
-		ClientPassword: clientPassword,
-		TLSConfig:      &tls.Config{RootCAs: roots},
-		RegisterCancel: func(context.Context, uint32, uint32) (uint32, uint32, func(), error) {
-			return clientBackendPID, clientBackendSecret, func() {}, nil
-		},
-	}
-	proxy, proxyAddress := startProxy(t, certificate, context.Background(), func(_ context.Context, identity ClientIdentity) (*Upstream, error) {
-		if identity.TLSName != proxySNI || identity.User != requestedUser || identity.Database != requestedDB {
-			return nil, errors.New("client identity did not match the startup packet")
-		}
-		return target, nil
-	}, nil)
-	defer proxy.Close()
-
-	clientConn, frontend := connectAndStartSCRAMDirect(t, proxyAddress, roots, proxySNI)
-	defer clientConn.Close()
-	if err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
-		t.Fatal(err)
-	}
-	readStartupComplete(t, frontend)
-	_ = clientConn.Close()
-	select {
-	case err := <-proxy.done:
-		if err != nil {
-			t.Fatalf("ServeConn returned %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("ServeConn did not stop after the client closed")
 	}
 }
 
@@ -457,25 +423,6 @@ func TestAuthorizationFailureMessageOnlyExposesAllowlistedReasons(t *testing.T) 
 	}
 }
 
-func TestSetupHandoffRejectsExpiredOrRacingDeadline(t *testing.T) {
-	t.Run("expired context", func(t *testing.T) {
-		setupCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(10*time.Millisecond))
-		defer cancel()
-		stop := context.AfterFunc(setupCtx, func() {})
-		defer stop()
-		<-setupCtx.Done()
-		if err := setupHandoffError(setupCtx, context.Background(), stop); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("setupHandoffError() = %v, want deadline exceeded", err)
-		}
-	})
-
-	t.Run("expiry callback won race", func(t *testing.T) {
-		if err := setupHandoffError(context.Background(), context.Background(), func() bool { return false }); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("setupHandoffError() = %v, want deadline exceeded", err)
-		}
-	})
-}
-
 func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
 	const serverErrorSecret = "password=" + actualPassword + " SQL=SELECT private_value"
@@ -655,10 +602,6 @@ func startProxyWithHandshakeTimeout(t *testing.T, certificate tls.Certificate, c
 
 func connectAndStartSCRAM(t *testing.T, address string, roots *x509.CertPool, serverName string) (*tls.Conn, *pgproto3.Frontend) {
 	return connectAndStartSCRAMMode(t, address, roots, serverName, false)
-}
-
-func connectAndStartSCRAMDirect(t *testing.T, address string, roots *x509.CertPool, serverName string) (*tls.Conn, *pgproto3.Frontend) {
-	return connectAndStartSCRAMMode(t, address, roots, serverName, true)
 }
 
 func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool, serverName string, directTLS bool) (*tls.Conn, *pgproto3.Frontend) {
