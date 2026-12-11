@@ -21,7 +21,7 @@ import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
-import { IconChevronDown, IconDotsVertical, IconHistory } from "../ui/icons";
+import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -665,6 +665,7 @@ function ConversationBody({
                 <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
                 <Menu.Item
                   color={sessionClosed ? undefined : "red"}
+                  leftSection={<SessionBox open={sessionClosed} size={15} />}
                   closeMenuOnClick={false}
                   onClick={() => {
                     setAdmissionError(null);
@@ -673,7 +674,7 @@ function ConversationBody({
                     );
                   }}
                 >
-                  {sessionClosed ? "Reopen Session" : "Close Session (stops the current turn)"}
+                  {sessionClosed ? "Reopen Session" : "Close Session (interrupts the observed turn)"}
                 </Menu.Item>
                 {admissionError && (
                   <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>

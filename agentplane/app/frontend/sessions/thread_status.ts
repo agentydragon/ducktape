@@ -1,6 +1,7 @@
 import {
   SessionActivity_EnvironmentDown_Cause,
   SessionActivity_Unknown_Reason,
+  SessionStatus_Admission as Admission,
   SessionStatus_Materialization as Materialization,
   SessionStatus_RequiredEnvironment as RequiredEnvironment,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -66,6 +67,17 @@ const unknown = (reason: string): ThreadTabStatus => ({
 
 /** Dispatcher owns current activity. History contributes only the last completed turn's outcome. */
 export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
+  const status = threadActivityFromSnapshot(thread, fresh);
+  if (!fresh || thread?.session?.status?.admission !== Admission.CLOSED) return status;
+  return {
+    ...status,
+    closed: true,
+    label: `Session closed · ${status.label}`,
+    tabLabel: `Closed · ${status.tabLabel}`,
+  };
+}
+
+function threadActivityFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
   if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
   if (!fresh) return unknown("Dispatcher watch is not current");
   const activity = thread?.session?.status?.activity?.kind;

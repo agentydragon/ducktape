@@ -61,6 +61,8 @@ no token crosses a browser login lifetime. Disconnection retains the last view w
 
 Titles and archived state remain App metadata. Current activity comes from Dispatcher Session
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
+A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
+show the closure. A stale Dispatcher watch does not assert closure.
 Running marks and active-turn controls follow those observations independently of History and
 Environment inventory health. A disconnected Dispatcher watch immediately shows Unknown, and a
 reconnected watch must reach `CaughtUp` before its observations become current. Unknown and

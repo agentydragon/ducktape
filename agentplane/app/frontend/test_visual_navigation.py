@@ -140,6 +140,43 @@ async def test_dispatcher_activity_overrides_history_and_blocks_archive(
     await view.capture(target=page.get_by_role("navigation"))
 
 
+async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture) -> None:
+    thread_id = "10000000-0000-4000-8000-000000000034"
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "environmentHosted": {
+                    "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+                    "harness": "HARNESS_CLAUDE",
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_ACCEPTED",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "admission": "ADMISSION_CLOSED",
+                "activity": {
+                    "observed": {
+                        "sessionId": thread_id,
+                        "activeTurnId": "turn",
+                        "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
+                    }
+                },
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    mark = view.page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
+    await expect(mark).to_have_attribute("aria-label", "Session closed · Turn running")
+    await expect(mark.locator(".agentplane-thread-closed-mark")).to_be_visible()
+    await view.check(context="closed Session with running turn")
+    await view.capture(name="closed-session-indicator")
+    await view.page.get_by_role("button", name="More", exact=True).click()
+    await expect(view.page.get_by_role("menuitem", name="Reopen Session")).to_be_visible()
+    await view.capture(name="closed-session-menu")
+
+
 async def test_dispatcher_restart_activity_recovers_from_watch_update(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
     page = view.page
