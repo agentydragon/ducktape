@@ -44,7 +44,8 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         await page.goto(f"{ingress.url}/#/sandboxes/{sandbox.name}?tab=status")
         panel = page.get_by_role("region", name="Environment identity")
         initial_identity = f"{sandbox.name}-identity"
-        await expect(panel.get_by_role("link", name=initial_identity)).to_be_visible()
+        # Navigation finishes before the live inventory and exact environment watch populate the panel.
+        await panel.get_by_role("link", name=initial_identity).wait_for(state="visible")
         await expect(panel.get_by_text(f"Credential at last check: {initial_identity}", exact=True)).to_be_visible()
         await expect(panel.get_by_role("button", name="Change identity")).to_have_count(0)
 
