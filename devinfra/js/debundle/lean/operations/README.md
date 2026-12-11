@@ -169,6 +169,16 @@ and emitted-source checks also apply. For ordinary imports and calls, the
 original syntax executes in the destination module, with the same lookup,
 receiver and argument order.
 
+A non-entry module can keep part of its body at the original path. Phases
+that precede the remaining body run before it. Phases that follow it run as
+a continuation. The checker infers the boundary from the phase selections and
+requires the exact linked executable order.
+
+Each existing static importer requests the continuation immediately before
+its request for the original module. The continuation calls on the original
+module as a dependency, preserving its URL and earlier requests. Use
+`--lower-all` when the rewritten importers would otherwise be opaque.
+
 ### Batches
 
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
@@ -1223,6 +1233,30 @@ conversion can only yield a refused or unwanted move, never an unsound split;
 it therefore carries no proof. The [authored spec test](authored_spec_test.mjs)
 checks moves, output behavior, sequential and batch equivalence, exclusions,
 keep-going renames, and declared chunk imports.
+
+### Inferred source-order placement
+
+Pass `--source-order CHUNK` with an authored spec to preserve the chunk's
+executable order. The planner splits logical owners into contiguous physical
+fragments. A declaration and its writers share a fragment, including executable
+units between them. The planner can include unclaimed units when a fragment
+or its private dependencies need them. Excluding an owner inside a moved region
+refuses that plan.
+
+A non-entry chunk can keep a body at its original URL and extract a prefix and
+continuation. The planner retains location-sensitive units, readers of their
+private bindings, and the intervening executable units. It derives static
+requests from the phase order and binding dependencies. The checker validates
+the complete linked sequence and the original modules' public export cells. The verdict's `startupPlans`
+records the inferred phases, binding intervals, original-path units and
+private readers that extended the retained body.
+
+An opted-in chunk uses inferred requests, so its module specs and chunk entry
+must leave `imports` and `chunk_imports` undeclared. Other chunks keep their
+ordinary placement and request lists. The verdict's `moves` list names each
+logical owner and its moved units. `fragments` records the physical modules
+holding those units, and member renames follow the fragments. Each opted-in
+chunk is one checked operation, including under `--keep-going`.
 
 ## Sequential placement
 

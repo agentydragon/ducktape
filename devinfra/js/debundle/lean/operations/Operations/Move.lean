@@ -271,6 +271,21 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan promises indexed spec retained).mapError (fun _ => reason)
 
+inductive OriginalPathRequirement where
+  | defaultExpression
+  | locationSensitive
+
+/-- The selection guard and the planner use the same original-path constraints. -/
+def originalPathRequirement (origin : ModuleInput.Location) (absent : List String)
+    (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) : Option OriginalPathRequirement :=
+  if Lower.isDefaultExpression node.item then some .defaultExpression
+  else
+    let item := ESTree.Node.ofModuleItem node.item
+    if ModuleLocation.dependent absent item &&
+        !(ModuleLocation.relocatable absent origin item && !stmt matches .opaque ..) then
+      some .locationSensitive
+    else none
+
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
     (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String) : Except String Unit := do
@@ -287,13 +302,13 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
+    let node := sourceNodes.bind (fun nodes => nodes[unit]?)
+    match node.bind (fun node => originalPathRequirement origin absent node stmt) with
+    | some .defaultExpression =>
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any fun node =>
-        let n := ESTree.Node.ofModuleItem node.item
-        ModuleLocation.dependent absent n &&
-          !(ModuleLocation.relocatable absent origin n && !stmt matches .opaque ..)) then
+    | some .locationSensitive =>
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
+    | none => pure ()
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
