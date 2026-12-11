@@ -110,7 +110,8 @@ class ActionPresentationCases:
 
         page = view.page
         registered = await page.evaluate("window.agentplaneVisual.actionRendererKeys()")
-        keys = [item.key for item in self.examples]
+        family = {"gmail": "gmail", "grocy_sf": "grocy"}.get(example.group)
+        keys = [f"contract:{family}.{item.name}" if family else item.key for item in self.examples]
         assert len(keys) == len(set(keys)), "Duplicate Action visual example"
         assert set(keys) == set(registered), "Every registered Action renderer needs a named visual example"
 
@@ -150,8 +151,13 @@ class ActionPresentationCases:
                 "isError": False,
             }
         )
-        await app.show_action_receipt(example.group, example.name, example.arguments, result)
-        await app.show_action_preview(example.group, example.name, example.arguments, summaries)
+        contract = f"{family}.{example.name}" if family else ""
+        await app.show_action_receipt(
+            example.group, example.name, example.arguments, result, presentation_contract=contract
+        )
+        await app.show_action_preview(
+            example.group, example.name, example.arguments, summaries, presentation_contract=contract
+        )
         # The shell uses a 240px desktop sidebar and a full-width phone drawer. The queue
         # leaves 8px per side, and routed cards have two 16px content gutters.
         sidebar_width = (viewport.width if viewport == MOBILE else 240) - 16

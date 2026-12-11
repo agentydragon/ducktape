@@ -661,9 +661,17 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
-	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, rpc.IntegrationPreviews{
-		GitHub: supervisors["github"], Gmail: supervisors["gmail"], Tana: supervisors["tana"], GoogleCalendar: supervisors["google_calendar"], Grocy: supervisors["grocy_sf"],
-	}))
+	previews := rpc.IntegrationPreviews{
+		GitHub: supervisors["github"], Tana: supervisors["tana"], GoogleCalendar: supervisors["google_calendar"],
+		Gmail: make(map[string]rpc.GmailPreviewProvider), Grocy: make(map[string]rpc.GrocyPreviewProvider),
+	}
+	for key, group := range c.ActionGroups.Groups() {
+		if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
+			previews.Gmail[binding.PresentationBindingID] = supervisors[key]
+			previews.Grocy[binding.PresentationBindingID] = supervisors[key]
+		}
+	}
+	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, previews))
 	// The callback is public: its single-use state, not a bearer, authorizes completion.
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(linkages))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))

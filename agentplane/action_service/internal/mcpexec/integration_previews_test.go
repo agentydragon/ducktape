@@ -231,7 +231,7 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"id": params.ID, "name": "Deployments/Reviewed"}}, nil
 	})
 
-	executor := previewExecutor(t, "gmail", server)
+	executor := previewExecutor(t, "mail-alias", server)
 	for _, thread := range []bool{false, true} {
 		got := executor.GmailMailLabelNames(t.Context(), "current-account", thread, []string{"Label_19"})
 		if len(got) != 1 || got[0].GetTitle() != "Deployments/Reviewed" {
@@ -329,7 +329,7 @@ func TestGrocyProductEditResolvesChangedLinksInBatches(t *testing.T) {
 		}
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"result": rows}}, nil
 	})
-	executor := previewExecutor(t, "grocy_sf", server)
+	executor := previewExecutor(t, "inventory-alias", server)
 
 	check := func(t *testing.T, count, firstChanged int) {
 		var keys []string

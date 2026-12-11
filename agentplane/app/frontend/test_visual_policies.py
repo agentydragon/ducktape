@@ -25,6 +25,12 @@ from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
+
+def _presentation_contract(group: str, name: str) -> str:
+    family = {"gmail": "gmail", "grocy_sf": "grocy"}.get(group)
+    return f"{family}.{name}" if family else ""
+
+
 # Actions whose closed compact card already shows every argument of the calls below, so it has no expanded version.
 CLOSED_CARD_SHOWS_EVERYTHING = frozenset(
     {
@@ -298,7 +304,7 @@ async def test_action_argument_layouts(
     visible: list[str],
     overview: str,
 ) -> None:
-    await app.show_action_preview(group, name, arguments)
+    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await _open_phone_navigation(page)
@@ -524,7 +530,9 @@ async def test_compact_action_summaries(
         if reply_draft
         else None
     )
-    await app.show_action_preview(group, name, arguments, summaries)
+    await app.show_action_preview(
+        group, name, arguments, summaries, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_thread(IDLE_THREAD)
     await _open_phone_navigation(view.page)
     section = view.page.locator(".agentplane-actions-sidebar")
@@ -644,7 +652,7 @@ async def test_compact_exec_long_command(
     token: str,
     expanded: bool,
 ) -> None:
-    await app.show_action_preview(group, name, arguments)
+    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await _open_phone_navigation(page)
@@ -683,7 +691,9 @@ async def test_compact_exec_long_command(
 async def test_action_argument_fallbacks_use_json_view(
     view: VisualPage, app: AgentplaneFixture, group: str, name: str
 ) -> None:
-    await app.show_action_preview(group, name, {"vendor_field": "fixture"})
+    await app.show_action_preview(
+        group, name, {"vendor_field": "fixture"}, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_thread(IDLE_THREAD)
     page = view.page
 
@@ -1335,7 +1345,9 @@ async def test_long_action_text(view: VisualPage, app: AgentplaneFixture, kind: 
             + "\n".join(f"  line{index}: Long manifest content" for index in range(48))
         }
         result = {"content": []}
-    await app.show_action_receipt(group, name, arguments, result)
+    await app.show_action_receipt(
+        group, name, arguments, result, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_app("/actions")
     await _open_history_receipts(view.page)
     page = view.page

@@ -230,11 +230,17 @@ class AgentplaneFixture:
         await self.page.evaluate("() => window.agentplaneVisual.consecutiveReasoningHistory()")
 
     async def show_action_preview(
-        self, group: str, name: str, arguments: dict[str, object], summaries: dict[str, object] | None = None
+        self,
+        group: str,
+        name: str,
+        arguments: dict[str, object],
+        summaries: dict[str, object] | None = None,
+        *,
+        presentation_contract: str = "",
     ) -> None:
         await self.page.evaluate(
             "([action, args, summaries]) => window.agentplaneVisual.showActionPreview(action, args, summaries)",
-            [{"group": group, "name": name}, arguments, summaries],
+            [{"group": group, "name": name, "presentationContract": presentation_contract}, arguments, summaries],
         )
 
     async def show_action_result(self, name: str, arguments: dict[str, object], result: dict[str, object]) -> None:
@@ -243,10 +249,12 @@ class AgentplaneFixture:
             [{"group": "sandbox", "name": name}, arguments, result],
         )
 
-    async def show_action_receipt(self, group: str, name: str, arguments: dict[str, object], result: object) -> None:
+    async def show_action_receipt(
+        self, group: str, name: str, arguments: dict[str, object], result: object, *, presentation_contract: str = ""
+    ) -> None:
         await self.page.evaluate(
             "([action, args, result]) => window.agentplaneVisual.showActionReceipt(action, args, result)",
-            [{"group": group, "name": name}, arguments, result],
+            [{"group": group, "name": name, "presentationContract": presentation_contract}, arguments, result],
         )
 
     async def set_flag(self, flag: Flag, on: bool = True) -> None:

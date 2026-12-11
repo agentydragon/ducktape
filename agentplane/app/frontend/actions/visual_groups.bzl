@@ -20,7 +20,8 @@ _GROUPS = [
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
 ]
-VISUAL_ACTION_GROUPS = [group for group, _, _, _, _ in _GROUPS]
+_CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy"}
+VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, group) for group, _, _, _, _ in _GROUPS]
 
 def visual_group_bundles():
     """Create independent browser entry points with the same host components as the App."""
@@ -41,7 +42,7 @@ def visual_group_bundles():
             output_dir = group,
             deps = [":visual_harness", "//agentplane/app/frontend/actions/rendering:" + target],
         )
-    for directory in VISUAL_ACTION_GROUPS + ["operation"]:
+    for directory in [group for group, _, _, _, _ in _GROUPS] + ["operation"]:
         copy_file(
             name = directory + "_index",
             src = "//agentplane/app/frontend/testing:visual_index_html",

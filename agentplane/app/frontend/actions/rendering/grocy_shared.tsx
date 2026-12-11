@@ -42,7 +42,7 @@ export function useGrocyReferences(): ReadonlyMap<string, GrocyReferenceSummary>
 
 export function useGrocyRequestReferences(requestId?: string): ReadonlyMap<string, GrocyReferenceSummary> | undefined {
   const query = useQuery({
-    queryKey: ["action-integration-preview", "grocy_sf", requestId],
+    queryKey: ["action-integration-preview", "grocy", requestId],
     queryFn: ({ signal }) => getGrocyReferenceSummaries(requestId ?? "", signal),
     enabled: Boolean(requestId),
     retry: false,

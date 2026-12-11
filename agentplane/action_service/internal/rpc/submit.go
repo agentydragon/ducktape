@@ -77,7 +77,10 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 			"group", input.Action.Group, "action", input.Action.Name, "error", err)
 		return nil, status.Error(codes.Internal, "the Action's input schema cannot be used")
 	}
-	admission := store.Admission{RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution}
+	admission := store.Admission{
+		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
+		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
+	}
 	var profileID *string
 	if input.ExecutionProfile != nil {
 		profileID = &input.ExecutionProfile.ID

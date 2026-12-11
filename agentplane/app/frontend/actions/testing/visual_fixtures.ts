@@ -7,7 +7,7 @@ import {
 } from "../../../../action_service/api/contracts/action_service_pb";
 import type { Route } from "../../testing/fetch_mock";
 
-export type ActionKey = { group: string; name: string };
+export type ActionKey = { group: string; name: string; presentationContract?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;
 
 // The visual context freezes the clock before loading the bundle.
@@ -114,6 +114,7 @@ COMPACT_POD_ACTION.idempotencyKey = "visual-pods-compact-pending";
 export function actionPreview(action: ActionKey, args: ActionArguments): ActionRequest {
   const preview = clone(ActionRequestSchema, COMPACT_POD_ACTION);
   preview.action = create(ActionIdentitySchema, action);
+  preview.presentationContract = action.presentationContract ?? "";
   preview.arguments = args;
   preview.title =
     action.group === "kubernetes_admin" && action.name === "pods_list_in_namespace"
@@ -131,6 +132,7 @@ export function actionReceipt(
 ): ActionRequest {
   const receipt = clone(ActionRequestSchema, template);
   receipt.action = create(ActionIdentitySchema, action);
+  receipt.presentationContract = action.presentationContract ?? "";
   receipt.arguments = args;
   receipt.title = "Long action text";
   receipt.description = undefined;

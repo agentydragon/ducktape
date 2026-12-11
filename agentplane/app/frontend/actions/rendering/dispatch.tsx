@@ -2,7 +2,7 @@ import { Stack, Text } from "@mantine/core";
 import { createContext, useContext, type Context, type JSX, type ReactNode } from "react";
 
 import { type CallToolResult, toolContentRestatesValue, toolValue } from "../call_tool_result";
-import type { ActionIdentity } from "../../../../action_service/api/contracts/action_service_pb";
+import { actionPresentation, type PresentedAction } from "../presentation";
 import { JsonBlock } from "../../ui/text_block";
 import { CompactPaneContent, renderPreview } from "./entry";
 import type { ActionOutcome, ActionPresentation, CardDecisionProps } from "./presentation";
@@ -19,18 +19,18 @@ export type ActionRegistry = ReadonlyMap<string, ReadonlyMap<string, ActionPrese
 export class ActionRendering {
   constructor(private readonly registry: ActionRegistry) {}
 
-  private presentation(action: ActionIdentity): ActionPresentation | undefined {
-    return this.registry.get(action.group)?.get(action.name);
+  private presentation(action: PresentedAction): ActionPresentation | undefined {
+    return actionPresentation(this.registry, action);
   }
 
   /** Interpret the tool's outcome using its own protocol; a generic receipt uses the execution state. */
-  renderActionOutcome(action: ActionIdentity, result: CallToolResult): ActionOutcome | undefined {
+  renderActionOutcome(action: PresentedAction, result: CallToolResult): ActionOutcome | undefined {
     if (result.isError) return undefined;
     return this.presentation(action)?.outcome?.(toolValue(result));
   }
 
   /** An Action's human-facing name; `undefined` uses the host label and `null` suppresses the label. */
-  renderActionLabel(action: ActionIdentity, args: unknown, requestId?: string): ReactNode | null | undefined {
+  renderActionLabel(action: PresentedAction, args: unknown, requestId?: string): ReactNode | null | undefined {
     const actionPresentation = this.presentation(action);
     if (!actionPresentation) return undefined;
     const { label, fallbackLabel } = actionPresentation;
@@ -41,14 +41,14 @@ export class ActionRendering {
   }
 
   /** An Action's collapsed-pane summary; `undefined` uses the host fallback and `null` suppresses it. */
-  renderPaneCollapsed(action: ActionIdentity, args: unknown, requestId?: string): ReactNode | null | undefined {
+  renderPaneCollapsed(action: PresentedAction, args: unknown, requestId?: string): ReactNode | null | undefined {
     const preview = this.presentation(action)?.pane?.collapsed;
     const content = preview === undefined || preview === null ? preview : renderPreview(preview, args, requestId);
     return content == null ? content : <CompactPaneContent>{content}</CompactPaneContent>;
   }
 
   /** An Action's opened-pane view; `undefined` uses the generic argument view and `null` suppresses it. */
-  renderPaneOpened(action: ActionIdentity, args: unknown, requestId?: string): ReactNode | null | undefined {
+  renderPaneOpened(action: PresentedAction, args: unknown, requestId?: string): ReactNode | null | undefined {
     const preview = this.presentation(action)?.pane?.opened;
     if (preview === undefined || preview === null) return preview;
     const rendered = renderPreview(preview, args, requestId);
@@ -56,7 +56,7 @@ export class ActionRendering {
   }
 
   /** Show the caller's own title unless it repeats the operation heading. */
-  shouldRenderRequestTitle(action: ActionIdentity, args: unknown, title: string, label: ReactNode): boolean {
+  shouldRenderRequestTitle(action: PresentedAction, args: unknown, title: string, label: ReactNode): boolean {
     const heading = label === undefined ? `${action.group} / ${action.name}` : label;
     const customCheck = this.presentation(action)?.requestTitleIsRedundant;
     return title.trim() !== heading && !(customCheck?.(title, args) ?? false);
@@ -64,7 +64,7 @@ export class ActionRendering {
 
   /** The pretty argument view on the full details page; Raw remains the host's shared exact-JSON view. */
   renderDetailsArguments(
-    action: ActionIdentity,
+    action: PresentedAction,
     args: unknown,
     requestId?: string,
     pending = false
@@ -78,7 +78,7 @@ export class ActionRendering {
 
   /** A combined per-Action request/result view, or `null` when its action-local schemas do not match. */
   renderActionCall(
-    action: ActionIdentity,
+    action: PresentedAction,
     args: unknown,
     result?: CallToolResult,
     requestId?: string
@@ -104,7 +104,7 @@ export class ActionRendering {
 
   /** An MCP result's action-specific view; `undefined` asks the host to render the whole MCP envelope. */
   renderDetailsResult(
-    action: ActionIdentity,
+    action: PresentedAction,
     result: CallToolResult,
     context?: ResultPreviewContext
   ): ReactNode | null | undefined {
@@ -126,11 +126,11 @@ export class ActionRendering {
   }
 
   /** Whether this invocation gets card decision buttons; independent of the presentation chosen. */
-  actionOffersCardDecisionButtons(action: ActionIdentity, args: unknown): boolean {
+  actionOffersCardDecisionButtons(action: PresentedAction, args: unknown): boolean {
     return this.presentation(action)?.offersCardDecisionButtons?.(args) ?? false;
   }
 
-  renderLiveCardDecision(action: ActionIdentity, props: CardDecisionProps, expanded: boolean): ReactNode {
+  renderLiveCardDecision(action: PresentedAction, props: CardDecisionProps, expanded: boolean): ReactNode {
     const decision = this.presentation(action)?.liveCardDecision;
     if (!decision || (!expanded && !decision.collapsed)) return props.fallback;
     const Decision = decision.component;
@@ -138,12 +138,12 @@ export class ActionRendering {
   }
 
   /** Whether this invocation's compact card opens; unknown Actions open to their recorded arguments. */
-  actionCompactCardExpands(action: ActionIdentity, args: unknown): boolean {
+  actionCompactCardExpands(action: PresentedAction, args: unknown): boolean {
     return this.presentation(action)?.compactCardExpands?.(args) ?? true;
   }
 
   /** Native executors store their result models directly, without an MCP envelope. */
-  renderNativeDetailsResult(action: ActionIdentity, value: unknown): ReactNode | null | undefined {
+  renderNativeDetailsResult(action: PresentedAction, value: unknown): ReactNode | null | undefined {
     const preview = this.presentation(action)?.details?.nativeResult;
     return preview === undefined || preview === null ? preview : renderResultPreview(preview, value);
   }
