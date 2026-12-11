@@ -27,8 +27,9 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) != 1 {
-		slog.Error("invalid Agentplane app command line", "error", "only --migrate-only is supported")
+	archiveMigration := len(os.Args) == 2 && (os.Args[1] == "--plan-archive-migration" || os.Args[1] == "--apply-archive-migration")
+	if len(os.Args) != 1 && !archiveMigration {
+		slog.Error("invalid Agentplane app command line", "error", "expected --migrate-only, --plan-archive-migration or --apply-archive-migration")
 		os.Exit(1)
 	}
 	config, err := settings.Load()
@@ -37,6 +38,13 @@ func main() {
 		os.Exit(1)
 	}
 	configureLogLevels(config.LogLevels)
+	if archiveMigration {
+		if err := server.RunArchiveMigration(ctx, config, os.Args[1] == "--apply-archive-migration", os.Stdout); err != nil {
+			slog.Error("archive migration failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := server.Run(ctx, config); err != nil && ctx.Err() == nil {
 		slog.Error("Agentplane app stopped", "error", err)
 		os.Exit(1)

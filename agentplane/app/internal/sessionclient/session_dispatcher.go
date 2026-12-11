@@ -67,4 +67,26 @@ func (c *SessionDispatcherClient) GetSession(ctx context.Context, request *dispa
 	return response, err
 }
 
+// ListSessions reads one Dispatcher inventory page.
+func (c *SessionDispatcherClient) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
+	var response *dispatcherpb.ListSessionsResponse
+	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
+		var err error
+		response, err = client.ListSessions(ctx, request)
+		return err
+	})
+	return response, err
+}
+
+// ArchiveSession atomically closes and archives the Session in Dispatcher.
+func (c *SessionDispatcherClient) ArchiveSession(ctx context.Context, request *dispatcherpb.ArchiveSessionRequest) (*dispatcherpb.ArchiveSessionResponse, error) {
+	var response *dispatcherpb.ArchiveSessionResponse
+	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
+		var err error
+		response, err = client.ArchiveSession(ctx, request)
+		return err
+	})
+	return response, err
+}
+
 var _ SessionDispatcher = (*SessionDispatcherClient)(nil)
