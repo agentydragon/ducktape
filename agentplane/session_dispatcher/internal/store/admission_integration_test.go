@@ -402,3 +402,72 @@ func TestReopenRefusesDeletedRequiredEnvironment(t *testing.T) {
 		t.Fatalf("deleted Session changed: %+v, %v", session, err)
 	}
 }
+
+func TestArchiveClosesAndUnarchiveKeepsAdmissionClosed(t *testing.T) {
+	ctx := t.Context()
+	store := closedSessionFixture(t, "session-archive")
+	caller := testStoreCaller()
+	if _, err := store.Enqueue(ctx, "session-archive", "sandbox-m", sandboxUID, input("queued-before-archive", "hello"), caller); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := store.ArchiveSession(ctx, "session-archive", caller)
+	if err != nil || archived.ArchivedAt == nil || archived.ClosedAt == nil {
+		t.Fatalf("archive: %+v, %v", archived, err)
+	}
+	if again, err := store.ArchiveSession(ctx, "session-archive", caller); err != nil || again.Version != archived.Version {
+		t.Fatalf("archive retry: %+v, %v", again, err)
+	}
+	if _, err := store.ReopenSession(ctx, "session-archive", caller); !errors.Is(err, ErrSessionArchived) {
+		t.Fatalf("reopen archived Session: %v", err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET closed_at=NULL WHERE session_id=$1", "session-archive"); err == nil {
+		t.Fatal("database accepted an open archived Session")
+	}
+	if _, head, err := store.SessionHead(ctx, "session-archive"); err != nil || head != nil {
+		t.Fatalf("archived Session offers head %+v, %v", head, err)
+	}
+	unarchived, err := store.UnarchiveSession(ctx, "session-archive", caller)
+	if err != nil || unarchived.ArchivedAt != nil || unarchived.ClosedAt == nil {
+		t.Fatalf("unarchive: %+v, %v", unarchived, err)
+	}
+	if _, err := store.Enqueue(ctx, "session-archive", "sandbox-m", sandboxUID, input("after-unarchive", "hello"), caller); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("unarchived Session accepted work: %v", err)
+	}
+	if _, err := store.ReopenSession(ctx, "session-archive", caller); err != nil {
+		t.Fatal(err)
+	}
+	if _, head, err := store.SessionHead(ctx, "session-archive"); err != nil || head == nil || head.CommandID != "queued-before-archive" {
+		t.Fatalf("head after reopening: %+v, %v", head, err)
+	}
+}
+
+func TestArchiveRacingReopenLeavesSessionClosed(t *testing.T) {
+	ctx := t.Context()
+	store := closedSessionFixture(t, "session-archive-race")
+	caller := testStoreCaller()
+	if _, err := store.CloseSession(ctx, "session-archive-race", caller); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() {
+		<-start
+		_, err := store.ArchiveSession(ctx, "session-archive-race", caller)
+		results <- err
+	}()
+	go func() {
+		<-start
+		_, err := store.ReopenSession(ctx, "session-archive-race", caller)
+		results <- err
+	}()
+	close(start)
+	for range 2 {
+		if err := <-results; err != nil && !errors.Is(err, ErrSessionArchived) {
+			t.Fatal(err)
+		}
+	}
+	session, err := store.GetSession(ctx, "session-archive-race")
+	if err != nil || session.ArchivedAt == nil || session.ClosedAt == nil {
+		t.Fatalf("race left Session %+v, %v", session, err)
+	}
+}

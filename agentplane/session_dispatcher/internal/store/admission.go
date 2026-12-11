@@ -54,7 +54,38 @@ func (s *Store) ReopenSession(ctx context.Context, sessionID string, caller Call
 		if deleted {
 			return false, ErrSandboxDeleted
 		}
-		result, err := tx.ExecContext(ctx, "UPDATE session SET closed_at=NULL,updated_at=now() WHERE session_id=$1 AND closed_at IS NOT NULL", sessionID)
+		result, err := tx.ExecContext(ctx, "UPDATE session SET closed_at=NULL,updated_at=now() WHERE session_id=$1 AND closed_at IS NOT NULL AND archived_at IS NULL", sessionID)
+		if err != nil {
+			return false, err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		if changed == 0 {
+			var archived bool
+			if err := tx.QueryRowContext(ctx, "SELECT archived_at IS NOT NULL FROM session WHERE session_id=$1", sessionID).Scan(&archived); err != nil {
+				return false, err
+			}
+			if archived {
+				return false, ErrSessionArchived
+			}
+			return false, nil
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE dispatch SET delivery_blocker=NULL,updated_at=now() WHERE session_id=$1 AND state_value=$2 AND delivery_blocker=$3",
+			sessionID, QueueState, blocker)
+		return true, err
+	})
+}
+
+// ArchiveSession atomically closes admission and marks the Session archived.
+func (s *Store) ArchiveSession(ctx context.Context, sessionID string, caller Caller) (*Session, error) {
+	blocker, err := sessionClosedBlocker()
+	if err != nil {
+		return nil, err
+	}
+	return s.setAdmission(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		result, err := tx.ExecContext(ctx, "UPDATE session SET archived_at=now(),closed_at=COALESCE(closed_at,now()),updated_at=now() WHERE session_id=$1 AND archived_at IS NULL", sessionID)
 		if err != nil {
 			return false, err
 		}
@@ -62,9 +93,20 @@ func (s *Store) ReopenSession(ctx context.Context, sessionID string, caller Call
 		if err != nil || changed == 0 {
 			return false, err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE dispatch SET delivery_blocker=NULL,updated_at=now() WHERE session_id=$1 AND state_value=$2 AND delivery_blocker=$3",
-			sessionID, QueueState, blocker)
+		_, err = tx.ExecContext(ctx, "UPDATE dispatch SET delivery_blocker=$2,updated_at=now() WHERE session_id=$1 AND state_value=$3", sessionID, blocker, QueueState)
 		return true, err
+	})
+}
+
+// UnarchiveSession makes the Session visible without reopening its admission.
+func (s *Store) UnarchiveSession(ctx context.Context, sessionID string, caller Caller) (*Session, error) {
+	return s.setAdmission(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		result, err := tx.ExecContext(ctx, "UPDATE session SET archived_at=NULL,updated_at=now() WHERE session_id=$1 AND archived_at IS NOT NULL", sessionID)
+		if err != nil {
+			return false, err
+		}
+		changed, err := result.RowsAffected()
+		return changed != 0, err
 	})
 }
 

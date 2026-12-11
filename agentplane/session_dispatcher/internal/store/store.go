@@ -53,7 +53,8 @@ var (
 	ErrSandboxDeleted     = errors.New("sandbox was deleted")
 	ErrSessionUnconfirmed = errors.New("Session is not confirmed")
 	// ErrSessionClosed refuses new commands, mailbox appends and mailbox acknowledgements while the Session is closed.
-	ErrSessionClosed = errors.New("Session admission is closed")
+	ErrSessionClosed   = errors.New("Session admission is closed")
+	ErrSessionArchived = errors.New("Session is archived")
 )
 
 // SameIdentity compares Identity incarnations, nil meaning none.
@@ -249,7 +250,8 @@ type Session struct {
 	CreatedAt, UpdatedAt time.Time
 	EnvironmentDeletedAt *time.Time
 	// ClosedAt is when the Session was closed; nil while its admission is open.
-	ClosedAt *time.Time
+	ClosedAt   *time.Time
+	ArchivedAt *time.Time
 }
 
 type Store struct {
@@ -594,19 +596,19 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
 	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at`
+	closed_at, archived_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	o := &Session{}
 	var incarnation, script, reason sql.NullString
-	var wakeAt, environmentDeletedAt, closedAt sql.NullTime
+	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
 	var spec, blockerBytes, wakeBytes, serviceBytes []byte
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &closedAt)
+		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -637,6 +639,9 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	}
 	if closedAt.Valid {
 		o.ClosedAt = &closedAt.Time
+	}
+	if archivedAt.Valid {
+		o.ArchivedAt = &archivedAt.Time
 	}
 	if script.Valid {
 		o.SetupScript = &script.String

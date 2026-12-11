@@ -48,6 +48,14 @@ service SessionDispatcher {
   rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
   }
+  // Archive atomically closes admission and marks the Session archived. Unarchive leaves it closed.
+  // Reopen refuses an archived Session. These operations have the same service-only access as CloseSession.
+  rpc ArchiveSession(ArchiveSessionRequest) returns (ArchiveSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:archive" body: "*"};
+  }
+  rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:unarchive" body: "*"};
+  }
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
   // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
@@ -409,6 +417,8 @@ message SessionStatus {
   SessionActivity activity = 6;
   // Whether the Session admits new commands and mailbox appends; see `CloseSession`.
   Admission admission = 7;
+  // An archived Session is always closed; unarchive does not reopen it.
+  bool archived = 8;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;
@@ -474,6 +484,22 @@ message ReopenSessionRequest {
 }
 
 message ReopenSessionResponse {
+  Session session = 1;
+}
+
+message ArchiveSessionRequest {
+  string session_id = 1;
+}
+
+message ArchiveSessionResponse {
+  Session session = 1;
+}
+
+message UnarchiveSessionRequest {
+  string session_id = 1;
+}
+
+message UnarchiveSessionResponse {
   Session session = 1;
 }
 
