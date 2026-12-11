@@ -773,7 +773,13 @@ def published_operations_split(editor_source: Path, runfiles: Runfiles) -> tuple
         for module in (modules / root).rglob("*.yaml")
     }
     # An owner whose units all lie in a retained original-path interval is not moved.
-    assert actual <= authored
+    retained = {
+        (chunk, row["owner"])
+        for plan in stock["startupPlans"]
+        for chunk in {move["chunk"] for move in moves if move["source"] == plan["source"]}
+        for row in plan["retainedOwners"]
+    }
+    assert actual | retained == authored
 
     materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()

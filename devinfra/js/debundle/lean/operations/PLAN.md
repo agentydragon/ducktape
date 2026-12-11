@@ -176,7 +176,4 @@ named obligation is a real behavior change.
        a. Reorderings need milestone 5. First measure how many startup units
        run before the first one that asks the world something no promise
        fixes: later units are out of reach of the replay proof.
-       b. `phaseStep` drops an authored owner that lies inside a retained
-       original-path interval, without a refusal. Report it in the verdict
-       or refuse.
-       c. Lazy modules and the worker. Then item 4 of the obligations above.
+       b. Lazy modules and the worker. Then item 4 of the obligations above.

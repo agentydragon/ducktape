@@ -64,6 +64,9 @@ structure StartupPlan where
   originalPathUnits : List Nat
   bindings : List (String × StartupInterval)
   retainedReaders : List (Nat × Nat × List String)
+  /-- Authored owners and their units that stay in the source module, inside `retained`. An owner
+  with no other unit has no entry in the verdict's `moves`. -/
+  retainedOwners : List (String × List Nat)
 
 /-- The moves of one step (`stepOrder`), checked together, and the chunk's import list after them. -/
 structure Step where
@@ -85,7 +88,10 @@ def StartupPlan.toJson (plan : StartupPlan) : Json :=
   let readers := plan.retainedReaders.map fun (declaration, reader, bindings) =>
     Json.mkObj [("declaration", Lean.toJson declaration), ("reader", Lean.toJson reader),
       ("bindings", Lean.toJson bindings)]
+  let owners := plan.retainedOwners.map fun (owner, units) =>
+    Json.mkObj [("owner", .str owner), ("units", Lean.toJson units)]
   Json.mkObj ([
+    ("retainedOwners", .arr owners.toArray),
     ("source", .str plan.source), ("phases", .arr (plan.phases.map phaseJson).toArray),
     ("originalPathUnits", Lean.toJson plan.originalPathUnits),
     ("bindingGroups", Lean.toJson bindings), ("retainedReaders", Lean.toJson readers)] ++
@@ -329,7 +335,9 @@ private def phaseStep (chunk file : String) (isEntry : Bool) (executable : List 
     retained
     originalPathUnits := pinned
     bindings
-    retainedReaders } }
+    retainedReaders
+    retainedOwners := (selected.map fun (owner, units) => (owner, units.filter inRetained)).filter
+      (!·.2.isEmpty) } }
 
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.

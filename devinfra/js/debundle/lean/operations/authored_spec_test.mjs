@@ -380,6 +380,11 @@ import_order: {source: [logic, retained]}
     { declaration: 1, reader: 2, bindings: ["here"] },
     { declaration: 2, reader: 3, bindings: ["location"] },
   ]);
+  // `retained` keeps its only unit, so it has no move.
+  assert.deepEqual(plan.retainedOwners, [
+    { owner: "logic", units: [1] },
+    { owner: "retained", units: [3] },
+  ]);
   assert.deepEqual(
     verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
     [
