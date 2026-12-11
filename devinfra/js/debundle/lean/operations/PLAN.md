@@ -67,10 +67,35 @@ need before switching defaults.
 
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
-1. Enforce each existing certificate at the point of publication. The Excalidraw smoke invokes stock Operations with the captured Window deployment and serves the tree that invocation publishes. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The [trace-only runner](../integration/excalidraw/EditorInit/Runner.lean) remains useful for diagnosing that call.
-2. The general CLI and materialization rule now require exact equivalence and normal synchronous startup by default. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
-3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
-4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
+The target is a checked transformation from the captured input to the reread
+output for every host interaction admitted by the CoreJS contract. The
+current publication gate also requires a normal startup witness in one world.
+Replace that gate once the following obligations hold.
+
+1. For an order-preserving split, retain evidence from both links for the
+   post-hoist state, executable units, lexical cells, and public exports.
+   Relate execution after an arbitrary call, including a callback that reads
+   a live cell. A changed use of the reply must fail even when today's
+   evaluator stops on the call. Bind unchanged bodies to their actual code,
+   access modes, receiver and observable module context.
+2. Audit each semantic stop. Model host interactions with their continuations.
+   Where a CoreJS construct lacks semantics, require a proven rule for the
+   intact fragment or report an unsupported construct. Keep reference-world
+   limitations and fuel exhaustion in replay diagnostics. Prove each inert
+   step and exchange used by the production checker under the resulting
+   semantics.
+3. Connect preservation and requested ownership to the independently reread
+   files, including template installation. Check renames against the input as
+   spelled, including observable function names. Exercise authored specs and
+   operation logs through the CLI and the materializer. Collect independent
+   refusals, mark dependent checks, and exit 1 before publishing any subset.
+4. Build the Excalidraw tree from the authored spec without a captured clock,
+   random tape, or incidental feature-probe answers. Refresh the per-unit
+   upstream ownership counts from that output and serve it in Chromium.
+   Track static entries, later calls, lazy modules and the worker separately.
+   Compare time and peak memory on identical inputs. Verify Tana's checked
+   modules, frame map and browser staging before retiring the old gate.
+   Keep concrete browser replay available for integration tests.
 
 The [ECMAScript startup realm](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean)
 owns standard operations and their call continuations. Array methods register
