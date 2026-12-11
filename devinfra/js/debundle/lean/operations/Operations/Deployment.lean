@@ -108,7 +108,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
     nativeReplaceChildren := nativeReplaceChildren.getD false }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "documentElementIds"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -122,7 +122,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
-  return { json, dom := dom.getD {}, window }
+  let documentElementIds ← optionalField "deployment" json "documentElementIds" fun value => do
+    let ids ← (← value.getArr?).toList.mapM Json.getStr?
+    if ids.any String.isEmpty then throw "expected nonempty element IDs"
+    return ids.eraseDups
+  return { json, dom := { dom.getD {} with documentElementIds := documentElementIds.getD [] }, window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
