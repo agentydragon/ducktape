@@ -43,6 +43,30 @@ _DIFFERENTIAL_ENV = {
     "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
 }
 
+# Unflagged positive tests with Proxy as their only required feature.
+_PROXY_GET_CASES = [
+    "@test262//:test/built-ins/Proxy/get/" + name + ".js"
+    for name in [
+        "call-parameters",
+        "return-is-abrupt",
+        "return-trap-result",
+        "trap-is-undefined-no-property",
+        "trap-is-undefined-receiver",
+    ]
+]
+
+js_test(
+    name = "test262_proxy_get_test",
+    args = ["$(rootpath %s)" % case for case in _PROXY_GET_CASES],
+    copy_data_to_bin = False,
+    data = _PROXY_GET_CASES + [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "test262_proxy_get_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
 js_test(
     name = "error_allocation_host_test",
     entry_point = "error_allocation_host_test.mjs",
