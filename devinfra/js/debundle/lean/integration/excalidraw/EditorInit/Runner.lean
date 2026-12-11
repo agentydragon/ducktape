@@ -26,7 +26,7 @@ private def observations {world : World} (s : State world) (state : ReplayWindow
       ("containerObject", Lean.toJson (ReactRoot.containerObject deployment state.toWindow)),
       ("rootListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "root")),
       ("documentListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "document"))]),
-    ("queuedMicrotasks", Lean.toJson state.microtasks.size),
+    ("queuedMicrotasks", Lean.toJson state.pendingMicrotasks),
     ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
     ("imageSources", Lean.toJson state.dom.canvasImage.images),
     ("imports", Lean.toJson state.imports),

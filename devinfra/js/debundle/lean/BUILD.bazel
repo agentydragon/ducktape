@@ -527,6 +527,31 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_microtask",
+    srcs = ["EsmSplit/CoreJS/Microtask.lean"],
+    module_system = True,
+    deps = [":corejs_linked_behavior"],
+)
+
+executable_test(
+    name = "corejs_microtask_test",
+    src = "EsmSplit/CoreJS/MicrotaskTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_microtask",
+        ":corejs_runtime_web_startup",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_microtask_axioms_test",
+    allow_empty = True,
+    modules = ["EsmSplit.CoreJS.Microtask"],
+    required_theorems = ["CoreJS.Microtask.afterStartup"],
+    deps = [":corejs_microtask"],
+)
+
+lean_library(
     name = "corejs_entry_exports",
     srcs = ["EsmSplit/CoreJS/EntryExports.lean"],
     module_system = True,

@@ -211,7 +211,7 @@ private def deployedObservations (deployment : WindowDeployment) (ps : List Host
           | some (.handle _) => .str (if state.callableExpandos.contains (e.owner, e.key) then "function" else "object")
           | some (.prim v) => Lean.Json.mkObj [("primitive", .str (showVal v.val))]
           | _ => .null)])),
-    ("queuedMicrotasks", Lean.toJson state.microtasks.size),
+    ("queuedMicrotasks", Lean.toJson state.pendingMicrotasks),
     ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
     ("imageSources", Lean.toJson state.dom.canvasImage.images),
     ("imports", Lean.toJson state.imports),

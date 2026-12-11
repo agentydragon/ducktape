@@ -61,11 +61,24 @@ structure State extends ECMAScriptStartup.State where
   channels : MessageChannels.State := {}
   mutationObservers : MutationObserver.State := {}
   microtasks : Array WVal := #[]
+  drainingMicrotasks : List WVal := []
   dom : DOM.State := {}
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
 structure RealmState (Input : Type) extends toWindow : State where
   input : Input
+
+def State.pendingMicrotasks (s : State) : Nat :=
+  s.drainingMicrotasks.length + s.microtasks.size
+
+/-- Take the oldest callback registered through Window.queueMicrotask. Releasing
+the drained batch lets a callback start the next batch during its own turn. -/
+def takeMicrotask (s : RealmState Input) : Option (WVal × RealmState Input) := do
+  match s.drainingMicrotasks with
+  | callback :: rest => return (callback, {s with drainingMicrotasks := rest})
+  | [] =>
+    let callback :: rest := s.microtasks.toList | none
+    return (callback, {s with microtasks := #[], drainingMicrotasks := rest})
 
 abbrev Next := HostDispatch.Next State Frame
 
