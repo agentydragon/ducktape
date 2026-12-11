@@ -1076,5 +1076,38 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     assert _texts(resumed) == ["AFTER_HTTP_ERROR_OK"]
 
 
+@pytest.mark.usefixtures("runner")
+async def test_standing_instructions_reach_only_the_session_that_set_them(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    instruction = "The standing instruction for this session is to end each reply with CHECKSUM_MARKER."
+    instructed_spec = session_pb2.SessionSpec()
+    instructed_spec.CopyFrom(spec)
+    instructed_spec.instructions = instruction
+    instructed = UUID(await _create(http, instructed_spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    control = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    client = Client(http)
+
+    for thread_id, has_instruction in ((instructed, True), (control, False)):
+        command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
+        await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+        request = await model.request()
+        assert command.submit_input.text in request.user_texts
+        assert (instruction in request.system_text) == has_instruction
+        answer = "A checksum detects corrupted data." + (" CHECKSUM_MARKER" if has_instruction else "")
+        await model.reply(request, Text(answer))
+        rows = await _history_until(
+            SessionEventReader(client, thread_id),
+            lambda _entry, prefix, command_id=command.command_id: _turn_completed_for_command(
+                prefix, command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+        )
+        assert _texts(rows) == [answer]
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
