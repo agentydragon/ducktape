@@ -89,6 +89,7 @@ private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List N
       inRegion id (initOpaque code (opaqueCells env decls (hoist :: rest) free) env (hoist :: rest) 1) :=
   rfl
 
+set_option maxHeartbeats 400000 in
 set_option maxRecDepth 2048 in
 /-- The actual linker creates a constructible opaque callback in its own region,
 including its prototype cycle. Adding a capture of the pivot binding breaks separation. -/
@@ -97,6 +98,7 @@ theorem hoisted_capture_check (W : World) :
       linkedHoistCheck W (.ordinary true) ["pivot"] = some false := by
   constructor <;> cbv <;> rfl
 
+set_option maxHeartbeats 400000 in
 set_option maxRecDepth 2048 in
 /-- Async hoists also retain actual capture cells before any top-level body executes. -/
 theorem async_hoisted_capture_check (W : World) :
