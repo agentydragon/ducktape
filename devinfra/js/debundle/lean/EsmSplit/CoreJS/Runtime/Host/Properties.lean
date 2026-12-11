@@ -126,7 +126,7 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
-        else if (k == "apply" && (name == Object.assignHandle || name == "%String.fromCharCode%")) ||
+        else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
         else readObservedRef (.property name k)

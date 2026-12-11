@@ -12,7 +12,7 @@ namespace CoreJS
 @[match_pattern] abbrev Function.prototypeHandle : String := "%Function.prototype%"
 @[match_pattern] abbrev Function.prototypeApplyHandle : String := "Function.prototype.apply"
 @[match_pattern] abbrev Function.prototypeBindHandle : String := "Function.prototype.bind"
-@[match_pattern] abbrev Function.prototypeCallHandle : String := "Function.prototype.call"
+@[match_pattern] abbrev Function.prototypeCallHandle : String := IntrinsicName.functionCall
 
 def FuncKind.hasOwnPrototype : FuncKind → Bool
   | .normal | .generator | .asyncGenerator => true

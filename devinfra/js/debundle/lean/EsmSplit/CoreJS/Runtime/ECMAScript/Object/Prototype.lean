@@ -8,16 +8,16 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
-@[match_pattern] abbrev Object.createHandle : String := "%Object.create%"
+@[match_pattern] abbrev Object.createHandle : String := IntrinsicName.objectCreate
 @[match_pattern] abbrev Object.definePropertiesHandle : String := "%Object.defineProperties%"
 @[match_pattern] abbrev Object.freezeHandle : String := "%Object.freeze%"
 @[match_pattern] abbrev Object.getOwnPropertyDescriptorsHandle : String := "%Object.getOwnPropertyDescriptors%"
 @[match_pattern] abbrev Object.getOwnPropertyNamesHandle : String := "%Object.getOwnPropertyNames%"
 @[match_pattern] abbrev Object.getOwnPropertySymbolsHandle : String := "%Object.getOwnPropertySymbols%"
-@[match_pattern] abbrev Object.setPrototypeOfHandle : String := "%Object.setPrototypeOf%"
+@[match_pattern] abbrev Object.setPrototypeOfHandle : String := IntrinsicName.objectSetPrototypeOf
 @[match_pattern] abbrev Object.prototypeHandle : String := "%Object.prototype%"
 @[match_pattern] abbrev Object.assignHandle : String := "%Object.assign%"
-@[match_pattern] abbrev Object.definePropertyHandle : String := "%Object.defineProperty%"
+@[match_pattern] abbrev Object.definePropertyHandle : String := IntrinsicName.objectDefineProperty
 @[match_pattern] abbrev Object.isHandle : String := "%Object.is%"
 
 def Object.prototypeHasOwnPropertyHandle : String :=

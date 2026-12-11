@@ -6,22 +6,32 @@ public section
 
 namespace CoreJS.NativeCalls
 
-/-- Dispatch resolved native function identities to the existing CoreJS operations.
-The embedding supplies the continuation for the returned request. -/
-def request? (fn : String) (receiver : WVal) (args : List WVal) : Option Request :=
-  match fn with
-  | "%Object.create%" => some (.prim .create args)
-  | "%Object.defineProperty%" => some (.prim .defineProperty args)
-  | "%Object.getOwnPropertyDescriptor%" => some (.prim .getOwnPropertyDescriptor args)
-  | "%Object.getPrototypeOf%" => some (.prim .getPrototypeOf args)
-  | "%Object.setPrototypeOf%" => some (.prim .setPrototypeOf args)
-  | "Object.prototype.hasOwnProperty" => some (.prim .hasOwnProperty [receiver, args.headD (.prim .undef)])
-  -- The initial String.prototype has no own Symbol.split. The primitive still
-  -- checks for an inherited hook on the modeled Object.prototype.
-  | "String.prototype.split" =>
-    some (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)])
-  | "Function.prototype.call" => some (.call receiver (args.headD (.prim .undef)) (args.drop 1))
+inductive Operation where
+  | create | defineProperty | getOwnPropertyDescriptor | getPrototypeOf | setPrototypeOf
+  | hasOwnProperty | stringSplit | call
+
+def operation? : String → Option Operation
+  | IntrinsicName.objectCreate => some .create
+  | IntrinsicName.objectDefineProperty => some .defineProperty
+  | IntrinsicName.objectGetOwnPropertyDescriptor => some .getOwnPropertyDescriptor
+  | IntrinsicName.objectGetPrototypeOf => some .getPrototypeOf
+  | IntrinsicName.objectSetPrototypeOf => some .setPrototypeOf
+  | IntrinsicName.objectHasOwnProperty => some .hasOwnProperty
+  | IntrinsicName.stringSplit => some .stringSplit
+  | IntrinsicName.functionCall => some .call
   | _ => none
+
+/-- Dispatch resolved native function identities to existing CoreJS operations. -/
+def request? (fn : String) (receiver : WVal) (args : List WVal) : Option Request := do
+  match ← operation? fn with
+  | .create => some (.prim .create args)
+  | .defineProperty => some (.prim .defineProperty args)
+  | .getOwnPropertyDescriptor => some (.prim .getOwnPropertyDescriptor args)
+  | .getPrototypeOf => some (.prim .getPrototypeOf args)
+  | .setPrototypeOf => some (.prim .setPrototypeOf args)
+  | .hasOwnProperty => some (.prim .hasOwnProperty [receiver, args.headD (.prim .undef)])
+  | .stringSplit => some (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)])
+  | .call => some (.call receiver (args.headD (.prim .undef)) (args.drop 1))
 
 end CoreJS.NativeCalls
 

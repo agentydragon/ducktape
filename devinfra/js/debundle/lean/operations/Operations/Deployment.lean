@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime.Web.DOM
+public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -11,11 +11,60 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS Lean
 
+structure NumberFormatting where
+  bits : UInt64
+  radix : Nat
+  text : String
+
+structure ArraySortObservation where
+  property : String
+  keys : List (List Nat)
+  order : List Nat
+  deriving Lean.FromJson
+
+/-- Captures and consumption belong to the deployment, not to the ECMAScript realm. -/
+structure StartupReplay where
+  random : Array UInt64 := #[]
+  numberFormatting : Array NumberFormatting := #[]
+  now : Array Nat := #[]
+  arraySorts : Array ArraySortObservation := #[]
+  numericTupleSort : Bool := false
+
+structure StartupReplay.State where
+  randomConsumed : Nat := 0
+  nowConsumed : Nat := 0
+  arraySortsConsumed : Nat := 0
+
+def StartupReplay.format? (tape : StartupReplay) (bits : UInt64) (radix : Nat) : Option String :=
+  (tape.numberFormatting.find? fun row => row.bits == bits && row.radix == radix).map (·.text)
+
+def StartupReplay.services (tape : StartupReplay) : ECMAScriptStartup.Services StartupReplay.State where
+  initial := {}
+  entropy := fun s =>
+    tape.random[s.randomConsumed]?.map fun bits => (Float.ofBits bits, {s with randomConsumed := s.randomConsumed + 1})
+  clock := fun s =>
+    tape.now[s.nowConsumed]?.map fun ms => (Float.ofNat ms, {s with nowConsumed := s.nowConsumed + 1})
+  formatNumber := fun n radix => (tape.format? n.toBits radix).map JSString.text
+  sortPlan := fun s =>
+    match tape.arraySorts[s.arraySortsConsumed]? with
+    | some sample =>
+      (.permutation sample.property sample.keys sample.order, {s with arraySortsConsumed := s.arraySortsConsumed + 1})
+    | none => ((if tape.numericTupleSort then .numericTuples else .distinctStringRecords), s)
+
+def StartupReplay.checkConsumed (tape : StartupReplay) (s : StartupReplay.State) : Except String Unit := do
+  unless s.nowConsumed == tape.now.size do throw "unused Date.now deployment inputs"
+  unless s.arraySortsConsumed == tape.arraySorts.size do throw "unused Array.sort deployment inputs"
+  unless s.randomConsumed == tape.random.size do throw "unused Math.random deployment inputs"
+
+abbrev ReplayWindowState := Startup.RealmState StartupReplay.State
+
 /-- Stable inputs for one modeled Window. The JSON also identifies the inputs in
 the CLI verdict. The equivalence checker takes its own explicit host promises. -/
 structure WindowDeployment where
   window : WindowEnvironment
-  dom : DOM.Features
+  startup : Startup.Config
+  replay : StartupReplay := {}
+  checkStartup : Bool
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -107,8 +156,104 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
     inlineStyle := inlineStyle.getD []
     nativeReplaceChildren := nativeReplaceChildren.getD false }
 
+private def parseBits (s : String) : Except String UInt64 := do
+  unless s.length == 16 do throw "expected 16 hexadecimal digits for a binary64 value"
+  s.toList.foldlM (fun bits c => do
+    let digit ←
+      if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
+      else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
+      else throw "invalid hexadecimal digit in a binary64 value"
+    return (bits <<< 4) + UInt64.ofNat digit) 0
+
+def parseRandomDraws (json : Json) : Except String (Array UInt64) := do
+  (← json.getArr?).mapM fun value => do
+    let bits ← parseBits (← value.getStr?)
+    -- Binary64 encodings with the sign bit clear are ordered by value.
+    unless bits < 0x3ff0000000000000 do throw "a Math.random sample must be in [0, 1)"
+    return bits
+
+private def parseNumberFormatting (json : Json) : Except String (Array NumberFormatting) := do
+  let mut rows := #[]
+  for row in ← json.getArr? do
+    checkFields "startup.numberFormatting[]" ["bits", "radix", "text"] row
+    let bits ← parseBits (← row.getObjValAs? String "bits")
+    let radix ← row.getObjValAs? Nat "radix"
+    unless 2 ≤ radix && radix ≤ 36 do throw "Number.toString radix must be between 2 and 36"
+    let text ← row.getObjValAs? String "text"
+    unless !text.isEmpty do throw "Number.toString spelling must not be empty"
+    if let some previous := rows.find? (fun (r : NumberFormatting) => r.bits == bits && r.radix == radix) then
+      unless previous.text == text do throw "different Number.toString spellings for identical bits and radix"
+    else rows := rows.push ⟨bits, radix, text⟩
+  return rows
+
+def parseStartupTimes (json : Json) : Except String (Array Nat) := do
+  let times ← (← json.getArr?).mapM Json.getNat?
+  unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
+  return times
+
+def StartupReplay.parse (json : Json) : Except String StartupReplay := do
+  let path := "startup"
+  let random ← optionalField path json "random" parseRandomDraws
+  let now ← optionalField path json "now" parseStartupTimes
+  let numberFormatting ← optionalField path json "numberFormatting" parseNumberFormatting
+  let arraySorts ← optionalField path json "arraySorts" Lean.fromJson?
+  let numericTupleSort ← optionalField path json "numericTupleSort" Json.getBool?
+  return {
+    random := random.getD #[]
+    now := now.getD #[]
+    numberFormatting := numberFormatting.getD #[]
+    arraySorts := arraySorts.getD #[]
+    numericTupleSort := numericTupleSort.getD false }
+
+private def stringList (json : Json) : Except String (List String) := do
+  (← json.getArr?).toList.mapM Json.getStr?
+
+private def parseExpandos (root : Option String) (json : Json) : Except String (List Startup.Expando) := do
+  let mut expandos : List Startup.Expando := []
+  for item in ← json.getArr? do
+    checkFields "startup.expandos[]" ["owner", "key", "kind"] item
+    let owner ← item.getObjValAs? String "owner"
+    unless owner == "document" || (owner == "root" && root.isSome) do
+      throw "an expando owner must be the document or the declared root"
+    let key ← item.getObjValAs? String "key"
+    unless key.startsWith "_" && key != "__proto__" do
+      throw "expected an application expando key beginning with _"
+    if expandos.any (fun e => e.owner == owner && e.key == key) then
+      throw s!"duplicate expando {owner}.{key}"
+    let kind ← item.getObjValAs? String "kind"
+    let kind : Startup.ExpandoKind ← match kind with
+      | "primitive" => pure .primitive
+      | "handle" => pure .handle
+      | _ => throw "unknown expando kind; expected primitive or handle"
+    expandos := ⟨owner, key, kind⟩ :: expandos
+  return expandos.reverse
+
+private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Startup.Config × StartupReplay) := do
+  let path := "startup"
+  checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
+    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
+  let root ← optionalField path json "rootId" Json.getStr?
+  let errorRealm ← optionalField path json "errorRealm" fun value => do
+    let name ← value.getStr?
+    unless name == "chromium" do throw "expected chromium"
+    pure ErrorRealmSnapshot.chromium
+  let windowStrings ← optionalField path json "windowStrings" fun value => do
+    (← value.getObj?).toList.mapM fun (key, value) => do
+      return (("window", key), Primitive.str (← value.getStr?))
+  let windowUndefined ← optionalField path json "windowUndefined" stringList
+  let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
+  let expandos ← optionalField path json "expandos" (parseExpandos root)
+  let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
+  let replay ← StartupReplay.parse json
+  return ({
+    dom, errorRealm, root := root.map (·, "root")
+    readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
+    readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
+    expandos := expandos.getD []
+    recordListenerArguments := recordListenerArguments.getD false }, replay)
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -122,15 +267,15 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
-  return { json, dom := dom.getD {}, window }
+  let dom := dom.getD {}
+  let startup ← optionalField "deployment" json "startup" (parseStartup dom)
+  let (config, replay) := startup.getD ({dom}, {})
+  return {json, startup := config, replay, checkStartup := startup.isSome, window}
 
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
-def WindowDeployment.world (deployment : WindowDeployment) (base : World) : World :=
-  let window := { base with
-    hostObject := fun name => (base.hostObject name).orElse fun _ =>
-      if name == "window" || name == "document" then some { identity := name } else none }
-  deployment.window.specialize (HostPremises.windowStartup.specialize window)
+@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
+  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
 
 end EsmSplit.Approaches.Operations
 

@@ -1,4 +1,8 @@
 import Operations.Graph
+import Operations.Deployment
+import Operations.Reference
+import EsmSplit.CoreJS.IntrinsicInitializer
+import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.Run
 import EsmSplit.CoreJS.ThrowEquivalent
 import EsmSplit.Lower
@@ -175,5 +179,129 @@ def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace
       some <$> state.traceUnitReport sites unit
   let completed ← (units.take count).mapM (state.traceUnitReport sites)
   return { completed := completed.toArray, failed }
+
+/-- Evidence for the exact raw output program and template table. The world is
+the one used for both replays, and normal completion is proved at the installed
+program that will be reconstructed from the independently reread output. -/
+structure DeploymentStartup (promises : List HostPromise) (world : World) (raw : Program)
+    (templates : List LinkedInput.TemplateSite) where
+  candidate : Program
+  installed : LinkedInput.installTemplates raw templates = .ok candidate
+  admitted : HostPromise.Worlds promises world
+  completed : ∃ final : State world, Ends world [] candidate (.ok () final)
+  report : Lean.Json
+
+theorem DeploymentStartup.readback {ps world program templates} (startup : DeploymentStartup ps world program templates)
+    {actual : Except String Program} (same : actual = .ok program) :
+    ∃ installed, (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed ∧
+      ∃ final : State world, Ends world [] installed (.ok () final) := by
+  refine ⟨startup.candidate, ?_, startup.completed⟩
+  rw [same]
+  exact startup.installed
+
+/-- Only observable expando information is compared across layouts: heap
+handles are local to each run. Primitive values are compared as JS values. -/
+private def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).specialize deployment.world)) :
+    List (String × Lean.Json) :=
+  let state : ReplayWindowState := s.world.state
+  [("output", Lean.toJson s.out),
+    ("expandos", Lean.toJson (deployment.startup.expandos.map fun e =>
+      Lean.Json.mkObj [("owner", .str e.owner), ("key", .str e.key),
+        ("value", match state.expando? e.owner e.key with
+          | some (.handle _) => .str (if state.callableExpandos.contains (e.owner, e.key) then "function" else "object")
+          | some (.prim v) => Lean.Json.mkObj [("primitive", .str (showVal v.val))]
+          | _ => .null)])),
+    ("queuedMicrotasks", Lean.toJson state.microtasks.size),
+    ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
+    ("imageSources", Lean.toJson state.dom.canvasImage.images),
+    ("imports", Lean.toJson state.imports),
+    ("calls", Lean.toJson state.calls),
+    ("registrations", Lean.toJson state.events.calls),
+    ("removals", Lean.toJson state.events.removals),
+    ("listenerArguments", Lean.toJson state.events.arguments),
+    ("nowConsumed", Lean.toJson state.input.nowConsumed),
+    ("randomConsumed", Lean.toJson state.input.randomConsumed),
+    ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
+    ("messageChannels", Lean.Json.mkObj [
+      ("created", Lean.toJson (MessageChannels.count state.channels)),
+      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
+
+private def checkConsumed (replay : StartupReplay) (state : ReplayWindowState) : Except String Unit := do
+  unless state.mutationObservers.observations.isEmpty do
+    throw "MutationObserver delivery outside startup certification"
+  replay.checkConsumed state.input
+
+private def traceStopText : GraphTraceStop → String
+  | .unknown reason => reason
+  | .threw value => s!"threw {showVal value}"
+  | .fuel => "evaluation fuel exhausted"
+  | .violated promise => s!"violated {promise}"
+
+/-- Certify one fully lowered output in a particular deployment. Normal
+baseline completion supplies the termination premise even for an up-to-stop
+placement. The separate exact candidate replay collects and compares its
+observable prefix and constructor sites. -/
+def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowDeployment) :
+    Except String (DeploymentStartup state.promises ((HostPromise.premisesFor state.promises).specialize deployment.world)
+      state.checked.program state.templates) := do
+  if state.parts.any (·.standIn) then
+    throw "deployment startup requires a fully lowered graph"
+  let premises := HostPromise.premisesFor state.promises
+  let world := premises.specialize deployment.world
+  let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize deployment.world) state.promises
+  let step := CollectionKind.replayStep (referenceFuel - 4) (w := world) fun k t =>
+    if h : premises.refs.lookup (.binding k.global) = some (.identity k.identity) then
+      some ⟨by simp [world, HostPremises.specialize, h]⟩
+    else none
+  let original ← state.originalLink
+  let link := original.link.forWorld world []
+  let ⟨baseline, originalSites, ⟨originalRun⟩⟩ ← replayUnits referenceFuel step 0
+    (unitsOf link.linked) link.ready #[]
+  match trace : baseline with
+  | .stopped _ _ unit stop =>
+    let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
+    throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
+  | .normal units final =>
+    checkConsumed deployment.replay final.world.state
+    match installed : LinkedInput.installTemplates state.checked.program state.templates with
+    | .error why => throw why
+    | .ok candidate =>
+      let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
+        throw "published layout differs from the checked installed program"
+      let split ← CoreJS.LinkedBehavior.checkLink candidate
+      let split := split.forWorld world []
+      let ⟨replay, candidateSites, _⟩ ← replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[]
+      match replay with
+      | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
+      | .normal _ observed =>
+        checkConsumed deployment.replay observed.world.state
+        let expected := deployedObservations (deployment := deployment) (ps := state.promises) final
+        let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
+        for ((name, a), (_, b)) in expected.zip actual do
+          unless a == b do throw s!"candidate startup differs from original: {name}"
+        let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
+          let source ← state.locateUnitSource (GraphUnitId.ofNat id)
+          return Lean.Json.mkObj [("position", Lean.toJson position), ("module", Lean.toJson source.module),
+            ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
+        let left ← describe originalSites
+        let right ← describe candidateSites
+        return { candidate, installed, admitted
+                 completed := ⟨final, (certified_normal_of_trace (same.symm ▸ state.layout.holds) admitted link
+                   (originalRun.trans trace)).1⟩
+                 report := Lean.Json.mkObj ([("world", .str "deployment"), ("end", .str "normal"),
+                   ("units", Lean.toJson units), ("candidateCertifiedNormal", .bool true),
+                   ("candidateReplayMatched", .bool true),
+                   ("collectionSites", Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)])] ++ expected) }
+
+/-- Keep the same wall-clock guard as the reference replay, including when
+both replays spend their fuel within a single deeply nested unit. -/
+def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : Nat) :
+    IO (DeploymentStartup s.promises ((HostPromise.premisesFor s.promises).specialize d.world)
+      s.checked.program s.templates) := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d)
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
+  match ← IO.waitAny [run, timer.map fun _ => none] with
+  | some finished => IO.ofExcept finished
+  | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")
 
 end EsmSplit.Approaches.Operations

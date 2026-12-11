@@ -8,25 +8,13 @@ load("//devinfra/python:defs.bzl", "py_test")
 # gazelle:exclude browser_smoke_test.py
 
 lean_library(
-    name = "editor_init_certificate",
-    srcs = ["EditorInit/Certificate.lean"],
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
-        "//devinfra/js/debundle/lean/operations:operations_graph",
-    ],
-)
-
-executable_test(
-    name = "editor_init_certificate_test",
-    src = "EditorInit/CertificateTest.lean",
-    deps = [":editor_init_certificate"],
-)
-
-lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_window_environment"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
+        "//devinfra/js/debundle/lean/operations:operations_deployment",
+    ],
 )
 
 executable_test(
@@ -50,7 +38,7 @@ executable_test(
     name = "editor_init_react_root_test",
     src = "EditorInit/ReactRootTest.lean",
     module_system = True,
-    deps = [":editor_init_react_root"],
+    deps = [":editor_init_page"],
 )
 
 test_runner(
@@ -482,6 +470,7 @@ py_test(
         "//devinfra/js/debundle/excalidraw:operations_placement_preview",
         "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
@@ -490,6 +479,7 @@ py_test(
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
         EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
@@ -609,31 +599,8 @@ lean_library(
     srcs = ["EditorInit/Page.lean"],
     module_system = True,
     deps = [
-        ":editor_init_deployment",
         ":editor_init_page_reads",
         ":editor_init_react_root",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_host_calls",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_sequence",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_slice",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_error_calls",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_finalization_registry",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_promise_setup",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_regexp_match",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_regexp_test",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_event_target",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_mutation_observer",
     ],
 )
 
@@ -745,15 +712,13 @@ lean_library(
     name = "editor_init_modules",
     srcs = ["EditorInit/Runner.lean"],
     deps = [
-        ":editor_init_certificate",
         ":editor_init_page",
         ":registration_probe",
-        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
+        "//devinfra/js/debundle/lean/operations:operations_deployment",
         "//devinfra/js/debundle/lean/operations:operations_discover",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_main",
         "//devinfra/js/debundle/lean/operations:operations_reference",
     ],
 )
@@ -765,9 +730,15 @@ lean_binary(
 
 js_test(
     name = "editor_init_runner_certificate_test",
-    data = [":editor_init_runner"],
+    data = [
+        ":editor_init_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "editor_init_runner_certificate_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+    env = {
+        "EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(

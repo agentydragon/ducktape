@@ -63,14 +63,6 @@ class StartupInputs(TypedDict):
     now: list[int]
 
 
-class BrowserDeployment(StartupInputs):
-    clipboard: dict[str, bool]
-    workerType: str
-    platform: str
-    userAgent: str
-    arraySorts: list[ArraySortObservation]
-
-
 class CoreJSRun(TypedDict):
     end: str
     units: int
@@ -690,7 +682,7 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
 
 
 def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, operations: Path, deployment: Path
 ) -> tuple[dict[str, Path], set[str], Placement, object]:
     """Compare the placement preview with the graph checked for this deployment."""
     bundle = editor_source.parent
@@ -700,9 +692,8 @@ def build_operations_split(
     replacement_inputs = set(source_paths.values())
     result = subprocess.run(
         [
-            runner,
-            "--check-authored",
-            origin,
+            operations,
+            "--deployment",
             deployment,
             "--placement-only",
             "--renames=on",
@@ -772,8 +763,8 @@ def build_operations_split(
     for name, published in materialized.items():
         assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    # Serve the materialized CLI artifacts. The runtime certificate above checked the same bytes.
-    overlay = operations_overlay(bundle, materialized, replacement_inputs)
+    # Serve the artifacts read back by the deployment startup gate.
+    overlay = operations_overlay(bundle, full, replacement_inputs)
     return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
 
 
@@ -782,11 +773,9 @@ def save_startup_observations(original: object, split: object) -> None:
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
-def run_corejs_startup(
-    runner: Path, entry: Path, origin: str, deployment: Path, label: str
-) -> subprocess.CompletedProcess[str]:
+def run_corejs_startup(runner: Path, entry: Path, deployment: Path, label: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
-        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
+        [runner, "--deployment", deployment, entry], capture_output=True, text=True, timeout=90, check=False
     )
     outputs = undeclared_outputs_dir()
     (outputs / f"corejs-{label}.json").write_text(result.stdout)
@@ -809,10 +798,10 @@ def check_corejs_startup(
         f"{model.get('reason', '')} See corejs-{label}.json."
     )
     if certificate is not None:
-        trace = certificate.copy()
-        assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
-        assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
-        sites = trace.pop("collectionSites")
+        assert certificate["candidateCertifiedNormal"] is True, "missing certified candidate completion"
+        assert certificate["candidateReplayMatched"] is True, "missing candidate replay"
+        assert certificate["world"] == "deployment"
+        sites = certificate["collectionSites"]
         assert isinstance(sites, dict)
         positions = {}
         for layout in ("original", "candidate"):
@@ -820,7 +809,26 @@ def check_corejs_startup(
             assert site["constructor"] == "Map"
             positions[layout] = site["position"]
         assert positions["candidate"] < positions["original"]
-        assert trace == model, "the fully lowered CLI traced a different baseline"
+        reported = set(certificate) - {
+            "world",
+            "candidateCertifiedNormal",
+            "candidateReplayMatched",
+            "collectionSites",
+            "expandos",
+        }
+        diagnostic = dict(model)
+        expected = set(diagnostic) - {"reactRoot", "declarations", "evaluated"}
+        assert reported == expected
+        assert all(certificate[key] == diagnostic[key] for key in expected), (
+            "the fully lowered CLI traced a different baseline"
+        )
+        assert isinstance(startup, dict)
+        draws = startup["inputs"]["random"]
+        assert certificate["expandos"] == [
+            {"owner": "root", "key": "__reactContainer$" + draws[0]["radix36"][2:], "value": "object"},
+            {"owner": "root", "key": "_reactListening" + draws[1]["radix36"][2:], "value": {"primitive": "true"}},
+            {"owner": "document", "key": "_reactListening" + draws[1]["radix36"][2:], "value": {"primitive": "true"}},
+        ]
     assert isinstance(startup, dict)
     registrations = startup["registrations"]
     assert isinstance(registrations, list)
@@ -1031,19 +1039,66 @@ async def test_operations_split_editor(
         assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
         features = original_startup["features"]
         assert isinstance(features, dict)
-        deployment: BrowserDeployment = {
-            "random": startup_inputs["random"],
-            "now": startup_inputs["now"],
-            "platform": features["platform"],
-            "userAgent": features["userAgent"],
-            "workerType": features["workerType"],
-            "clipboard": features["clipboard"],
-            "arraySorts": original_startup["arraySorts"],
-        }
         inputs = undeclared_outputs_dir() / "deployment.json"
-        inputs.write_text(json.dumps(deployment, indent=2) + "\n")
+        container_key = "__reactContainer$" + startup_inputs["random"][0]["radix36"][2:]
+        listening_key = "_reactListening" + startup_inputs["random"][1]["radix36"][2:]
+        deployment_input = {
+            "version": 1,
+            "profile": "window",
+            "origin": origin,
+            "devicePixelRatio": 1,
+            "navigator": {"platform": features["platform"], "userAgent": features["userAgent"]},
+            "features": {
+                "workerType": features["workerType"],
+                "clipboard": features["clipboard"],
+                "topLevel": True,
+                "outsideEvent": True,
+                "windowPresence": dict.fromkeys(
+                    ("CompositionEvent", "TextEvent", "top", "showOpenFilePicker", "ResizeObserver"), True
+                )
+                | {"netscape": False},
+            },
+            "dom": {
+                "windowInterfaces": ["Element", "AnimationEvent", "TransitionEvent"],
+                "documentPresence": {"oninput": True, "ontouchend": False, "documentMode": False},
+                "inlineStylePresence": dict.fromkeys(
+                    ("animation", "WebkitAnimation", "transition", "WebkitTransition"), True
+                )
+                | {"MozAnimation": False, "MozTransition": False},
+                "nativeReplaceChildren": True,
+            },
+            "startup": {
+                "rootId": "root",
+                "windowStrings": {"EXCALIDRAW_ASSET_PATH": "/"},
+                "windowUndefined": ["EXCALIDRAW_EXPORT_SOURCE"],
+                "undefinedGlobals": [
+                    "define",
+                    "exports",
+                    "module",
+                    "global",
+                    "setImmediate",
+                    "__REACT_DEVTOOLS_GLOBAL_HOOK__",
+                ],
+                "expandos": [
+                    {"owner": "root", "key": container_key, "kind": "handle"},
+                    {"owner": "root", "key": listening_key, "kind": "primitive"},
+                    {"owner": "document", "key": listening_key, "kind": "primitive"},
+                ],
+                "errorRealm": "chromium",
+                "recordListenerArguments": True,
+                "numericTupleSort": True,
+                "random": [draw["bits"] for draw in startup_inputs["random"]],
+                "numberFormatting": [
+                    {"bits": draw["bits"], "radix": 36, "text": draw["radix36"]} for draw in startup_inputs["random"]
+                ],
+                "now": startup_inputs["now"],
+                "arraySorts": original_startup["arraySorts"],
+            },
+        }
+        inputs.write_text(json.dumps(deployment_input, indent=2) + "\n")
+        operations = resolve(runfiles, os.environ["OPERATIONS"])
         overlay, replacements, placement, certificate = await asyncio.to_thread(
-            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
+            build_operations_split, editor_source, runfiles, tmp_path, operations, inputs
         )
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
@@ -1130,8 +1185,8 @@ async def test_operations_split_editor(
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", inputs, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], inputs, "emitted")
     assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
     source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")

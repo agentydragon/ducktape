@@ -22,31 +22,45 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : HostResult :
   | some n => .ret (.num n)
   | none => .unknown "Math.min/max requires numeric arguments without NaN"
 
+inductive NumericOperation where
+  | max | min | parseFloat | abs | floor | number | clz32
+  deriving BEq
+
+def numericOperation? : String → Option NumericOperation
+  | "%Math.max%" => some .max
+  | "%Math.min%" => some .min
+  | "parseFloat" => some .parseFloat
+  | "%Math.abs%" => some .abs
+  | "%Math.floor%" => some .floor
+  | "Number" => some .number
+  | "%Math.clz32%" => some .clz32
+  | _ => none
+
 /-- Supported native numeric calls on primitive inputs. -/
 def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
-  match fn with
-  | "%Math.max%" => return mathExtremum true args
-  | "%Math.min%" => return mathExtremum false args
-  | "parseFloat" =>
+  let op ← numericOperation? fn
+  match op with
+  | .max => return mathExtremum true args
+  | .min => return mathExtremum false args
+  | .parseFloat =>
     match toStr (args.headD .undef).val with
     | .ok text => return .ret (.num (Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))))
     | .error (.error kind message) => return .error kind message
     | .error (.unknown reason) => return .unknown reason
-  | "%Math.abs%" | "%Math.floor%" =>
+  | .abs | .floor =>
     match toNumber (args.headD .undef).val with
-    | .ok n => return .ret (.num (if fn == "%Math.abs%" then n.abs else n.floor))
+    | .ok n => return .ret (.num (if op == .abs then n.abs else n.floor))
     | .error (.error kind message) => return .error kind message
     | .error (.unknown reason) => return .unknown reason
-  | "Number" | "%Math.clz32%" =>
+  | .number | .clz32 =>
     let first := args.headD (.num 0)
     match toNumber first.val with
     | .ok n =>
-      if fn == "Number" then return .ret (.num n)
+      if op == .number then return .ret (.num n)
       let word := Num.toUint32 n
       return .ret (.num (Float.ofNat (if word == 0 then 32 else 31 - word.log2)))
     | .error (.error kind message) => return .error kind message
     | .error (.unknown reason) => return .unknown reason
-  | _ => none
 
 /-- The one-string-argument forms used in browser feature detection. String
 indices are UTF-16 code unit indices, including for isolated surrogates. -/
@@ -102,7 +116,7 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.error kind msg) => .error kind msg
     | .error (.unknown why) => .unknown why
   match fn, self, args with
-  | "%String.fromCharCode%", _, args => some (stringResult (stringFromCharCode args))
+  | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
   | "String.prototype.charCodeAt", .str text, args =>
     match toNumber (args.headD .undef).val with
     | .ok n =>

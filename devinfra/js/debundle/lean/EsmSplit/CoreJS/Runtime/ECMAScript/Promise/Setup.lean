@@ -39,6 +39,11 @@ def isResolver (name : String) : Bool :=
 
 def propertyKey (name : String) : WVal := .prim (.str name)
 
+/-- Promise native functions and allocated resolver identities. -/
+def recognizes (name : String) : Bool :=
+  isResolver name ||
+    [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name
+
 def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State) : Option Next :=
   let arg := args.headD (.prim .undef)
   match name, receiver, construct with

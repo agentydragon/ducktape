@@ -37,14 +37,24 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
+inductive Method where
+  | filter | map | reduce | forEach
+
+def method? : String → Option Method
+  | IntrinsicName.arrayPrototypeFilter => some .filter
+  | IntrinsicName.arrayPrototypeMap => some .map
+  | IntrinsicName.arrayPrototypeReduce => some .reduce
+  | IntrinsicName.arrayPrototypeForEach => some .forEach
+  | _ => none
+
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   let callback :: rest := args | none
-  let op : Operation ← match fn with
-    | "Array.prototype.filter" => some (.filter (rest.headD (.prim .undef)))
-    | "Array.prototype.map" => some (.map (rest.headD (.prim .undef)))
-    | "Array.prototype.reduce" => some (.reduce rest.head?)
-    | "Array.prototype.forEach" => some (.forEach (rest.headD (.prim .undef)))
-    | _ => none
+  let method ← method? fn
+  let op : Operation := match method with
+    | .filter => .filter (rest.headD (.prim .undef))
+    | .map => .map (rest.headD (.prim .undef))
+    | .reduce => .reduce rest.head?
+    | .forEach => .forEach (rest.headD (.prim .undef))
   let traversal : Traversal := { op, array, callback }
   return (.call (.host Array.isArrayHandle) (.prim .undef) [array], some (.brand traversal))
 

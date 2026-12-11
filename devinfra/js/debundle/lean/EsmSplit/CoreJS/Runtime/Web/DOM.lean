@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.Web.Names
 public import EsmSplit.CoreJS.Runtime
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Runtime.Web.TextNodes
@@ -59,7 +60,7 @@ def isNode (state : State) (name : String) : Bool :=
 /-- Names the deployment exposes as callable DOM members. -/
 def hostFunction (features : Features) (name : String) : Bool :=
   hasInterface features name ||
-    (features.nativeReplaceChildren && name == "Element.prototype.replaceChildren")
+    (features.nativeReplaceChildren && name == WebName.elementReplaceChildren)
 
 def hostObject (features : Features) (name : String) : Option HostObjectIdentity :=
   if hostFunction features name || (hasInterface features "Element" && name == "Element.prototype") ||
@@ -89,7 +90,7 @@ def read (features : Features) (state : State) (ref : HostRef) : Option HostValu
         return .identity "Element.prototype"
       | .property "Element.prototype" "replaceChildren" => do
         guard features.nativeReplaceChildren
-        return .identity "Element.prototype.replaceChildren"
+        return .identity WebName.elementReplaceChildren
       | .property "document" key => do
         guard (features.document.lookup key == some false)
         return .undef
@@ -127,10 +128,10 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
-  | .host "AbortController" (.host "AbortController") [] true =>
+  | .host WebName.abortController (.host WebName.abortController) [] true =>
     some (.done (.host s!"dom.abortController.{state.abortControllers}"),
       {state with abortControllers := state.abortControllers + 1})
-  | .host "Document.prototype.createElement" (.host "document") [.prim (.str tag)] false =>
+  | .host WebName.documentCreateElement (.host "document") [.prim (.str tag)] false =>
     if tag == "div" then
       some (.done (.host (elementName state.divCount)), {state with divCount := state.divCount + 1})
     else canvasImage

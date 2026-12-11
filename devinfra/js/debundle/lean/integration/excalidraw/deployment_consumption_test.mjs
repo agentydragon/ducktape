@@ -5,7 +5,8 @@ import path from "node:path";
 
 const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 const inputs = path.join(process.env.TEST_TMPDIR, "inputs.json");
-const draw = { bits: "3fe0000000000000", radix36: "0.i" };
+const draw = "3fe0000000000000";
+const formatting = { bits: draw, radix: 36, text: "0.i" };
 
 function trace(source, observations) {
   writeFileSync(entry, source);
@@ -20,15 +21,23 @@ function trace(source, observations) {
 const source = `
   if (Date.now() !== 12 || Math.random().toString(36) !== "0.i" || Date.now() !== 34) throw "wrong inputs";
 `;
-const observed = trace(source, { now: [12, 34], random: [draw] });
+const observed = trace(source, { now: [12, 34], random: [draw], numberFormatting: [formatting] });
 assert.equal(observed.end, "normal", JSON.stringify(observed));
 assert.equal(observed.nowConsumed, 2);
 assert.equal(observed.randomConsumed, 1);
 assert.deepEqual(observed.calls, ["Date.now", "Math.random", "Date.now"]);
 
+const independent = trace('if ((0.5).toString(36) !== "0.i") throw "wrong formatting";', {
+  numberFormatting: [formatting],
+});
+assert.equal(independent.end, "normal", JSON.stringify(independent));
+assert.equal(independent.randomConsumed, 0);
+
 for (const [program, observations, reason] of [
   ["Date.now();", {}, /Date.now exhausted/],
   ["Math.random();", {}, /Math.random exhausted/],
+  ["Math.random();", { numberFormatting: [formatting] }, /Math.random exhausted/],
+  ["Math.random().toString(36);", { random: [draw] }, /no Number.toString observation/],
   ["Date.now();", { now: [12, 34] }, /unused Date.now/],
   ["Math.random();", { random: [draw, draw] }, /unused Math.random/],
   ["0;", { arraySorts: [{ property: "rank", keys: [[97]], order: [0] }] }, /unused Array.sort/],

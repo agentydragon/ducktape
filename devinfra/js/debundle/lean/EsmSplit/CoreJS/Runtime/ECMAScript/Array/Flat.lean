@@ -46,7 +46,7 @@ abbrev Next := Request × Option Pending
 
 /-- Start the modeled `Array.prototype.flat` path for an ordinary array. -/
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
-  if fn != "Array.prototype.flat" then none
+  if fn != IntrinsicName.arrayPrototypeFlat then none
   let depth ← match args.headD (.prim .undef) with
     | .prim .undef => some 1
     | .prim (.num n) =>
