@@ -228,24 +228,27 @@ move fails to plan and 19 s when the linked schedule is refused.
 
 ### Keep going past refusals
 
-`--keep-going` (before the other arguments, with a request file or
-`--spec-config`, and an output directory) checks every operation and skips each
-refused one. The retained layout must pass the same publication gate to emit an
-output. The verdict adds
+File-output runs check every operation and skip each refused one while collecting
+diagnostics. The requested layout is never published if any request was refused.
+`--keep-going` remains accepted for existing callers and has the same atomic
+behavior. The verdict adds
 `accepted` (operation numbers) and `refused`, one
 `{"operation", "request", "reason"}` per refusal, with `implicated` for a
 [batch](#batches). `request` echoes the request
-row, or the converted move for an authored selector spec. Refusals have no codes; `reason`
-is the message a strict run prints after `operation N:`.
+row, or the converted move for an authored selector spec. `disposition` is
+`unproved` for an independent refusal and `blocked` when a request needs a
+refused earlier target or an authored owner depends on a refused owner.
+Request-log refusals also give the earlier operation numbers in `blockedBy`.
+`primaryCause` gives the underlying cause. `reason`
+is the message after `operation N:`.
 
-| Exit | `status`   | Published                                                                        |
-| ---- | ---------- | -------------------------------------------------------------------------------- |
-| 0    | `accepted` | every operation                                                                  |
-| 2    | `partial`  | the accepted operations; `refused` is nonempty                                   |
-| 1    | `rejected` | nothing: the input, log or output was refused (`reason`), or every operation was |
+| Exit | `status`   | Published                                                     |
+| ---- | ---------- | ------------------------------------------------------------- |
+| 0    | `accepted` | every operation                                               |
+| 1    | `rejected` | nothing: the input, log, output, or any operation was refused |
 
-**Soundness.** A refused operation never changes the proven state, so the
-result equals the strict run of the log without the refused operations. Each
+**Diagnostic state.** A refused operation never changes the checked state, so the
+accepted subset equals a strict run of the log without the refused operations. Each
 step is a pure function from the current state to a new state or a refusal
 (`GraphState.apply`, the import-free `checkedStep`). `applyKeepGoing` keeps the
 input state on a refusal, and nothing outside that value is mutated or cached.
@@ -255,7 +258,7 @@ against the state without it and refused, never reinterpreted. A move from or
 a rename in a skipped target refuses because the module does not exist. A move
 whose `importOrder` names a skipped target refuses because the order must list
 exactly the target's dependencies. The [keep-going test](keep_going_test.mjs)
-compares the output tree with the strict run of the accepted operations.
+checks that only an explicit request for the accepted subset can publish it.
 
 Reading the input does not depend on which operations are refused. Dependencies
 that a request names as a source are lowered rather than read as stand-ins, and
@@ -1109,10 +1112,8 @@ this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
 `--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
-A strict authored-spec run refuses on the first refused rename. With
-`--keep-going`, each refused rename is reported and the rest are published.
-`--renames=on` without `--keep-going` refuses the run on the first refused
-rename. `--renames` is accepted with `--spec-config`.
+Each refused rename is reported; any refusal prevents publication.
+`--renames` is accepted with `--spec-config`.
 
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:

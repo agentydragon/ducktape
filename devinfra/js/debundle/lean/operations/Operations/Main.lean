@@ -258,9 +258,10 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
     (← IO.ofExcept (initialDecoded promises source emptyMap), []) requests
   -- One module: a move's units are the linked unit ids.
-  guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
-    (fun id => some (state.baseline.entry, id)) (·.units)
-    levels (allOutcomesFailure := state.allOutcomesFailure)
+  if refused.isEmpty then
+    guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
+      (fun id => some (state.baseline.entry, id)) (·.units)
+      levels (allOutcomesFailure := state.allOutcomesFailure)
   return ((state.program, renames), refused)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
@@ -268,7 +269,7 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
     (guarantees : ReportSink) : IO (CheckedGraph × List LogRefusal) := do
   let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
     (← IO.ofExcept (GraphState.init promises entry input)) requests
-  state.report guarantees levels
+  if refused.isEmpty then state.report guarantees levels
   return (state.checked, refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -429,19 +430,36 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     return (graphOutput graph work, refused)
   let (prepare, refused) ← check
   record refused
+  -- The checked subset is diagnostic only. A refusal invalidates the requested
+  -- layout, even when every retained operation has its own proof.
+  if let some first := refused.head? then
+    refusal.set (some first)
+    throw (IO.userError (toString first))
   publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap
 
-/-- A refusal: the operation's number (from 1), its request, why it was
-refused and, for a batch, the implicated moves. -/
-private def refusalJson (refused : LogRefusal) (request : Json) : Json :=
-  Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++ refused.refusal.fields)
+/-- Modules a log operation needs from earlier operations. -/
+private def Operation.requiredModules (op : Operation) : List String :=
+  let imports := op.moveOps.flatMap (·.importOrder.order)
+  let declared := match op with
+    | .batch _ lists => lists.map (·.1) ++ lists.flatMap (·.2)
+    | _ => []
+  op.modules ++ imports ++ declared
+
+/-- A refusal and any earlier refused operations whose targets it needs. -/
+private def refusalJson (refused : LogRefusal) (request : Json) (blockedBy : List Nat) : Json :=
+  let disposition := if blockedBy.isEmpty && refused.refusal.primaryCause != .dependencyRefused then
+      "unproved" else "blocked"
+  Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++
+    refused.refusal.fields.filter (·.1 != "disposition") ++
+    [("disposition", .str disposition)] ++
+    (if blockedBy.isEmpty then [] else [("blockedBy", Lean.toJson blockedBy)]))
 
 /-- A refused selector-derived rename, with its category (`RenameRefusal.Category`). -/
 private def renameRefusal (number : Nat) (rename : Resolved.Rename) (why : RenameRefusal) : Json :=
   Json.mkObj [("operation", Lean.toJson number), ("request", rename.toJson), ("reason", .str why.reason),
-    ("category", .str why.category.toString)]
+    ("category", .str why.category.toString), ("disposition", .str "unproved")]
 
-/-- What a `--keep-going` run reports before it publishes. -/
+/-- Diagnostic results from checking every authored request. -/
 private structure KeepGoingReport where
   /-- Numbers (from 1) of the accepted operations. -/
   accepted : List Nat := []
@@ -452,6 +470,7 @@ private structure KeepGoingReport where
   cycleSteps : List (List ChunkOwner × String) := []
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
+  firstRefusal : Option LogRefusal := none
 
 /-- Validated authored-spec options. -/
 private structure ResolvedArgs where
@@ -580,7 +599,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         ("cycleStepRefusal", Json.str reason)
       let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson)] ++
         why.fields ++ note.toList)
-      set (state, accepted, { report with refused := report.refused ++ [refused] },
+      let firstRefusal := report.firstRefusal.orElse fun _ =>
+        some { operation := number, refusal := why }
+      set (state, accepted, { report with refused := report.refused ++ [refused], firstRefusal },
         owners ++ (pairs.map (·, why.reason)).toArray)
       return some raw
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
@@ -596,9 +617,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error refused => do
       batchRefusal.set (some refused)
       sequential
-  if checked.accepted.isEmpty && !checked.refused.isEmpty then
-    report.set checked
-    throw (IO.userError "every operation was refused")
   let renames := renamesOf accepted.toList
   let claims := Resolved.renameClaims renames
   let mut state := state
@@ -611,10 +629,17 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       state := next
       kept := kept.push request
       checked := { checked with accepted := checked.accepted ++ [number] }
-    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
+    | .error why =>
+      checked := { checked with
+        refused := checked.refused ++ [renameRefusal number request why]
+        firstRefusal := checked.firstRefusal.orElse fun _ =>
+          some { operation := number, refusal := Refusal.ofReason why.reason } }
   moves.set accepted.toList
   renamed.set kept.toList
   report.set checked
+  if let some first := checked.firstRefusal then
+    refusal.set (some first)
+    throw (IO.userError (toString first))
   state.report guarantees checked.levels
   publish state
 
@@ -757,9 +782,8 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | [] => pure (acc, [])
 
 /-- Certified mode requires exact equivalence and normal entry execution.
-Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
-published the accepted operations and refused others, 1 when nothing was
-published (a refused input, operation log or output, or every operation refused).
+Exit codes: 0 when every operation is accepted and published, 1 when any
+input, operation, or output is refused. Refusals never publish a partial tree.
 
 An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
@@ -822,22 +846,19 @@ def main (args : List String) : IO UInt32 := do
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
-    return if keepGoing then
-        fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
-          (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
-      else fields
+    return fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
+      (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
   let finish (fields : List (String × Json)) : IO UInt32 := do
-    let refusedAny := !(← kept.get).refused.isEmpty
     let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
-    IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
-    return if refusedAny then 2 else 0
+    IO.println (verdict "accepted" (← report (fields ++ evidence))).compress
+    return 0
   try
     if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
-      if referenceDeployment.any (·.checkStartup) && (standIns || keepGoing) then
+      if referenceDeployment.any (·.checkStartup) && standIns then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
@@ -850,7 +871,7 @@ def main (args : List String) : IO UInt32 := do
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
-        runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
+        runAuthored promises emptyMap entry outDir work tree chunkModules options standIns true
           flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if referenceDeployment.any (·.checkStartup) then
@@ -869,9 +890,14 @@ def main (args : List String) : IO UInt32 := do
     let record (refused : List LogRefusal) : IO Unit := do
       kept.set {
         accepted := acceptedNumbers requests.length refused
-        refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
-      if !refused.isEmpty && refused.length == requests.length then
-        throw (IO.userError "every operation was refused")
+        refused := refused.map fun r =>
+          let needed := (requests[r.operation - 1]?.map (·.requiredModules)).getD []
+          let blockedBy := refused.filterMap fun earlier =>
+            if earlier.operation < r.operation &&
+                ((requests[earlier.operation - 1]?.map (·.targets)).getD []).any needed.contains then
+              some earlier.operation
+            else none
+          refusalJson r rows[r.operation - 1]! blockedBy }
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
@@ -891,7 +917,7 @@ def main (args : List String) : IO UInt32 := do
           return graph.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
+        runSource promises emptyMap sourcePath out work requests standIns true flagged.maxImportDepth refusal guarantees
           record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]

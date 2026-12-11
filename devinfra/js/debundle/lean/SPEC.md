@@ -54,7 +54,7 @@ Each accepted operation is checked against the **original** program, never again
 
 **Stand-in premise, reading (i)** (owner decision, 2026-12-05). A world that stands for a browser runs each [stand-in](operations/README.md#untouched-modules-as-opaque-stand-ins) as its JavaScript, so it calls back the lowered functions the stand-in is handed, and those callbacks run in CoreJS. A guarantee covers a real run only up to the first stop such a faithful world reaches, including stops inside callbacks. A world that reproduces a stand-in's visible behavior without calling back does not count toward coverage.
 
-A refused operation changes nothing. With `--keep-going` the result equals the strict run of the log without the refused operations ([Keep going past refusals](operations/README.md#keep-going-past-refusals)). A refusal says that this checker could not prove the layout. It does not say the layout is wrong.
+A refused operation changes nothing. File-output runs check later independent requests against the accepted diagnostic state, then reject the entire requested layout if any request was refused. Dependent requests are marked blocked when their failed owner is known. The destination stays untouched and the exit code is 1. `--keep-going` remains accepted for existing diagnostic callers, with the same atomic result ([Keep going past refusals](operations/README.md#keep-going-past-refusals)). A refusal says that this checker could not prove the layout. It does not say the layout is wrong.
 
 **Publication boundary.** After printing, the CLI reparses the complete staged output tree and checks that it lowers to the constructed CoreJS graph before it renames the tree into place. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
 

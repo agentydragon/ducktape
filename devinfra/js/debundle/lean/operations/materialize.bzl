@@ -80,7 +80,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
-        "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
+        "keep_going": attr.bool(doc = "Include diagnostics for refused owners; any refusal fails the action without publishing."),
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
         "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
