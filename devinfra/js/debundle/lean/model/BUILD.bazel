@@ -76,6 +76,16 @@ js_test(
     env = {"ARRAY_CONSTRUCTOR_TEST": "$(rootpath :array_constructor_test_runner)"},
 )
 
+js_test(
+    name = "reflect_set_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "reflect_set_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
 test_runner(
     name = "apply_array_like_test_runner",
     src = "ApplyArrayLikeTest.lean",

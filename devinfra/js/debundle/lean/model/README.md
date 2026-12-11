@@ -161,3 +161,16 @@ changes the output of the original through a replacement of
 the intrinsic. A larger rule needs the actual ambient binding, ordinary
 property lookup and callable replacement, and then the Promise/thenable and
 queue operations that execution reaches. The original remains uncertified.
+
+## `Reflect.set`
+
+[`reflect_set_differential_test`](BUILD.bazel) compares the model with Node for
+the default and explicit receiver, an inherited setter, a rejected getter-only
+write, an explicit `undefined` receiver, a throwing setter, and target
+validation before key conversion.
+
+The modeled path follows the `Reflect.set` target check, key conversion,
+receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
+property walks and propagates setter exceptions. Proxy `[[Set]]`, opaque
+targets, and keys whose conversion would execute JavaScript remain outside this
+path.

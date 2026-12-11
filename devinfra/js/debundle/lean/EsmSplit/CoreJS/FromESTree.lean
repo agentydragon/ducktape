@@ -107,7 +107,10 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
-      return .host (if x == "Math" then IntrinsicName.math else x)
+      return .host
+        (if x == "Math" then IntrinsicName.math
+         else if x == "Reflect" then IntrinsicName.reflect
+         else x)
     -- A successful typeof guard does not establish what a direct lookup would do.
     if profile.opaqueBinding x then
       return .prim (.opaqueAmbientRef x) []

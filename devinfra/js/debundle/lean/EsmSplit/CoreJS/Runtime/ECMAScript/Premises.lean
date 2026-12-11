@@ -47,7 +47,8 @@ def ecmascript : HostPremises := Id.run do
       "String.prototype.match", "RegExp.prototype[Symbol.match]",
       Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map IntegerViewKind.identity)
     refs := bindings ecmascriptBindings ++
-      [member IntrinsicName.reflect "ownKeys" IntrinsicName.reflectOwnKeys,
+      [member IntrinsicName.reflect "set" IntrinsicName.reflectSet,
+       member IntrinsicName.reflect "ownKeys" IntrinsicName.reflectOwnKeys,
        member IntrinsicName.symbol "for" IntrinsicName.symbolFor] ++
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),

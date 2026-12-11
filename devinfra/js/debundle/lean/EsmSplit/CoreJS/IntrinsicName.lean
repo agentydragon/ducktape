@@ -27,6 +27,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev math : String := "%Math%"
 @[match_pattern] abbrev reflect : String := "%Reflect%"
 @[match_pattern] abbrev reflectOwnKeys : String := "%Reflect.ownKeys%"
+@[match_pattern] abbrev reflectSet : String := "%Reflect.set%"
 
 -- These modeled identities retain the runtime's stable handle encoding.
 -- A visible binding or property key is a separate name.
