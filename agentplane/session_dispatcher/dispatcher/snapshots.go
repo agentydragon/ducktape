@@ -30,6 +30,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	if row.ClosedAt != nil {
 		result.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_CLOSED
 	}
+	result.Status.Archived = row.ArchivedAt != nil
 	result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_AVAILABLE
 	if row.EnvironmentDeletedAt != nil {
 		result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED

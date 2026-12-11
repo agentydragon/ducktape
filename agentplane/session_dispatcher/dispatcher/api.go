@@ -290,6 +290,8 @@ func apiError(err error) error {
 		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
 	case errors.Is(err, store.ErrSessionUnconfirmed):
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
+	case errors.Is(err, store.ErrSessionArchived):
+		return status.Error(codes.FailedPrecondition, "Session is archived")
 	case errors.Is(err, store.ErrSessionClosed):
 		return status.Error(codes.FailedPrecondition, "Session admission is closed")
 	case errors.Is(err, store.ErrQueueFull):

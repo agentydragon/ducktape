@@ -15,8 +15,10 @@ import (
 // so no caller admitted to the rest of the API gains them by the way.
 func AdmissionMethods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:  rule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:   rule,
+		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName: rule,
 	}
 }
 
@@ -34,6 +36,22 @@ func (s *Service) ReopenSession(ctx context.Context, request *dispatcherpb.Reope
 		return nil, err
 	}
 	return &dispatcherpb.ReopenSessionResponse{Session: session}, nil
+}
+
+func (s *Service) ArchiveSession(ctx context.Context, request *dispatcherpb.ArchiveSessionRequest) (*dispatcherpb.ArchiveSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.ArchiveSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.ArchiveSessionResponse{Session: session}, nil
+}
+
+func (s *Service) UnarchiveSession(ctx context.Context, request *dispatcherpb.UnarchiveSessionRequest) (*dispatcherpb.UnarchiveSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.UnarchiveSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.UnarchiveSessionResponse{Session: session}, nil
 }
 
 func (s *Service) setAdmission(ctx context.Context, sessionID string, change func(context.Context, string, store.Caller) (*store.Session, error)) (*dispatcherpb.Session, error) {

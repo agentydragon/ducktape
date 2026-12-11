@@ -64,6 +64,20 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 	if _, err := notifications.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: session}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another service reopens admission: %v", err)
 	}
+	if _, err := notifications.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: session}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("another service archives Session: %v", err)
+	}
+	archived, err := app.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: session})
+	if err != nil || !archived.GetSession().GetStatus().GetArchived() || archived.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
+		t.Fatalf("archive: %v %v", archived, err)
+	}
+	if _, err := app.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: session}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("reopen archived Session: %v", err)
+	}
+	unarchived, err := app.UnarchiveSession(ctx, &dispatcherpb.UnarchiveSessionRequest{SessionId: session})
+	if err != nil || unarchived.GetSession().GetStatus().GetArchived() || unarchived.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
+		t.Fatalf("unarchive: %v %v", unarchived, err)
+	}
 	closed, err := app.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: session})
 	if err != nil || closed.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
 		t.Fatalf("close: %v %v", closed, err)
