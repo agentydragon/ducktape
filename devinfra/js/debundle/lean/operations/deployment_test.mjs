@@ -212,6 +212,34 @@ test("Window startup leaves MessagePort posting unanswered", () => {
   assert.equal(existsSync(out), false);
 });
 
+test("Window startup uses declared clipboard method presence", () => {
+  const source = `
+    const marker = 1;
+    if (!("clipboard" in navigator) || !("readText" in navigator.clipboard)) throw 1;
+    if ("writeText" in navigator.clipboard || !("ClipboardItem" in window)) throw 2;
+    export { marker };
+  `;
+  const observed = split(
+    {
+      version: 1,
+      profile: "window",
+      features: {
+        clipboard: { available: true, readText: true, writeText: false, item: true },
+      },
+    },
+    [],
+    source
+  );
+  assert.equal(observed.status, 0, JSON.stringify(observed.verdict));
+  assert.equal(observed.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const undeclared = split({ version: 1, profile: "window", features: { clipboard: true } }, [], source);
+  assert.equal(undeclared.status, 1);
+  assert.equal(undeclared.verdict.reference.end, "stopped");
+  assert.match(undeclared.verdict.reference.reason, /readText/);
+  assert.equal(existsSync(undeclared.out), false);
+});
+
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
   const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
   assert.equal(status, 1);
