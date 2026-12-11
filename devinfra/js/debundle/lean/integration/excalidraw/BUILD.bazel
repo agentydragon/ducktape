@@ -26,7 +26,10 @@ lean_library(
     name = "editor_init_deployment",
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_window_environment"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
+    ],
 )
 
 executable_test(
@@ -621,6 +624,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_finalization_registry",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",

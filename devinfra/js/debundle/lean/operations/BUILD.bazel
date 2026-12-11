@@ -1241,6 +1241,7 @@ lean_library(
     srcs = ["Operations/Deployment.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
         "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
@@ -1293,6 +1294,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_error_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_native_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",

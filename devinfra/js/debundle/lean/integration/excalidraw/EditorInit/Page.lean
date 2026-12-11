@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Slice
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Sequence
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
@@ -149,23 +150,18 @@ def objectIs : WVal → WVal → Option Bool
 
 def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
-  match fn, self, args with
-  | "import()", _, [.str specifier] =>
-    match specifier.toString? with
-    | some target => (.ret .undef, {s with imports := s.imports.push target})
-    | none => (.unknown "ill-formed dynamic import specifier", s)
-  | "%Math.random%", _, [] =>
-    match deployment.random[s.randomConsumed]? with
-    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
-    | none => (.unknown "Math.random exhausted the deployment input", s)
-  | "Number.prototype.toString", .num n, [.num radix] =>
-    if radix == 36 then
-      match deployment.random.find? (fun draw => draw.bits == n.toBits) with
-      | some draw => (.ret (.str draw.radix36), s)
-      | none => (.unknown "no radix-36 observation for these Number bits", s)
-    else (.unknown "unsupported Number.toString radix", s)
-  | _, _, _ =>
-    ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
+  if let some (result, randomConsumed) := RandomDraw.step deployment.random s.randomConsumed fn self args then
+    let calls := if randomConsumed != s.randomConsumed then s.calls.push "Math.random" else s.calls
+    (result, {s with randomConsumed, calls})
+  else
+    match fn, self, args with
+    | "import()", _, [.str specifier] =>
+      match specifier.toString? with
+      | some target => (.ret .undef, {s with imports := s.imports.push target})
+      | none => (.unknown "ill-formed dynamic import specifier", s)
+    | "Number.prototype.toString", .num _, [.num _] => (.unknown "unsupported Number.toString radix", s)
+    | _, _, _ =>
+      ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s)
 
 /-- Window, Document and CSSOM members the pinned Chromium deployment observed. -/
 def domFeatures : DOM.Features := {
