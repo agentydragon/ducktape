@@ -28,6 +28,11 @@ type GrocyPreviewProvider interface {
 	GrocyReferenceSummaries(context.Context, []string, map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary
 }
 
+const (
+	gmailPresentationFamily = "gmail"
+	grocyPresentationFamily = "grocy"
+)
+
 // presentationOperation selects an operation by its reviewed contract, independent of
 // the configured group and the upstream tool name.
 func presentationOperation(contract, family string) string {
@@ -61,7 +66,7 @@ func (s *OperatorService) GetGmailThreadSummaries(ctx context.Context, request *
 	if err != nil {
 		return nil, err
 	}
-	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	operation := presentationOperation(receipt.PresentationContract, gmailPresentationFamily)
 	if operation == "" {
 		return nil, invalidRequest("request has no matching integration preview")
 	}
@@ -108,7 +113,7 @@ func (s *OperatorService) GetGmailResourceSummaries(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	operation := presentationOperation(receipt.PresentationContract, "gmail")
+	operation := presentationOperation(receipt.PresentationContract, gmailPresentationFamily)
 	if operation == "" {
 		return nil, invalidRequest("request has no matching Gmail preview")
 	}

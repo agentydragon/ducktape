@@ -16,7 +16,7 @@ func (s *OperatorService) GetGrocyReferenceSummaries(ctx context.Context, reques
 	if err != nil {
 		return nil, err
 	}
-	operation := presentationOperation(receipt.PresentationContract, "grocy")
+	operation := presentationOperation(receipt.PresentationContract, grocyPresentationFamily)
 	if operation == "" {
 		return nil, invalidRequest("request has no matching Grocy preview")
 	}
