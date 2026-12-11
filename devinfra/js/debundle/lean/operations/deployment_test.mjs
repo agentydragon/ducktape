@@ -119,6 +119,21 @@ test("Window startup reads listener options and propagates getter exceptions", (
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("Window startup registers and removes a bound listener", () => {
+  const source = `
+    const marker = 1;
+    function listener() { throw 1; }
+    const bound = listener.bind(window);
+    window.addEventListener("test", bound);
+    window.removeEventListener("test", bound);
+    export { marker };
+  `;
+  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("Window startup queues microtasks without running their callbacks", () => {
   const source = `
     const marker = 1;

@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
@@ -44,6 +45,7 @@ private inductive ReferencePending where
   | arrayIncludes (pending : ArrayIncludes.Pending)
   | arrayPush (pending : ArrayPush.Pending)
   | apply (pending : ApplyArrayLike.Pending)
+  | bind (pending : BoundFunctions.Pending)
   | assign (pending : ObjectAssign.Pending)
   | arrayCallbacks (pending : ArrayCallbacks.Pending)
   | regexTest (pending : RegExpTest.Pending)
@@ -56,6 +58,7 @@ private structure ReferenceState where
   canvasImage : DetachedCanvasImage.State := {}
   events : EventTarget.State := {}
   promises : PromiseSetup.State := {}
+  boundFunctions : BoundFunctions.State := {}
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
   pending : List ReferencePending := []
@@ -85,6 +88,10 @@ private def referencePromise (state : ReferenceState) (next : PromiseSetup.Next)
     Request × ReferenceState :=
   let (request, pending, promises) := next
   referenceContinue { state with promises } .promise (request, pending)
+
+private def referenceBind (state : ReferenceState) (next : BoundFunctions.Next) : Request × ReferenceState :=
+  let (request, pending, boundFunctions) := next
+  referenceContinue { state with boundFunctions } .bind (request, pending)
 
 private def fromCharCodeIdentity : String := "%String.fromCharCode%"
 
@@ -129,6 +136,8 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
     | _ => (forwarded, state)
   | .apply pending :: rest =>
     referenceContinue { state with pending := rest } .apply (ApplyArrayLike.resume pending reply)
+  | .bind pending :: rest =>
+    referenceBind { state with pending := rest } (BoundFunctions.resume state.boundFunctions pending reply)
   | .assign pending :: rest =>
     referenceContinue { state with pending := rest } .assign (ObjectAssign.resume pending reply)
   | .arrayCallbacks pending :: rest =>
@@ -193,8 +202,11 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
     | some next => referenceContinue state .arrayIncludes next
     | none => (.unknown "Array.includes requires one search argument", state)
   | .host Function.prototypeApplyHandle target args false =>
-    referenceContinue state .apply (ApplyArrayLike.start referenceCallable target
+    let callable := fun name => referenceCallable name || (BoundFunctions.identities state.boundFunctions).contains name
+    referenceContinue state .apply (ApplyArrayLike.start callable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | .host Function.prototypeBindHandle target args false =>
+    referenceBind state (BoundFunctions.start state.boundFunctions target args)
   | .host "encodeURIComponent" _ [.prim (.str text)] false =>
     (NativePrimitiveCalls.encodeComponent text, state)
   | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
@@ -212,8 +224,10 @@ private def referenceTalk (withWindow : Bool) (message : Told) (state : Referenc
       referenceRequest state (.prim .valueTypeof [callback]) (.enqueueMicrotask callback)
     else (.unknown "host function queueMicrotask", state)
   | .host fn receiver args false =>
-    if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
-      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind []
+    if let some request := BoundFunctions.call? state.boundFunctions fn args then
+      referenceRequest state request
+    else if withWindow && (fn == "EventTarget.prototype.addEventListener" || fn == "EventTarget.prototype.removeEventListener") then
+      referenceEventStep state (EventTarget.listenerCall windowEventTargetKind (BoundFunctions.identities state.boundFunctions)
         (fn == "EventTarget.prototype.removeEventListener") receiver args state.events)
     else if let some kind := OwnEnumeration.kindFor fn then
       match OwnEnumeration.start kind args with
@@ -253,11 +267,14 @@ def referenceWorld (withWindow : Bool := false) : World where
       let (result, canvasImage) ← DetachedCanvasImage.write state.canvasImage receiver key value
       return (result, { state with canvasImage })
   hostObject := fun name =>
-    if name == Array.prototypeAtHandle || referenceCallable name then some { identity := name }
+    if name == Array.prototypeAtHandle || BoundFunctions.isIdentity name || referenceCallable name then some { identity := name }
     else if withWindow then DetachedCanvasImage.hostObject name else none
   hostTypeof := fun name =>
-    if PromiseSetup.isResolver name then some "function"
+    if PromiseSetup.isResolver name || BoundFunctions.isIdentity name then some "function"
     else if withWindow then DetachedCanvasImage.hostTypeof name else none
+  hostGetValue := fun owner key state =>
+    if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"), state)
+    else (BoundFunctions.read state.boundFunctions owner key).map (·, state)
   hostInObject := fun name => withWindow && DetachedCanvasImage.canObserveIn name
   hostIn := fun receiver key state =>
     if withWindow then
