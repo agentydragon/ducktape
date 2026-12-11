@@ -188,6 +188,7 @@ describe("service worker notifications", () => {
   it("shows Tana names when available and falls back if the lookup fails", async () => {
     const pending = actionRequest({
       action: { group: "tana", name: "move_node" },
+      presentationContract: "tana.move_node",
       title: "Organize draft",
       description: "Move the draft into the project.",
       arguments: { nodeId: "draft", targetNodeId: "project" },

@@ -517,7 +517,7 @@ neither tool discovery metadata nor the caller chooses a presentation contract.
 Requests snapshot the contract at admission. Unmapped tools and older requests
 without a recorded contract use the ordinary presentation fallback.
 
-Gmail and Grocy select their specialized UI, notification copy, and applicable
+Gmail, Grocy, GitHub, Tana, and Google Calendar select their specialized UI, notification copy, and applicable
 live lookups by contract. The UI still validates the recorded arguments and result.
 Live lookups use the recorded binding ID to find the provider; they return no live
 data if that binding is no longer configured. A mount rename can keep the binding

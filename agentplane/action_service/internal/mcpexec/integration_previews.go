@@ -21,7 +21,7 @@ var (
 )
 
 func (e *Executor) GitHubPushFilesPreview(ctx context.Context, owner, repo, branch string, paths []string) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse {
-	if e == nil || e.key != "github" {
+	if e == nil {
 		return nil
 	}
 	s := e.pin()
@@ -101,7 +101,7 @@ func githubPushFileBaseline(result *mcp.CallToolResult, owner, repo, sha, path s
 }
 
 func (e *Executor) GitHubLabelSummaries(ctx context.Context, owner, repo string, names []string) []*operator_action_servicepb.GitHubLabelSummary {
-	return readSummaries(ctx, e, names, "github", "get_label", func(name string) map[string]any {
+	return readSummaries(ctx, e, names, "get_label", func(name string) map[string]any {
 		return map[string]any{"owner": owner, "repo": repo, "name": name}
 	}, func(name string, result *mcp.CallToolResult) *operator_action_servicepb.GitHubLabelSummary {
 		var label struct {
@@ -116,13 +116,13 @@ func (e *Executor) GitHubLabelSummaries(ctx context.Context, owner, repo string,
 }
 
 func (e *Executor) GmailThreadSummaries(ctx context.Context, ids []string) []*operator_action_servicepb.GmailThreadSummary {
-	return readSummaries(ctx, e, ids, "", "threads_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "threads_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata"}
 	}, gmailThreadSummary)
 }
 
 func (e *Executor) GmailDraftSubjects(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "", "drafts_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "drafts_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata"}
 	}, func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
 		var draft struct {
@@ -137,7 +137,7 @@ func (e *Executor) GmailDraftSubjects(ctx context.Context, ids []string) []*oper
 }
 
 func (e *Executor) GmailMessageSubjects(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "", "messages_get", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "messages_get", func(id string) map[string]any {
 		return map[string]any{"id": id, "format": "metadata", "metadataHeaders": []string{"Subject"}}
 	}, func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
 		var message struct {
@@ -152,7 +152,7 @@ func (e *Executor) GmailMessageSubjects(ctx context.Context, ids []string) []*op
 }
 
 func (e *Executor) GmailLabelNames(ctx context.Context, ids []string) []*operator_action_servicepb.GmailResourceTitle {
-	return readSummaries(ctx, e, ids, "", "labels_get", gmailIDArgument, gmailLabelName)
+	return readSummaries(ctx, e, ids, "labels_get", gmailIDArgument, gmailLabelName)
 }
 
 func gmailLabelName(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailResourceTitle {
@@ -218,7 +218,7 @@ func (e *Executor) GmailMailLabelNames(ctx context.Context, id string, thread bo
 }
 
 func (e *Executor) GmailFilters(ctx context.Context, ids []string) []*operator_action_servicepb.GmailFilterSummary {
-	return readSummaries(ctx, e, ids, "", "filters_get", gmailIDArgument,
+	return readSummaries(ctx, e, ids, "filters_get", gmailIDArgument,
 		func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GmailFilterSummary {
 			filter := new(operator_action_servicepb.GmailFilterSummary)
 			payload := previewPayload(result)
@@ -242,14 +242,14 @@ func gmailResourceTitle(id, title string) *operator_action_servicepb.GmailResour
 }
 
 func (e *Executor) TanaNodeSummaries(ctx context.Context, ids []string) []*operator_action_servicepb.TanaNodeSummary {
-	return readSummaries(ctx, e, ids, "tana", "read_node", func(id string) map[string]any {
+	return readSummaries(ctx, e, ids, "read_node", func(id string) map[string]any {
 		return map[string]any{"nodeId": id, "maxDepth": 0}
 	}, tanaNodeSummary)
 }
 
 // list_workspaces takes no filter. Return metadata only for the workspace in the recorded request.
 func (e *Executor) TanaWorkspaceSummary(ctx context.Context, id string) *operator_action_servicepb.TanaWorkspaceSummary {
-	summaries := readSummaries(ctx, e, []string{id}, "tana", "list_workspaces", func(string) map[string]any {
+	summaries := readSummaries(ctx, e, []string{id}, "list_workspaces", func(string) map[string]any {
 		return map[string]any{}
 	}, tanaWorkspaceSummary)
 	if len(summaries) == 0 {
@@ -279,7 +279,7 @@ func tanaWorkspaceSummary(id string, result *mcp.CallToolResult) *operator_actio
 }
 
 func (e *Executor) GoogleCalendarEventPreview(ctx context.Context, calendarID, eventID string) *operator_action_servicepb.GoogleCalendarEventPreview {
-	results := readSummaries(ctx, e, []string{eventID}, "google_calendar", "get_event", func(id string) map[string]any {
+	results := readSummaries(ctx, e, []string{eventID}, "get_event", func(id string) map[string]any {
 		return map[string]any{"calendar_id": calendarID, "event_id": id}
 	}, googleCalendarEventPreview)
 	if len(results) == 0 {
@@ -290,7 +290,7 @@ func (e *Executor) GoogleCalendarEventPreview(ctx context.Context, calendarID, e
 
 func (e *Executor) GoogleCalendarSummary(ctx context.Context, calendarID string) *operator_action_servicepb.GoogleCalendarSummary {
 	// events.list includes the calendar title under the execution credential's calendar.events scope.
-	results := readSummaries(ctx, e, []string{calendarID}, "google_calendar", "list_events", func(id string) map[string]any {
+	results := readSummaries(ctx, e, []string{calendarID}, "list_events", func(id string) map[string]any {
 		return map[string]any{"calendar_id": id, "max_results": 1}
 	}, func(id string, result *mcp.CallToolResult) *operator_action_servicepb.GoogleCalendarSummary {
 		var page struct {
@@ -373,10 +373,9 @@ func previewPayload(result *mcp.CallToolResult) []byte {
 }
 
 // These operator lookups share the supervisor's MCP session and use a fixed read tool.
-// A nonempty group checks the legacy provider binding. Gmail's callers select the
-// supervisor through the recorded presentation binding instead.
-func readSummaries[T any](ctx context.Context, e *Executor, ids []string, group, name string, arguments func(string) map[string]any, summary func(string, *mcp.CallToolResult) *T) []*T {
-	if e == nil || (group != "" && e.key != group) || len(ids) == 0 {
+// The operator service selects the supervisor through the recorded presentation binding.
+func readSummaries[T any](ctx context.Context, e *Executor, ids []string, name string, arguments func(string) map[string]any, summary func(string, *mcp.CallToolResult) *T) []*T {
+	if e == nil || len(ids) == 0 {
 		return nil
 	}
 	s := e.pin()

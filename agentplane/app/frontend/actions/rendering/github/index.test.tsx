@@ -8,13 +8,18 @@ import { describe, expect, it } from "vitest";
 import { mount } from "../../testing/harness";
 import { appActionRendering } from "../index";
 
-const PUSH_FILES = create(ActionIdentitySchema, { group: "github", name: "push_files" });
-const DELETE_FILE = create(ActionIdentitySchema, { group: "github", name: "delete_file" });
-const UPDATE_PULL_REQUEST = create(ActionIdentitySchema, { group: "github", name: "update_pull_request" });
-const CREATE_BRANCH = create(ActionIdentitySchema, { group: "github", name: "create_branch" });
-const CREATE_PULL_REQUEST = create(ActionIdentitySchema, { group: "github", name: "create_pull_request" });
-const SEARCH_PULL_REQUESTS = create(ActionIdentitySchema, { group: "github", name: "search_pull_requests" });
-const ISSUE_WRITE = create(ActionIdentitySchema, { group: "github", name: "issue_write" });
+const identity = (name: string) => ({
+  ...create(ActionIdentitySchema, { group: "github-alias", name }),
+  presentationContract: `github.${name}`,
+});
+
+const PUSH_FILES = identity("push_files");
+const DELETE_FILE = identity("delete_file");
+const UPDATE_PULL_REQUEST = identity("update_pull_request");
+const CREATE_BRANCH = identity("create_branch");
+const CREATE_PULL_REQUEST = identity("create_pull_request");
+const SEARCH_PULL_REQUESTS = identity("search_pull_requests");
+const ISSUE_WRITE = identity("issue_write");
 
 const REPOSITORY = { owner: "test-owner", repo: "test-repo" };
 const ISSUE_UPDATE = { ...REPOSITORY, method: "update", issue_number: 42 };
@@ -55,7 +60,7 @@ describe("GitHub read approvals", () => {
     ["issue_read", { issue_number: 42, method: "get_comments" }, "test-owner/test-repo#42"],
     ["pull_request_read", { pullNumber: 42, method: "get_files" }, "test-owner/test-repo#42"],
   ])("offers a scoped compact decision for %s", async (name, fields, scope) => {
-    const action = create(ActionIdentitySchema, { group: "github", name });
+    const action = identity(name);
     const args = { ...REPOSITORY, ...fields };
     expect(shownText(await mount(appActionRendering.renderPaneCollapsed(action, args)))).toContain(scope);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
@@ -455,7 +460,7 @@ describe("GitHub Action receipts", () => {
       isError: false,
     },
   ])("shows an accepted branch update as queued", async (result) => {
-    const action = create(ActionIdentitySchema, { group: "github", name: "update_pull_request_branch" });
+    const action = identity("update_pull_request_branch");
     expect(appActionRendering.renderActionOutcome(action, result)).toEqual({ label: "Update queued", failed: false });
     const receipt = await mount(appActionRendering.renderDetailsResult(action, result));
     expect(shownText(receipt)).toContain("GitHub accepted the update");
@@ -487,7 +492,7 @@ describe("GitHub Action receipts", () => {
 
 describe("GitHub workflow outcomes", () => {
   it("shows async cancellation as requested despite GitHub's success text", async () => {
-    const action = create(ActionIdentitySchema, { group: "github", name: "actions_run_trigger" });
+    const action = identity("actions_run_trigger");
     const result = {
       content: [],
       structuredContent: { message: "Workflow run has been cancelled", run_id: 81, status_code: 202 },
@@ -507,7 +512,7 @@ describe("GitHub workflow outcomes", () => {
   });
 
   it("keeps submitted scan text and opaque scanner responses behind Raw", async () => {
-    const action = create(ActionIdentitySchema, { group: "github", name: "run_secret_scanning" });
+    const action = identity("run_secret_scanning");
     const marker = "fixture-only-sensitive-value";
     const view = await mount(appActionRendering.renderDetailsArguments(action, { ...REPOSITORY, files: [marker] }));
     expect(shownText(view)).toContain("One block");

@@ -51,7 +51,7 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 			}
 			return []*operator_action_servicepb.GmailThreadSummary{{ThreadId: "thread-1", Subject: "Deployment review"}}
 		}}},
-		Tana: tanaSummariesFuncs{nodes: func(_ context.Context, ids []string) []*operator_action_servicepb.TanaNodeSummary {
+		Tana: map[string]TanaPreviewProvider{"test-tana": tanaSummariesFuncs{nodes: func(_ context.Context, ids []string) []*operator_action_servicepb.TanaNodeSummary {
 			select {
 			case tanaIDs <- ids:
 			default:
@@ -63,12 +63,12 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 				t.Errorf("looked up unexpected workspace %q", id)
 			}
 			return &operator_action_servicepb.TanaWorkspaceSummary{WorkspaceId: id, Name: "Product"}
-		}},
+		}}},
 	}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
 	gmail := s.submitPresentedAction(t, "mail-alias", "threads_modify_labels", `{"thread_ids":["thread-1","thread-1","../other","2","3","4","5","6","7","8","9"]}`, "gmail.threads_modify_labels", "test-mail")
-	tana := s.submitAction(t, "tana", "move_node", `{"nodeId":"draft","targetNodeId":"target","sourceParentId":"source","referenceNodeId":"draft"}`)
+	tana := s.submitPresentedAction(t, "test-tana-alias", "move_node", `{"nodeId":"draft","targetNodeId":"target","sourceParentId":"source","referenceNodeId":"draft"}`, "tana.move_node", "test-tana")
 	gmailCall := &operator_action_servicepb.GetGmailThreadSummariesRequest{RequestId: gmail.ID.String()}
 	_, err := s.operators.GetGmailThreadSummaries(as(t, callerCertificate), gmailCall)
 	wantCode(t, "workload cannot read Gmail summaries", err, codes.Unauthenticated)
@@ -89,23 +89,23 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 		t.Fatalf("Tana lookup: %v, %v", tanaResponse, err)
 	}
 
-	calendar := s.submitAction(t, "tana", "get_or_create_calendar_node", `{"workspaceId":"workspace-123","nodeId":"unrelated"}`)
+	calendar := s.submitPresentedAction(t, "test-tana-alias", "get_or_create_calendar_node", `{"workspaceId":"workspace-123","nodeId":"unrelated"}`, "tana.get_or_create_calendar_node", "test-tana")
 	calendarResponse, err := s.operators.GetTanaNodeSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetTanaNodeSummariesRequest{RequestId: calendar.ID.String()})
 	if err != nil || calendarResponse.GetWorkspace().GetName() != "Product" || len(calendarResponse.GetNodes()) != 0 {
 		t.Fatalf("workspace lookup: %v, %v", calendarResponse, err)
 	}
 
-	invalid := s.submitAction(t, "tana", "list_workspaces", `{"workspaceId":"../other"}`)
+	invalid := s.submitPresentedAction(t, "test-tana-alias", "list_workspaces", `{"workspaceId":"../other"}`, "tana.list_workspaces", "test-tana")
 	response, err := s.operators.GetTanaNodeSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetTanaNodeSummariesRequest{RequestId: invalid.ID.String()})
 	wantCode(t, "unsupported Tana action", err, codes.InvalidArgument)
 	if response != nil {
 		t.Fatalf("unsupported action returned %v", response)
 	}
 
-	checkbox := s.submitAction(t, "tana", "set_tag_checkbox", `{
+	checkbox := s.submitPresentedAction(t, "test-tana-alias", "set_tag_checkbox", `{
 		"tagId":"tag-1","nodeId":"unrelated",
 		"doneStateMapping":{"fieldId":"status","checkedValues":["done"],"uncheckedValues":["active"]}
-	}`)
+	}`, "tana.set_tag_checkbox", "test-tana")
 	checkboxResponse, err := s.operators.GetTanaNodeSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetTanaNodeSummariesRequest{RequestId: checkbox.ID.String()})
 	if err != nil || len(checkboxResponse.GetNodes()) == 0 || checkboxResponse.GetWorkspace() != nil {
 		t.Fatalf("checkbox lookup: %v, %v", checkboxResponse, err)
@@ -187,7 +187,7 @@ func (f calendarPreviewFuncs) GoogleCalendarSummary(ctx context.Context, calenda
 func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) {
 	eventLookups := make(chan [2]string, 4)
 	calendarLookups := make(chan string, 4)
-	previews := IntegrationPreviews{GoogleCalendar: calendarPreviewFuncs{
+	previews := IntegrationPreviews{GoogleCalendar: map[string]CalendarPreviewProvider{"test-calendar": calendarPreviewFuncs{
 		event: func(_ context.Context, calendarID, eventID string) *operator_action_servicepb.GoogleCalendarEventPreview {
 			eventLookups <- [2]string{calendarID, eventID}
 			return &operator_action_servicepb.GoogleCalendarEventPreview{EventId: eventID, Summary: "Facilities coordination"}
@@ -196,11 +196,11 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 			calendarLookups <- calendarID
 			return &operator_action_servicepb.GoogleCalendarSummary{CalendarId: calendarID, Summary: "Facilities calendar"}
 		},
-	}}
+	}}}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
 
-	receipt := s.submitAction(t, "google_calendar", "delete_event", `{"calendar_id":"facilities@example.test","event_id":"occurrence-1","recurring_event_id":"other-series"}`)
+	receipt := s.submitPresentedAction(t, "test-calendar-alias", "delete_event", `{"calendar_id":"facilities@example.test","event_id":"occurrence-1","recurring_event_id":"other-series"}`, "google_calendar.delete_event", "test-calendar")
 	request := &operator_action_servicepb.GetGoogleCalendarEventPreviewRequest{RequestId: receipt.ID.String()}
 	_, err := s.operators.GetGoogleCalendarEventPreview(as(t, callerCertificate), request)
 	wantCode(t, "workload cannot read Calendar previews", err, codes.Unauthenticated)
@@ -213,7 +213,7 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 		t.Fatalf("Calendar preview response %d %s", code, body)
 	}
 
-	instances := s.submitAction(t, "google_calendar", "list_event_instances", `{"recurring_event_id":"series-2","event_id":"other-event"}`)
+	instances := s.submitPresentedAction(t, "test-calendar-alias", "list_event_instances", `{"recurring_event_id":"series-2","event_id":"other-event"}`, "google_calendar.list_event_instances", "test-calendar")
 	_, err = s.operators.GetGoogleCalendarEventPreview(as(t, s.operatorToken), &operator_action_servicepb.GetGoogleCalendarEventPreviewRequest{RequestId: instances.ID.String()})
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 		{"list_events", `{"calendar_id":"shifts@example.test","event_id":"unrelated"}`, "shifts@example.test"},
 		{"list_events", `{"calendar_id":"primary","event_id":"unrelated"}`, ""},
 	} {
-		recorded := s.submitAction(t, "google_calendar", tc.action, tc.args)
+		recorded := s.submitPresentedAction(t, "calendar-alias", tc.action, tc.args, "google_calendar."+tc.action, "test-calendar")
 		got, err := s.operators.GetGoogleCalendarEventPreview(as(t, s.operatorToken), &operator_action_servicepb.GetGoogleCalendarEventPreviewRequest{RequestId: recorded.ID.String()})
 		if err != nil || got.GetEvent() != nil || got.GetCalendar().GetCalendarId() != tc.calendarID {
 			t.Fatalf("%s preview = %v, %v", tc.action, got, err)
@@ -252,8 +252,8 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 	}
 
 	for _, invalid := range []store.ActionRequest{
-		s.submitAction(t, "google_calendar", "unknown", `{"calendar_id":"unrelated@example.test","event_id":"other-event"}`),
-		s.submitAction(t, "google_calendar", "update_event", `{"calendar_id":null,"event_id":"other-event"}`),
+		s.submitPresentedAction(t, "test-calendar-alias", "unknown", `{"calendar_id":"unrelated@example.test","event_id":"other-event"}`, "google_calendar.unknown", "test-calendar"),
+		s.submitPresentedAction(t, "test-calendar-alias", "update_event", `{"calendar_id":null,"event_id":"other-event"}`, "google_calendar.update_event", "test-calendar"),
 	} {
 		_, err := s.operators.GetGoogleCalendarEventPreview(as(t, s.operatorToken), &operator_action_servicepb.GetGoogleCalendarEventPreviewRequest{RequestId: invalid.ID.String()})
 		wantCode(t, "no preview target", err, codes.InvalidArgument)
@@ -408,8 +408,8 @@ func (r githubLabelRecorder) GitHubPushFilesPreview(context.Context, string, str
 func TestGitHubLabelSummariesUseOnlyRecordedIssueLabels(t *testing.T) {
 	recorder := githubLabelRecorder{calls: make(chan []string, 1)}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: recorder})
-	receipt := s.submitAction(t, "github", "issue_write", `{"method":"update","owner":"owner","repo":"repo","issue_number":42,"labels":["bug","needs review","bug","3","4","5","6","7","8","9"]}`)
+	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": recorder}})
+	receipt := s.submitPresentedAction(t, "test-github-alias", "issue_write", `{"method":"update","owner":"owner","repo":"repo","issue_number":42,"labels":["bug","needs review","bug","3","4","5","6","7","8","9"]}`, "github.issue_write", "test-github")
 	req := &operator_action_servicepb.GetGitHubLabelSummariesRequest{RequestId: receipt.ID.String()}
 	_, err := s.operators.GetGitHubLabelSummaries(as(t, callerCertificate), req)
 	wantCode(t, "workload cannot read GitHub label summaries", err, codes.Unauthenticated)
@@ -454,12 +454,12 @@ func TestGitHubPushPreviewUsesOnlyPendingRecordedTargets(t *testing.T) {
 		}
 	})
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: provider})
-	receipt := s.submitAction(t, "github", "push_files", `{"owner":"owner","repo":"repo","branch":"work/docs","message":"update","files":[
+	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": provider}})
+	receipt := s.submitPresentedAction(t, "test-github-alias", "push_files", `{"owner":"owner","repo":"repo","branch":"work/docs","message":"update","files":[
 		{"path":"docs/guide.md","content":"after"},
 		{"path":"docs/duplicate.md","content":"a"},{"path":"docs/duplicate.md","content":"b"},
 		{"path":"../outside.md","content":"x"}
-	]}`)
+	]}`, "github.push_files", "test-github")
 	input := &operator_action_servicepb.GetGitHubPushFilesPreviewRequest{RequestId: receipt.ID.String()}
 	_, err := s.operators.GetGitHubPushFilesPreview(as(t, callerCertificate), input)
 	wantCode(t, "workload cannot read GitHub push previews", err, codes.Unauthenticated)

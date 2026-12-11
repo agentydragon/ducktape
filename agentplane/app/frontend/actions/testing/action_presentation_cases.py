@@ -110,7 +110,13 @@ class ActionPresentationCases:
 
         page = view.page
         registered = await page.evaluate("window.agentplaneVisual.actionRendererKeys()")
-        family = {"gmail": "gmail", "grocy_sf": "grocy"}.get(example.group)
+        family = {
+            "gmail": "gmail",
+            "grocy_sf": "grocy",
+            "github": "github",
+            "tana": "tana",
+            "google_calendar": "google_calendar",
+        }.get(example.group)
         keys = [f"contract:{family}.{item.name}" if family else item.key for item in self.examples]
         assert len(keys) == len(set(keys)), "Duplicate Action visual example"
         assert set(keys) == set(registered), "Every registered Action renderer needs a named visual example"

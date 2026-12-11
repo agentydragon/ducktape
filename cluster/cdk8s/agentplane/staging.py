@@ -488,6 +488,92 @@ _GROCY_PRESENTATION_CONTRACTS = _presentation_contracts(
 )
 
 
+_GITHUB_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "github",
+    (
+        "actions_get",
+        "actions_list",
+        "actions_run_trigger",
+        "add_comment_to_pending_review",
+        "add_issue_comment",
+        "add_reply_to_pull_request_comment",
+        "create_branch",
+        "create_or_update_file",
+        "create_pull_request",
+        "create_repository",
+        "delete_file",
+        "fork_repository",
+        "get_commit",
+        "get_file_contents",
+        "get_job_logs",
+        "get_label",
+        "get_latest_release",
+        "get_me",
+        "get_release_by_tag",
+        "get_tag",
+        "get_team_members",
+        "get_teams",
+        "issue_read",
+        "issue_write",
+        "list_branches",
+        "list_commits",
+        "list_issue_fields",
+        "list_issue_types",
+        "list_issues",
+        "list_pull_requests",
+        "list_releases",
+        "list_repository_collaborators",
+        "list_tags",
+        "merge_pull_request",
+        "pull_request_read",
+        "pull_request_review_write",
+        "push_files",
+        "request_copilot_review",
+        "run_secret_scanning",
+        "search_code",
+        "search_commits",
+        "search_issues",
+        "search_pull_requests",
+        "search_repositories",
+        "search_users",
+        "sub_issue_write",
+        "ui_get",
+        "update_issue_comment",
+        "update_pull_request",
+        "update_pull_request_branch",
+    ),
+)
+
+_TANA_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "tana",
+    (
+        "add_field_to_tag",
+        "check_node",
+        "create_tag",
+        "edit_node",
+        "get_children",
+        "get_or_create_calendar_node",
+        "get_tag_schema",
+        "import_tana_paste",
+        "list_tags",
+        "list_workspaces",
+        "move_node",
+        "open_node",
+        "read_node",
+        "set_field_content",
+        "set_field_option",
+        "set_tag_checkbox",
+        "tag",
+        "trash_node",
+        "uncheck_node",
+    ),
+)
+
+_GOOGLE_CALENDAR_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "google_calendar",
+    ("create_event", "delete_event", "get_event", "list_event_instances", "list_events", "update_event"),
+)
+
 _ACTION_GROUPS = {
     "github": ActionGroup(
         title="GitHub MCP",
@@ -506,6 +592,8 @@ _ACTION_GROUPS = {
                 # header the server never advertises them.
                 "headers": {"X-MCP-Toolsets": "default,actions"},
             },
+            presentation_binding_id="staging-github",
+            presentation_contracts=_GITHUB_PRESENTATION_CONTRACTS,
         ),
     ),
     "kubernetes_admin": ActionGroup(
@@ -573,6 +661,8 @@ _ACTION_GROUPS = {
         description="Tana read/write tools; every Action remains subject to operator approval.",
         executor_description="Tana MCP backend (tana-mcp).",
         url=f"http://{tana_mcp.MCP_PROXY.authority}/mcp",
+        presentation_binding_id="staging-tana",
+        presentation_contracts=_TANA_PRESENTATION_CONTRACTS,
     ),
     "gmail": _static_bearer_group(
         _GOOGLE_MCP_MOUNT,
@@ -589,6 +679,8 @@ _ACTION_GROUPS = {
         description="Google Calendar read/write tools; every Action remains subject to operator approval.",
         executor_description="Google Calendar MCP backend (google-mcp), on a write-scoped Google credential.",
         url=f"{_GOOGLE_MCP_ORIGIN}/calendar/mcp",
+        presentation_binding_id="staging-google-calendar",
+        presentation_contracts=_GOOGLE_CALENDAR_PRESENTATION_CONTRACTS,
     ),
 }
 

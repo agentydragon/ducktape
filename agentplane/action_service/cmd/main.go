@@ -662,11 +662,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
 	previews := rpc.IntegrationPreviews{
-		GitHub: supervisors["github"], Tana: supervisors["tana"], GoogleCalendar: supervisors["google_calendar"],
-		Gmail: make(map[string]rpc.GmailPreviewProvider), Grocy: make(map[string]rpc.GrocyPreviewProvider),
+		GitHub: make(map[string]rpc.GitHubPreviewProvider), Tana: make(map[string]rpc.TanaPreviewProvider),
+		GoogleCalendar: make(map[string]rpc.CalendarPreviewProvider),
+		Gmail:          make(map[string]rpc.GmailPreviewProvider), Grocy: make(map[string]rpc.GrocyPreviewProvider),
 	}
 	for key, group := range c.ActionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
+			previews.GitHub[binding.PresentationBindingID] = supervisors[key]
+			previews.Tana[binding.PresentationBindingID] = supervisors[key]
+			previews.GoogleCalendar[binding.PresentationBindingID] = supervisors[key]
 			previews.Gmail[binding.PresentationBindingID] = supervisors[key]
 			previews.Grocy[binding.PresentationBindingID] = supervisors[key]
 		}
