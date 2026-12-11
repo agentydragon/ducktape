@@ -145,6 +145,87 @@ private def constructorScenario : M replacedArrayWorld (List Bool) := do
   return [saved == ctor, global == .num 0, originalLength == .num 2, current == .num 7,
     (← getProp call savedResult (.str "length")) == .num 3]
 
+private def constructorSemanticsWorld : World :=
+  { World.probe with
+    hostObject := fun name =>
+      if name == IntrinsicName.array then some { identity := name } else none }
+
+private def opaqueCompletionWorld (completion : WVal) : World :=
+  { constructorSemanticsWorld with
+    talk := fun told state =>
+      match told with
+      | .run _ _ _ _ _ true => (.done completion, state)
+      | _ => (.unknown "unexpected opaque constructor request", state) }
+
+/-- Base constructors use the selected `prototype`, return explicit object
+results, and fall back to their receiver for primitive results. `Array` is a
+known host object here, so returning it must preserve that identity. -/
+private def baseConstructorScenario : M constructorSemanticsWorld (List Bool) := do
+  let env : Env := ⟨[], .undef, none⟩
+  let call := callFn 30
+  let primitiveCtor ← makeFunc env
+    (.mk (.fixed "PrimitiveCtor") .normal false [] [.ret (.num 7)])
+  let .obj primitiveProto ← getProp call primitiveCtor (.str "prototype") |
+    throwErr .type "primitive constructor prototype was not an object"
+  let .obj primitiveResult ← constructTarget 30 primitiveCtor primitiveCtor [] |
+    throwErr .type "primitive-returning constructor failed"
+  let primitiveObject ← getObj primitiveResult
+  let replacement ← alloc { proto := some objectProto, props := [] }
+  let objectCtor ← makeFunc env
+    (.mk (.fixed "ObjectCtor") .normal false ["replacement"] [.ret (.var "replacement")])
+  let objectResult ← constructTarget 30 objectCtor objectCtor [.obj replacement]
+  let hostCtor ← makeFunc env
+    (.mk (.fixed "HostCtor") .normal false [] [.ret (.host IntrinsicName.array)])
+  let hostResult ← constructTarget 30 hostCtor hostCtor []
+  pure
+    [primitiveObject.proto == some primitiveProto, objectResult == .obj replacement,
+      hostResult == .host IntrinsicName.array]
+
+/-- The opaque body's completion passes through the same base-constructor
+return rule as an ordinary closure. -/
+private def opaqueBaseConstructorScenario (completion : WVal) :
+    M (opaqueCompletionWorld completion) (List Bool) := do
+  let ctor ← makeOpaque 71 0 [] (.fixed "OpaqueCtor") 0 true
+  let .obj proto ← getProp (callFn 30) ctor (.str "prototype") |
+    throwErr .type "opaque constructor prototype was not an object"
+  let result ← constructTarget 30 ctor ctor []
+  let expected ←
+    match completion with
+    | .prim _ =>
+      match result with
+      | .obj receiver => pure ((← getObj receiver).proto == some proto)
+      | _ => pure false
+    | .host name => pure (result == .host name)
+    | .error kind message => pure (result == .error kind message)
+    | _ => pure false
+  pure [expected]
+
+private def withOpaqueArrayPrototype (isOpaque : Bool) : M World.probe Val := do
+  let env : Env := ⟨[], .undef, none⟩
+  let ctor ←
+    if isOpaque then makeOpaque 72 0 [] (.fixed "OpaqueProto") 0 true
+    else makeFunc env (.mk (.fixed "ClosureProto") .normal false [] [])
+  setProp (callFn 30) ctor (.str "prototype") (.host IntrinsicName.array)
+  constructTarget 30 ctor ctor []
+
+private def checkOpaqueArrayPrototypes : IO Unit := do
+  for isOpaque in [false, true] do
+    match withOpaqueArrayPrototype isOpaque (initialState World.probe 1 []) with
+    | .unknown (.model message) _ =>
+      unless message == s!"opaque constructor prototype {IntrinsicName.array} is inspected" do
+        throw (IO.userError s!"unexpected constructor prototype refusal: {message}")
+      IO.println "true"
+    | _ => throw (IO.userError "an opaque object constructor prototype was replaced by Object.prototype")
+
+private def checkUnclassifiedOpaqueReturn : IO Unit := do
+  let completion := WVal.host "unclassified return"
+  let world := opaqueCompletionWorld completion
+  match opaqueBaseConstructorScenario completion (initialState world 1 []) with
+  | .unknown (.model message) _ =>
+    unless message == "host value unclassified return is inspected" do
+      throw (IO.userError s!"unexpected opaque return refusal: {message}")
+  | _ => throw (IO.userError "an unclassified host return was treated as a primitive")
+
 private def checkPrototypeRefusals : IO Unit := do
   let ref := HostRef.property "%Array%" "prototype"
   let wrongWorld := prototypeWorld "another.prototype"
@@ -225,5 +306,11 @@ def main : IO Unit := do
   printScenario arrayBrandScenario
   printScenario observedObjectPrototypeScenario
   printScenario constructorScenario
+  printScenario baseConstructorScenario
+  printScenario (opaqueBaseConstructorScenario (.prim (.num 7)))
+  printScenario (opaqueBaseConstructorScenario (.host IntrinsicName.array))
+  printScenario (opaqueBaseConstructorScenario (.error .type "returned error"))
+  checkUnclassifiedOpaqueReturn
+  checkOpaqueArrayPrototypes
 
 end
