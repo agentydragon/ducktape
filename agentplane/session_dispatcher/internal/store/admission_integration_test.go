@@ -8,6 +8,7 @@ import (
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -68,6 +69,96 @@ func TestClosingASessionHoldsItsQueuedCommandsAndReopeningResumesThemInOrder(t *
 	}
 }
 
+func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testing.T) {
+	for _, order := range []struct {
+		name      string
+		markFirst bool
+	}{{"close before forwarding authorization", false}, {"forwarding authorization before close", true}} {
+		t.Run(order.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			store, databaseURL := testStoreWithURL(t, 3)
+			head, err := enqueueWithSession(t, store, ctx, "close-race-session", "sandbox-m", sandboxUID, input("close-race-input", "hello"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := claimSessionOwner(t, store, head.SessionID)
+			if row, err := store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || row == nil {
+				t.Fatalf("claim command: %+v, %v", row, err)
+			}
+			closer, closerPID := connectStore(t, ctx, databaseURL)
+			marker, markerPID := connectStore(t, ctx, databaseURL)
+			gate, err := store.DB.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback()
+			gatePID := postgres.BackendPID(t, ctx, gate)
+			if err := sessionLock(ctx, gate, head.SessionID); err != nil {
+				t.Fatal(err)
+			}
+
+			type markResult struct {
+				ok  bool
+				err error
+			}
+			closed := make(chan error, 1)
+			marked := make(chan markResult, 1)
+			closeAdmission := func() {
+				_, err := closer.CloseSession(ctx, head.SessionID, testStoreCaller())
+				closed <- err
+			}
+			markAttempt := func() {
+				ok, err := marker.MarkDeliveryAttempt(ctx, head.CommandID, owner)
+				marked <- markResult{ok, err}
+			}
+			if order.markFirst {
+				go markAttempt()
+				postgres.WaitForBlocker(t, ctx, store.DB, markerPID, gatePID)
+				go closeAdmission()
+				postgres.WaitForBlocker(t, ctx, store.DB, closerPID, markerPID)
+			} else {
+				go closeAdmission()
+				postgres.WaitForBlocker(t, ctx, store.DB, closerPID, gatePID)
+				go markAttempt()
+				postgres.WaitForBlocker(t, ctx, store.DB, markerPID, closerPID)
+			}
+			if err := gate.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+			if result := <-marked; result.err != nil || result.ok != order.markFirst {
+				t.Fatalf("authorized forwarding=%t, err=%v, want %t", result.ok, result.err, order.markFirst)
+			}
+			if order.markFirst {
+				if row, err := marker.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{DeliveringState}, QueueState, "uncertain response", nil); err != nil || row == nil {
+					t.Fatalf("requeue uncertain delivery: %+v, %v", row, err)
+				}
+			}
+			if marked, err := marker.MarkDeliveryAttempt(ctx, head.CommandID, owner); err != nil || marked {
+				t.Fatalf("authorized forwarding after close=%t, err=%v", marked, err)
+			}
+			held, err := store.GetDispatch(ctx, head.CommandID)
+			if err != nil || held.State != QueueState || held.DeliveryAttempted != order.markFirst ||
+				held.DeliveryBlocker.GetKind() != environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_SESSION_CLOSED {
+				t.Fatalf("held command: %+v, %v", held, err)
+			}
+			if claimed, err := marker.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed != nil {
+				t.Fatalf("claim from a stale open Session snapshot: %+v, %v", claimed, err)
+			}
+			if _, err := closer.ReopenSession(ctx, head.SessionID, testStoreCaller()); err != nil {
+				t.Fatal(err)
+			}
+			if _, row, err := store.SessionHead(ctx, head.SessionID); err != nil || row == nil ||
+				row.CommandID != head.CommandID || row.DeliveryAttempted != order.markFirst || row.DeliveryBlocker != nil {
+				t.Fatalf("reopened head: %+v, %v", row, err)
+			}
+		})
+	}
+}
+
 func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 	ctx := t.Context()
 	store := closedSessionFixture(t, "session-closed-a")
@@ -87,6 +178,44 @@ func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 	other, err := store.GetSession(ctx, "session-open-b")
 	if err != nil || other.ClosedAt != nil {
 		t.Fatalf("another Session closed: %+v, %v", other, err)
+	}
+}
+
+func TestCloseHoldsACommandWhileAnEarlierWakeSettles(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	head, err := enqueueWithSession(t, store, ctx, "close-wake-session", "sandbox-m", sandboxUID, input("close-wake-input", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claimSessionOwner(t, store, head.SessionID)
+	assessment := &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN}
+	if waking, err := store.NoteWaking(ctx, head.CommandID, owner, nil, false, assessment); err != nil || !waking {
+		t.Fatalf("authorize wake: %t, %v", waking, err)
+	}
+	if _, err := store.CloseSession(ctx, head.SessionID, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if waking, err := store.NoteWaking(ctx, head.CommandID, owner, nil, false, assessment); err != nil || waking {
+		t.Fatalf("authorize another wake while closed: %t, %v", waking, err)
+	}
+
+	assessment.State = environmentpb.WakeState_WAKE_STATE_REQUESTED
+	storedAt, err := store.NoteWakeRequestedAt(ctx, head.CommandID, owner, false, time.Now().Add(-2*WakeDeadline))
+	if err != nil || storedAt == nil {
+		t.Fatalf("record the authorized wake's result: %v, %v", storedAt, err)
+	}
+	blocker := &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
+	if err := store.SetDeliveryAssessment(ctx, head.CommandID, owner, false, blocker, assessment); err != nil {
+		t.Fatal(err)
+	}
+	if dispatch, _, _, err := store.FailExpiredWake(ctx, head.CommandID, owner, false, "expired wake", blocker, assessment); err != nil || dispatch != nil {
+		t.Fatalf("expired wake changed a held command: %+v, %v", dispatch, err)
+	}
+	held, err := store.GetDispatch(ctx, head.CommandID)
+	if err != nil || held.State != QueueState || held.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_REQUESTED ||
+		held.DeliveryBlocker.GetKind() != environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_SESSION_CLOSED {
+		t.Fatalf("held command with updated wake result: %+v, %v", held, err)
 	}
 }
 

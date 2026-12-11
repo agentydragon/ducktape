@@ -908,8 +908,10 @@ func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error)
 		pq.Array([]dispatcherpb.SessionStatus_Materialization{SessionWaitingState, SessionInProgressState}), pq.Array([]dispatcherpb.DeliveryState{QueueState, DeliveringState}))
 }
 
-// MarkDeliveryAttempt commits possible forwarding before issuing the external RPC.
-// Requeue, restart and lease handoff must never turn it back into known-unsent work.
+// MarkDeliveryAttempt authorizes forwarding under the same Session lock as CloseSession.
+// If close wins, return the claimed command to the held queue in this transaction.
+// Once committed, the RPC may reach the host even after a close. Requeue, restart and
+// lease handoff preserve that possibility.
 func (s *Store) MarkDeliveryAttempt(ctx context.Context, id string, owner SessionOwner) (bool, error) {
 	marked := false
 	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
@@ -917,14 +919,25 @@ func (s *Store) MarkDeliveryAttempt(ctx context.Context, id string, owner Sessio
 		if err != nil || !current {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE dispatch SET delivery_attempted=true
-			WHERE command_id=$1 AND session_id=$2 AND state_value=$3`, id, owner.SessionID, DeliveringState)
+		blocker, err := sessionClosedBlocker()
 		if err != nil {
 			return err
 		}
-		count, err := result.RowsAffected()
-		marked = count == 1
-		return err
+		err = tx.QueryRowContext(ctx, `UPDATE dispatch AS d
+			SET delivery_attempted=d.delivery_attempted OR (o.closed_at IS NULL),
+				state_value=CASE WHEN o.closed_at IS NOT NULL THEN $4 ELSE d.state_value END,
+				delivery_blocker=CASE WHEN o.closed_at IS NOT NULL THEN $5 ELSE d.delivery_blocker END,
+				updated_at=CASE WHEN o.closed_at IS NOT NULL THEN now() ELSE d.updated_at END
+			FROM session AS o
+			WHERE d.command_id=$1 AND d.session_id=$2 AND o.session_id=d.session_id AND d.state_value=$3
+			RETURNING o.closed_at IS NULL`, id, owner.SessionID, DeliveringState, QueueState, blocker).Scan(&marked)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil || marked {
+			return err
+		}
+		return notify(ctx, tx, owner.SessionID)
 	})
 	return marked, err
 }
@@ -945,9 +958,19 @@ func (s *Store) Settle(ctx context.Context, id string, owner SessionOwner, from 
 				return err
 			}
 		}
-		result, err = scanDispatch(tx.QueryRowContext(ctx, `UPDATE dispatch AS d SET state_value=CASE WHEN $3::integer=$7 AND state_value=$8 AND delivery_attempted THEN $9::integer ELSE $3 END, reason=$4, admission=$5, updated_at=now()
-			WHERE command_id=$1 AND session_id=$2 AND state_value = ANY($6) RETURNING `+dispatchColumns,
-			id, owner.SessionID, to, nullIfEmpty(reason), payload, pq.Array(from), FailedState, QueueState, UnknownState))
+		blocker, err := sessionClosedBlocker()
+		if err != nil {
+			return err
+		}
+		result, err = scanDispatch(tx.QueryRowContext(ctx, `UPDATE dispatch AS d
+			SET state_value=CASE WHEN $3::integer=$7 AND d.state_value=$8 AND d.delivery_attempted THEN $9::integer ELSE $3 END,
+				reason=$4, admission=$5, updated_at=now(),
+				delivery_blocker=CASE WHEN $3=$8 AND o.closed_at IS NOT NULL THEN $10 ELSE d.delivery_blocker END
+			FROM session AS o
+			WHERE d.command_id=$1 AND d.session_id=$2 AND o.session_id=d.session_id AND d.state_value = ANY($6)
+				AND (d.state_value<>$8 OR o.closed_at IS NULL)
+			RETURNING `+dispatchColumns,
+			id, owner.SessionID, to, nullIfEmpty(reason), payload, pq.Array(from), FailedState, QueueState, UnknownState, blocker))
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -989,8 +1012,9 @@ func (s *Store) settleSession(ctx context.Context, id string, owner SessionOwner
 			return err
 		}
 		result, err = scanSession(tx.QueryRowContext(ctx, `UPDATE session SET state_value=$3,reason=$4,updated_at=now()
-			WHERE session_id=$1 AND session_id=$2 AND state_value = ANY($5) RETURNING `+sessionColumns,
-			id, owner.SessionID, to, nullIfEmpty(reason), pq.Array(from)))
+			WHERE session_id=$1 AND session_id=$2 AND state_value = ANY($5)
+			AND (state_value<>$6 OR closed_at IS NULL) RETURNING `+sessionColumns,
+			id, owner.SessionID, to, nullIfEmpty(reason), pq.Array(from), SessionWaitingState))
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -1018,8 +1042,15 @@ func (s *Store) RecoverSession(ctx context.Context, owner SessionOwner) (bool, e
 		if err != nil || !current {
 			return err
 		}
-		dispatches, err := tx.ExecContext(ctx, `UPDATE dispatch SET state_value=$2, reason='dispatcher_restarted', updated_at=now()
-			WHERE session_id=$1 AND state_value=$3`, owner.SessionID, QueueState, DeliveringState)
+		blocker, err := sessionClosedBlocker()
+		if err != nil {
+			return err
+		}
+		dispatches, err := tx.ExecContext(ctx, `UPDATE dispatch AS d
+			SET state_value=$2, reason='dispatcher_restarted', updated_at=now(),
+				delivery_blocker=CASE WHEN o.closed_at IS NOT NULL THEN $4 ELSE d.delivery_blocker END
+			FROM session AS o WHERE d.session_id=$1 AND o.session_id=d.session_id AND d.state_value=$3`,
+			owner.SessionID, QueueState, DeliveringState, blocker)
 		if err != nil {
 			return err
 		}
@@ -1049,7 +1080,8 @@ func (s *Store) NoteWaiting(ctx context.Context, id string, owner SessionOwner, 
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE dispatch SET reason=$3,updated_at=now()
-			WHERE command_id=$1 AND session_id=$2 AND state_value=$4 AND reason IS DISTINCT FROM $3`,
+			WHERE command_id=$1 AND session_id=$2 AND state_value=$4 AND reason IS DISTINCT FROM $3
+			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL)`,
 			id, owner.SessionID, reason, QueueState)
 		if err != nil {
 			return err
@@ -1072,7 +1104,7 @@ func (s *Store) NoteSessionWaiting(ctx context.Context, id string, owner Session
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE session SET reason=$3,updated_at=now()
-			WHERE session_id=$1 AND session_id=$2 AND state_value=$4 AND reason IS DISTINCT FROM $3`,
+			WHERE session_id=$1 AND session_id=$2 AND state_value=$4 AND reason IS DISTINCT FROM $3 AND closed_at IS NULL`,
 			id, owner.SessionID, reason, SessionWaitingState)
 		if err != nil {
 			return err
@@ -1110,6 +1142,10 @@ func (s *Store) SetDeliveryAssessment(
 	if err != nil {
 		return err
 	}
+	closedBlocker, err := sessionClosedBlocker()
+	if err != nil {
+		return err
+	}
 	table, key := wakeTable(session)
 	waiting := waitingState(session)
 	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
@@ -1117,10 +1153,16 @@ func (s *Store) SetDeliveryAssessment(
 		if err != nil || !current {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE `+table+` SET delivery_blocker=$3,wake_assessment=$4,updated_at=now()
-			WHERE `+key+`=$1 AND session_id=$2 AND state_value=$5
-			AND (delivery_blocker IS DISTINCT FROM $3 OR wake_assessment IS DISTINCT FROM $4)`,
-			id, owner.SessionID, blockerBytes, assessmentBytes, waiting)
+		// A preparation pass or an authorized wake may outlast a close.
+		// Keep its wake observation but retain the closed blocker for held commands.
+		result, err := tx.ExecContext(ctx, `WITH desired AS (
+				SELECT CASE WHEN NOT $6::boolean AND closed_at IS NOT NULL THEN $7::bytea ELSE $3::bytea END AS blocker
+				FROM session WHERE session_id=$2
+			)
+			UPDATE `+table+` SET delivery_blocker=desired.blocker,wake_assessment=$4,updated_at=now()
+			FROM desired WHERE `+key+`=$1 AND session_id=$2 AND state_value=$5
+			AND (delivery_blocker IS DISTINCT FROM desired.blocker OR wake_assessment IS DISTINCT FROM $4)`,
+			id, owner.SessionID, blockerBytes, assessmentBytes, waiting, session, closedBlocker)
 		if err != nil {
 			return err
 		}
