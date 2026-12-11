@@ -412,7 +412,7 @@ def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : Property
   | some (.accessor _ .undef ..) =>
     return .rejected s!"cannot set property {k}, which has only a getter"
   | some (.accessor _ setter ..) =>
-    discard (call setter receiver [v])
+    let _ ← call setter receiver [v]
     return .applied
   | some (.data _ false ..) | some (.named _ false ..) =>
     return .rejected s!"cannot assign to read only property {k}"
