@@ -104,10 +104,10 @@ for VM image layout and lifecycle.
 
 ## Behavior-specific anchors
 
-- Action argument matching and binding expiry are exercised by
+- Workload Echo execution, Action argument matching and binding expiry are exercised by
   `//agentplane/action_service/cmd:no_kube_startup_test` using a registered workload SVID,
-  PostgreSQL, and a loopback MCP tool. The deployed MCP suite still covers native harness CLI
-  calls and operator decisions.
+  PostgreSQL, and a loopback MCP tool. The deployed MCP suite covers native harness CLI calls
+  through Dex-linked MCP and launcher grants. The App process suite tests operator decisions.
 
 - [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. These cases use the App

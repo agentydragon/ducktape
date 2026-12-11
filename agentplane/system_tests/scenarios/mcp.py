@@ -50,33 +50,6 @@ async def _submit_echo(
     return await agent.submit(group, mcp_servers.ECHO, {"message": message}, title="Echo a test marker", wait=wait)
 
 
-async def agent_executes_mcp_action(
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
-    harness: session_pb2.Harness,
-    offered_model: str,
-    scripted: ScriptedUpstream,
-    policy_objects: PolicyObjects,
-    sandbox_prefix: str,
-) -> None:
-    view = await sandbox(f"{sandbox_prefix}-mcp-{harness}")
-    set_name, binding_name = await policy_objects.bind(
-        view, "exact-echo", [{"type": "exact_actions", "actions": {mcp_servers.EVERYTHING_GROUP: [mcp_servers.ECHO]}}]
-    )
-    agent = await ScriptedAgent.create(
-        client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
-    )
-    await policy_objects.wait_for_effective_policy(
-        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
-    )
-    marker = f"MCP0-{uuid4()}"
-    receipt = await _submit_echo(agent, mcp_servers.EVERYTHING_GROUP, marker, wait=True)
-    assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED
-    assert receipt.HasField("execution")
-    assert_echoed_result(receipt.execution.result, marker)
-
-
 async def operator_links_oauth_mcp_server(
     operator_bff: httpx.AsyncClient,
     operator_credentials: OperatorCredentials,
