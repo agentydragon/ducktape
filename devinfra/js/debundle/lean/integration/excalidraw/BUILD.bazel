@@ -467,8 +467,8 @@ py_test(
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
         ":editor_init_runner",
-        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
+        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -494,8 +494,8 @@ py_test(
         "test_video_state_map_constructor_site",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
-        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
+        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
     ],
     env = dict(

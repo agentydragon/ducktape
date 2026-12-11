@@ -157,8 +157,6 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
-
-
 js_test(
     name = "batch_move_test",
     data = [
