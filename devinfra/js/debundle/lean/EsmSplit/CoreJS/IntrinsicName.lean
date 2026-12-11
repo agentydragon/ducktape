@@ -6,6 +6,10 @@ module
 
 namespace CoreJS.IntrinsicName
 
+/-- ECMA-262 intrinsic notation encloses the whole path, e.g. `%Object.assign%`.
+Global binding names and keys in property observations have no delimiters. -/
+def ofPath (path : String) : String := "%" ++ path ++ "%"
+
 @[match_pattern] abbrev symbol : String := "%Symbol%"
 @[match_pattern] abbrev symbolFor : String := "%Symbol.for%"
 @[match_pattern] abbrev symbolKeyFor : String := "%Symbol.keyFor%"
@@ -64,6 +68,10 @@ structure IntrinsicIdentity where
   deriving DecidableEq
 
 namespace IntrinsicIdentity
+
+/-- The conventional encoding for an intrinsic when no host-specific handle
+alias applies. -/
+def ofPath (path : String) : IntrinsicIdentity := ⟨IntrinsicName.ofPath path⟩
 
 /-- Host encodings for constructors installed under these names in the startup realm. -/
 def constructor (name : String) : IntrinsicIdentity :=
