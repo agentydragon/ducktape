@@ -45,6 +45,7 @@ def _lean_debundle_impl(ctx):
     for chunk, path in sorted(ctx.attr.chunk_modules.items()):
         args.add_all(["--chunk", chunk, _relative_path(path)])
     args.add_all(ctx.attr.host_promises, before_each = "--host-promise")
+    args.add_all(ctx.attr.source_order_chunks, before_each = "--source-order")
     ctx.actions.run(
         executable = ctx.attr._driver[DefaultInfo].files_to_run,
         arguments = [args],
@@ -87,6 +88,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "rename_members": attr.bool(doc = "Apply authored member renames."),
         "report": attr.output(mandatory = True, doc = "Operations verdict JSON from the same run that emitted the tree."),
         "source_aliases": attr.label(allow_single_file = True, doc = "Optional source roster of alias<TAB>physical path rows, or unchanged paths."),
+        "source_order_chunks": attr.string_list(doc = "Chunk IDs to place in inferred executable source order."),
         "source_tree": attr.label(doc = "Bundle target containing one directory artifact."),
         "spec_config": attr.label(allow_single_file = [".yaml", ".yml"], mandatory = True),
         "srcs": attr.label_list(allow_files = True, doc = "Source graph files alongside an ordinary entry."),
