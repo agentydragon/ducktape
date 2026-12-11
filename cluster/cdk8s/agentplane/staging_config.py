@@ -43,6 +43,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
     FORGEJO_FINANCE_AGENT_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
+    PLAID_POSTGRES_READ_POLICY,
 )
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
@@ -211,6 +212,7 @@ def config(
             PACKAGES_POLICY,
             AIQUOTA_READ_POLICY,
             FORGEJO_FINANCE_AGENT_POLICY,
+            PLAID_POSTGRES_READ_POLICY,
             GITHUB_AGENTYDRAGON_AGENT_POLICY,
             GITHUB_CLONE_POLICY,
             GITHUB_ACTIONS_LOGS_POLICY,

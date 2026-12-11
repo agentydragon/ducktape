@@ -39,6 +39,15 @@ def test_financial_api_grants_are_limited_to_finance_and_haku(identity_catalog: 
 
 
 @pytest.mark.parametrize("identity_catalog", [False, True])
+def test_plaid_postgres_is_granted_only_to_finance_preset(identity_catalog: bool) -> None:
+    config = staging.environment(identity_catalog=identity_catalog).app
+    assert config is not None
+    assert {
+        name for name, preset in config.config.sandbox_presets.items() if "plaid-postgres-read" in preset.policy_sets
+    } == {"finance-agent"}
+
+
+@pytest.mark.parametrize("identity_catalog", [False, True])
 def test_public_coder_presets_can_read_gaffer_archives(identity_catalog: bool) -> None:
     env = staging.environment(identity_catalog=identity_catalog)
     assert env.app is not None

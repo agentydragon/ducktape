@@ -2997,7 +2997,7 @@ spec:
           secret:
             secretName: agentplane-egress-ca
         - configMap:
-            name: agentplane-staging-egress-upstream-ca
+            name: agentplane-staging-egress-upstream-ca-internal
           name: upstream-ca
         - configMap:
             name: public-web-pki
@@ -3482,6 +3482,32 @@ spec:
     - configMap:
         key: ca.crt
         name: kube-root-ca.crt
+  target:
+    configMap:
+      key: ca-certificates.crt
+      metadata:
+        annotations:
+          description: "Trust bundle the agentplane-staging egress proxy verifies destinations with: public roots plus this cluster's CA"
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - agentplane-staging
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: agentplane-staging-egress-upstream-ca-internal
+spec:
+  sources:
+    - useDefaultCAs: true
+    - configMap:
+        key: ca.crt
+        name: kube-root-ca.crt
+    - secret:
+        key: ca.crt
+        name: agentplane-plaid-postgres-ca
   target:
     configMap:
       key: ca-certificates.crt
@@ -5304,8 +5330,20 @@ data:
           work. Follow the approval workflow. Consult private finance-agent project notes for
           current decisions.
 
-          Query live transaction data through the Plaid mirror's read-only SQL endpoint (pgweb).
-          The finance preset grants pgweb read access through Agentplane egress.
+          Query live transaction data through the Plaid mirror as the read-only database role. Check
+          `agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
+          password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+
+          ```bash
+          PGPASSWORD=agentplane-credential-plaid-postgres-read \
+          psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=15432 dbname=plaidmcp user=plaid_ro sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+            -X -v ON_ERROR_STOP=1 -c 'SELECT 1 AS probe'
+          ```
+
+          Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
+          `192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
+          read-only pgweb API.
+
           The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
           unprivileged port 8081. Use the Service hostname and default port;
           if a request times out, verify the _live_ Service port (older deployments expose 8081) before
@@ -5721,6 +5759,7 @@ data:
           - packages
           - aiquota-read
           - forgejo-finance-agent
+          - plaid-postgres-read
           - github-agentydragon-agent
           - github-clone
           - github-actions-logs
@@ -9866,6 +9905,7 @@ data:
                   - packages
                   - aiquota-read
                   - forgejo-finance-agent
+                  - plaid-postgres-read
                   - github-agentydragon-agent
                   - github-clone
                   - github-actions-logs
@@ -9927,8 +9967,20 @@ data:
                     work. Follow the approval workflow. Consult private finance-agent project notes for
                     current decisions.
 
-                    Query live transaction data through the Plaid mirror's read-only SQL endpoint (pgweb).
-                    The finance preset grants pgweb read access through Agentplane egress.
+                    Query live transaction data through the Plaid mirror as the read-only database role. Check
+                    `agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
+                    password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+
+                    ```bash
+                    PGPASSWORD=agentplane-credential-plaid-postgres-read \
+                    psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=15432 dbname=plaidmcp user=plaid_ro sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+                      -X -v ON_ERROR_STOP=1 -c 'SELECT 1 AS probe'
+                    ```
+
+                    Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
+                    `192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
+                    read-only pgweb API.
+
                     The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
                     unprivileged port 8081. Use the Service hostname and default port;
                     if a request times out, verify the _live_ Service port (older deployments expose 8081) before
@@ -17840,6 +17892,189 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  name: agentplane-staging-plaid-postgres-read-reader
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-mcp-db-readonly
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-plaid-postgres-read-reader
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-plaid-postgres-read-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-plaid-postgres-read-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: plaid-mcp
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-postgres-read
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: plaid-mcp-db-readonly
+        property: password
+      secretKey: password
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-plaid-postgres-read-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: plaid-postgres-read
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentplane-plaid-postgres-ca-reader
+  namespace: cert-manager
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-plaid-postgres-ca-reader
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-mcp-db-ca
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-plaid-postgres-ca-reader
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-plaid-postgres-ca-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: agentplane-plaid-postgres-ca-reader
+    namespace: cert-manager
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-plaid-postgres-ca-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - cert-manager
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: agentplane-plaid-postgres-ca-reader
+      remoteNamespace: plaid-mcp
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentplane-plaid-postgres-ca
+  namespace: cert-manager
+spec:
+  data:
+    - remoteRef:
+        key: plaid-mcp-db-ca
+        property: ca.crt
+      secretKey: ca.crt
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-plaid-postgres-ca-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: agentplane-plaid-postgres-ca
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: plaid-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Read Plaid with psql as plaid_ro. Use the placeholder as the PostgreSQL password.
+    source:
+      secretRef:
+        key: password
+        name: plaid-postgres-read
+    targets:
+      - method: postgresPassword
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: plaid-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: plaid-postgres-read
+        postgres:
+          clusterInternal: true
+          databases:
+            - plaidmcp
+          host: plaid-mcp-db-rw.plaid-mcp.svc.cluster.local
+          port: 5432
+          username: plaid_ro
+        type: postgres
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: agentplane-staging-egress-credentials-ollama-direct-token-reader
   namespace: ollama
 rules:
@@ -18385,6 +18620,14 @@ spec:
       toPorts:
         - ports:
             - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: plaid-mcp-db
+            k8s:io.kubernetes.pod.namespace: plaid-mcp
+      toPorts:
+        - ports:
+            - port: "5432"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

@@ -15,6 +15,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecBootstrap,
     ClusterSpecBootstrapInitdb,
     ClusterSpecBootstrapInitdbSecret,
+    ClusterSpecCertificates,
     ClusterSpecManaged,
     ClusterSpecMonitoring,
     ClusterSpecPlugins,
@@ -138,6 +139,7 @@ def cluster(
     image_name: str | None = POSTGRES_IMAGE,
     annotations: dict[str, str] | None = None,
     managed: ClusterSpecManaged | None = None,
+    certificates: ClusterSpecCertificates | None = None,
     postgresql: ClusterSpecPostgresql | None = None,
     resources: ClusterSpecResources | None = None,
     primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None,
@@ -167,6 +169,7 @@ def cluster(
             bootstrap=None if initdb is None else ClusterSpecBootstrap(initdb=initdb),
             affinity=profile.affinity,
             managed=managed,
+            certificates=certificates,
             postgresql=postgresql,
             plugins=(
                 [

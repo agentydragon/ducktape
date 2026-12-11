@@ -82,6 +82,7 @@ def environment_chart(
     environment_template_name: str,
     environment_tools_image: str,
     environment_runtime_key_files: Sequence[environment_sandbox.KeyFile] = (),
+    egress_upstream_ca_secret: str | None = None,
 ) -> Chart:
     """The shared objects. The fleet rules attach as a synth-time validation, so a caller
     may keep adding objects to the returned chart and they are still checked."""
@@ -110,6 +111,7 @@ def environment_chart(
         runners=environment_sandbox.pods(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
+        upstream_ca_secret=egress_upstream_ca_secret,
         tls_passthrough_services=[
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
