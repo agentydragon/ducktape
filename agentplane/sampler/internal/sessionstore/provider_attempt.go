@@ -89,13 +89,15 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 	}
 	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 		SET result_json=$2::json,
-		    provider_result_status=$3::jsonb->>'status',
-		    provider_has_result_status=$3::jsonb ? 'status',
-		    provider_failure_class=$3::jsonb->>'failure_class',
-		    provider_retry_suppression=$3::jsonb->>'provider_retry_suppressed',
-		    provider_has_retry_suppression=$3::jsonb ? 'provider_retry_suppressed',
-		    provider_capacity_retry_until=($3::jsonb->>'capacity_retry_until')::timestamptz
-		WHERE id=$1 AND ($4::boolean OR result_json IS NULL)`, intentID, resultWire, control, overwrite)
+		    provider_result_status=$3,
+		    provider_has_result_status=$4,
+		    provider_failure_class=$5,
+		    provider_retry_suppression=$6,
+		    provider_has_retry_suppression=$7,
+		    provider_capacity_retry_until=$8
+		WHERE id=$1 AND ($9::boolean OR result_json IS NULL)`, intentID, resultWire,
+		control.status, control.hasStatus, control.failureClass, control.retrySuppression,
+		control.retrySuppression != nil, control.capacityRetryUntil, overwrite)
 	if err != nil {
 		return err
 	}
@@ -109,52 +111,60 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 	return nil
 }
 
+type providerResultFields struct {
+	status             *string
+	hasStatus          bool
+	failureClass       *ProviderAttemptFailureClass
+	retrySuppression   *ProviderRetrySuppression
+	capacityRetryUntil *time.Time
+}
+
 // providerResultControl extracts the fields that affect retries and readback.
 // Presence of a top-level status matters even if its value isn't a known status.
-func providerResultControl(wire string) (string, error) {
+func providerResultControl(wire string) (providerResultFields, error) {
 	var value any
 	decoder := json.NewDecoder(bytes.NewBufferString(wire))
 	decoder.UseNumber()
+	var control providerResultFields
 	if err := decoder.Decode(&value); err != nil {
-		return "", err
+		return control, err
 	}
-	control := map[string]any{}
 	switch document := value.(type) {
 	case map[string]any:
-		if status, exists := document["status"]; exists {
-			switch status {
+		status, exists := document["status"]
+		control.hasStatus = exists
+		if text, ok := status.(string); ok {
+			switch text {
 			case "abandoned", "interrupted", "rejected":
-				control["status"] = status
-			default:
-				control["status"] = nil
+				control.status = &text
 			}
 		}
-		if class, ok := document["failure_class"].(string); ok {
-			switch ProviderAttemptFailureClass(class) {
+		if text, ok := document["failure_class"].(string); ok {
+			switch class := ProviderAttemptFailureClass(text); class {
 			case ProviderAttemptTransient, ProviderAttemptPermanent, ProviderAttemptInterrupted, ProviderAttemptDraining:
-				control["failure_class"] = class
+				control.failureClass = &class
 			}
 		}
-		if suppression, ok := document["provider_retry_suppressed"].(string); ok {
-			switch ProviderRetrySuppression(suppression) {
+		if text, ok := document["provider_retry_suppressed"].(string); ok {
+			switch suppression := ProviderRetrySuppression(text); suppression {
 			case ProviderRetrySuppressionHostLoss, ProviderRetrySuppressionInterrupted:
-				control["provider_retry_suppressed"] = suppression
+				control.retrySuppression = &suppression
 			}
 		}
 		if text, ok := document["capacity_retry_until"].(string); ok {
 			if deadline, err := time.Parse(time.RFC3339Nano, text); err == nil {
-				control["capacity_retry_until"] = deadline
+				control.capacityRetryUntil = &deadline
 			}
 		}
 	case []any:
 		for _, item := range document {
 			if item == "status" {
-				control["status"] = nil
+				control.hasStatus = true
 				break
 			}
 		}
 	}
-	return marshal(control)
+	return control, nil
 }
 
 const providerAttemptColumns = `id::text,provider_step_id::text,COALESCE(previous_provider_intent_id::text,''),
