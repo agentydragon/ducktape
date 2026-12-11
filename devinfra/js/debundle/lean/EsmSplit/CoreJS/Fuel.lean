@@ -175,13 +175,58 @@ theorem reflectedSetWith_le {call call' : Call W} (h : Call.le call call') (args
       exact M.le_bind (M.le_refl _) fun key =>
         M.le_map (fun result => Val.bool result) (setFromResult_le h a receiver key value)
     | _ => exact M.le_refl _
+private theorem setOnReceiverWith_le {call call' : Call W} (h : Call.le call call')
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setOnReceiverWith call receiver key value ⊑ setOnReceiverWith call' receiver key value := by
+  unfold setOnReceiverWith
+  repeat'
+    first
+    | exact getFrom_le h _ _ _
+    | mono_step
+
+private theorem ordinarySetWith_le {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
+    ordinarySetWith call a receiver key value ⊑ ordinarySetWith call' a receiver key value := by
+  unfold ordinarySetWith
+  repeat'
+    first
+    | exact h _ _ _
+    | exact setOnReceiverWith_le h _ _ _
+    | mono_step
+
+private theorem setFromWithFuel_le {fuel : Nat} {call call' : Call W}
+    (h : Call.le call call') (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWithFuel fuel call a receiver key value ⊑ setFromWithFuel fuel call' a receiver key value := by
+  induction fuel generalizing a receiver key value with
+  | zero =>
+    unfold setFromWithFuel
+    repeat'
+      first
+      | exact setFrom_le h _ _ _ _
+      | exact ordinarySetWith_le h _ _ _ _
+      | mono_step
+  | succ fuel ih =>
+    unfold setFromWithFuel
+    repeat'
+      first
+      | exact getFrom_le h _ _ _
+      | exact ih _ _ _ _
+      | exact setFrom_le h _ _ _ _
+      | exact ordinarySetWith_le h _ _ _ _
+      | exact h _ _ _
+      | mono_step
+
+theorem setFromWith_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWith call a receiver key value ⊑ setFromWith call' a receiver key value := by
+  simpa [setFromWith] using (setFromWithFuel_le (fuel := proxySetDispatchLimit) h a receiver key value)
 
 theorem setProp_le {call call' : Call W} (h : Call.le call call') (base key v : Val) :
     setProp call base key v ⊑ setProp call' base key v := by
   unfold setProp
   repeat'
     first
-    | exact setFrom_le h _ _ _ _
+    | exact setFromWith_le h _ _ _ _
     | mono_step
 
 theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
@@ -309,7 +354,7 @@ theorem putRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r 
     · exact M.le_refl _
     · cases parent with
       | none => exact M.le_refl _
-      | some parent => exact M.le_bind (M.le_refl _) fun k => setFrom_le h _ _ k _
+      | some parent => exact M.le_bind (M.le_refl _) fun k => setFromWith_le h _ _ k _
   | _ =>
     first
     | exact M.le_refl _

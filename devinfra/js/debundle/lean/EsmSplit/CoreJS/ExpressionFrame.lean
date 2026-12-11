@@ -109,7 +109,7 @@ theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
       | some parent =>
         exact
           (reachFrame_toKey r R cells A k).bind fun key _ =>
-            reachFrame_setFrom away call framed.setter (hr.2.1 parent rfl) receiver hr.2.2.1 key v
+            reachFrame_setFromWith away call framed (hr.2.1 parent rfl) receiver hr.2.2.1 key v
               hv
 
 theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}

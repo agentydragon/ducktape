@@ -48,6 +48,11 @@ js_test(
     entry_point = "error_allocation_host_test.mjs",
 )
 
+js_test(
+    name = "proxy_set_node_test",
+    entry_point = "proxy_set_node_test.mjs",
+)
+
 test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",
@@ -687,6 +692,16 @@ js_test(
 executable_test(
     name = "proxy_test",
     src = "ProxyTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+    ],
+)
+
+executable_test(
+    name = "proxy_set_test",
+    src = "ProxySetTest.lean",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",

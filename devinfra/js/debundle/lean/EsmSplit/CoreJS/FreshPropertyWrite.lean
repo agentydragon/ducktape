@@ -89,11 +89,22 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   have modified : modifyObj a withoutPrototype s1 = .ok () s2 := by
     simp only [modifyObj, current, s2]
   have receiver := modifyObj_self (alloc_objAt allocates) modified
+  have directProxy : inspectProxy (.obj a) s2 = .ok none s2 := by
+    simp [inspectProxy, State.proxyOf, receiver, emptyObject, withoutPrototype]
+  have noProxyLookup : proxyLookup s2 a (.str key) = none := by
+    cases count : s2.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, receiver,
+        emptyObject, withoutPrototype]
+  have inspectLookup : inspectProxyLookup a (.str key) s2 = .ok none s2 := by
+    simp [inspectProxyLookup, noProxyLookup]
   change (setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) >>= fun _ => pure (Val.str value)) s2 =
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2
   have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
       writeObj a (insertField (.str key) (.str value)) s2 := by
-    simp only [setProp, M.bind_apply, toKey_literal decodes, getNonProxyObj, receiver]
+    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, getNonProxyObj, receiver,
+      setFromWith, setFromWithFuel, proxySetDispatchLimit, inspectLookup, inspectProxy, State.proxyOf]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]
 

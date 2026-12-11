@@ -65,7 +65,7 @@ def putRef (call : Call W) (env : Env) : Ref → Val → M W Unit
       unknown "the right-hand side changed the super base"
     else
       match parent with
-      | some parent => setFrom call parent receiver (← toKey key) v
+      | some parent => setFromWith call parent receiver (← toKey key) v
       | none => throwErr .type "cannot set properties of null super base"
 
 /-- The scope the body of a function or a class sees: with a binding for its own name, if it has one (`self`). -/
