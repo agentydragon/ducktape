@@ -181,8 +181,8 @@ stacks:
 ```
 
 The selector applies to every affected PR, including existing stack members for append and
-unstack. Each must have the configured author and a matching head branch in the same repository,
-and have auto-merge disabled. Create and append also require all PRs to be open. Unstack removes
+unstack. Each must have the configured author and a matching head branch in the same repository.
+Create and append also require all PRs to be open and have auto-merge disabled. Unstack removes
 PRs from the stack without deleting the PRs or branches. For stack writes, the proxy checks PRs
 using fresh REST reads. Set `github_stack_pr_lookup_parallelism` when enabling the GitHub API
 gate. It accepts integers from 1 (sequential) to 16 and limits the number of PR reads in flight
