@@ -1,4 +1,4 @@
-// Package threads serves App-owned titles and archived state. Browsers join Session inventory
+// Package threads serves App-owned titles. Browsers join Session inventory
 // and History summaries through the owning services' HTTP facades.
 package threads
 
@@ -18,8 +18,6 @@ import (
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	gatewayruntime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -39,27 +37,14 @@ type Store interface {
 	NoticeStore
 	DraftStore
 	GetThread(context.Context, uuid.UUID) (*threadstore.Thread, error)
-	ListPage(context.Context, int, *threadstore.PageCursor, bool) (threadstore.Page, error)
-	ArchivedCount(context.Context) (int, error)
+	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
 	Rename(context.Context, uuid.UUID, *string) (threadstore.Thread, error)
-	Archive(context.Context, uuid.UUID) (threadstore.Thread, error)
-	Unarchive(context.Context, uuid.UUID) (threadstore.Thread, error)
 }
 
-// SessionReader reads authoritative current activity for the archive mutation policy.
+// SessionReader checks access to a Session for operator preferences.
 type SessionReader interface {
 	GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error)
 }
-
-type threadArchiveBusyError struct {
-	reasons []string
-}
-
-func (e threadArchiveBusyError) Error() string {
-	return strings.Join(e.reasons, " ") + " Wait for the reported work to finish before archiving this Thread."
-}
-
-func (e threadArchiveBusyError) Is(target error) bool { return target == errThreadBusy }
 
 // Updates subscribes to app-owned database change notifications.
 type Updates interface {
@@ -97,9 +82,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 	}
 }
 
-type threadListing struct {
-	IncludeArchived bool `json:"include_archived"`
-}
+type threadListing struct{}
 
 type threadPageToken struct {
 	Listing   threadListing `json:"listing"`
@@ -157,41 +140,6 @@ func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadR
 	return threadMetadataProto(thread), nil
 }
 
-func (h *Handler) ArchiveThread(ctx context.Context, request *apppb.ThreadMetadataTarget) (*emptypb.Empty, error) {
-	id, err := threadTargetID(request.GetThreadId())
-	if err != nil {
-		return nil, err
-	}
-	if h.dispatcher == nil {
-		return nil, status.Error(codes.Unavailable, "Session activity is unavailable")
-	}
-	response, err := h.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id.String()})
-	if err != nil {
-		return nil, threadMutationRPCError(err)
-	}
-	if response.GetSession().GetSessionId() != id.String() {
-		return nil, status.Error(codes.Unavailable, "Session activity response did not match the requested Session")
-	}
-	if err := ensureThreadArchivable(id.String(), response.GetSession().GetStatus().GetActivity()); err != nil {
-		return nil, threadMutationRPCError(err)
-	}
-	if _, err := h.store.Archive(ctx, id); err != nil {
-		return nil, threadMutationRPCError(err)
-	}
-	return &emptypb.Empty{}, nil
-}
-
-func (h *Handler) UnarchiveThread(ctx context.Context, request *apppb.ThreadMetadataTarget) (*emptypb.Empty, error) {
-	id, err := threadTargetID(request.GetThreadId())
-	if err != nil {
-		return nil, err
-	}
-	if _, err := h.store.Unarchive(ctx, id); err != nil {
-		return nil, threadMutationRPCError(err)
-	}
-	return &emptypb.Empty{}, nil
-}
-
 func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadMetadata, error) {
 	id, err := threadTargetID(request.GetThreadId())
 	if err != nil {
@@ -215,7 +163,7 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	if limit < 1 || limit > threadMaxPageSize {
 		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", threadMaxPageSize)
 	}
-	listing := threadListing{IncludeArchived: request.GetIncludeArchived()}
+	listing := threadListing{}
 	var token *string
 	if request.GetPageToken() != "" {
 		value := request.GetPageToken()
@@ -225,17 +173,11 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	page, err := h.store.ListPage(ctx, limit, after, listing.IncludeArchived)
+	page, err := h.store.ListPage(ctx, limit, after)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "list Thread metadata")
 	}
-	archivedCount, err := h.store.ArchivedCount(ctx)
-	if err != nil {
-		return nil, status.Error(codes.Internal, "count archived Threads")
-	}
-	response := &apppb.ListThreadMetadataResponse{
-		Threads: make([]*apppb.ThreadMetadata, 0, len(page.Threads)), ArchivedCount: int32(archivedCount),
-	}
+	response := &apppb.ListThreadMetadataResponse{Threads: make([]*apppb.ThreadMetadata, 0, len(page.Threads))}
 	for _, thread := range page.Threads {
 		response.Threads = append(response.Threads, threadMetadataProto(thread))
 	}
@@ -286,7 +228,7 @@ func (w *threadMetadataWatch) next() (*apppb.WatchThreadMetadataResponse, error)
 
 func threadMetadataProto(thread threadstore.Thread) *apppb.ThreadMetadata {
 	return &apppb.ThreadMetadata{
-		ThreadId: thread.ID.String(), CreatedAt: timestamppb.New(thread.CreatedAt), Name: thread.Name, Archived: thread.Archived,
+		ThreadId: thread.ID.String(), CreatedAt: timestamppb.New(thread.CreatedAt), Name: thread.Name,
 	}
 }
 
@@ -338,75 +280,8 @@ func encodeThreadPageToken(listing threadListing, created time.Time, id uuid.UUI
 	return base64.URLEncoding.EncodeToString(data), nil
 }
 
-func ensureThreadArchivable(sessionID string, activity *dispatcherpb.SessionActivity) error {
-	var observed *harnesshostpb.Session
-	switch kind := activity.GetKind().(type) {
-	case *dispatcherpb.SessionActivity_Observed:
-		observed = kind.Observed
-	case *dispatcherpb.SessionActivity_EnvironmentDown_:
-		switch kind.EnvironmentDown.GetCause() {
-		case dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED, dispatcherpb.SessionActivity_EnvironmentDown_DELETED:
-			return nil
-		}
-		return errThreadActivityUnknown
-	default:
-		return errThreadActivityUnknown
-	}
-	if observed == nil || observed.GetSessionId() != sessionID {
-		return errThreadActivityUnknown
-	}
-	var setup sessionpb.SetupState
-	preparing := false
-	switch host := observed.GetHost().(type) {
-	case *harnesshostpb.Session_EnvironmentHosted:
-		setup = host.EnvironmentHosted.GetSetup()
-		switch host.EnvironmentHosted.GetHarness().GetState() {
-		case harnesshostpb.HarnessAttachment_STATE_DETACHED, harnesshostpb.HarnessAttachment_STATE_ATTACHED:
-		case harnesshostpb.HarnessAttachment_STATE_STARTING:
-			preparing = true
-		default:
-			return errThreadActivityUnknown
-		}
-	case *harnesshostpb.Session_CentralSamplerV1:
-		setup = host.CentralSamplerV1.GetSetup()
-	default:
-		return errThreadActivityUnknown
-	}
-	switch setup {
-	case sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED, sessionpb.SetupState_SETUP_STATE_SUCCEEDED,
-		sessionpb.SetupState_SETUP_STATE_FAILED, sessionpb.SetupState_SETUP_STATE_INTERRUPTED,
-		sessionpb.SetupState_SETUP_STATE_RUNNING:
-	default:
-		return errThreadActivityUnknown
-	}
-	var reasons []string
-	if observed.GetActiveTurnId() != "" {
-		reasons = append(reasons, "An active turn is still running.")
-	}
-	if observed.GetPendingCommands() > 0 {
-		reasons = append(reasons, "A command is still pending.")
-	}
-	if setup == sessionpb.SetupState_SETUP_STATE_RUNNING {
-		reasons = append(reasons, "Setup is still running.")
-	}
-	if preparing {
-		reasons = append(reasons, "The Session is still preparing.")
-	}
-	if len(reasons) > 0 {
-		return threadArchiveBusyError{reasons: reasons}
-	}
-	return nil
-}
-
-var (
-	errThreadActivityUnknown = errors.New("Session activity is unknown; wait for current activity before archiving this Thread")
-	errThreadBusy            = errors.New("thread has unfinished work")
-)
-
 func threadMutationRPCError(err error) error {
 	switch {
-	case errors.Is(err, errThreadActivityUnknown), errors.Is(err, errThreadBusy):
-		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		return status.Error(codes.DeadlineExceeded, "Upstream deadline expired")
 	default:

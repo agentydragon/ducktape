@@ -1,13 +1,12 @@
 import { create, fromJson, toJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { displayableError, fetchJson, fetchText, fetchWithLogin, HttpError } from "../transport/client";
+import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
 import {
   ListThreadMetadataResponseSchema,
   RenameThreadRequestSchema,
-  ThreadMetadataTargetSchema,
   ThreadMetadataSchema,
   type ThreadMetadata,
 } from "../../app_service_pb";
@@ -59,7 +58,7 @@ import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
 export interface ThreadView {
-  metadata: ThreadMetadata;
+  metadata: ThreadMetadata & { archived: boolean };
   summary: ThreadSummary;
   session?: Session;
 }
@@ -553,7 +552,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
   ]);
   if (!metadata || !summary || !summary.sandbox?.name) return null;
   validateThread(metadata, summary);
-  return { metadata, summary };
+  return { metadata: { ...metadata, archived: false }, summary };
 }
 
 async function fetchProto<T>(
@@ -607,7 +606,7 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
   const tokens = new Set<string>();
   let token = "";
   for (;;) {
-    const query = new URLSearchParams({ include_archived: "true", limit: "200" });
+    const query = new URLSearchParams({ limit: "200" });
     if (token) query.set("page_token", token);
     const page = await fetchProto(
       `/upstream/app/v1/threads?${query}`,
@@ -650,17 +649,17 @@ export function selectThreadWindow(
       if (l?.seconds !== r?.seconds) return (l?.seconds ?? 0n) > (r?.seconds ?? 0n) ? -1 : 1;
       return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.sessionId.localeCompare(left.sessionId);
     });
-  const archivedCount = candidates.filter((session) => metadata.get(session.sessionId)?.archived).length;
-  const filtered = candidates.filter(
-    (session) => listing.includeArchived || !metadata.get(session.sessionId)?.archived
-  );
+  const archivedCount = candidates.filter((session) => session.status?.archived).length;
+  const filtered = candidates.filter((session) => listing.includeArchived || !session.status?.archived);
   const visible = filtered.slice(0, listing.limit);
   const opened = sessions.find((session) => session.sessionId === openThreadId);
   if (opened && !visible.some((session) => session.sessionId === opened.sessionId)) visible.push(opened);
   const threads = visible.map((session) => {
-    const row =
-      metadata.get(session.sessionId) ??
-      create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt });
+    const row = {
+      ...(metadata.get(session.sessionId) ??
+        create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
+      archived: session.status?.archived ?? false,
+    };
     const summary = summaries.get(session.sessionId) ?? create(SessionSummarySchema, { sessionId: session.sessionId });
     validateThread(row, summary);
     return { metadata: row, summary, session };
@@ -694,18 +693,10 @@ export async function renameThread(threadId: string, name: string | null): Promi
 }
 
 export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
-  const request = create(ThreadMetadataTargetSchema, { threadId });
-  await fetchText(
-    new Request(
-      new URL(
-        `/upstream/app/v1/threads/${encodeURIComponent(threadId)}/${archived ? "archive" : "unarchive"}`,
-        window.location.href
-      ),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: toJsonString(ThreadMetadataTargetSchema, request),
-      }
-    )
-  );
+  const action = archived ? "archive" : "unarchive";
+  const response = await sessionDispatcherClient.post(`/sessions/${encodeURIComponent(threadId)}:${action}`, "{}");
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as JsonValue;
+    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  }
 }

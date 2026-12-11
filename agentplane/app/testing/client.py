@@ -380,7 +380,7 @@ class Client:
                 raise
             metadata = {"threadId": thread_id}
         metadata["createdAt"] = session.created_at.ToJsonString()
-        return thread_view_from_proto_json(metadata, summary)
+        return thread_view_from_proto_json(metadata, summary, archived=session.status.archived)
 
     async def read_session_events(
         self, thread_id: UUID, *, after_cursor: int = 0, limit: int = 128

@@ -8,9 +8,9 @@ the Session Dispatcher, and reads live Runtime diagnostics through
 boundary and uses its App SVID on the backend connection. Diagnostic evidence includes exact
 Environment, incarnation and boot identity; unavailable evidence never means idle. Running marks follow the Dispatcher's `WatchSessions` through the plain
 `/upstream/dispatcher/` proxy. Unknown observations and disconnected watches never imply idle;
-EnvironmentDown is shown only when the Dispatcher confirms it. The archive mutation handler reads
-Dispatcher `GetSession` before writing App metadata and refuses active turns, pending commands,
-running setup, harness startup or unknown activity, including when History has no summary. It reads archived Session conversation history from the
+EnvironmentDown is shown only when the Dispatcher confirms it. The browser sends archive mutations
+to Dispatcher, which closes admission atomically and leaves the Session closed after unarchive.
+The UI disables archive while it observes unfinished work or unknown activity. It reads archived Session conversation history from the
 History Service, Session membership and materialization from the Dispatcher, and synchronizes
 selected rows and content to the browser through authenticated Electric endpoints. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
@@ -79,8 +79,8 @@ scope, while browser-session authorization stays at the App boundary. These read
 app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
 Electric live shapes end when the app drains and, for a browser session, when it logs out.
 Notifications depends on that backend and Actions, not this app. The app's own state is browser
-sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name and archive
-state an operator sets; like any state the app holds, these are candidates to move into a dedicated
+sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
+sets; like any state the app holds, these are candidates to move into a dedicated
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
@@ -193,9 +193,9 @@ unmet. It reads
 through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
-Idle Sessions can be archived while their harness process remains live. The UI disables archive for
-observable active turns, setup, or a pending local launch; the server checks whether Session work is
-unfinished before accepting the archive request.
+Archiving closes Session admission, while the host process may remain live. The UI disables archive
+for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
+enforces the close even if another client submits work concurrently.
 The app's protobuf-defined `AppService` serves generated HTTP routes at
 `POST /sandboxes/{name}/sessions` and `GET /upstream/app/v1/system/status`. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
@@ -265,7 +265,7 @@ The app copies no runner events and folds none. Each runner pushes its Sessions'
 History Service's ingress, and the History Service folds them under per-Session leases
 ([History Service](../history_service/README.md)); the app reads both through the History Service.
 
-App metadata rows are created on first title or archive write, independently of History recording.
+App metadata rows are created on first title write, independently of History recording.
 Opening a Thread does not restart its harness.
 A composer may submit
 input to an eligible dormant Session; the Dispatcher wakes and admits the Session as needed. A
@@ -338,7 +338,7 @@ The shared Sandbox inventory uses the generated EnvironmentService watch through
 when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The
 Action Service watch separately streams the execution account's effective Action policy.
 The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
-App titles/archived state and History summaries. Harness and turn fields remain last-observed
+App titles and History summaries; archive state comes from Dispatcher. Harness and turn fields remain last-observed
 History values. Sessions without History appear with their materialization state; removing a runner
 Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
 The archived count uses the same Dispatcher membership and Sandbox UID filter.
@@ -390,9 +390,8 @@ proxy also reaches the Service and forwards caller-supplied headers, so anyone w
 on it could grant themselves egress. The outpost would also stall every SSE stream for 15 seconds,
 since its response writer implements no `Flush()`.
 
-Session titles and archived flags are created in the App metadata table on first write, even before
-History records the Session. Writes preserve the other metadata fields. Archiving recorded Sessions
-retains the existing live-runtime busy check; an absent History summary does not block metadata writes.
+Session titles are created in the App metadata table on first write, even before History records the
+Session. Dispatcher owns the archive flag and enforces archived Sessions being closed.
 
 ## Sidebar inventory updates
 
@@ -409,14 +408,14 @@ clears the token and rebuilds the inventory from a new snapshot; reloading the p
 empty. Disconnection keeps the previous view with stale health. Tokens advance after applying frames.
 
 Dispatcher records alone determine list membership, newest-first order and Environment grouping.
-The browser joins paged App metadata for titles and archived state and History summaries
-for visible rows. History-only metadata cannot add a Session to the list. Search, archive counts
+The browser joins paged App metadata for titles and History summaries for visible rows; archive
+state comes from Dispatcher. History-only metadata cannot add a Session to the list. Search, archive counts
 and pagination apply to Dispatcher members; the open Session stays pinned outside the visible page.
 A missing History summary yields a row showing Dispatcher materialization, with no invented
 running/idle state. App metadata watch frames reload metadata; summary frames and inventory
 upserts reselect the window. There is no list polling loop. History content continues through
-its existing Electric shapes. The App metadata list and watch expose only App-held titles and
-archived state, keyed by Session ID; metadata creation time orders metadata pages. They do not read
+its existing Electric shapes. The App metadata list and watch expose only App-held titles, keyed by
+Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
 summary updates directly from `/upstream/history/v1/session-summaries:watch`.
 

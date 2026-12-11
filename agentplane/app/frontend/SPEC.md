@@ -59,7 +59,7 @@ its inventory and in-memory resume token across reconnects, advancing the token 
 a frame. `INVALID_ARGUMENT` clears the token and starts a fresh snapshot. A page reload starts empty;
 no token crosses a browser login lifetime. Disconnection retains the last view with stale health.
 
-Titles and archived state remain App metadata. Current activity comes from Dispatcher Session
+Titles remain App metadata. Archive state and current activity come from Dispatcher Session
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
 A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
 show the closure. A stale Dispatcher watch does not assert closure.
@@ -118,10 +118,10 @@ acknowledgements and their retained History evidence, including earlier dismissa
 is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
 In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.
 
-Archiving refuses active turns, pending commands, running setup, harness startup and Unknown.
-The App mutation handler reads Dispatcher `GetSession` on each request before writing the archive
-flag, so browser state cannot bypass the refusal. Confirmed suspended or deleted Environments can
-be archived. This check does not prevent new work admitted after the read by another service.
+The UI disables archive while it observes unfinished work or unknown activity. Archive calls
+Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
+not authorize that transition. Unarchive leaves the Session closed. The retained History stays
+readable. An archive response does not prove that in-flight execution has stopped.
 
 ## Thread creation
 

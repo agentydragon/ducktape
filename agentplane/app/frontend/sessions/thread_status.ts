@@ -78,8 +78,8 @@ export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: 
 }
 
 function threadActivityFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
-  if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
   if (!fresh) return unknown("Dispatcher watch is not current");
+  if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
   const activity = thread?.session?.status?.activity?.kind;
   if (activity?.case === "unknown")
     return unknown(

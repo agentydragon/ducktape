@@ -2302,16 +2302,13 @@ routes.push(
     /^\/upstream\/app\/v1\/threads$/,
     (_match, query) => {
       const all = THREADS_WITH_SANDBOXES.map(mapThread);
-      const archivedCount = all.filter((thread) => thread.metadata.archived).length;
-      const includeArchived = query.get("include_archived") === "true";
-      const listed = all.filter((thread) => includeArchived || !thread.metadata.archived);
+      const listed = all;
       const offset = Number(query.get("page_token") ?? "0");
       const limit = Number(query.get("limit") ?? "50");
       const threads = listed.slice(offset, offset + limit);
       return {
         threads: threads.map((thread) => toJson(ThreadMetadataSchema, thread.metadata)),
         nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
-        archivedCount,
       };
     },
   ],
@@ -2480,6 +2477,7 @@ function sessionInventoryFrames() {
         requiredEnvironment:
           requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
         activity: defaultSessionActivity(thread.metadata.threadId),
+        archived: thread.metadata.archived,
       },
     })
   );
@@ -3065,7 +3063,7 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.archived = archived;
-    publishStreams("/upstream/app/v1/threads:watch");
+    publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
   setRequiredEnvironment(threadId: string, deleted: boolean): void {
     requiredEnvironmentOverrides.set(

@@ -84,10 +84,11 @@ describe("Dispatcher activity owns current Thread status", () => {
     expect(threadStatusFromSnapshot(mismatch, true).kind).toBe("unknown");
   });
 
-  it("keeps the App's archived state independent of host availability", () => {
+  it("shows archive only while Dispatcher state is current", () => {
     const value = hosted();
     value.metadata.archived = true;
-    expect(threadStatusFromSnapshot(value, false).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, true).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, false).kind).toBe("unknown");
   });
 
   it.each([TurnStatus.FAILED, TurnStatus.PROCESS_LOST])(

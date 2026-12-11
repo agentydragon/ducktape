@@ -193,7 +193,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               thread={thread}
               onRenamed={(metadata) =>
                 setThread((current) =>
-                  current && current.metadata.threadId === metadata.threadId ? { ...current, metadata } : current
+                  current && current.metadata.threadId === metadata.threadId
+                    ? { ...current, metadata: { ...metadata, archived: current.metadata.archived } }
+                    : current
                 )
               }
               onError={setError}

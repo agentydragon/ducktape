@@ -9,8 +9,8 @@ history and browser sync, notifications, actions and egress) and direct API defi
 [focused diagrams below](#focused-diagrams).
 
 Sessions serves Dispatcher and gRPC health at `sessions:8080`. The App, Actions and Notifications
-use service SVIDs. The App reads Session activity through `WatchSessions` and checks `GetSession`
-before archiving because activity can be unknown or work can still be pending. Sessions uses
+use service SVIDs. The App reads Session activity through `WatchSessions`; Dispatcher atomically
+closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
 Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor at
@@ -115,7 +115,7 @@ flowchart LR
     httpsGateway -->|HTML, assets and service worker| frontend
     httpsGateway -->|API, auth and streams| app
     app -->|App SVID mTLS: health and aggregate journal storage measurement| sampler
-    app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive GetSession| gw
+    app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
     app -->|App SVID mTLS via environments:8082: EnvironmentService, diagnostics and health| sandboxctl
     app -->|service SVID mTLS: History reads| hs
     app -->|service SVID mTLS: operator watches and health| notif
@@ -330,7 +330,7 @@ flowchart LR
     sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor]
     k8s[Kubernetes API]
     app -->|Session creation + commands| dispatcher
-    app -->|plain browser proxy: Dispatch and Session watches; archive GetSession: gRPC| dispatcher
+    app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
     actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
@@ -690,13 +690,13 @@ flowchart LR
 
 The App authorizes the Session inventory stream at its operator-only browser login boundary and
 ends it on logout or expiry. The proxied Dispatcher watch supplies membership and materialization;
-App metadata supplies titles/archived state, and History supplies conversation and existing activity
+App metadata supplies titles, Dispatcher supplies archive state, and History supplies conversation and existing activity
 observations. No browser connects directly to Dispatcher; there is no ListSessions bootstrap.
 
 The app initiates each Electric HTTP request and streams the shape response through to the browser.
 Generated History HTTP routes at the app's `/upstream/history/v1/` prefix let the browser call
 annotated History reads and summary watches; the app forwards them over gRPC with its service SVID
-over mTLS. The browser joins these with Dispatcher inventory and App-owned titles/archived state;
+over mTLS. The browser joins these with Dispatcher inventory and App-owned titles;
 there is no App History relay or membership cache.
 The separate `History PostgreSQL → Electric → app → browser` arrows show replicated and returned data.
 The HTTPS Gateway routes static files directly to the frontend Service and all API, login and stream

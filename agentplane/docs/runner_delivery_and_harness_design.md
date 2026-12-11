@@ -25,9 +25,9 @@ and native-identity alternatives below remain proposals.
   [Notifications](../notification_service/README.md).
 
 Dispatcher Session records own membership and placement, including after Environment deletion.
-App metadata owns title and archive state. History summaries supply retained display state and
+App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and
 can lag the live owner. Dispatcher publishes activity from the Runtime and sampler watches, with
-unknown states when observations go stale. App archive checks that activity; the Environment
+unknown states when observations go stale. The UI checks that activity before archive; the Environment
 diagnostics describe the current Runtime. See [Session activity](../session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
 and the [App contract](../app/README.md).
 

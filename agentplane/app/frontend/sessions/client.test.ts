@@ -4,6 +4,7 @@ import { create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
+  archiveThread,
   batchGetDispatches,
   interruptTurn,
   setSessionAdmission,
@@ -18,7 +19,11 @@ import {
   listThreadMetadata,
   selectThreadWindow,
 } from "./client";
-import { SessionSchema, DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  SessionSchema,
+  SessionStatusSchema,
+  DeliveryState,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   FeedStatus,
   EntityKeySchema,
@@ -52,7 +57,6 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     threadId: "thread-id",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Generated pair",
-    archived: false,
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "thread-id",
@@ -82,7 +86,23 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     new Map([["thread-id", summary]])
   );
 
-  expect(result.threads).toEqual([{ metadata, summary, session: watchedSession() }]);
+  expect(result.threads).toEqual([{ metadata: { ...metadata, archived: false }, summary, session: watchedSession() }]);
+});
+
+it("filters and counts archives from Dispatcher, not App metadata", () => {
+  const session = watchedSession();
+  session.status = create(SessionStatusSchema, { archived: true });
+  const metadata = create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt });
+  const rows = new Map([[session.sessionId, metadata]]);
+  const hidden = selectThreadWindow(listing, null, [session], rows, new Map());
+  expect(hidden.threads).toHaveLength(0);
+  expect(hidden.archived_count).toBe(1);
+  const shown = selectThreadWindow({ ...listing, includeArchived: true }, null, [session], rows, new Map());
+  expect(shown.threads[0]?.metadata.archived).toBe(true);
+  session.status.archived = false;
+  const unarchived = selectThreadWindow(listing, null, [session], rows, new Map());
+  expect(unarchived.threads[0]?.metadata.archived).toBe(false);
+  expect(unarchived.archived_count).toBe(0);
 });
 
 it("filters Sandbox membership from Dispatcher Sessions", () => {
@@ -101,7 +121,6 @@ it("reads App metadata without a Sandbox filter", async () => {
     return Promise.resolve(
       Response.json({
         threads: [{ threadId: "thread-id", createdAt: "2026-01-01T00:00:00Z", name: "Generated name" }],
-        archivedCount: 0,
       })
     );
   });
@@ -121,7 +140,6 @@ it.each([
   const metadata = create(ThreadMetadataSchema, {
     threadId: "archived-session",
     createdAt: timestampFromDate(new Date("2026-11-04T00:00:00Z")),
-    archived: true,
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
@@ -512,6 +530,18 @@ it("returns a durable Dispatch for an interrupt", async () => {
     commandId: "interrupt-id",
     turnId: "turn-id",
   });
+});
+
+it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(url, init));
+    return Response.json({});
+  });
+  await archiveThread("thread", archived);
+  expect(new URL(requests[0]!.url).pathname).toBe(
+    `/upstream/dispatcher/v1/sessions/thread:${archived ? "archive" : "unarchive"}`
+  );
 });
 
 it.each(["close", "reopen"] as const)(
