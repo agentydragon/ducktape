@@ -159,13 +159,9 @@ function split(label, unit, input = entry) {
       { source: path.basename(input), target: "context.mjs", units: [unit], importOrder: ["namespace.mjs"] },
     ])
   );
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--host-promise", "ecmascript", input, operations, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   return { run, verdict: JSON.parse(run.stdout), out };
 }
@@ -246,13 +242,9 @@ test("startup phases extract the original context initializer after the reducer"
       },
     ])
   );
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--host-promise", "ecmascript", entry, operations, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const emitted = path.join(out, "entry.mjs");

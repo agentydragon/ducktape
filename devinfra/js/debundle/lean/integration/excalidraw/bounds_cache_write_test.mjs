@@ -48,13 +48,9 @@ function split(name, ordinals) {
       { source: "entry.mjs", target: "cache.mjs", units: ordinals, importOrder: [path.basename(runtime)] },
     ])
   );
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--host-promise", "ecmascript", entry, operations, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   return { run, out, verdict: JSON.parse(run.stdout) };
 }

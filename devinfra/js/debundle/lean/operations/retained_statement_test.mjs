@@ -20,23 +20,11 @@ function split(source, units, flags = []) {
 }
 
 for (const [kind, statement, flags = []] of [
-  [
-    "`switch`",
-    'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }',
-    [],
-  ],
-  [
-    "labeled block",
-    'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");',
-    [],
-  ],
+  ["`switch`", 'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }', []],
+  ["labeled block", 'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");', []],
   ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }"],
   // Lexical case declarations do not lower concretely; the switch runs as a world request.
-  [
-    "`switch` with a lexical case declaration",
-    "switch (a) { case 2: let q = a + 1; console.log(q); }",
-    [],
-  ],
+  ["`switch` with a lexical case declaration", "switch (a) { case 2: let q = a + 1; console.log(q); }", []],
   ["empty and `debugger` statements", "; debugger;"],
   ["`throw`", "throw new TypeError(String(a));", []],
 ]) {

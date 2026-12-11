@@ -97,8 +97,7 @@ test("startup phases infer both binding imports and effect-only predecessors", (
     { target: "ready.mjs", units: [2] },
     { target: "late.mjs", units: [3] },
   ];
-  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }], entry, [
-    ]);
+  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }], entry, []);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(observe(path.join(out, "entry.mjs")), observe(entry));
   assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
@@ -188,8 +187,7 @@ export { here };
     ],
   };
   // The reference world stops at the top-level URL read. Node evaluates the real module URLs.
-  const { out, status, verdict } = split("retained-interval-output", [plan], input, [
-    ]);
+  const { out, status, verdict } = split("retained-interval-output", [plan], input, []);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.guarantee, "all-outcomes");
   for (const root of [dir, out]) {

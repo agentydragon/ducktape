@@ -140,11 +140,9 @@ test("a same-directory move keeps literal spelling; a necessary rebase changes c
   ]) {
     const out = path.join(root, label);
     writeFileSync(ops, JSON.stringify([...moves, { source: "entry.mjs", target, units: [4, 5] }]));
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      [...(strict ? ["--require-callable-source"] : []), entry, ops, out],
-      { encoding: "utf8" }
-    );
+    const run = spawnSync(process.env.OPERATIONS, [...(strict ? ["--require-callable-source"] : []), entry, ops, out], {
+      encoding: "utf8",
+    });
     if (label === "refused") {
       assert.equal(run.status, 1, run.stdout + run.stderr);
       assert.match(

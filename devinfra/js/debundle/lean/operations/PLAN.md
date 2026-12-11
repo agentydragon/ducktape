@@ -104,12 +104,12 @@ Local `node --test` of the 68 Operations test files against a Lake build of
 the CLI: about 155 cases that passed before now fail. Burn these down; do not
 quarantine them.
 
-| Cases | Cause                                                           | Resolution                                                     |
-| ----: | --------------------------------------------------------------- | -------------------------------------------------------------- |
-|   125 | Layout needs a reordering, so it has no ordered link            | Milestone 5; delete the cases that only earned `up-to-stop`    |
-|     6 | A unit with `import()` or `import.meta` moves                   | Milestone 4                                                    |
+| Cases | Cause                                                                                             | Resolution                                                      |
+| ----: | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+|   125 | Layout needs a reordering, so it has no ordered link                                              | Milestone 5; delete the cases that only earned `up-to-stop`     |
+|     6 | A unit with `import()` or `import.meta` moves                                                     | Milestone 4                                                     |
 |   ~20 | Asserts a removed verdict field (`mode`, `guarantee`, `reference`, `certificateStartup`) or other | Fix or delete case by case, mostly `certified_startup_test.mjs` |
-|     4 | Other refusals (`tagged_templates`, `static_graph`, `template_provider_first`) | Diagnose                                                       |
+|     4 | Other refusals (`tagged_templates`, `static_graph`, `template_provider_first`)                    | Diagnose                                                        |
 
 Before the switch, 214 of the 316 accepted CLI runs in these tests exited 0
 after the reference run stopped, threw or timed out.

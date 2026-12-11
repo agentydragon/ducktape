@@ -179,13 +179,9 @@ test("public-field installation must precede an observable record initializer", 
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--host-promise", "ecmascript", entry, log, out],
-      {
-        encoding: "utf8",
-      }
-    );
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
+      encoding: "utf8",
+    });
     assert.ifError(run.error);
     assert.equal(run.status, status, run.stdout + run.stderr);
     return { out, verdict: JSON.parse(run.stdout) };
@@ -346,12 +342,7 @@ function checkAcceptedEnum(name, promises, expected) {
     const out = path.join(dir, name);
     const run = spawnSync(
       process.env.OPERATIONS,
-      [
-        ...promises.flatMap((p) => ["--host-promise", p]),
-        entry,
-        path.join(fixture, "operations.json"),
-        out,
-      ],
+      [...promises.flatMap((p) => ["--host-promise", p]), entry, path.join(fixture, "operations.json"), out],
       { encoding: "utf8" }
     );
     assert.ifError(run.error);
@@ -475,13 +466,9 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--host-promise", "ecmascript", entry, log, out],
-      {
-        encoding: "utf8",
-      }
-    );
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
+      encoding: "utf8",
+    });
     assert.ifError(run.error);
     return { run, out, verdict: JSON.parse(run.stdout) };
   }
@@ -570,13 +557,9 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
   const out = path.join(dir, "split");
   const invoke = (promise) => {
-    const result = spawnSync(
-      process.env.OPERATIONS,
-      ["--host-promise", promise, entry, operations, out],
-      {
-        encoding: "utf8",
-      }
-    );
+    const result = spawnSync(process.env.OPERATIONS, ["--host-promise", promise, entry, operations, out], {
+      encoding: "utf8",
+    });
     assert.ifError(result.error);
     return result;
   };
@@ -623,13 +606,9 @@ test("advance two native spreads that finish before their flattened literal", ()
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--host-promise", "native-array-iteration", entry, operations, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "native-array-iteration", entry, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const expected = { output: "", exports: { combined: [...first, ...second] } };

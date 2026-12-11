@@ -10,13 +10,9 @@ function move(name, expectedExit, input = "entry.mjs") {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
   const source = path.join(fixture, input);
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, name + "-")), "out");
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    [source, path.join(fixture, "operation.json"), out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, [source, path.join(fixture, "operation.json"), out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return { source, out, verdict: JSON.parse(run.stdout) };
