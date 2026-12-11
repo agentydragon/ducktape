@@ -76,9 +76,11 @@ Migrations 43–45 [switch transcript and active-context controls to plain JSON]
 The [last pending reader](https://github.com/agentydragon/ducktape/pull/23369), the provider
 dispatch fence, now uses the typed pair. On 2026-12-11, both staging replicas ran that image
 and a read-only check confirmed migrations 40–45, a valid typed constraint and zero pending
-mismatches. [The final drop](https://github.com/agentydragon/ducktape/pull/23377) still needs
-to deploy and be checked in staging. After the drop, the last-reader image can serve as a
-rollback because it uses only the typed pair. Older binaries that read the legacy column cannot.
+mismatches. [Migration 46](https://github.com/agentydragon/ducktape/pull/23377) then removed
+the legacy column. A read-only check confirmed that staging had applied migration 46, the
+typed constraint remained valid, and the sampler schema had no remaining `jsonb` columns.
+The last-reader image can serve as a rollback because it uses only the typed pair. Older
+binaries that read the legacy column cannot.
 
 ## Related storage cutovers
 
