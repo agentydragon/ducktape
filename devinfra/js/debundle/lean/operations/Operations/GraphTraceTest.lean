@@ -86,8 +86,26 @@ private def publicationTest : IO Unit := do
   refuse {state with parts := state.parts.map fun p => {p with modules := []}}
     "published layout differs from the checked installed program"
 
+/-- Exercise a host target directly; its owning realm supplies `push`, but
+no test needs to promise a separate property lookup for `push.apply`. -/
+private def hostApplyTest : IO Unit := do
+  let world := Startup.world {window := true}
+  let target := WVal.host "Array.prototype.push"
+  let receiver := WVal.handle 1
+  let list := WVal.handle 2
+  let (.get (.handle 2) (.prim (.str "length")), pending) :=
+    world.talk (.host Function.prototypeApplyHandle target [receiver, list] false) world.init |
+    throw (IO.userError "apply did not recognize the standard Array.push identity")
+  let (.throw (.prim (.str "getter threw")), after) :=
+    world.talk (.threw (.prim (.str "getter threw"))) pending |
+    throw (IO.userError "apply swallowed the argument list's throwing getter")
+  let (.call (.host "Array.prototype.push") (.handle 1) [], _) :=
+    world.talk (.host Function.prototypeApplyHandle target [receiver] false) after |
+    throw (IO.userError "apply did not recover for the next call")
+
 end EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.publicationTest
+  EsmSplit.Approaches.Operations.hostApplyTest

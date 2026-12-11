@@ -16,10 +16,11 @@ import { pathToFileURL } from "node:url";
     `const answer = 42;
 if (typeof require !== "undefined" || typeof DO_NOT_EXPORT_CRC !== "undefined") throw "unexpected loader";
 const receiver = [];
-const args = { get length() { return [1].includes(1) ? 1 : 0; }, get 0() { return answer; } };
-if (Array.prototype.push.apply(receiver, args) !== 1 || receiver[0] !== answer) throw "apply did not dispatch";
+const args = { get length() { return receiver.push(answer) === 1 ? 2 : 0; },
+  get 0() { return {}; }, get 1() { return { value: receiver[0] }; } };
+if (Object.assign.apply(null, args).value !== answer) throw "apply did not dispatch";
 try {
-  Array.prototype.push.apply(receiver, { get length() { throw 17; } });
+  Object.assign.apply(null, { get length() { throw 17; } });
   throw 0;
 } catch (reason) {
   if (reason !== 17 || receiver.length !== 1) throw reason;
@@ -82,7 +83,7 @@ import_order:
   ];
   const original = spawnSync(process.env.EDITOR_INIT_RUNNER, [entry], { encoding: "utf8" });
   assert.equal(original.status, 0, original.stderr || original.stdout);
-  assert.equal(JSON.parse(original.stdout).end, "normal");
+  assert.equal(JSON.parse(original.stdout).end, "normal", original.stdout);
   const certifiedOutput = path.join(certificateFixture, "certified");
   const certified = certify(certifiedOutput, pagePromises);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
