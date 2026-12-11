@@ -389,6 +389,38 @@ test("Window startup stops when a random observation is unavailable", () => {
   }
 });
 
+test("Window startup replays declared Date.now timestamps in call order", () => {
+  const deployment = { version: 1, profile: "window", now: [8640000000000000, 12, 12] };
+  const source = `
+    const marker = 1;
+    if (Date.now() !== 8640000000000000 || Date.now(42) !== 12 || Date.now() !== 12) throw 1;
+    export { marker };
+  `;
+  const { status, verdict } = split(deployment, ["--host-promise", "ecmascript"], source);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, deployment);
+});
+
+test("Window startup stops when the next Date.now timestamp is unavailable", () => {
+  const window = { version: 1, profile: "window" };
+  for (const [deployment, calls] of [
+    [window, "Date.now();"],
+    [{ ...window, now: [12] }, "Date.now(); Date.now();"],
+  ]) {
+    const { status, verdict, out } = split(
+      deployment,
+      ["--host-promise", "ecmascript"],
+      `const marker = 1; ${calls} export { marker };`
+    );
+    assert.equal(status, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /Date.now exhausted the deployment input/);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("invalid and unknown deployment fields are refused before publication", () => {
   for (const [deployment, field] of [
     [{ ...first, version: 2 }, /deployment\.version/],
@@ -407,7 +439,9 @@ test("invalid and unknown deployment fields are refused before publication", () 
       { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
       /features\.windowPresence\.showOpenFilePicker/,
     ],
-    [{ ...first, now: [123] }, /deployment\.now/],
+    [{ ...first, now: [1.5] }, /deployment\.now/],
+    [{ ...first, now: [-1] }, /deployment\.now/],
+    [{ ...first, now: [8640000000000001] }, /deployment\.now.*outside the supported ECMAScript date range/],
     [{ ...first, random: [{ bits: "3ff0000000000000", radix36: "0.i" }] }, /deployment\.random.*must be in/],
     [
       {

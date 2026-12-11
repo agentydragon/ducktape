@@ -94,6 +94,11 @@ names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
 `Element.prototype.replaceChildren` identity. These observations answer
 startup probes and property reads through the shared DOM model.
 
+The optional `now` array supplies `Date.now()` results in call order. Each value is
+a nonnegative integer number of milliseconds since the Unix epoch, up to
+`8640000000000000`. The `ecmascript` host promise supplies the native `Date.now`
+reference. Startup stops if a call has no timestamp left in the array.
+
 The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
 ## Checked state transitions

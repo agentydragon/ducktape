@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
@@ -18,6 +19,7 @@ structure WindowDeployment where
   window : WindowEnvironment
   dom : DOM.Features
   random : Array RandomDraw := #[]
+  now : Array Nat := #[]
   json : Json
 
 private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
@@ -110,7 +112,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
     nativeReplaceChildren := nativeReplaceChildren.getD false }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
-  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "documentElementIds", "random"] json
+  checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "documentElementIds", "random", "now"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
   unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
   let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
@@ -129,9 +131,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     if ids.any String.isEmpty then throw "expected nonempty element IDs"
     return ids.eraseDups
   let random ← optionalField "deployment" json "random" RandomDraw.parseArray
+  let now ← optionalField "deployment" json "now" DateNow.parse
   return {
     json
     random := random.getD #[]
+    now := now.getD #[]
     dom := { dom.getD {} with documentElementIds := documentElementIds.getD [] }
     window }
 

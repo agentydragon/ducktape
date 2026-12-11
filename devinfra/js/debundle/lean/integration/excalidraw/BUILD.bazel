@@ -27,6 +27,7 @@ lean_library(
     srcs = ["EditorInit/Deployment.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
     ],
@@ -620,6 +621,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_host_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_sequence",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_slice",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_error_calls",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_finalization_registry",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",

@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
@@ -57,6 +58,7 @@ private structure ReferenceState where
   channels : MessageChannels.State := {}
   promises : PromiseSetup.State := {}
   boundFunctions : BoundFunctions.State := {}
+  nowConsumed : Nat := 0
   errorMessages : Array JSString := #[]
   /-- Callbacks retained for the microtask checkpoint after synchronous startup. -/
   microtasks : Array WVal := #[]
@@ -165,7 +167,7 @@ private def referenceResponse (state : ReferenceState) (reply : Told)
   | .forward :: rest => (forwarded, { state with pending := rest })
   | [] => (forwarded, state)
 
-private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (message : Told) (state : ReferenceState) :
+private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (now : Array Nat) (message : Told) (state : ReferenceState) :
     Request × ReferenceState :=
   match message with
   | .value value => referenceResponse state message (.done value)
@@ -204,6 +206,11 @@ private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (message : To
     match ObjectAssign.start args with
     | some next => referenceContinue state .assign next
     | none => (.unknown "Object.assign needs a modeled target object", state)
+  | .host "Date.now" _ _ false =>
+    if withWindow then
+      let (request, nowConsumed) := DateNow.step now state.nowConsumed
+      (request, { state with nowConsumed })
+    else (.unknown "host function Date.now", state)
   | .host "queueMicrotask" (.prim .undef) args false
   | .host "queueMicrotask" (.host "window") args false =>
     if withWindow then
@@ -238,7 +245,7 @@ private def referenceTalk (withWindow : Bool) (dom : DOM.Features) (message : To
 Window deployments also use the shared DOM, EventTarget, and MessageChannel models.
 Specializing with the selected promises supplies the ambient bindings. -/
 def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
-    (random : Array RandomDraw := #[]) : World where
+    (random : Array RandomDraw := #[]) (now : Array Nat := #[]) : World where
   σ := ReferenceState
   init := {}
   hostRef := fun ref state =>
@@ -309,8 +316,8 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
       if withWindow then
         match DOM.talk message state.dom dom with
         | some (request, next) => (request, { state with dom := next })
-        | none => referenceTalk withWindow dom message state
-      else referenceTalk withWindow dom message state
+        | none => referenceTalk withWindow dom now message state
+      else referenceTalk withWindow dom now message state
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
