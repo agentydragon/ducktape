@@ -29,7 +29,7 @@ type PostgresCancellation interface {
 }
 
 func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client *connection) {
-	defer p.flights.begin()()
+	defer p.postgresFlights.begin()()
 	_, supplied := req.Header[proxyAuthorization]
 	req.Header.Del(proxyAuthorization)
 	req.Header.Del(identity.UntrustedWorkloadTokenHeader)
@@ -62,10 +62,10 @@ func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client
 		return
 	}
 	defer conn.Close()
-	if !p.tunnels.add(conn) {
+	if !p.postgresTunnels.add(client.conn) {
 		return
 	}
-	defer p.tunnels.remove(conn)
+	defer p.postgresTunnels.remove(client.conn)
 	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}

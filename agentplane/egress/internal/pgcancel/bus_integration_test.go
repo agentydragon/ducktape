@@ -108,3 +108,29 @@ func TestCancelBusSlowCallbackDoesNotBlockAnotherCancellation(t *testing.T) {
 		t.Fatal("a slow upstream cancellation blocked another cancellation")
 	}
 }
+
+func TestWorkerSkipsExpiredCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	bus := &Bus{ctx: ctx, queue: make(chan queuedCancel, 2)}
+	called := make(chan string, 2)
+	bus.queue <- queuedCancel{deadline: time.Now().Add(-time.Second), send: func(context.Context) {
+		called <- "expired"
+	}}
+	bus.queue <- queuedCancel{deadline: time.Now().Add(5 * time.Second), send: func(context.Context) {
+		called <- "live"
+	}}
+	bus.workers.Add(1)
+	go bus.work()
+	t.Cleanup(func() {
+		cancel()
+		bus.workers.Wait()
+	})
+	select {
+	case got := <-called:
+		if got != "live" {
+			t.Fatalf("worker sent %s cancellation", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not deliver a live cancellation after skipping the expired one")
+	}
+}

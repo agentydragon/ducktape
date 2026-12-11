@@ -37,7 +37,7 @@ type Bus struct {
 	dropped   atomic.Uint64
 	mu        sync.Mutex
 	entries   map[uint64]cancelEntry
-	queue     chan func(context.Context)
+	queue     chan queuedCancel
 	ctx       context.Context
 	cancel    context.CancelFunc
 	stopWatch func()
@@ -51,9 +51,15 @@ type cancelEntry struct {
 }
 
 type cancelNotice struct {
-	Key  uint64 `json:"k"`
-	Name string `json:"n"`
-	UID  string `json:"u"`
+	Key      uint64    `json:"k"`
+	Name     string    `json:"n"`
+	UID      string    `json:"u"`
+	Deadline time.Time `json:"d"`
+}
+
+type queuedCancel struct {
+	send     func(context.Context)
+	deadline time.Time
 }
 
 const (
@@ -112,7 +118,7 @@ func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.Pr
 	busCtx, cancel := context.WithCancel(context.Background())
 	bus := &Bus{
 		db: db, hub: hub, aead: aead, timeout: timeout, limit: limit,
-		entries: make(map[uint64]cancelEntry), queue: make(chan func(context.Context), limit),
+		entries: make(map[uint64]cancelEntry), queue: make(chan queuedCancel, limit),
 		ctx: busCtx, cancel: cancel,
 	}
 	_, bus.stopWatch, err = hub.SubscribePayload(cancelChannel, bus.enqueue)
@@ -146,12 +152,13 @@ func (b *Bus) enqueue(payload string) {
 	b.mu.Lock()
 	entry, exists := b.entries[notice.Key]
 	b.mu.Unlock()
-	if !exists || entry.name != notice.Name || entry.uid != notice.UID {
+	now := time.Now()
+	if !exists || entry.name != notice.Name || entry.uid != notice.UID || !now.Before(notice.Deadline) {
 		return
 	}
 	select {
 	case <-b.ctx.Done():
-	case b.queue <- entry.cancel:
+	case b.queue <- queuedCancel{send: entry.cancel, deadline: earliestDeadline(notice.Deadline, now.Add(b.timeout))}:
 	default:
 		if b.dropped.Add(1) == 1 {
 			slog.Warn("dropping PostgreSQL cancellation; worker queue is saturated", "queue_capacity", cap(b.queue), "action", "increase cancel_capacity or reduce upstream cancellation latency")
@@ -174,11 +181,21 @@ func (b *Bus) work() {
 					slog.Warn("PostgreSQL cancellation worker queue recovered after dropping notifications", "dropped_notifications", dropped)
 				}
 			}
-			ctx, done := context.WithTimeout(b.ctx, b.timeout)
-			cancel(ctx)
+			ctx, done := context.WithDeadline(b.ctx, cancel.deadline)
+			if ctx.Err() == nil {
+				cancel.send(ctx)
+			}
 			done()
 		}
 	}
+}
+
+// Cap a received deadline by the local budget as well, in case replica clocks differ.
+func earliestDeadline(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 
 // Register gives a session a random, identity-bound handle. Removing the registration invalidates it.
@@ -213,7 +230,10 @@ func (b *Bus) Cancel(ctx context.Context, name, uid string, pid, secret uint32) 
 	if name == "" || uid == "" || b.ctx.Err() != nil || !b.hub.Connected() {
 		return errors.New("cancellation bus unavailable")
 	}
-	plain, err := json.Marshal(cancelNotice{Key: uint64(pid)<<32 | uint64(secret), Name: name, UID: uid})
+	bounded, done := context.WithTimeout(ctx, b.timeout)
+	defer done()
+	deadline, _ := bounded.Deadline()
+	plain, err := json.Marshal(cancelNotice{Key: uint64(pid)<<32 | uint64(secret), Name: name, UID: uid, Deadline: deadline})
 	if err != nil {
 		return err
 	}
@@ -222,8 +242,6 @@ func (b *Bus) Cancel(ctx context.Context, name, uid string, pid, secret uint32) 
 		return err
 	}
 	payload := b.aead.Seal(nonce, nonce, plain, []byte(cancelChannel))
-	bounded, done := context.WithTimeout(ctx, b.timeout)
-	defer done()
 	_, err = b.db.ExecContext(bounded, "SELECT pg_notify($1, $2)", cancelChannel, base64.RawStdEncoding.EncodeToString(payload))
 	return err
 }

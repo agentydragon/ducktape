@@ -310,6 +310,79 @@ func TestServeConnRejectsProtocol32WithoutDowngrading(t *testing.T) {
 	}
 }
 
+func TestServeConnRejectsReplicationBeforeAuthorization(t *testing.T) {
+	cert, roots := testCertificate(t, proxySNI)
+	for _, mode := range []string{"true", "database"} {
+		t.Run(mode, func(t *testing.T) {
+			called := false
+			proxy, address := startProxy(t, cert, t.Context(), func(context.Context, ClientIdentity) (*Upstream, error) {
+				called = true
+				return nil, errUnauthorized
+			}, nil)
+			raw, err := net.DialTimeout("tcp", address, 2*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			_ = raw.SetDeadline(time.Now().Add(3 * time.Second))
+			_, frontend := startSCRAMWithParams(t, raw, roots, proxySNI, false, map[string]string{"replication": mode})
+			message, err := frontend.Receive()
+			fatal, ok := message.(*pgproto3.ErrorResponse)
+			if err != nil || !ok || fatal.Code != "0A000" {
+				t.Fatalf("replication startup = %#v, %v; want unsupported-feature error", message, err)
+			}
+			select {
+			case <-proxy.done:
+				if called {
+					t.Fatal("replication startup reached authorization")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("replication startup did not close")
+			}
+		})
+	}
+}
+
+func TestStartupDeadlineIncludesReadyForQueryWrite(t *testing.T) {
+	cert, roots := testCertificate(t, proxySNI, upstreamSNI)
+	upstream := startFakePostgres(t, cert)
+	server, client := net.Pipe()
+	defer client.Close()
+	done := make(chan error, 1)
+	unregistered := make(chan struct{})
+	go func() {
+		done <- ServeConn(t.Context(), server, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &cert, nil },
+			func(context.Context, ClientIdentity) (*Upstream, error) {
+				return &Upstream{
+					Host: upstreamSNI, PinnedIP: net.IPv4(127, 0, 0, 1), Port: upstream.port,
+					ClientPassword: clientPassword, Password: actualPassword, TLSConfig: &tls.Config{RootCAs: roots},
+					RegisterCancel: func(context.Context, uint32, uint32) (uint32, uint32, func(), error) {
+						return clientBackendPID, clientBackendSecret, func() { close(unregistered) }, nil
+					},
+				}, nil
+			}, nil, Options{HandshakeTimeout: time.Second})
+	}()
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	secured, frontend := startSCRAMWithParams(t, client, roots, proxySNI, false, nil)
+	if err := finishSCRAM(t, secured, frontend, clientPassword); err != nil {
+		t.Fatal(err)
+	}
+	// Stop reading. The unbuffered net.Pipe will block the next TLS write.
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected startup write to time out")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("setup deadline did not interrupt startup write")
+	}
+	select {
+	case <-unregistered:
+	default:
+		t.Fatal("setup timeout did not release the cancellation registration")
+	}
+}
+
 func TestServeConnBoundsStartupAndHandlesCancelWithoutForwarding(t *testing.T) {
 	t.Run("startup timeout", func(t *testing.T) {
 		server, client := net.Pipe()
@@ -597,6 +670,11 @@ func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool
 	if err := raw.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	return startSCRAMWithParams(t, raw, roots, serverName, directTLS, nil)
+}
+
+func startSCRAMWithParams(t *testing.T, raw net.Conn, roots *x509.CertPool, serverName string, directTLS bool, extra map[string]string) (*tls.Conn, *pgproto3.Frontend) {
+	t.Helper()
 	if !directTLS {
 		sslRequest, err := (&pgproto3.SSLRequest{}).Encode(nil)
 		if err != nil {
@@ -633,6 +711,9 @@ func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool
 			"database":         requestedDB,
 			"application_name": "pgwire-test",
 		},
+	}
+	for key, value := range extra {
+		startup.Parameters[key] = value
 	}
 	encoded, err := startup.Encode(nil)
 	if err != nil {

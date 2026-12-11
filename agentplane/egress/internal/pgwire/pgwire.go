@@ -254,6 +254,12 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 				sendFatal(wire, "08004", "TLS SNI is required")
 				return errors.New("PostgreSQL client did not provide TLS SNI")
 			}
+			// Physical replication ignores the database name we authorize below.
+			// Support ordinary database sessions only.
+			if _, present := msg.Parameters["replication"]; present {
+				sendFatal(wire, "0A000", "PostgreSQL replication startup is unsupported")
+				return errors.New("PostgreSQL replication startup is unsupported")
+			}
 			params := cloneParameters(msg.Parameters)
 			user := params["user"]
 			if user == "" {
@@ -321,7 +327,7 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 			hijacked := false
 			defer func() {
 				if !hijacked {
-					_ = pgConn.Close(context.Background())
+					_ = pgConn.Close(setupUpstreamCtx)
 				}
 			}()
 			if err := pgConn.SyncConn(setupUpstreamCtx); err != nil {
@@ -345,29 +351,23 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 			if err := setupHandoffError(setupCtx, setupUpstreamCtx, stopSetupClose); err != nil {
 				return sendUpstreamFailure(wire, err)
 			}
+			if err := sendStartupComplete(wire, hijackedConn, clientPID, clientSecret); err != nil {
+				return errors.New("failed to complete PostgreSQL startup")
+			}
 			if err := client.SetDeadline(time.Time{}); err != nil {
 				return errors.New("failed to clear PostgreSQL setup deadline")
 			}
 			if err := hijackedConn.Conn.SetDeadline(time.Time{}); err != nil {
 				return errors.New("failed to clear PostgreSQL upstream setup deadline")
 			}
-			if setupCtx.Err() != nil {
-				return sendUpstreamFailure(wire, setupCtx.Err())
-			}
-			if setupUpstreamCtx.Err() != nil {
-				return sendUpstreamFailure(wire, setupUpstreamCtx.Err())
-			}
-			if !time.Now().Before(setupDeadline) {
-				return sendUpstreamFailure(wire, context.DeadlineExceeded)
+			if !time.Now().Before(setupDeadline) || setupUpstreamCtx.Err() != nil || (upstream.Context != nil && upstream.Context.Err() != nil) {
+				return errors.New("PostgreSQL setup ended during startup response")
 			}
 			cancelSetup()
 			cancelSetupUpstream()
 			sessionCtx, cancelSession, stopSession := mergedContext(ctx, upstream.Context)
 			defer cancelSession()
 			defer stopSession()
-			if err := sendStartupComplete(wire, hijackedConn, clientPID, clientSecret); err != nil {
-				return errors.New("failed to complete PostgreSQL startup")
-			}
 			if err := duplex.Copy(sessionCtx, duplex.Endpoint{Conn: wire}, duplex.Endpoint{Conn: hijackedConn.Conn}); err != nil {
 				return errors.New("PostgreSQL relay ended with a transport error")
 			}

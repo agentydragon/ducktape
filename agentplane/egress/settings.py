@@ -51,6 +51,7 @@ class PostgresSettings(BaseModel):
     cancel_reconnect_min_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
     cancel_reconnect_max_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
     setup_timeout_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
+    drain_grace_seconds: int = Field(strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS)
 
     @model_validator(mode="after")
     def check_reconnect_bounds(self) -> PostgresSettings:

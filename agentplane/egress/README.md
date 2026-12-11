@@ -53,7 +53,7 @@ sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
 KubeVirt guests use `10.0.2.1` and Firecracker guests use `192.0.2.1` instead of `127.0.0.1`.
 The proxy verifies TLS on
 both legs and authenticates each independently. The agent can execute everything the database
-role permits. The supported PostgreSQL protocol is 3.0; newer protocol versions are refused.
+role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.
 
 Enable central PostgreSQL egress with a complete `postgres` settings block:
 
@@ -65,6 +65,7 @@ postgres:
   cancel_reconnect_min_seconds: 1
   cancel_reconnect_max_seconds: 30
   setup_timeout_seconds: 30
+  drain_grace_seconds: 3
 ```
 
 `cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
@@ -73,7 +74,10 @@ maximum number of upstream cancellations processed concurrently (1 to 32, and no
 binaries accepting these settings before adding them to deployment configuration. Query cancellation
 is routed to the owning proxy through encrypted notifications on the decision-history database; it
 is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
-the proxy. `setup_timeout_seconds` bounds both connection setup and cancellation-listener startup.
+the proxy. `cancel_timeout_seconds` includes notification delivery, queue time, and the upstream
+send. `setup_timeout_seconds` bounds connection setup and cancellation-listener startup.
+During a roll, PostgreSQL sessions get up to `drain_grace_seconds` to finish before they are
+closed. Closing a session can interrupt an active query.
 See [SPEC.md](SPEC.md) for admission and revocation semantics.
 
 For comparison, an HTTPS bearer credential and its rule use the same Secret and PolicySet model:

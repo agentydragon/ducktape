@@ -330,6 +330,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	if c.Postgres != nil {
 		proxyOptions.PostgresCancels = postgresCancels
 		proxyOptions.PostgresSetupTimeout = time.Duration(c.Postgres.SetupTimeoutSeconds) * time.Second
+		proxyOptions.PostgresDrainGrace = time.Duration(c.Postgres.DrainGraceSeconds) * time.Second
 	}
 	egress, err := proxy.New(proxyOptions)
 	if err != nil {

@@ -217,6 +217,7 @@ def replica_settings(
             cancel_reconnect_min_seconds=1,
             cancel_reconnect_max_seconds=30,
             setup_timeout_seconds=30,
+            drain_grace_seconds=3,
         ),
         rules_namespace=NAMESPACE,
         allowed_service_account_namespaces=frozenset({SANDBOX_NAMESPACE}),

@@ -126,6 +126,7 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	cancellations := newProxyTestPostgresCancellations()
 	l.options.PostgresCancels = cancellations
 	l.options.PostgresSetupTimeout = 5 * time.Second
+	l.options.PostgresDrainGrace = 100 * time.Millisecond
 	l.proxy, l.address = startProxy(t, "127.0.0.1:0", l.options, l.proxyTLS)
 
 	client, err := connectProxyTestPostgres(t, l, credential.Placeholder())
@@ -220,6 +221,34 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	}
 	if !cancellations.waitUnregistered(5 * time.Second) {
 		t.Fatal("revoked session kept its cancellation registration")
+	}
+}
+
+func TestPostgresDrainClosesIdleSessionAfterItsGrace(t *testing.T) {
+	l := newLab(t)
+	l.proxy.options.PostgresDrainGrace = 100 * time.Millisecond
+	client, tunnel := net.Pipe()
+	defer client.Close()
+	defer tunnel.Close()
+	finish := l.proxy.postgresFlights.begin()
+	defer finish()
+	if !l.proxy.postgresTunnels.add(tunnel) {
+		t.Fatal("could not track an idle PostgreSQL tunnel")
+	}
+	defer l.proxy.postgresTunnels.remove(tunnel)
+
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := l.proxy.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed < l.proxy.options.PostgresDrainGrace {
+		t.Fatalf("drain returned after %v without honoring grace", elapsed)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("idle PostgreSQL tunnel remained open: %v", err)
 	}
 }
 
