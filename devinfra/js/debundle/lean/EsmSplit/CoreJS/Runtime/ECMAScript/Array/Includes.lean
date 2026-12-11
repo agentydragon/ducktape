@@ -4,9 +4,12 @@ public import EsmSplit.CoreJS.Runtime
 
 @[expose] public section
 
-/-! The observable traversal performed by `Array.prototype.includes` on a
-modeled Array. Each indexed read is a `Get`, so a hole can be supplied by the
-prototype chain. -/
+/-! [Array.prototype.includes](https://tc39.es/ecma262/#sec-array.prototype.includes)
+reads length once, then visits indexed properties with Get, including holes. For
+objects ToObject is identity. A primitive string has its own length and every
+in-range index, so these reads also agree with its boxed representation.
+Converting an object-valued length or offset may invoke user code and stops
+this path. A zero length returns before converting the offset. -/
 
 namespace CoreJS.ArrayIncludes
 
@@ -17,16 +20,18 @@ structure Traversal where
   index : Nat := 0
 
 inductive Pending where
-  | brand (traversal : Traversal)
-  | length (traversal : Traversal)
+  | length (traversal : Traversal) (fromIndex : WVal)
   | item (traversal : Traversal)
 
 abbrev Next := Request × Option Pending
 
-def start (receiver : WVal) (args : List WVal) : Option Next := do
-  let [search] := args | none
-  let traversal : Traversal := { receiver, search, length := 0, index := 0 }
-  return (.call (.host Array.isArrayHandle) (.prim .undef) [receiver], some (.brand traversal))
+def start (receiver : WVal) (args : List WVal) : Next :=
+  match receiver with
+  | .prim .null | .prim .undef => (.throw (.error .type "Array.prototype.includes called on null or undefined"), none)
+  | .prim (.str _) | .handle _ | .host _ | .error .. =>
+    let traversal : Traversal := { receiver, search := args.headD (.prim .undef) }
+    (.get receiver (.prim (.str "length")), some (.length traversal (args[1]?.getD (.prim .undef))))
+  | _ => (.unknown "Array.includes requires boxing this receiver", none)
 
 def indexKey (index : Nat) : WVal := .prim (.str (toString index))
 
@@ -44,18 +49,25 @@ def sameValueZero : WVal → WVal → Option Bool
   | .prim _, .handle _ | .handle _, .prim _ => some false
   | _, _ => none
 
+def numericArgument (name : String) : WVal → Except Abort Primitive
+  | .prim p => pure p
+  | .wellKnownSymbol _ => throw (.error .type "cannot convert a symbol to a number")
+  | _ => throw (.unknown s!"Array.includes requires primitive {name} conversion")
+
+def beginTraversal (t : Traversal) (lengthValue fromIndex : WVal) : Except Abort Next := do
+  let length ← toLength (← numericArgument "length" lengthValue)
+  if length == 0 then return (.done (.prim (.bool false)), none)
+  let index ← relativeIndex length (← numericArgument "fromIndex" fromIndex)
+  return next { t with length, index }
+
 def resume (pending : Pending) (result : Told) : Next :=
   match pending, result with
   | _, .threw value => (.throw value, none)
-  | .brand traversal, .value (.prim (.bool true)) =>
-    (.get traversal.receiver (.prim (.str "length")), some (.length traversal))
-  | .brand _, .value (.prim (.bool false)) =>
-    (.unknown "Array.includes requires a modeled Array receiver", none)
-  | .length traversal, .value (.prim (.num size)) =>
-    if size == Float.ofNat size.toUInt64.toNat && size >= 0 && size <= 4294967295 then
-      next { traversal with length := size.toUInt64.toNat }
-    else
-      (.unknown "unsupported Array.includes length", none)
+  | .length traversal fromIndex, .value length =>
+    match beginTraversal traversal length fromIndex with
+    | .ok step => step
+    | .error (.error kind message) => (.throw (.error kind message), none)
+    | .error (.unknown reason) => (.unknown reason, none)
   | .item traversal, .value value =>
     match sameValueZero value traversal.search with
     | some true => (.done (.prim (.bool true)), none)

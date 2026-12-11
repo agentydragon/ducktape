@@ -17,9 +17,7 @@ private def includesWorld : World where
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
     | .host "Array.prototype.includes" receiver args false, pending =>
-      match ArrayIncludes.start receiver args with
-      | some next => advance pending next
-      | none => (.unknown "unsupported Array.prototype.includes arguments", pending)
+      advance pending (ArrayIncludes.start receiver args)
     | result, pending :: rest => advance rest (ArrayIncludes.resume pending result)
     | .value value, [] => (.done value, [])
     | _, [] => (.unknown "unexpected Array.includes conversation", [])
@@ -64,19 +62,22 @@ private def traversalCases : M includesWorld (List Bool) := do
     { get := some (.obj getter), configurable := some true }
   let shortCircuit ← includes early [.str "match"]
 
+  let method ← getProp (callFn 200) sparse (.str "includes")
+  let generic ← eval (.obj [.init (.str "length") (.str "2.9"), .init (.str "1") (.str "last")])
+  let fromEnd ← callFn 200 method generic [.str "last", .num (-1), .num 42]
+  let omitted ← callFn 200 method generic []
+  let skipped ← callFn 200 method generic [.str "last", .num 2]
+  let empty ← eval (.obj [])
+  let emptyResult ← callFn 200 method empty [.undef, otherObject]
+  let stringResult ← callFn 200 method (.str "abc") [.str "b", .num 1]
+
   pure [← boolResult nanResult, ← boolResult inheritedResult, ← boolResult inheritedUndefinedResult,
     ← boolResult missingResult, ← boolResult sameHandle, ← boolResult differentHandle,
-    ← boolResult shortCircuit]
+    ← boolResult shortCircuit, ← boolResult fromEnd, ← boolResult omitted, ← boolResult skipped,
+    ← boolResult emptyResult, ← boolResult stringResult]
 
 private def evaluate (expr : Expr) : Res includesWorld Val :=
   evalExpr 500 ⟨[], .undef, none⟩ expr (initialState includesWorld 1 [])
-
-private def nonArrayReceiver : M includesWorld Val := do
-  let env : Env := ⟨[], .undef, none⟩
-  let array ← evalExpr 200 env (.arr [])
-  let method ← getProp (callFn 200) array (.str "includes")
-  let receiver ← evalExpr 200 env (.obj [])
-  callFn 200 method receiver [.str "target"]
 
 private def checkUnknown (result : Res includesWorld Val) (expected : String) : IO Unit := do
   let reason := match result with
@@ -92,15 +93,11 @@ def main : IO Unit := do
   | .throw _ _ => throw (IO.userError "Array.includes traversal unexpectedly threw")
   | .fuel => throw (IO.userError "Array.includes traversal exhausted fuel")
   | .violated promise => throw (IO.userError s!"Array.includes traversal violated {promise}")
-  unless results == [true, true, false, true, true, false, true] do
+  unless results == [true, true, false, true, true, false, true, true, true, false, false, true] do
     throw (IO.userError s!"Array.includes traversal cases failed: {results}")
 
-  let arrayMethod := Expr.get (.arr []) (.str "includes")
-  checkUnknown (evaluate (.call arrayMethod [.str "target", .num 0])) "unsupported Array.prototype.includes arguments"
-  checkUnknown (evaluate (.call arrayMethod [.host "opaque", .num 0])) "unsupported Array.prototype.includes arguments"
-
-  checkUnknown (nonArrayReceiver (initialState includesWorld 1 []))
-    "requires a modeled Array receiver"
+  checkUnknown (evaluate (.callMethod (.arr [.num 1]) (.str "includes") [.num 1, .obj []]))
+    "primitive fromIndex conversion"
 
   let opaqueArray := Expr.arr [.host "opaque"]
   checkUnknown (evaluate (.callMethod opaqueArray (.str "includes") [.host "opaque"]))

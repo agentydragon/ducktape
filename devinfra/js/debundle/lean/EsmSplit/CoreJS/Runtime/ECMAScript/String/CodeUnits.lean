@@ -10,10 +10,10 @@ namespace CoreJS
 def stringSlice (text : JSString) (args : List Primitive) : Except Abort JSString := do
   let units := text.units
   let length := units.length
-  let first ← relativeSliceIndex length (args.headD .undef)
+  let first ← relativeIndex length (args.headD .undef)
   let last ← match args[1]?.getD .undef with
     | .undef => pure length
-    | arg => relativeSliceIndex length arg
+    | arg => relativeIndex length arg
   return JSString.ofUnits ((units.drop first).take (last - first))
 
 /-- Clamp endpoints to the string and swap reversed bounds, preserving individual UTF-16 code units. -/
