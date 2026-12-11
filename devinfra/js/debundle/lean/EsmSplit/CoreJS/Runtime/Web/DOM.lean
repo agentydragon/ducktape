@@ -35,6 +35,8 @@ structure Features where
   nativeReplaceChildren : Bool := false
   /-- IDs whose `Document.getElementById` lookup returns an existing element. -/
   documentElementIds : List String := []
+  /-- Keys absent at startup on the object and its prototype chain. -/
+  expandoKeys : List (String × List String) := []
 
 /-- Whether the deployment resolved this Window name to its interface object. -/
 def hasInterface (features : Features) (name : String) : Bool :=
@@ -59,6 +61,23 @@ structure State where
   canvasImage : DetachedCanvasImage.State := {}
   textNodes : TextNodes.State := {}
   abortControllers : Nat := 0
+  expandoValues : Std.HashMap (String × String) WVal := {}
+
+def Features.allowsExpando (features : Features) (owner key : String) : Bool :=
+  (features.expandoKeys.lookup owner).any (·.contains key)
+
+def readExpando (features : Features) (state : State) (owner key : String) : Option WVal := do
+  guard (features.allowsExpando owner key)
+  return state.expandoValues[(owner, key)]?.getD (.prim .undef)
+
+def hasExpando (features : Features) (state : State) (owner key : String) : Option Bool := do
+  guard (features.allowsExpando owner key)
+  return state.expandoValues.contains (owner, key)
+
+def writeExpando (features : Features) (state : State) (owner key : String)
+    (value : WVal) : Option (HostResult × State) := do
+  guard (features.allowsExpando owner key)
+  return (.ret .undef, { state with expandoValues := state.expandoValues.insert (owner, key) value })
 
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
@@ -107,7 +126,7 @@ def read (features : Features) (state : State) (ref : HostRef) : Option HostValu
         guard features.nativeReplaceChildren
         return .identity "Element.prototype.replaceChildren"
       | .property "document" key => do
-        guard (features.document.lookup key == some false)
+        guard (features.document.lookup key == some false && !features.allowsExpando "document" key)
         return .undef
       | .property owner "style" => do
         let id ← (List.range state.divCount).find? (fun id => owner == elementName id)
@@ -119,13 +138,14 @@ def read (features : Features) (state : State) (ref : HostRef) : Option HostValu
 
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
 def inProperty (features : Features) (state : State) (owner key : String) : Option Bool :=
-  if owner == "window" then (features.window.lookup key).map fun
-    | .presence present => present
-    | .interfaceObject => true
-  else if owner == "document" then features.document.lookup key
-  else if features.isDocumentElement owner then (documentElementProperty key).map fun _ => true
-  else if (List.range state.divCount).any (fun id => owner == styleName id) then features.inlineStyle.lookup key
-  else DetachedCanvasImage.inProperty state.canvasImage owner key
+  (hasExpando features state owner key).orElse fun _ =>
+    if owner == "window" then (features.window.lookup key).map fun
+      | .presence present => present
+      | .interfaceObject => true
+    else if owner == "document" then features.document.lookup key
+    else if features.isDocumentElement owner then (documentElementProperty key).map fun _ => true
+    else if (List.range state.divCount).any (fun id => owner == styleName id) then features.inlineStyle.lookup key
+    else DetachedCanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
 `inProperty` still rejects unallocated identities. -/
@@ -133,17 +153,19 @@ def canObserveIn (owner : String) (features : Features := {}) : Bool :=
   features.isDocumentElement owner || owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
     DetachedCanvasImage.canObserveIn owner
 
-/-- The observed data of a text node allocated by this document. -/
-def readValue (state : State) (owner key : String) : Option WVal :=
-  TextNodes.read state.textNodes owner key
+/-- Values from the document's text nodes and declared expandos. -/
+def readValue (state : State) (owner key : String) (features : Features := {}) : Option WVal :=
+  (TextNodes.read state.textNodes owner key).orElse fun _ => readExpando features state owner key
 
 /-- The pinned detached images receive data URLs before returning from the entry.
 The stored string is the content attribute as observed by getAttribute. -/
-def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) :=
+def write (state : State) (owner key : String) (value : Primitive) (features : Features := {}) :
+    Option (HostResult × State) :=
   ((DetachedCanvasImage.write state.canvasImage owner key value).map fun (result, canvasImage) =>
     (result, {state with canvasImage})).orElse fun _ =>
-    (TextNodes.write state.textNodes owner key value).map fun (result, textNodes) =>
-      (result, {state with textNodes})
+    ((TextNodes.write state.textNodes owner key value).map fun (result, textNodes) =>
+      (result, {state with textNodes})).orElse fun _ =>
+        writeExpando features state owner key (.prim value)
 
 def talk (message : Told) (state : State) (features : Features := {}) : Option (Request × State) :=
   match message with

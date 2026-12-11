@@ -88,6 +88,14 @@ lookups return an existing element. Calls with the same declared ID return
 the same element, including its `nodeType`, `ownerDocument`, and event listener
 methods. A query for an undeclared ID stops startup.
 
+`dom.expandos` records keys initially absent on the document or its declared
+elements. Set `document` to a list of keys and `elements` to a map from
+declared IDs to their key lists. A declared key reads as `undefined` and
+answers `false` to `in` until assigned. Assignments store a primitive or a
+modeled object by identity, and `in` then answers `true` even for an assigned
+`undefined`. A key with a known present property cannot be declared as an
+expando.
+
 The optional `dom` object supplies `windowInterfaces` as an array of interface
 names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
 `nativeReplaceChildren` when the deployment supplies the native

@@ -261,15 +261,18 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
     | some (result, memory) => some (result, { state with memory })
     | none => do
       guard withWindow
-      match DOM.write state.dom receiver key value with
+      match DOM.write state.dom receiver key value dom with
       | some (result, next) => return (result, { state with dom := next })
       | none =>
         let (result, channels) ← MessageChannels.setPrimitive state.channels receiver key value
         return (result, { state with channels })
   hostSetHandle := fun receiver key handle callable state => do
     guard withWindow
-    let (result, channels) ← MessageChannels.setHandle state.channels receiver key handle callable
-    return (result, { state with channels })
+    match DOM.writeExpando dom state.dom receiver key (.handle handle) with
+    | some (result, next) => return (result, { state with dom := next })
+    | none =>
+      let (result, channels) ← MessageChannels.setHandle state.channels receiver key handle callable
+      return (result, { state with channels })
   hostObject := fun name =>
     if name == Array.prototypeAtHandle || BoundFunctions.isIdentity name || referenceCallable name then some { identity := name }
     else (HostErrors.identity? name).orElse fun _ =>
@@ -287,7 +290,7 @@ def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {})
     else ((BoundFunctions.read state.boundFunctions owner key).orElse fun _ =>
       (HostErrors.read state.errorMessages owner key).orElse fun _ =>
         if withWindow then
-          (DOM.readValue state.dom owner key).orElse fun _ => MessageChannels.getHandler state.channels owner key
+          (DOM.readValue state.dom owner key dom).orElse fun _ => MessageChannels.getHandler state.channels owner key
         else none).map (·, state)
   hostInObject := fun name => withWindow && DOM.canObserveIn name dom
   hostIn := fun receiver key state =>

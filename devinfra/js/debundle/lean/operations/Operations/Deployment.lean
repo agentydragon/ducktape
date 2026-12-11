@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Date.Now
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Math.Random
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.Web.DOM
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
@@ -92,8 +93,32 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
     openFilePicker := openFilePicker
     outsideEvent := outsideEvent.getD false }
 
-private def parseDom (window : WindowEnvironment) (json : Json) : Except String DOM.Features := do
-  checkFields "dom" ["windowInterfaces", "documentPresence", "inlineStylePresence", "nativeReplaceChildren"] json
+private def parseExpandos (features : DOM.Features) (json : Json) : Except String (List (String × List String)) := do
+  checkFields "dom.expandos" ["document", "elements"] json
+  let parseKeys (owner : String) (value : Json) : Except String (List String) := do
+    let keys ← (← value.getArr?).toList.mapM Json.getStr?
+    for key in keys do
+      let ref := HostRef.property owner key
+      let modeled := DOM.read { features with document := [] } {} ref
+      if (HostPremises.windowStartup.refs.lookup ref).isSome || modeled.isSome ||
+          (objectPrototype.props.lookup (.str key)).isSome ||
+          (owner == "document" && features.document.lookup key == some true) ||
+          (features.isDocumentElement owner && features.nativeReplaceChildren && key == "replaceChildren") then
+        throw s!"{owner}.{key} conflicts with a known present property"
+    return keys.eraseDups
+  let document ← optionalField "dom.expandos" json "document" (parseKeys "document")
+  let elements ← optionalField "dom.expandos" json "elements" fun value => do
+    let entries ← value.getObj?
+    entries.toList.mapM fun (id, keys) => do
+      unless features.documentElementIds.contains id do
+        throw s!"element {repr id} must be declared in documentElementIds"
+      let owner := DOM.documentElementIdentity id
+      return (owner, ← parseKeys owner keys)
+  return document.toList.map ("document", ·) ++ elements.getD []
+
+private def parseDom (window : WindowEnvironment) (documentElementIds : List String) (json : Json) :
+    Except String DOM.Features := do
+  checkFields "dom" ["windowInterfaces", "documentPresence", "inlineStylePresence", "nativeReplaceChildren", "expandos"] json
   let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
     (← value.getArr?).toList.mapM Json.getStr?
   let interfaces := interfaces.getD []
@@ -105,11 +130,14 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let document ← optionalField "dom" json "documentPresence" parsePresence
   let inlineStyle ← optionalField "dom" json "inlineStylePresence" parsePresence
   let nativeReplaceChildren ← optionalField "dom" json "nativeReplaceChildren" Json.getBool?
-  return {
+  let features : DOM.Features := {
     window := interfaces.eraseDups.map fun name => (name, .interfaceObject)
     document := document.getD []
     inlineStyle := inlineStyle.getD []
-    nativeReplaceChildren := nativeReplaceChildren.getD false }
+    nativeReplaceChildren := nativeReplaceChildren.getD false
+    documentElementIds }
+  let expandos ← optionalField "dom" json "expandos" (parseExpandos features)
+  return { features with expandoKeys := expandos.getD [] }
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "documentElementIds", "random", "now"] json
@@ -125,18 +153,19 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
-  let dom ← optionalField "deployment" json "dom" (parseDom window)
   let documentElementIds ← optionalField "deployment" json "documentElementIds" fun value => do
     let ids ← (← value.getArr?).toList.mapM Json.getStr?
     if ids.any String.isEmpty then throw "expected nonempty element IDs"
     return ids.eraseDups
+  let documentElementIds := documentElementIds.getD []
+  let dom ← optionalField "deployment" json "dom" (parseDom window documentElementIds)
   let random ← optionalField "deployment" json "random" RandomDraw.parseArray
   let now ← optionalField "deployment" json "now" DateNow.parse
   return {
     json
     random := random.getD #[]
     now := now.getD #[]
-    dom := { dom.getD {} with documentElementIds := documentElementIds.getD [] }
+    dom := dom.getD { documentElementIds }
     window }
 
 /-- The Window profile supplies the standard modeled startup identities. Values

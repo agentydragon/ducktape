@@ -1261,6 +1261,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_date_now",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_math_random",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_prototype",
         "//devinfra/js/debundle/lean:corejs_runtime_web_dom",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
