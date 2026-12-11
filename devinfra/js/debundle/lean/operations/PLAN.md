@@ -172,13 +172,8 @@ named obligation is a real behavior change.
        c. Declarations that read earlier prefix bindings: completion with
        reads initialized by the prefix
        ([`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)).
-       d. Host calls and other world-dependent statements: these need not
-       complete, so (a) cannot cover them. Needed: a proof over the
-       evaluator that a statement fragment never returns
-       `.unknown (.model _)`, by the same mutual induction as
-       [`Fuel.lean`](../EsmSplit/CoreJS/Fuel.lean), and a certificate that
-       pairs the pivot check (`Strength.stops`) with it. This is the bulk
-       of the red backlog.
+       d. Everything else, by replay. Owner decision 2026-12-11: go after
+       the evaluator-wide proof. See [Replay proof](#replay-proof).
 6. [ ] **Excalidraw.** `:operations_split` is refused and `manual`: the
        spec asks for reorderings. Owner decision 2026-12-11: no generated
        `__startup/phase_N.mjs` modules. A source-order variant of the spec
@@ -190,3 +185,37 @@ named obligation is a real behavior change.
        run before the first one that asks the world something no promise
        fixes: later units are out of reach of the replay proof.
        b. Lazy modules and the worker. Then item 4 of the obligations above.
+
+### Replay proof
+
+Target: for a base world `B` that answers nothing and every `w` with
+`B.Covers w`, at each fuel `n`,
+`Replays (unitStep n u : M B _) (unitStep n u : M w _)`
+([`Replay.lean`](../EsmSplit/CoreJS/Replay.lean)). A unit that completes in
+`B` completes in `w` with the same program state. The checker runs the
+reordered prefix once in `B`. If it completes there, it completes in every
+world, and `runUnits_complete_prefix` gives equal runs. A run that completes
+in `B` asked the world nothing and hit no model stop, so milestones 5a–5c
+become special cases.
+
+- [x] Relation, `bind`, vacuous cases, `alloc`, `modifyObj`,
+      `getNonProxyObj`, `writeObj` under `World.Covers` (seals, absent root
+      keys).
+- [ ] Base world. `World.probe` answers host steps with `undefined`
+      (`step := .ret .undef`); the base must decline them. It must also seal
+      every region-0 object, keep `hostRef`, `globalTypeof`, `hostSet` and
+      `hostObject` empty, and answer `talk` with `unknown`.
+- [ ] `W.hostObject` arguments (`toBoolean`, `binop`, `shortCircuits`): a
+      result that is `.ok` with no host objects is the same with any.
+- [ ] Leaf lemmas for the remaining `State.lean`, `Runtime.lean` and
+      `Iterator.lean` primitives.
+- [ ] The mutual induction over `Eval.lean`, shaped like `Mono` and its
+      `mono` tactics in [`Fuel.lean`](../EsmSplit/CoreJS/Fuel.lean).
+- [ ] `runUnits` replay from `linkState`; then replace the closed
+      initializer requirement in `checkCompletePrefix` with one base run of
+      the prefix.
+- [ ] Promised observations. A prefix that reads a promised global
+      (`console`) asks the world, so the mute base refuses it. Needs a base
+      world that answers exactly what the promises fix, and one lemma per
+      `HostPromise` kind. Most red tests need this: their prefixes call
+      `console.log`.
