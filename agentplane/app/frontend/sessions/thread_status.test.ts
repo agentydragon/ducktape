@@ -1,7 +1,10 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  SessionSchema,
+  SessionStatus_Admission,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { TurnStatus } from "../../../proto/event_pb";
 import { HarnessState, SetupState } from "../../../proto/session_pb";
@@ -50,6 +53,18 @@ describe("Dispatcher activity owns current Thread status", () => {
     expect(threadStatusFromSnapshot(value, false)).toMatchObject({ kind: "unknown", tabLabel: "Unknown" });
     expect(observedSession(value, false)).toBeUndefined();
     expect(archiveBlockReason(hosted(), false)).toContain("activity to be known");
+  });
+
+  it("shows closed admission alongside live activity and forgets it on a stale watch", () => {
+    const value = hosted({ activeTurnId: "turn" });
+    value.session!.status!.admission = SessionStatus_Admission.CLOSED;
+    expect(threadStatusFromSnapshot(value, true)).toMatchObject({
+      kind: "running",
+      closed: true,
+      label: "Session closed · Turn running",
+    });
+    expect(threadStatusFromSnapshot(value, false)).toMatchObject({ kind: "unknown" });
+    expect(threadStatusFromSnapshot(value, false).closed).toBeUndefined();
   });
 
   it("does not accept another Session or host's observation", () => {

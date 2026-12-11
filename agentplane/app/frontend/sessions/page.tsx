@@ -169,7 +169,10 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle]);
-  useEffect(() => installThreadFavicon(topbarStatus.kind), [topbarStatus.kind]);
+  useEffect(
+    () => installThreadFavicon(topbarStatus.kind, topbarStatus.closed),
+    [topbarStatus.kind, topbarStatus.closed]
+  );
   return (
     <ChronologicalDebugProvider key={threadId} threadId={threadId}>
       <TopbarTitle>
@@ -178,6 +181,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             <ThreadStatusIndicator
               kind={topbarStatus.kind}
               label={topbarStatus.label}
+              closed={topbarStatus.closed}
               status={notices.bySession.get(thread.metadata.threadId)}
               live={notices.live.has(thread.metadata.threadId)}
             />

@@ -13,11 +13,13 @@ export function ThreadStatusIndicator({
   label,
   status,
   live = false,
+  closed = false,
 }: {
   kind: ThreadStatusKind;
   label: string;
   status?: MailboxStatus;
   live?: boolean;
+  closed?: boolean;
 }): JSX.Element {
   return (
     <span className="agentplane-thread-status-indicator" data-status={kind} aria-label={label}>
@@ -32,6 +34,11 @@ export function ThreadStatusIndicator({
             className="agentplane-thread-status-mark"
           >
             <MarkGlyph mark={THREAD_STATUS_MARKS[kind]} size="small" />
+            {closed && (
+              <svg aria-hidden="true" className="agentplane-thread-closed-mark" viewBox="0 0 16 16">
+                <path d="M2 4 8 1l6 3v8l-6 3-6-3zM2 4l6 3 6-3M8 7v8" />
+              </svg>
+            )}
           </Box>
         </Tooltip>
       </ThreadNoticeIndicator>

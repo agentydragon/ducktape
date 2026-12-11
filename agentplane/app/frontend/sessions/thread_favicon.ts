@@ -86,8 +86,11 @@ function statusGlyph(mark: ThreadStatusMark): string {
   }
 }
 
-function faviconUrl(mark: ThreadStatusMark): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M5 14.5 27 5 18 27l-3.7-9.1L5 14.5Z" fill="none" stroke="#1c7ed6" stroke-linejoin="round" stroke-width="2.5"/><path d="m14.3 17.9 6.3-6.1" fill="none" stroke="#1c7ed6" stroke-linecap="round" stroke-width="2"/>${statusGlyph(mark)}</svg>`;
+function faviconUrl(mark: ThreadStatusMark, closed: boolean): string {
+  const box = closed
+    ? `<path d="M2 4 7 1.5 12 4v7L7 13.5 2 11zM2 4l5 2.5L12 4M7 6.5v7" fill="#fff" stroke="${OUTLINE}" stroke-width="1.5" stroke-linejoin="round"/>`
+    : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M5 14.5 27 5 18 27l-3.7-9.1L5 14.5Z" fill="none" stroke="#1c7ed6" stroke-linejoin="round" stroke-width="2.5"/><path d="m14.3 17.9 6.3-6.1" fill="none" stroke="#1c7ed6" stroke-linecap="round" stroke-width="2"/>${statusGlyph(mark)}${box}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -95,9 +98,9 @@ function faviconUrl(mark: ThreadStatusMark): string {
  * Set the thread's status in the favicon, drawn from the same mark as the in-page indicator. It stays
  * still: a favicon is only seen in a background tab, where the browser throttles timers.
  */
-export function installThreadFavicon(kind: ThreadTabStatus["kind"]): () => void {
+export function installThreadFavicon(kind: ThreadTabStatus["kind"], closed = false): () => void {
   const icon = document.getElementById(FAVICON_ID);
   if (!(icon instanceof HTMLLinkElement)) return () => {};
-  icon.href = faviconUrl(THREAD_STATUS_MARKS[kind]);
+  icon.href = faviconUrl(THREAD_STATUS_MARKS[kind], closed);
   return () => icon.setAttribute("href", FAVICON_PATH);
 }

@@ -29,3 +29,15 @@
   letter-spacing: 0;
   box-shadow: 0 0 0 1px var(--mantine-color-body);
 }
+
+.agentplane-thread-closed-mark {
+  position: absolute;
+  left: -0.25rem;
+  bottom: -0.25rem;
+  width: 0.65rem;
+  height: 0.65rem;
+  fill: var(--mantine-color-body);
+  stroke: var(--mantine-color-text);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
