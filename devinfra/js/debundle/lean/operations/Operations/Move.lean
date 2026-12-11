@@ -1,4 +1,4 @@
-import Operations.Hoisted
+import Operations.Schedule
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CommutingMoveSplit
 import EsmSplit.CoreJS.OrderPreservingSplit
@@ -88,7 +88,7 @@ private def primitiveConst : CoreJS.Stmt → Bool
   | _ => false
 
 /-- A function declaration only runs at link time, concrete or opaque body alike.
-`checkHoistedMove` compares the linked closures, including an opaque body's code
+`checkMoveSchedule` compares the linked closures, including an opaque body's code
 identity and captured cells, and the output check compares its reparsed syntax. -/
 private def hoistedDeclarationKind : FuncKind → Bool
   | .normal | .asyncFn | .generator | .asyncGenerator => true
@@ -222,7 +222,7 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
       throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
     let ⟨strength, _, holds, allOutcomesFailure⟩ ←
-      checkHoistedMove promises indexed.source.program output (allowInitializerSwap := orderChanged)
+      checkMoveSchedule promises indexed.source.program output (allowInitializerSwap := orderChanged)
     return { output, strength, holds := indexed.sourceEq ▸ holds, allOutcomesFailure }
   else
     let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
@@ -317,7 +317,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
     let checked ←
-      checkHoistedMove state.promises state.baseline built.program (allowInitializerSwap := true)
+      checkMoveSchedule state.promises state.baseline built.program (allowInitializerSwap := true)
     return { output := built.program, strength := checked.strength, holds := checked.holds
              allOutcomesFailure := checked.allOutcomesFailure }
   let result : Transition state.promises state.baseline ←

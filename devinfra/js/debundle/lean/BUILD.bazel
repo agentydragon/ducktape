@@ -2016,7 +2016,7 @@ lean_proof_test(
     modules = [
         "Operations.Graph",
         "Operations.GraphTrace",
-        "Operations.Hoisted",
+        "Operations.Schedule",
         "Operations.Move",
         "EsmSplit.CoreJS.HostPromise",
         "EsmSplit.CoreJS.ThrowEquivalent",
@@ -2037,7 +2037,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.checkLinkedMove",
-        "EsmSplit.Approaches.Operations.checkLinkedMoveNaming",
+        "EsmSplit.Approaches.Operations.checkMoveNaming",
     ],
     deps = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
