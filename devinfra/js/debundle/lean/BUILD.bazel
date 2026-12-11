@@ -2141,6 +2141,13 @@ lean_proof_test(
 )
 
 lean_proof_test(
+    name = "operations_physical_execution_axioms_test",
+    modules = ["Operations.PhysicalExecution"],
+    required_theorems = ["EsmSplit.Approaches.Operations.PhysicalContext.Published.execution"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_physical_execution"],
+)
+
+lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [

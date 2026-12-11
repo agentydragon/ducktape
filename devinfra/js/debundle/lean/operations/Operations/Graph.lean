@@ -1,4 +1,4 @@
-import Operations.PhysicalContext
+import Operations.PhysicalExecution
 import EsmSplit.CoreJS.ConstructedOutput
 import Operations.ScheduleReport
 import Operations.Move
@@ -571,7 +571,7 @@ theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
   exact output.proof
 
 /-- Both native parses, both decodes, source identity, physical contexts and
-the actual ordered links are premises of this replay-free admission result. -/
+the installed programs' execution are checked before replay-free publication. -/
 def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput raw)
     (sources emitted : PhysicalContext.Sources) (pinned absentKeys : List String) (emptyMap : Bool) :
     Except String (PLift (∃ input : CallableReadback.Input, PhysicalContext.Published sources emitted
@@ -580,7 +580,10 @@ def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput 
       (CoreJS.LinkedInput.installTemplates · ordered.templates)
       (fun after => LinkedInput.decodePhysicalNames after raw.entry (raw.modules.map fun m => (m.name, m.body.map Prod.fst)) pinned absentKeys emptyMap)
       ordered.baseline raw pinned input
-      (raw.modules.map fun m => (m.name, m.body.map Prod.fst)))) := do
+      (raw.modules.map fun m => (m.name, m.body.map Prod.fst)) ∧
+      ∃ source candidate, CoreJS.LinkedInput.installTemplates ordered.baseline ordered.templates = .ok source ∧
+        CoreJS.LinkedInput.installTemplates raw ordered.templates = .ok candidate ∧
+        PhysicalContext.Execution source candidate)) := do
   let ⟨before, beforeParsed⟩ ← PhysicalContext.parsed sources
   let ⟨after, afterParsed⟩ ← PhysicalContext.parsed emitted
   match units : PhysicalContext.sourceUnits sources before pinned with
@@ -608,7 +611,7 @@ def OrderedOutput.checkPhysical {raw : CoreJS.Program} (ordered : OrderedOutput 
       let ⟨actual⟩ ← (decode after raw).mapError fun why => s!"physical output decode: {why}"
       let ⟨context⟩ ← PhysicalContext.check candidate rows links
       return ⟨input, ⟨before, after, source, candidate, printed, beforeParsed, afterParsed, units, origin, actual,
-        hs, ht, hp, bindings, callables, context⟩⟩
+        hs, ht, hp, bindings, callables, context⟩, source, candidate, hs, ht, PhysicalContext.Execution.ofOrdered links⟩
     | .error why, _, _ | _, .error why, _ | _, _, .error why => throw why
 
 structure CheckedGraph where

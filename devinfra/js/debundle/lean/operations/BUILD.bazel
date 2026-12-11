@@ -1121,7 +1121,7 @@ lean_library(
     srcs = ["Operations/Graph.lean"],
     deps = [
         ":operations_move",
-        ":operations_physical_context",
+        ":operations_physical_execution",
         ":operations_rename",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
@@ -1281,6 +1281,28 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:estree_output_check",
         "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+executable_test(
+    name = "operations_physical_execution_test",
+    src = "Operations/PhysicalExecutionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_physical_execution",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
+lean_library(
+    name = "operations_physical_execution",
+    testonly = False,
+    srcs = ["Operations/PhysicalExecution.lean"],
+    module_system = True,
+    deps = [
+        ":operations_physical_context",
+        "//devinfra/js/debundle/lean:corejs_loop_progress",
+        "//devinfra/js/debundle/lean:corejs_microtask",
     ],
 )
 

@@ -212,6 +212,10 @@ def Corresponds (before after : Files) (sourceRaw candidateRaw source candidate 
   OrderedLinks source candidate ∧ ∃ rows : CheckedSites before after sourceRaw candidateRaw source printed,
     Same rows.original rows.emitted
 
+theorem Corresponds.ordered {before after sourceRaw candidateRaw source candidate printed}
+    (same : Corresponds before after sourceRaw candidateRaw source candidate printed) : OrderedLinks source candidate :=
+  same.1
+
 def check {before after sourceRaw candidateRaw source printed} (candidate : CoreJS.Program)
     (rows : CheckedSites before after sourceRaw candidateRaw source printed)
     (ordered : OrderedLinks source candidate) :
