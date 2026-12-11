@@ -78,6 +78,8 @@ private def invoke (methods : List Method) (fuel : Nat) (callee receiver : Val)
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
     match callee with
+    | .host IntrinsicName.reflectGet =>
+      TurnM.lift (reflectedGetWith (fun run => run) (callFn n) args)
     | .host IntrinsicName.reflectSet =>
       TurnM.lift (reflectedSetWith (fun run => run) (callFn n) args)
     | .host Object.definePropertiesHandle =>

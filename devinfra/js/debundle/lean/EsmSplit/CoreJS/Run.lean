@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.Decode
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Fragment
 import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.ESTreeUnits
 
 /-!
@@ -32,6 +33,9 @@ what `typeof` gives for host values. `"hostInObjects"` classifies identities who
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
+
+The runner applies the standard ECMAScript host premises before replaying recorded observations and calls. This maps
+known built-in references to their modeled identities; other host reads and calls still use the recording.
 
 `corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
 world about. `corejs --footprints` checks footprints against a program (`checkFootprints`).
@@ -543,18 +547,13 @@ def showState {W : World} (s : State W) : String :=
 
 /-- `s`: the state the run ended in. Its region says where: 0 outside every statement, `i + 1` in the statement
 with identity `i`. `state` is a hash of `showState`. -/
-def report {calls : List Recorded} {scripts : Scripts} {refs : List (HostRef × String)}
-    {hostScripts : List (String × Script)} {hostTypes : List (String × String)}
-    {hostInObjects : List String} {hostIn : List ((String × String) × Bool)}
-    (order : List String)
-    (s : State (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn))
-    (ending detail : String) :
-    String :=
+def report {W : World} (order : List String) (s : State W) (world : Replay)
+    (ending detail : String) : String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
-        ("world", s.world.state.problem.getD ""), ("left", s.world.state.left.length),
-        ("hostLeft", s.world.state.hostScripts.length),
+        ("world", world.problem.getD ""), ("left", world.left.length),
+        ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
 def runLine (fuel : Nat) (line : String)
@@ -565,16 +564,23 @@ def runLine (fuel : Nat) (line : String)
       pure
         (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
           ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
-  | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
+  | .error msg =>
+    let state := initialState (replay [] []) 0 []
+    report [] state state.world.state "malformed" msg
   | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
     let order := program.evalOrder
-    let recorded := replay calls scripts refs hostScripts hostTypes hostInObjects hostIn
+    let recorded := HostPremises.ecmascript.specialize
+      (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
     match runProgram recorded [] fuel program with
-    | .ok () s => report order s "normal" ""
-    | .throw v s => report order s "throw" (describe s v)
-    | .unknown why s => report order s "unknown" why.message
-    | .fuel => report order (initialState recorded 0 []) "fuel" ""
-    | .violated promise => report order (initialState recorded 0 []) "violated" promise
+    | .ok () s => report order s s.world.state "normal" ""
+    | .throw v s => report order s s.world.state "throw" (describe s v)
+    | .unknown why s => report order s s.world.state "unknown" why.message
+    | .fuel =>
+      let state := initialState recorded 0 []
+      report order state state.world.state "fuel" ""
+    | .violated promise =>
+      let state := initialState recorded 0 []
+      report order state state.world.state "violated" promise
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

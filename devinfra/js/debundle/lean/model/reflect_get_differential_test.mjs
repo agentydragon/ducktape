@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import vm from "node:vm";
 import { dump } from "../frontend/parser.mjs";
 
@@ -32,11 +35,25 @@ const source = `"use strict";
 
 const node = [];
 vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
-const model = JSON.parse(
-  execFileSync(process.env.REFLECT_GET_TEST, {
-    input: JSON.stringify(dump(source, { includeOpaqueCaptures: true })) + "\n",
-    encoding: "utf8",
-  })
+const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_get_"));
+const astFile = path.join(work, "source.jsonl");
+writeFileSync(
+  astFile,
+  JSON.stringify({
+    ...dump(source, { includeOpaqueCaptures: true }),
+    hostBindings: ["Reflect", "Proxy"],
+    hostMembers: [["Reflect", "get"]],
+  }) + "\n"
 );
-assert.deepEqual(model, { out: node });
-assert.deepEqual(node, ["true true true true true true true"]);
+const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
+try {
+  assert.equal(model.end, "normal", JSON.stringify(model));
+  assert.equal(model.detail, "");
+  assert.equal(model.world, "");
+  assert.equal(model.left, 0);
+  assert.equal(model.hostLeft, 0);
+  assert.deepEqual(model.out, node, JSON.stringify(model));
+  assert.deepEqual(node, ["true true true true true true true"]);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

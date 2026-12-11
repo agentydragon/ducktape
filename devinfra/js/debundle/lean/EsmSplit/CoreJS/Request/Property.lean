@@ -558,6 +558,44 @@ theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
     have trapped := invoke.bind (fun result h => reachFrame_proxyCheckGet away target key result h)
     cases trap <;> first | exact forward | exact trapped
 
+theorem reachFrame_reflectedGetWith {r R cells A} (away : Away r R A) (call : Call W)
+    (framed : ∀ fn this args, SafeVal A fn → SafeVal A this → (∀ value ∈ args, SafeVal A value) →
+      ReachFrame G r R cells A (SafeVal A) (call fn this args)) (args : List Val)
+    (safe : ∀ value ∈ args, SafeVal A value) :
+    ReachFrame G r R cells A (SafeVal A) (reflectedGetWith (fun run => run) call args) := by
+  cases args with
+  | nil =>
+    change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.get target must be an object")
+    exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.get target must be an object"
+  | cons target rest =>
+    cases target with
+    | obj a =>
+      let receiver := rest[1]?.getD (.obj a)
+      have targetSafe : SafeVal A (.obj a) := safe _ (by simp)
+      have receiverSafe : SafeVal A receiver := by
+        cases rest with
+        | nil => simpa [receiver] using targetSafe
+        | cons _ tail =>
+          cases tail with
+          | nil => simpa [receiver] using targetSafe
+          | cons explicit _ => exact safe explicit (by simp)
+      change ReachFrame G r R cells A (SafeVal A)
+        (do
+          let key ← toKey (rest.headD .undef)
+          let receiver := rest[1]?.getD (.obj a)
+          getFromWith (fun run => run) call a receiver key)
+      exact (reachFrame_toKey r R cells A (rest.headD .undef)).bind fun key _ =>
+        reachFrame_getFrom away call framed targetSafe receiver receiverSafe key
+    | host name =>
+      change ReachFrame G r R cells A (SafeVal A) (unknown s!"Reflect.get reaches opaque host object {name}")
+      exact reachFrame_unknown r R cells A (SafeVal A) _
+    | error .. =>
+      change ReachFrame G r R cells A (SafeVal A) (unknown "Reflect.get reaches an engine error")
+      exact reachFrame_unknown r R cells A (SafeVal A) _
+    | _ =>
+      change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.get target must be an object")
+      exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.get target must be an object"
+
 private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base args, SafeVal A f → SafeVal A base → (∀ v ∈ args, SafeVal A v) →
