@@ -161,17 +161,23 @@ acknowledges that generation, neither an already-forwarded command nor a later h
 start work for it. Settle already-delivering commands with their actual outcome, stop or account
 for the active turn, and preserve History and command receipts. Persist the settlement result so
 restarts and multiple Dispatcher replicas cannot turn an unknown outcome into success. A host that
-is unavailable or whose state is unknown leaves settlement pending; a confirmed deleted required
-Environment can settle using its existing deletion and journal-seal evidence. Closing one Session
-must not suspend a shared Sandbox. The exact host RPC and durable representation belong in the
+is unavailable or whose state is unknown leaves settlement pending. For a hosted Session, deletion
+can establish settlement only when the relevant Runtime termination and journal-seal evidence is
+actually confirmed. Central sampling executes separately from its executor Sandbox: deleting that
+Sandbox alone does not prove an admitted sampling turn stopped. Closing one Session must not
+suspend a shared Sandbox. The exact host RPC and durable representation belong in the
 implementation design; an activity snapshot or a one-shot interrupt is not that fence.
 
 Release the claim only after settlement. Reopening must confirm continuation is possible and
 register the exact Identity incarnation before admitting work. Serialize release, reopen and
 reconciliation across replicas and fence every completion to the close generation: a delayed release
 from an older close must not remove the claim of a reopened Session. The existing in-process
-`SessionClaims` gate does not serialize replicas. If PolicyService or the host is unavailable,
-retain the claim and expose pending or unknown cleanup rather than asserting completion.
+`SessionClaims` gate does not serialize replicas. Its streaming synchronization can list before
+PolicyService has acquired its fence, and an unconditional release keyed only by Session can remove
+a later registration. Today's Sandbox-deletion cleanup releases all Session claims for that UID;
+central turns require their own settlement proof before that release can be safe. If PolicyService
+or the host is unavailable, retain the claim and expose pending or unknown cleanup rather than
+asserting completion.
 
 Acceptance: exercise a command forwarded before close that reaches the host after close, an
 unknown or disconnected host, repeated close and reopen, deletion during close, process restart,
