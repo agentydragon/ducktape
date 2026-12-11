@@ -49,12 +49,12 @@ def sameValueZero : WVal → WVal → Option Bool
   | .prim _, .handle _ | .handle _, .prim _ => some false
   | _, _ => none
 
-private def numericArgument (name : String) : WVal → Except Abort Primitive
+def numericArgument (name : String) : WVal → Except Abort Primitive
   | .prim p => pure p
   | .wellKnownSymbol _ => throw (.error .type "cannot convert a symbol to a number")
   | _ => throw (.unknown s!"Array.includes requires primitive {name} conversion")
 
-private def beginTraversal (t : Traversal) (lengthValue fromIndex : WVal) : Except Abort Next := do
+def beginTraversal (t : Traversal) (lengthValue fromIndex : WVal) : Except Abort Next := do
   let length ← toLength (← numericArgument "length" lengthValue)
   if length == 0 then return (.done (.prim (.bool false)), none)
   let index ← relativeIndex length (← numericArgument "fromIndex" fromIndex)
