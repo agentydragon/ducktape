@@ -1242,7 +1242,8 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Open bug: preserve agent-controlled JSON]
+    SAMPLER_PENDING_JSONB_RETIREMENT[In rollout: retire the legacy pending column]
+    AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     SESSION_SETUP_FAILURE_CAUSE[Unscheduled: show why a Session's setup failed]
@@ -1481,91 +1482,32 @@ Compare narrower locks, fewer round trips and bounded batching. Exit when an ide
 buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
 without regressing first-delta latency, ordered replay or rejection of a stale writer.
 
+### `SAMPLER_PENDING_JSONB_RETIREMENT` — retire the legacy pending column
+
+**In rollout, 2026-12-11.** The typed pending ID and kind, plain JSON context controls, and removal
+of the obsolete environment-context copy have merged. The final reader moved to the typed columns
+in [#23369](https://github.com/agentydragon/ducktape/pull/23369), and both staging replicas are serving
+that image. A read-only check found zero mismatches between the typed and legacy values.
+
+**Exit:** ship [the separate drop migration](https://github.com/agentydragon/ducktape/pull/23377)
+and verify the staging sampler schema has no live `jsonb` columns. See the
+[sampler rollout notes](../sampler/docs/effect_json_rollout.md#conversation-metadata).
+
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Open staging bug, 2026-12-04; no prerequisites.** PostgreSQL `jsonb` rejects valid JSON strings
-containing `\u0000`; serialization alone does not make agent or tool data safe to store there. In
-[this Session](https://agentplane-staging.allegedly.works/#/threads/7c0ab87e-c982-4a49-8923-7c8c71bf4b91),
-the agent printed the ELF `gazelle` executable; NUL in its output caused `sampler.finish_nested` to
-fail with `22P05` when writing `sampler_intent.result`. The turn failed with unresolved cell and tool
-intents; the next owner abandoned them without replay and unblocked the Session. The command was
-read-only, but its exit status was not durably recorded.
+**Unscheduled follow-up; no prerequisites.** The original sampler effect-storage bug is fixed and
+the old effect columns are gone in staging. The already migrated boundaries and incident evidence
+are recorded in the [storage rollout notes](../sampler/docs/effect_json_rollout.md).
 
-**Staging recurrence, 2026-12-10.** PostgreSQL logged `sampler.finish_nested` failing on
-`UPDATE sampler_intent SET result=$2 WHERE id=$1` at 04:44:41 and 07:11:21 UTC. Both entries name
-`\u0000`; neither names a surrogate. Sampler logs correlate the 07:11:21 failure with the
-reported Session: generation 4 released after the error, and generation 5 reported a different
-JavaScript host and abandoned two intents and one cell at 07:11:22. That boundary did recover.
-The other failure and the final reported block could not be correlated to a specific intent or
-host from the accessible logs; the caller-scoped History read returned `NOT_FOUND`. The cell
-ID in the block reason is the pending parent, not the row ID in the failed nested write.
-`RecoverableSessions` and `ReconcileCodeHostLoss` leave a blocked Session pinned to the same
-host for operator review; a new lease alone is insufficient. A different recorded host allows
-abandonment without replay. Confirm the host and remaining unresolved intent in
-[SamplerAdmin](../sampler/docs/blocked_session_recovery.md) before recovery.
+Audit any remaining PostgreSQL `jsonb` or text boundary reachable by arbitrary agent, tool, or
+provider input. Start with the producers of workload registrations, MCP connection caller and
+identity snapshots, Dispatcher service attribution, and browser-session payloads. Distinguish
+validated structural fields from opaque data. GitHub notification payloads are lower priority. Where a producer can
+reach a storage type that rejects NUL or a lone surrogate escape, preserve the supported value
+without discarding evidence or replaying an uncertain effect.
 
-**Source-traced boundaries, 2026-12-04:** The result failure above is observed in staging; the
-other paths below are code findings, not end-to-end reproductions. Prioritize:
-
-- Sampler `sampler_intent.request`: nested tool inputs are decoded as JSON and journaled before
-  dispatch, so agent-generated strings can reach `jsonb`. `sampler_interrupt.result` can include
-  output read while cleaning up processes. Both share the risk seen in `sampler_intent.result`.
-  See [tool dispatch](../sampler/internal/residentruntime/session/codemode_host.go) and
-  [interrupt cleanup](../sampler/internal/executor/processes.go).
-- Action Service `action_request.arguments` accepts a caller's JSON object and
-  `action_execution.result` accepts an executor's JSON result; an MCP result can carry arbitrary
-  server content after an external effect. Action schema/admission may constrain a particular input.
-  `action_execution.error` also stores a message, although the worker messages examined are fixed;
-  audit its other producers. See [validation](../action_service/internal/store/models.go),
-  [execution writes](../action_service/internal/store/executions.go) and
-  [MCP result retention](../action_service/internal/mcpexec/tools.go).
-- History `thread_entity.state` contains event metadata and lifecycle events, while
-  `thread_history_summary.attached` contains a Session spec including caller-supplied strings. Check
-  earlier validation and reproduce reachability. Message bodies, tool arguments and outputs already
-  use separate `json` chunks that explicitly preserve NUL; retain that property. Audit
-  `thread_history_summary.end` and its producers too. See [entity types](../history_service/api/history/history_service.proto)
-  and [payload storage](../history_service/internal/projection/payloads.go).
-- Policy `policy_object.object` can include caller-supplied argument schemas; MCP edge
-  `oauth_registered_client.metadata` contains dynamically registered client metadata. Action OAuth
-  `mcp_linkage_flow.scopes`, `mcp_oauth_token_state.scope` and `mcp_server_linkage.scopes` can use
-  configuration or remote discovery. Check their validation and actual NUL reachability.
-
-Also check sampler `environment_context` (Session cwd and executor shell). The sampler's pending and
-context-control fields, MCP connection caller/identity fields, Dispatcher service attribution,
-workload registration and browser-session payload appear structural or generated; verify their
-producer constraints before excluding them. GitHub notification payloads are lower priority: the
-operator considers GitHub a reasonably trusted source. PostgreSQL text fields also reject NUL.
-UTF-8 lossy conversion does not remove it: NUL is valid UTF-8.
-
-**Schema follow-up, 2026-12-10.** Consider replacing `sampler_conversation.pending` with
-`pending_intent_id` (UUID) and a typed intent kind. Check whether the kind can come from the
-referenced intent instead of storing it twice. Start with the [owner-fenced provider request
-lookup](../sampler/internal/sessionstore/content_request.go), which joins on both fields today;
-preserve the absent-pending state and the ownership fence.
-
-Consider separate cwd, shell, and date columns for `environment_context`. The sampler reads that
-baseline as a whole, so this is lower priority. Preserve the distinction between no baseline and
-a baseline with an unknown shell, and verify how arbitrary text will round-trip before choosing
-column types.
-
-Apply the same review to other fixed-shape envelopes. Prioritize fields SQL already joins,
-filters, orders, or enforces: intent kind, provider result status, failure class, retry
-suppression, and retry deadlines are concrete candidates. Keep opaque arguments, output, and
-evidence in lossless payload columns.
-
-**History attachment follow-up, 2026-12-10.** Consider storing
-`thread_history_summary.attached` as binary `session.Attached` protobuf in `bytea`. The History
-projector and summary reader read the whole snapshot; neither uses SQL to query its members.
-Add typed columns only for fields with a concrete SQL query or constraint. Preserve SQL `NULL`
-for an absent snapshot and the public summary API. If changing storage, use a reader-first
-rollout that can still read retained ProtoJSON rows.
-
-Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
-and text boundaries, and choose representations that preserve supported values rather than silently
-dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
-paths round-trip valid JSON containing NUL or lone surrogate escapes without failing a turn or losing evidence; automated
-coverage exercises the failed nested-tool-result path and other identified boundaries, including
-continuation and no replay of uncertain effects. See the [sampler TODO](../sampler/TODO.md#fix-jsonb-persistence-of-agent-controlled-json).
+**Exit:** document which boundaries are reachable and why the others are safe; add lossless
+round-trip and recovery coverage for any newly fixed boundary.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 

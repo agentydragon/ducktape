@@ -58,6 +58,21 @@ support overlapping old/new writers or have an explicitly reviewed writer cutove
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
 
+### PostgreSQL payloads
+
+Do not add or reintroduce `jsonb` columns in Agentplane. Use PostgreSQL `json` for opaque JSON
+from agents, tools, providers, or callers. Store arbitrary bytes in `bytea`. Keep fields that
+SQL must join, filter, order, or constrain in typed columns; derive them separately from the
+retained payload.
+
+PostgreSQL `jsonb` rejects `\u0000` and lone surrogate escapes. In staging, a tool printed
+bytes that included NUL; the sampler failed to save the tool result after the command ran.
+The turn failed with unresolved work, and the next owner had to abandon it without replay.
+The fix required compatibility writes, backfills, and multiple rollout stages.
+See the [sampler rollout notes](sampler/docs/effect_json_rollout.md). Test escaped NUL and lone
+surrogates through storage and readback when changing an opaque JSON boundary. Serializing the
+payload or switching to a PostgreSQL text column does not make literal NUL safe.
+
 ## gRPC services
 
 Servicers, clients, auth, errors and server wiring follow [one pattern](docs/grpc_services.md).
