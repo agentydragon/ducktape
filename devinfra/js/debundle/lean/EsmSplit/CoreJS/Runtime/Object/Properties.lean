@@ -333,19 +333,34 @@ def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val :
   let allowed ← lift (checkProxyGetInvariant desc shown result)
   if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
-/-- At the first proxy in a property walk, use the trap's handler as its
-receiver and keep the original receiver when forwarding the property read. -/
-abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
+/- The limit counts nested Proxy `[[Get]]` dispatches only. Ordinary prototype
+walks still use `findOnPrototype`'s heap-sized bound. -/
+def proxyGetDispatchLimit : Nat := 32
+
+/-- A Proxy `[[Get]]` read with a bound on nested Proxy dispatch. Handler trap
+lookup is Proxy-aware when the handler inherits from a Proxy. -/
+def getFromWithFuel {m : Type → Type} [Monad m] (fuel : Nat)
+    (sync : {α : Type} → M W α → m α) (call : Val → Val → List Val → m Val)
+    (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
   match ← sync (inspectProxyLookup a key) with
   | none => getOrdinaryFromWith sync call a receiver key
   | some proxy =>
-    let trap ← getOrdinaryFromWith sync call proxy.handler (.obj proxy.handler) (.str "get")
-    match trap with
-    | .null | .undef => getOrdinaryFromWith sync call proxy.target receiver key
-    | _ =>
-      let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
-      sync (proxyCheckGet proxy.target key result)
+    match fuel with
+    | 0 => sync (unknown "Proxy get dispatch limit exceeded")
+    | fuel + 1 =>
+      let trap ← getFromWithFuel fuel sync call proxy.handler (.obj proxy.handler) (.str "get")
+      match trap with
+      | .null | .undef => getFromWithFuel fuel sync call proxy.target receiver key
+      | _ =>
+        let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
+        sync (proxyCheckGet proxy.target key result)
+
+/-- `Proxy.[[Get]]` preserves the original receiver when no trap handles the
+read. The explicit limit makes deeper recursive Proxy dispatch unknown rather
+than accepting a value that depends on a truncated property walk. -/
+abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val :=
+  getFromWithFuel proxyGetDispatchLimit sync call a receiver key
 
 /-- Forward an ordinary call when the handler has no apply trap. Other apply
 handlers stay outside this model. Descriptor lookup never invokes an accessor
