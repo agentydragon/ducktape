@@ -59,7 +59,12 @@ private def operation (json : Json) : Except String Operation := do
     if phases.isEmpty then throw "expected at least one startup phase"
     let phases ← phases.toList.mapM fun phase => do
       return (⟨← phase.getObjValAs? String "target", ← phase.getObjValAs? (List Nat) "units"⟩ : StartupPhase)
-    return .phases source phases
+    let retained ← match json.getObjVal? "retained" with
+      | .error _ => pure none
+      | .ok range =>
+        some <$> (show Except String StartupInterval from do
+          return { first := ← range.getObjValAs? Nat "first", last := ← range.getObjValAs? Nat "last" })
+    return .phases { source, phases, retained }
   | some "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
@@ -116,7 +121,7 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
 
 /-- The moves an operation makes. -/
 private def Operation.moveOps : Operation → List MoveOperation
-  | .phases source stages => stages.map (StartupPhase.move source)
+  | .phases plan => plan.moves
   | .move m => [m]
   | .batch moves _ => moves
   | .rename _ => []
@@ -653,7 +658,9 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    let startupPhases := (tree.config.startupPhases.find? (·.1 == chunk)).map (·.2)
+    let startupPhases := (tree.config.startupPhases.find? (·.1 == chunk)).map fun (_, options) =>
+      ({ colocate := options.colocate, retained := options.retained.map fun (first, last) => { first, last } }
+        : Resolved.StartupPlacement)
     chunks := chunks ++ [{ chunk, file, placement := resolved, startupPhases }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees

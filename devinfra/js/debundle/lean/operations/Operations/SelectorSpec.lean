@@ -263,13 +263,18 @@ def parseModule (source : String) : Except String Module := do
   let note ← optionalString raw "note"
   pure { members, sourceMatches, annotations, imports, comment, note }
 
+structure StartupPhases where
+  /-- Inclusive executable-ordinal ranges to keep in one phase. -/
+  colocate : Array (Nat × Nat) := #[]
+  retained : Option (Nat × Nat) := none
+  deriving Repr, Inhabited, BEq
+
 structure AuthoringConfig where
   mainChunkId : String
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
-  /-- Inclusive executable-ordinal ranges to keep in one phase, by opted-in chunk. -/
-  startupPhases : Array (String × Array (Nat × Nat)) := #[]
+  startupPhases : Array (String × StartupPhases) := #[]
   inputs : Yaml
   unassignedMode : Yaml
   metadata : Array (String × Yaml) := #[]
@@ -300,23 +305,26 @@ private def validateUnassignedModes (value : Yaml) : Except String Unit := do
         let _owners ← (← Yaml.valuesOrEmpty owners).mapM Yaml.string
     | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
 
-private def parseStartupPhases (value : Yaml) : Except String (Array (String × Array (Nat × Nat))) := do
+private def parseOrdinalRange (context : String) (row : Yaml) : Except String (Nat × Nat) := do
+  knownKeys row context ["first", "last"]
+  let ordinal (key : String) := do
+    let text ← Yaml.getString row key
+    let some n := text.toNat? | throw s!"{context}.{key}: expected a nonnegative ordinal"
+    pure n
+  let first ← ordinal "first"
+  let last ← ordinal "last"
+  unless first ≤ last do throw s!"{context}: reversed range {first}–{last}"
+  return (first, last)
+
+private def parseStartupPhases (value : Yaml) : Except String (Array (String × StartupPhases)) := do
   (← Yaml.entries value).mapM fun (chunk, options) => do
     let context := s!"startup_phases.{chunk}"
-    knownKeys options context ["colocate"]
-    let ranges ← match ← Yaml.find? options "colocate" with
+    knownKeys options context ["colocate", "retained"]
+    let colocate ← match ← Yaml.find? options "colocate" with
       | none => pure #[]
-      | some value => (← Yaml.valuesOrEmpty value).mapM fun row => do
-        knownKeys row s!"{context}.colocate[]" ["first", "last"]
-        let ordinal (key : String) := do
-          let text ← Yaml.getString row key
-          let some n := text.toNat? | throw s!"{context}.colocate[].{key}: expected a nonnegative ordinal"
-          pure n
-        let first ← ordinal "first"
-        let last ← ordinal "last"
-        unless first ≤ last do throw s!"{context}.colocate: reversed range {first}–{last}"
-        pure (first, last)
-    return (chunk, ranges)
+      | some value => (← Yaml.valuesOrEmpty value).mapM (parseOrdinalRange s!"{context}.colocate[]")
+    let retained ← (← Yaml.find? options "retained").mapM (parseOrdinalRange s!"{context}.retained")
+    return (chunk, { colocate, retained })
 
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source

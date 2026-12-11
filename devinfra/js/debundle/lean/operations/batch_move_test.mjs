@@ -1,9 +1,10 @@
 // A batch is checked once, after its last move.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -127,4 +128,98 @@ test("a phase preserves the current order even for otherwise exchangeable litera
   );
   assert.equal(next.status, 0, JSON.stringify(next.verdict));
   assert.equal(observe(path.join(next.out, "literals.mjs")), observe(input));
+});
+
+test("startup continuations preserve static callers' request order and the retained module URL", () => {
+  const dir = path.join(tmp, "retained-interval-source");
+  mkdirSync(dir);
+  const input = path.join(dir, "entry.mjs");
+  writeFileSync(
+    input,
+    `import { order } from "./before.mjs";
+import { here } from "./source.mjs";
+import "./after.mjs";
+import { second } from "./second-caller.mjs";
+export { here, order, second };
+`
+  );
+  writeFileSync(path.join(dir, "before.mjs"), 'export const order = ["before"];');
+  writeFileSync(
+    path.join(dir, "source.mjs"),
+    `import { order } from "./before.mjs";
+order.push("prefix");
+const here = import.meta.url;
+order.push("continuation one");
+order.push("continuation two");
+export { here };
+`
+  );
+  writeFileSync(path.join(dir, "after.mjs"), 'import { order } from "./before.mjs"; order.push("after");');
+  writeFileSync(
+    path.join(dir, "second-caller.mjs"),
+    'import { here } from "./source.mjs"; export const second = here;'
+  );
+
+  const plan = {
+    op: "phases",
+    source: "source.mjs",
+    retained: { first: 2, last: 2 },
+    phases: [
+      { target: "prefix.mjs", units: [1] },
+      { target: "continue-one.mjs", units: [3] },
+      { target: "continue-two.mjs", units: [4] },
+    ],
+  };
+  const { out, status, verdict } = split("retained-interval-output", [plan], input, ["--lower-all"]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  for (const root of [dir, out]) {
+    const here = pathToFileURL(path.join(root, "source.mjs")).href;
+    assert.deepEqual(JSON.parse(observe(path.join(root, "entry.mjs"))), {
+      here,
+      order: ["before", "prefix", "continuation one", "continuation two", "after"],
+      second: here,
+    });
+    assert.deepEqual(JSON.parse(observe(path.join(root, "source.mjs"))), { here });
+  }
+
+  const emitted = tree(out);
+  assert.match(
+    emitted["entry.mjs"],
+    /before\.mjs["'][\s\S]*continue-two\.mjs["'][\s\S]*source\.mjs["'][\s\S]*after\.mjs["']/
+  );
+  assert.match(
+    emitted["second-caller.mjs"],
+    /continue-two\.mjs["'][\s\S]*import\s*\{\s*here\s*\}\s*from\s*["']\.\/source\.mjs/
+  );
+  assert.match(emitted["source.mjs"], /import\.meta\.url/);
+
+  const reversed = split(
+    "retained-interval-reversed",
+    [{ ...plan, phases: [plan.phases[0], plan.phases[2], plan.phases[1]] }],
+    input,
+    ["--lower-all"]
+  );
+  assert.equal(reversed.status, 1, JSON.stringify(reversed.verdict));
+  assert.match(reversed.verdict.reason, /startup order.*source\.mjs unit 3.*source\.mjs unit 4/);
+  assert.equal(existsSync(reversed.out), false);
+});
+
+test("a retained startup interval cannot use the graph entry as the source", () => {
+  const input = path.join(tmp, "retained-entry.mjs");
+  writeFileSync(input, "const first = 1; const second = 2; export { first, second };");
+  const { out, status, verdict } = split(
+    "retained-entry-output",
+    [
+      {
+        op: "phases",
+        source: "retained-entry.mjs",
+        retained: { first: 0, last: 0 },
+        phases: [{ target: "retained-entry-continuation.mjs", units: [1] }],
+      },
+    ],
+    input
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, /retained startup interval requires a non-entry source/);
+  assert.equal(existsSync(out), false);
 });

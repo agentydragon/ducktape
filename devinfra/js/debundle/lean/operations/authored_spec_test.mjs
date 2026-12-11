@@ -292,3 +292,99 @@ startup_phases: {main: ${phases}}
   assert.deepEqual(Object.keys(emitted), ["result"]);
   assert.equal(emitted.result, 7);
 });
+
+test("authored startup continuations report and rename only the moved owner units", async () => {
+  const dir = path.join(tmp, "authored-retained-interval");
+  const specModules = path.join(dir, "modules");
+  mkdirSync(path.join(specModules, "dependency"), { recursive: true });
+  const entry = path.join(dir, "main.mjs");
+  writeFileSync(entry, 'import { here, total } from "./source.mjs"; export { here, total };');
+  writeFileSync(
+    path.join(dir, "source.mjs"),
+    `const first = 2;
+const here = import.meta.url;
+const middle = first * 2;
+const total = middle + 3;
+export { here, middle, total };
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/logic.yaml"),
+    `source_matches:
+  - match: 'const first = 2;'
+    bindings: [{local: first, name: initialValue}]
+  - match: 'const here = import.meta.url;'
+    bindings: [{local: here, name: retainedUrl}]
+  - match: 'const total = middle + 3;'
+    bindings: [{local: total, name: finalValue}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/retained.yaml"),
+    `source_matches:
+  - match: 'const middle = first * 2;'
+    bindings: [{local: middle, name: retainedValue}]
+`
+  );
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {dependency: source}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+import_order: {source: [logic, retained]}
+startup_phases:
+  source:
+    retained: {first: 1, last: 2}
+`
+  );
+  const out = path.join(dir, "out");
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      specModules,
+      "--chunk",
+      "main=main.mjs",
+      "--chunk",
+      "source=source.mjs",
+      entry,
+      out,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.signal, null, run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(run.status, 0, JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
+    [
+      {
+        owner: "logic",
+        units: [0, 3],
+        fragments: [
+          { target: "source/logic.mjs", units: [0] },
+          { target: "source/__startup/phase_3.mjs", units: [3] },
+        ],
+      },
+    ]
+  );
+  assert.deepEqual(
+    verdict.renames.map(({ to, module }) => [to, module]),
+    [
+      ["initialValue", "source/logic.mjs"],
+      ["finalValue", "source/__startup/phase_3.mjs"],
+    ]
+  );
+  for (const root of [dir, out]) {
+    const emitted = await load(root, "main.mjs");
+    assert.deepEqual(Object.keys(emitted), ["here", "total"]);
+    assert.equal(emitted.here, pathToFileURL(path.join(root, "source.mjs")).href);
+    assert.equal(emitted.total, 7);
+  }
+});

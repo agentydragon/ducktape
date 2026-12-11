@@ -54,17 +54,19 @@ def Move.toJson (move : Move) : Json :=
 structure Step where
   moves : List Move
   imports : List (String × List String)
-  phases : Option (String × List StartupPhase) := none
+  phases : Option StartupPlan := none
 
 def Step.operation (step : Step) : Operation :=
   match step.phases with
-  | some (source, phases) => .phases source phases
+  | some plan => .phases plan
   | none => .batch (step.moves.map (·.operation)) step.imports
 
 def Step.toJson (step : Step) : Json :=
-  if let some (source, phases) := step.phases then
-    Json.mkObj [("source", .str source), ("phases", .arr (phases.map phaseJson).toArray),
-      ("moves", .arr (step.moves.map Move.toJson).toArray)]
+  if let some plan := step.phases then
+    let retained := plan.retained.toList.map fun interval =>
+      ("retained", Json.mkObj [("first", Lean.toJson interval.first), ("last", Lean.toJson interval.last)])
+    Json.mkObj ([("source", .str plan.source), ("phases", .arr (plan.phases.map phaseJson).toArray),
+      ("moves", .arr (step.moves.map Move.toJson).toArray)] ++ retained)
   else
     match step.moves with
     | [move] => move.toJson
@@ -123,11 +125,15 @@ structure Placement where
   /-- Exact requests of the original chunk after extraction, including side-effect imports. -/
   chunkImports : Option (List ImportEntry) := none
 
+structure StartupPlacement where
+  colocate : Array (Nat × Nat)
+  retained : Option StartupInterval
+
 structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
-  startupPhases : Option (Array (Nat × Nat)) := none
+  startupPhases : Option StartupPlacement := none
 
 structure ChunkModule where
   chunk : String
@@ -144,9 +150,10 @@ private def directory (file : String) : String :=
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
-/-- Partition the executable prefix into contiguous runs. An explicit range
-puts every executable unit it covers in one run, regardless of authored owner. -/
-private def phaseStep (chunk file : String) (ranges : Array (Nat × Nat)) (executable : List Nat)
+/-- Partition the executable prefix and, when an interval stays in the source,
+the continuation into contiguous runs. A co-location range puts every
+executable unit it covers in one run, regardless of authored owner. -/
+private def phaseStep (chunk file : String) (plan : StartupPlacement) (executable : List Nat)
     (ownership : EsmSplit.ResolvedOwnership) (selected : List (String × List Nat))
     (members : Array (List (String × String))) : Except String (Option Step) := do
   let context := s!"startup_phases.{chunk}"
@@ -154,32 +161,41 @@ private def phaseStep (chunk file : String) (ranges : Array (Nat × Nat)) (execu
   for (owner, units) in selected do
     unless units.all executableSet.contains do
       throw s!"{context}: owner `{owner}` claims a non-executable source unit"
+  if let some interval := plan.retained then
+    unless interval.first ≤ interval.last && executableSet.contains interval.first && executableSet.contains interval.last do
+      throw s!"{context}: the retained interval must start and end on ordered executable source units"
   let mut colocated : Std.HashMap Nat Nat := {}
-  for (first, last) in ranges do
+  for (first, last) in plan.colocate do
+    if plan.retained.any (fun interval => first ≤ interval.last && interval.first ≤ last) then
+      throw s!"{context}: co-location range {first}–{last} overlaps the retained interval"
     unless executableSet.contains first && executableSet.contains last do
       throw s!"{context}: range {first}–{last} must start and end on executable units"
     for unit in (List.range (last - first + 1)).map (· + first) do
       if colocated.contains unit then throw s!"{context}: overlapping co-location ranges at unit {unit}"
       colocated := colocated.insert unit first
-  let requested := selected.flatMap (·.2) ++ ranges.toList.map (·.2)
-  if requested.isEmpty then return none
+  let requested := selected.flatMap (·.2) ++ plan.colocate.toList.map (·.2)
+  if requested.isEmpty && plan.retained.isNone then return none
   let last := requested.foldl max 0
+  let inRetained := fun unit => plan.retained.any (·.contains unit)
+  let moved := if plan.retained.isSome then executable.filter (!inRetained ·) else executable.takeWhile (· ≤ last)
+  if moved.isEmpty then throw s!"{context}: expected executable units outside the retained interval"
   let selectedOwners := Std.HashSet.ofList (selected.map (·.1))
-  let mut runs : Array ((Option String × Option Nat) × Array Nat) := #[]
-  for unit in executable.takeWhile (· ≤ last) do
+  let mut runs : Array ((Option String × Option Nat × Bool) × Array Nat) := #[]
+  for unit in moved do
     let owner := ownership.units[unit]?.bind (·.owner)
     if let some name := owner then
       unless selectedOwners.contains name do
-        throw s!"{context}: excluded owner `{name}` has unit {unit} inside the phase prefix"
+        throw s!"{context}: startup phases would move unit {unit} of excluded owner `{name}`"
     let range := colocated[unit]?
-    let key := (if range.isSome then none else owner, range)
+    let afterRetained := plan.retained.any (fun interval => unit > interval.last)
+    let key := (if range.isSome then none else owner, range, afterRetained)
     match runs.back? with
     | some (previous, units) =>
       if previous == key then runs := runs.set! (runs.size - 1) (key, units.push unit)
       else runs := runs.push (key, #[unit])
     | none => runs := runs.push (key, #[unit])
   let mut named : Std.HashSet String := {}
-  let phases := (runs.toList.map fun ((owner, _), units) => (owner, units.toList))
+  let phases := runs.toList.map fun ((owner, _, _), units) => (owner, units.toList)
   let mut physical : Array StartupPhase := #[]
   for (owner, units) in phases do
     let generated := s!"__startup/phase_{units.head!}"
@@ -189,7 +205,8 @@ private def phaseStep (chunk file : String) (ranges : Array (Nat × Nat)) (execu
         path := name
         named := named.insert name
     physical := physical.push { target := moduleTarget file chunk path, units }
-  let moves ← selected.mapM fun (owner, units) => do
+  let movedOwners := selected.map fun (owner, units) => (owner, units.filter (!inRetained ·))
+  let moves ← (movedOwners.filter (!·.2.isEmpty)).mapM fun (owner, units) => do
     let owned := Std.HashSet.ofList units
     let fragments := physical.toList.filterMap fun phase =>
       let selected := phase.units.filter owned.contains
@@ -205,7 +222,7 @@ private def phaseStep (chunk file : String) (ranges : Array (Nat × Nat)) (execu
       members := units.filterMap fun unit =>
         let names := members[unit]!
         if names.isEmpty then none else some (unit, names) }
-  return some { moves, imports := [], phases := some (file, physical.toList) }
+  return some { moves, imports := [], phases := some { source := file, phases := physical.toList, retained := plan.retained } }
 
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.

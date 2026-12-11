@@ -189,6 +189,34 @@ and emitted-source checks also apply. For ordinary imports and calls, the
 original syntax executes in the destination module, with the same lookup,
 receiver and argument order.
 
+A non-entry source can declare an inclusive `retained` interval. Both
+endpoints are executable source ordinals. The interval's units stay in the
+original module, so they can use its `import.meta.url`. The phases must be
+wholly before or after the interval, with prefix phases listed first. The
+remaining source body must match the interval.
+
+```json
+[
+  {
+    "op": "phases",
+    "source": "vendor.mjs",
+    "retained": { "first": 2, "last": 3 },
+    "phases": [
+      { "target": "setup.mjs", "units": [1] },
+      { "target": "finish.mjs", "units": [4] }
+    ]
+  }
+]
+```
+
+The original module imports the last prefix phase after its previous
+requests. The first continuation imports the original module as its
+predecessor. Each static importer requests the final continuation immediately
+before its existing request for the original module, preserving named
+imports and the order of its previous requests. Importers that need this
+rewrite must be lowered. Use `--lower-all` if they would otherwise be opaque
+stand-ins.
+
 ### Batches
 
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
@@ -1023,6 +1051,20 @@ range endpoint. Consecutive units of one owner share a module. An inclusive
 with its writers. Ranges cannot overlap, and both endpoints must be executable
 source-unit ordinals. A selected owner excluded from inside the prefix makes
 the phase plan fail.
+
+Set `retained` to keep a location-sensitive interval in a non-entry chunk.
+
+```yaml
+startup_phases:
+  vendor:
+    retained: { first: 2, last: 3 }
+```
+
+The planner partitions all executable units outside the interval into prefix
+and continuation phases, including unassigned units. Co-location ranges must
+lie entirely outside the retained interval. An owner can claim units on
+either side and inside the interval. Its report and member renames include
+the moved units only.
 
 The existing checked phase operation derives imports for opted-in chunks from
 the source order and binding dependencies. Authored `imports` and `chunk_imports`

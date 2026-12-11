@@ -72,26 +72,43 @@ structure StartupPhase where
 def StartupPhase.move (source : String) (phase : StartupPhase) : MoveOperation :=
   ⟨source, phase.target, phase.units, .declared []⟩
 
+/-- An inclusive range of original executable source ordinals to leave in place. -/
+structure StartupInterval where
+  first : Nat
+  last : Nat
+  deriving Repr
+
+def StartupInterval.contains (interval : StartupInterval) (unit : Nat) : Bool :=
+  interval.first ≤ unit && unit ≤ interval.last
+
+structure StartupPlan where
+  source : String
+  phases : List StartupPhase
+  retained : Option StartupInterval := none
+
+def StartupPlan.moves (plan : StartupPlan) : List MoveOperation :=
+  plan.phases.map (StartupPhase.move plan.source)
+
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
 `imports` declare the import lists of modules that exist before it
 (`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`). -/
 inductive Operation where
   | move (m : MoveOperation)
-  | phases (source : String) (phases : List StartupPhase)
+  | phases (plan : StartupPlan)
   | rename (r : RenameOperation)
   | batch (moves : List MoveOperation) (imports : List (String × List String))
 
 /-- The current modules an operation names, in order. -/
 def Operation.modules : Operation → List String
-  | .phases source _ => [source]
+  | .phases plan => [plan.source]
   | .move m => [m.source]
   | .rename r => [r.module]
   | .batch moves _ => moves.map (·.source)
 
 /-- The modules an operation creates. -/
 def Operation.targets : Operation → List String
-  | .phases _ stages => stages.map (·.target)
+  | .phases plan => plan.phases.map (·.target)
   | .move m => [m.target]
   | .rename _ => []
   | .batch moves _ => moves.map (·.target)
@@ -1000,28 +1017,64 @@ private def evaluationUnits (p : Program) : List Nat :=
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
 
-/-- Preserve the caller's existing requests and make each startup phase request
-its predecessor, even if their only dependency is the order of their effects.
-Infer named dependencies from the final placement, after all units have owners. -/
-def GraphState.extractPhases (state : GraphState) (existing : List String) (source : String)
-    (phases : List StartupPhase) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
+/-- Keep the original source in the chain at its retained interval. The final
+continuation is a new request immediately before each existing request for the
+source, so taking that edge still reaches every member of the chain. -/
+def GraphState.extractPhases (state : GraphState) (existing : List String)
+    (plan : StartupPlan) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
+  let { source, phases, retained } := plan
   if phases.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
   let before := state.together state.parts
   let some fromModule := before.find source |
     throw (Refusal.ofReason s!"the phase source `{source}` does not name a current module")
-  let requests := phases.map (StartupPhase.move source)
-  let (planned, _) ← (state.planAll state.parts existing requests false).mapError
+  let (prefixPhases, continuation, retainedUnits) ← match retained with
+    | none => pure (phases, [], none)
+    | some interval => do
+      if source == state.entry then
+        throw (Refusal.ofReason "a retained startup interval requires a non-entry source")
+      let some part := state.parts.find? (·.file.name == source) |
+        throw (Refusal.ofReason "a retained startup interval requires an original source module")
+      let original ← (graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body).mapError Refusal.ofReason
+      let units := original.map (·.1.toNat)
+      unless interval.first ≤ interval.last && units.contains interval.first && units.contains interval.last do
+        throw (Refusal.ofReason "a retained startup interval must start and end on ordered executable source units")
+      let prefixPhases := phases.takeWhile fun phase => phase.units.all (· < interval.first)
+      let continuation := phases.drop prefixPhases.length
+      unless continuation.all (fun phase => phase.units.all (· > interval.last)) do
+        throw (Refusal.ofReason "startup phases must be wholly before or after the retained interval, with prefix phases first")
+      let retainedUnits := units.filterMap fun unit =>
+        if interval.contains unit then some (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat
+        else none
+      pure (prefixPhases, continuation, some retainedUnits)
+  let (planned, _) ← (state.planAll state.parts existing plan.moves false).mapError
     fun (k, why) => ({ reason := s!"phase {k}: {why}", implicated := some [k], planned := true } : Refusal)
   let graph := state.together planned
+  if let some expected := retainedUnits then
+    unless (graph.find source).map (fun m => m.body.map Prod.fst) == some expected do
+      throw (Refusal.ofReason "the original source body remaining after startup phases must match the retained interval")
   let dependencies := fun (name : String) =>
     ((graph.find name).map fun m => m.imports.map (·.source)).getD []
+  let chain := prefixPhases.map (·.target) ++ [source] ++ continuation.map (·.target)
   let mut orders := []
   let mut predecessor : Option String := none
-  for phase in phases do
-    orders := (phase.target, (predecessor.toList ++ dependencies phase.target).eraseDups) :: orders
-    predecessor := some phase.target
-  let order := ((fromModule.imports.map (·.source)) ++ predecessor.toList ++ dependencies source).eraseDups
-  let declared ← (declare planned ((source, order) :: orders)).mapError Refusal.ofReason
+  for name in chain do
+    let originalRequests := if name == source then fromModule.imports.map (·.source) else []
+    let order := (originalRequests ++ predecessor.toList ++ dependencies name).eraseDups
+    orders := (name, order) :: orders
+    predecessor := some name
+  if let some last := continuation.getLast? then
+    let mut routed := false
+    let loaded := before.evalOrder
+    for importer in before.modules do
+      let requests := (importer.imports.map (·.source)).eraseDups
+      if importer.name != source && requests.contains source then
+        let order := requests.flatMap fun request =>
+          if request == source then [last.target, source] else [request]
+        orders := (importer.name, (order ++ dependencies importer.name).eraseDups) :: orders
+        routed := routed || loaded.contains importer.name
+    unless routed do
+      throw (Refusal.ofReason "startup continuations require a reachable static importer of the source")
+  let declared ← (declare planned orders).mapError Refusal.ofReason
   let parts ← (state.settle declared).mapError (·.toRefusal .importList)
   let after := state.together parts
   let originalOrder := evaluationUnits before
@@ -1046,7 +1099,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     Except Refusal GraphState := do
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
-  | .phases source stages => (·.val) <$> state.extractPhases existing source stages
+  | .phases plan => (·.val) <$> state.extractPhases existing plan
   | .batch moves imports => state.batch existing moves imports
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
