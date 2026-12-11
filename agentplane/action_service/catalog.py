@@ -13,6 +13,9 @@ from agentplane.action_service.session_delegation.binding import SessionDelegati
 
 _KEY = r"^[a-z][a-z0-9_-]*$"
 Key = Annotated[str, StringConstraints(pattern=_KEY, min_length=1, max_length=200)]
+PresentationContract = Annotated[
+    str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.v[1-9][0-9]*$", max_length=200)
+]
 DIRECT_TOOL_SEPARATOR = "__"
 
 
@@ -91,6 +94,15 @@ class McpExecutorBinding(BaseModel):
         description="Adapter-specific backend configuration (e.g. server address, account reference). "
         "Never projected to an Agent; excluded from every discovery view.",
     )
+
+    presentation_binding_id: Key | None = None
+    presentation_contracts: dict[Key, PresentationContract] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def presentation_binding(self) -> McpExecutorBinding:
+        if (self.presentation_binding_id is None) != (self.presentation_contracts is None):
+            raise ValueError("presentation_binding_id and presentation_contracts must be set together")
+        return self
 
 
 type ExecutorBinding = Annotated[
