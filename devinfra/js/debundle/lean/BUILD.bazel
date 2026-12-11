@@ -544,12 +544,42 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_fuel_base",
+    srcs = ["EsmSplit/CoreJS/FuelBase.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_properties"],
+)
+
+lean_library(
+    name = "corejs_fuel_read",
+    srcs = ["EsmSplit/CoreJS/FuelRead.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fuel_base",
+        ":corejs_runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "corejs_fuel_property",
+    srcs = ["EsmSplit/CoreJS/FuelProperty.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fuel_read",
+        ":corejs_runtime_object_access",
+    ],
+)
+
+lean_library(
     name = "corejs_fuel",
     srcs = ["EsmSplit/CoreJS/Fuel.lean"],
     module_system = True,
     deps = [
         ":corejs_async_prefix",
         ":corejs_eval",
+        ":corejs_fuel_base",
+        ":corejs_fuel_property",
+        ":corejs_fuel_read",
         ":corejs_iterator",
     ],
 )

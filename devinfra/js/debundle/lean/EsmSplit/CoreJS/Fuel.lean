@@ -1,5 +1,8 @@
 module
 
+public import EsmSplit.CoreJS.FuelBase
+public import EsmSplit.CoreJS.FuelRead
+public import EsmSplit.CoreJS.FuelProperty
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Iterator
@@ -19,109 +22,6 @@ every rule of the interpreter keeps `⊑` when its parts do.
 namespace CoreJS
 
 variable {W : World}
-
-/-- `r'` is `r`, unless `r` is out of fuel. -/
-def Res.le {α : Type} (r r' : Res W α) : Prop :=
-  r = .fuel ∨ r = r'
-
-/-- `m'` does what `m` does, in every state where `m` finishes. -/
-def M.le {α : Type} (m m' : M W α) : Prop :=
-  ∀ s, (m s).le (m' s)
-
-@[inherit_doc] scoped infix:50 " ⊑ " => M.le
-
-theorem M.le_refl {α : Type} (m : M W α) : m ⊑ m := fun _ => .inr rfl
-
-theorem M.le_outOfFuel {α : Type} (m : M W α) : outOfFuel ⊑ m := fun _ => .inl rfl
-
-theorem M.le_bind {α β : Type} {m m' : M W α} {f f' : α → M W β} (hm : m ⊑ m')
-    (hf : ∀ a, f a ⊑ f' a) : (m >>= f) ⊑ (m' >>= f') := by
-  intro s
-  show
-    Res.le
-      (match m s with
-      | .ok a s' => f a s'
-      | .throw v s' => .throw v s'
-      | .unknown why s' => .unknown why s'
-      | .fuel => .fuel
-      | .violated promise => .violated promise)
-      (match m' s with
-      | .ok a s' => f' a s'
-      | .throw v s' => .throw v s'
-      | .unknown why s' => .unknown why s'
-      | .fuel => .fuel
-      | .violated promise => .violated promise)
-  rcases hm s with h | h
-  · rw [h]; exact .inl rfl
-  · rw [← h]
-    cases m s with
-    | ok a s' => exact hf a s'
-    | throw v s' => exact .inr rfl
-    | unknown why s' => exact .inr rfl
-    | fuel => exact .inl rfl
-    | violated _ => exact .inr rfl
-
-theorem M.le_map {α β : Type} {m m' : M W α} (f : α → β) (hm : m ⊑ m') : (f <$> m) ⊑ (f <$> m') :=
-  M.le_bind hm fun _ => M.le_refl _
-
-theorem M.le_discard {α : Type} {m m' : M W α} (hm : m ⊑ m') : discard m ⊑ discard m' :=
-  M.le_bind hm fun _ => M.le_refl _
-
-/-- What a call does, compared for every callee, `this` and arguments. -/
-def Call.le (call call' : Call W) : Prop :=
-  ∀ f this args, call f this args ⊑ call' f this args
-
-/-- One step of a comparison: the same computation on both sides, a sequence, or a case split. -/
-syntax "mono_step" : tactic
-
-macro_rules
-  | `(tactic| mono_step) =>
-    `(tactic|
-      first
-      | with_reducible exact M.le_refl _
-      | with_reducible refine M.le_bind ?_ (fun _ => ?_)
-      | with_reducible refine M.le_map _ ?_
-      | with_reducible refine M.le_discard ?_
-      | split)
-
-private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call')
-    (a : Addr) (base : Val) (k : PropertyKey) :
-    getOrdinaryFromWith (fun x => x) call a base k ⊑ getOrdinaryFromWith (fun x => x) call' a base k := by
-  unfold getOrdinaryFromWith
-  repeat'
-    first
-    | exact h _ _ _
-    | mono_step
-
-private theorem getFromWithFuel_le {fuel : Nat} {call call' : Call W} (h : Call.le call call')
-    (a : Addr) (base : Val) (k : PropertyKey) :
-    getFromWithFuel fuel (fun x => x) call a base k ⊑ getFromWithFuel fuel (fun x => x) call' a base k := by
-  induction fuel generalizing a base k with
-  | zero =>
-    unfold getFromWithFuel
-    apply M.le_bind (M.le_refl _)
-    intro found
-    cases found with
-    | none => exact getOrdinaryFromWith_le h _ _ _
-    | some _ => exact M.le_refl _
-  | succ fuel ih =>
-    unfold getFromWithFuel
-    apply M.le_bind (M.le_refl _)
-    intro found
-    cases found with
-    | none => exact getOrdinaryFromWith_le h _ _ _
-    | some proxy =>
-      apply M.le_bind (ih proxy.handler (.obj proxy.handler) (.str "get"))
-      intro trap
-      cases trap <;> first
-        | exact ih proxy.target base k
-        | exact M.le_bind (h _ _ _) (fun _ => M.le_refl _)
-
-theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
-    (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  change getFromWithFuel proxyGetDispatchLimit (fun x => x) call a base k ⊑
-    getFromWithFuel proxyGetDispatchLimit (fun x => x) call' a base k
-  exact getFromWithFuel_le h a base k
 
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
@@ -144,15 +44,6 @@ theorem copySpread_le {call call' : Call W} (h : Call.le call call') (target : A
       first
       | exact copySpreadKeys_le h _ _ _
       | mono_step
-
-theorem protoProp_le {call call' : Call W} (h : Call.le call call') (owner : String)
-    (names : List String) (base : Val) (k : PropertyKey) :
-    protoProp call owner names base k ⊑ protoProp call' owner names base k := by
-  cases k <;> simp only [protoProp, protoPropWith] <;> try split
-  all_goals
-    first
-    | exact M.le_refl _
-    | exact getFrom_le h _ _ _
 
 theorem getProp_le {call call' : Call W} (h : Call.le call call') (base key : Val) :
     getProp call base key ⊑ getProp call' base key := by
