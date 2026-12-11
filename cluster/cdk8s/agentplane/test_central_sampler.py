@@ -296,6 +296,7 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     openai_ids = {route.id for route in OPENAI_API_ROUTES}
     compatibility_groups = staging.ENV.central_sampler.context_compatibility_groups
     assert all(openai_ids.isdisjoint(members) for members in compatibility_groups.values())
+    assert all("chatgpt-sub/oai-responses/gpt-6.3-astra" not in members for members in compatibility_groups.values())
 
 
 if __name__ == "__main__":

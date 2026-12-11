@@ -44,6 +44,9 @@ def test_pinned_codex_reads_the_catalog(tmp_path: Path) -> None:
 
     assert {route.id for route in routes if route.upstream.provider is Provider.CHATGPT} <= models.keys()
     assert {route.id for route in OPENAI_API_ROUTES} <= models.keys()
+    astra = models["chatgpt-sub/oai-responses/gpt-6.3-astra"]
+    assert astra["context_window"] == 272_000
+    assert astra["max_context_window"] == 872_000
     for route in OPENAI_API_ROUTES:
         model = models[route.id]
         assert model["context_window"] == 1_050_000
