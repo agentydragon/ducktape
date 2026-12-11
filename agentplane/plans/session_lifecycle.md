@@ -1,6 +1,6 @@
 # Session lifecycle: stopped and restartable Sessions
 
-> Undecided design, nothing released to build. Status and dependencies live in the
+> Stop settlement and cleanup are not implemented. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
 > [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
@@ -13,8 +13,13 @@ proposed having a state of a session where we retain it but don't allow further 
 restarted, and we iirc also unsub it" and "Generally the stopped state and restart should be possible
 to do from the web ui".
 
-This file walks through what a Session's lifecycle is today (devel `29712d2e`), proposes a model for
-stopped Sessions, and lists the open questions, each with a suggested default.
+The baseline in “Today” is devel `29712d2e`. On 2026-12-10 the operator chose Dispatcher-owned
+archive state with `archived ⇒ closed`: archive closes admission, unarchive leaves it closed, and
+reopen is explicit. [#23411](https://github.com/agentydragon/ducktape/pull/23411),
+[#23418](https://github.com/agentydragon/ducktape/pull/23418), and
+[#23424](https://github.com/agentydragon/ducktape/pull/23424) implement that change and its
+cutover; they do not establish that execution has stopped or release claims and subscriptions.
+This file proposes those remaining lifecycle changes.
 
 ## Today
 
@@ -142,14 +147,62 @@ keeps subscriptions active and collects entries after the environment is deleted
 refuses appends, so collection stops. The operator asked on 2026-11-21 to revisit stranded
 notifications when the environment is permanently gone; question 2 settles what replaces it.
 
+### Settle a close before releasing its Identity
+
+A closed admission is a fence against **new Dispatcher work**, not evidence that execution has
+stopped. A command can already be in delivery, and today's interrupt only targets a turn the live
+activity observation shows. An unknown observation or a turn starting after that observation can
+leave work running. Releasing the Identity claim on `closed_at` alone can therefore allow Identity
+deletion while that work still uses it. Preserve the claim until a separate, durable close
+settlement has proved the relevant execution and deliveries are fenced.
+
+The implementation needs a per-close generation and a host-side Session fence: after the host
+acknowledges that generation, neither an already-forwarded command nor a later host restart may
+start work for it. Settle already-delivering commands with their actual outcome, stop or account
+for the active turn, and preserve History and command receipts. Persist the settlement result so
+restarts and multiple Dispatcher replicas cannot turn an unknown outcome into success. A host that
+is unavailable or whose state is unknown leaves settlement pending; a confirmed deleted required
+Environment can settle using its existing deletion and journal-seal evidence. Closing one Session
+must not suspend a shared Sandbox. The exact host RPC and durable representation belong in the
+implementation design; an activity snapshot or a one-shot interrupt is not that fence.
+
+Release the claim only after settlement. Reopening must confirm continuation is possible and
+register the exact Identity incarnation before admitting work. Serialize release, reopen and
+reconciliation across replicas and fence every completion to the close generation: a delayed release
+from an older close must not remove the claim of a reopened Session. The existing in-process
+`SessionClaims` gate does not serialize replicas. If PolicyService or the host is unavailable,
+retain the claim and expose pending or unknown cleanup rather than asserting completion.
+
+Acceptance: exercise a command forwarded before close that reaches the host after close, an
+unknown or disconnected host, repeated close and reopen, deletion during close, process restart,
+and concurrent reconcilers. Verify retained History and queued receipts, that other Sessions on
+the same Sandbox still work, and that Identity deletion cannot pass while the old generation can
+execute. Verify the host fence before allowing any claim-release PR to merge.
+
+### Settle subscriptions independently
+
+The intended subscription follow-up cancels active subscriptions on close and records what was
+cancelled for the agent to read after a restart. A closed mailbox currently rejects ordinary
+appends, so this needs a narrowly authorized lifecycle notice and a durable retry path. Existing
+inbox entries remain readable; do not cancel the underlying Action or discard source evidence.
+
+Subscription creation and close live in different databases. A single `GetSession` before
+creation does not prevent close racing a later subscription insert. Reconciliation must converge
+for subscriptions created concurrently with close, retry after service restart and watch loss, and
+use close generations so delayed cleanup cannot cancel a new subscription after reopen. Preserve
+idempotent retries of an already-created subscription. Acceptance covers creation racing close,
+close/reopen/close, duplicate notices, Notification or Dispatcher outage, and the post-restart
+notice and resubscription workflow. No active subscription from the closed generation may remain
+after settlement; until then the UI must not present subscription cleanup as complete.
+
 ### Stop and Restart
 
 **Stop** (today's Close Session, from the thread menu):
 
 1. Close admission and hold the queue (implemented).
 2. Interrupt the turn the activity shows (implemented).
-3. Release the Identity claim (decision 4; not implemented).
-4. Handle subscriptions (question 2).
+3. Settle execution and delivery, then release the Identity claim (not implemented).
+4. Settle subscription cancellation and the restart notice (not implemented).
 
 Stop does not suspend the Sandbox: other Sessions can share it, and idle suspend works as today.
 
@@ -164,9 +217,9 @@ Stop does not suspend the Sandbox: other Sessions can share it, and idle suspend
 Naming: the UI says Stop and Restart; renaming `CloseSession`/`ReopenSession` and `ADMISSION_CLOSED`
 to match is a detail for the build PR.
 
-## Open questions
+## Decisions and open questions
 
-Asked one at a time. Each has a suggested default.
+Open questions are asked one at a time. Each has a suggested default.
 
 ### 1. Is "cannot continue" derived or stored?
 
@@ -203,19 +256,11 @@ Dispatcher, not the reverse, and stays optional):
 
 ### 3. How does archive relate to Stopped?
 
-`SESSION_ARCHIVE_CONTRACT` is deferred; recorded here, not asked now. The operator, 2026-12-05:
-"Right now we have an archived state, TBD how that should relate to stopped sessions, if".
-
-- **Orthogonal** (today). Archive hides a Thread; Stop releases bindings.
-- **Archive implies Stop.** Matches the operator's earlier proposed behavior for archive, "prevent a
-  Session from continuing while archived and release its bindings, including its claim on the
-  Identity" ([`SESSION_ARCHIVE_CONTRACT`](task_dag.md#session_archive_contract--what-archiving-a-session-means)),
-  which is what Stop now does. Unarchive would not restart. The App can do this by calling Stop before
-  it archives, with archive state staying in the App. The three archived Sessions that blocked
-  Identity cleanup on 2026-11-23 would then not have blocked it.
-- **One state.** Archive becomes the backend Stopped state. Loses "stopped but still visible".
-
-Suggested default when it is taken up: archive implies Stop.
+The operator chose **archive implies closed admission**, with the archive flag in Dispatcher.
+Unarchive changes visibility but leaves admission closed; an explicit reopen is required.
+An archived Session can still have cleanup pending, because admission closure is not proof of
+execution settlement. The [migration PR](https://github.com/agentydragon/ducktape/pull/23418) includes a cutover
+runbook to preserve old flags and History while moving ownership.
 
 ### 4. Stop and start versus Crossplane reconciliation
 
@@ -271,8 +316,8 @@ agent CLI for an agent's own child Sessions is a later question.
 
 ## Slices once decided
 
-1. Stop releases the Identity claim and Restart re-registers it; fix the SPEC's claims section.
-   Follows from decision 4 if Stopped is today's `CLOSED`.
+1. Add and verify the host-side close fence and durable settlement. Then release the Identity claim
+   and re-register it on reopen, with cross-replica generation fencing; update the claims SPEC.
 2. `EndSandbox` closes admission; a separate data PR closes Sessions already open on a deleted Sandbox.
 3. Subscriptions on Stop (question 2).
 4. Restart refuses a Session that cannot continue; the UI shows Stop, Restart and the derived reason.
