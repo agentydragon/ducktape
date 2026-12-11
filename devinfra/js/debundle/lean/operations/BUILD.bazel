@@ -1297,6 +1297,19 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_physical_presentation",
+    testonly = False,
+    srcs = ["Operations/PhysicalPresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_physical_context",
+        "//devinfra/js/debundle/lean:estree_class_self",
+        "//devinfra/js/debundle/lean:estree_encode",
+        "//devinfra/js/debundle/lean:estree_map",
+    ],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -1354,6 +1367,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_physical_context",
+        ":operations_physical_presentation",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",

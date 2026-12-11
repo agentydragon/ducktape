@@ -82,8 +82,11 @@ structure Context where
 structure Site where
   id : Nat
   moduleName : String
-  syntaxTree : ModuleItem
+  item : ModuleItem
+  cells : Std.HashMap CoreJS.Name Addr
   context : Context
+
+def Site.syntaxTree (site : Site) : ModuleItem := OutputCheck.physicalUnitSyntax site.item
 
 def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × Env)) : Except String (List Site) := do
   unless files.keys == (p.modules.map (·.name)).mergeSort (· ≤ ·) do throw "physical module roster differs"
@@ -100,7 +103,7 @@ def sites (files : Files) (p : CoreJS.Program) (linked : List (CoreJS.Module × 
       let item := units[slot]!.item
       let s ← (scan cells {} (Node.ofModuleItem item)).mapError fun why => s!"{m.name} (unit {id}): {why}"
       let ctx := ⟨s.occurrences, env.this, env.home, if s.locationDependent then some m.name else none⟩
-      result := result.push ⟨id, m.name, OutputCheck.physicalUnitSyntax item, ctx⟩
+      result := result.push ⟨id, m.name, item, cells, ctx⟩
   return result.toList.mergeSort fun a b => decide (a.id ≤ b.id)
 
 def Same : List Site → List Site → Prop
@@ -180,21 +183,28 @@ theorem Bindings.retained {before after sourceRaw candidateRaw source printed}
   rw [all] at h
   exact List.mem_map.mp h
 
-def CheckedSites.checkBindings {before after sourceRaw candidateRaw source printed}
+def CheckedSites.checkBindingRows {before after sourceRaw candidateRaw source printed}
     (rows : CheckedSites before after sourceRaw candidateRaw source printed) :
-    Except String (PLift (Bindings before after sourceRaw candidateRaw source printed)) := do
+    Except String (PLift (rows.original.map Site.bindingSite = rows.emitted.map Site.bindingSite ∧ ∃ cells,
+      publicCells sourceRaw.modules rows.left.linked = .ok cells ∧ publicCells sourceRaw.modules rows.right.linked = .ok cells)) := do
   let lhs := rows.original.map Site.bindingSite
   let rhs := rows.emitted.map Site.bindingSite
   if exactCells : lhs = rhs then
     match ha : publicCells sourceRaw.modules rows.left.linked, hb : publicCells sourceRaw.modules rows.right.linked with
     | .ok before, .ok after =>
-      if same : before = after then return ⟨rows, exactCells, before, ha, same ▸ hb⟩
+      if same : before = after then return ⟨exactCells, before, ha, same ▸ hb⟩
       throw "physical public exports resolve to different linked cells"
     | .error why, _ | _, .error why => throw why
   for (a,b) in rows.original.zip rows.emitted do
     unless a.bindingSite = b.bindingSite do
       throw s!"{a.moduleName} (unit {a.id} in {b.moduleName}): resolved binding, receiver or home differs"
   throw "physical binding site counts differ"
+
+def CheckedSites.checkBindings {before after sourceRaw candidateRaw source printed}
+    (rows : CheckedSites before after sourceRaw candidateRaw source printed) :
+    Except String (PLift (Bindings before after sourceRaw candidateRaw source printed)) := do
+  let ⟨proof⟩ ← rows.checkBindingRows
+  return ⟨rows, proof⟩
 
 /-- Ordered links for the authenticated original and canonical candidate are
 separate from occurrence comparison under the newly linked physical spelling. -/

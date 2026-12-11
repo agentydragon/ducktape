@@ -805,6 +805,23 @@ guarantee describes the original and reread syntax and linked environments.
 It requires complete source modules and refuses direct eval and unrecognized
 syntax. The Bazel rule selects this mode with `linked_physical_context = True`.
 
+### Executable syntax under an authored display
+
+`PhysicalPresentation.checkReadback` takes two physical source trees, their decoders and one table of
+authored names for each original module. It resolves each table entry against the original module's
+linked cells, including imported aliases. It applies that table to the original executable AST. The
+emitted side comes directly from its own parse and scope resolution. Both trees must have the same
+normalized executable syntax, resolved occurrences, receivers, homes and public name-to-cell table.
+A class declaration's self-references follow its displayed name. A parameter that shadows the class
+name keeps its own spelling.
+
+`PhysicalPresentation.Readback` retains the input bytes through the equations for both parsers and
+decoders. Its site relation exposes the normalized ESTree comparison and equality of the canonical
+ESTree serialization under each original unit ID. The native parser supplies the scopes. Import request
+values, public names and unrenamed lexical spellings remain observable in this comparison. The predicate
+describes syntax under the supplied display. Native class names, callable source bytes, module locations
+and host execution require separate evidence. The existing publication flags keep their respective checks.
+
 ### Original callable source
 
 Pass `--require-callable-source` before the input path to check the physical

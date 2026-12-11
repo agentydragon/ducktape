@@ -194,7 +194,10 @@ lean_library(
     name = "estree_encode",
     srcs = ["EsmSplit/ESTree/Encode.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+    ],
     deps = [":estree_syntax"],
 )
 
@@ -2142,6 +2145,7 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "Operations.PhysicalContext",
+        "Operations.PhysicalPresentation",
         "Operations.CallableReadback",
         "Operations.Graph",
         "Operations.GraphTrace",
@@ -2161,6 +2165,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.PhysicalContext.Bindings.retained",
         "EsmSplit.Approaches.Operations.PhysicalContext.CheckedSites.checkBindings",
         "EsmSplit.Approaches.Operations.PhysicalContext.check",
+        "EsmSplit.Approaches.Operations.PhysicalPresentation.checkReadback",
+        "EsmSplit.Approaches.Operations.PhysicalPresentation.MatchRows.retained",
         "EsmSplit.Approaches.Operations.CallableReadback.check",
         "EsmSplit.Approaches.Operations.CallableReadback.Corresponds.retained",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
@@ -2182,6 +2188,7 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
         "//devinfra/js/debundle/lean/operations:operations_physical_context",
+        "//devinfra/js/debundle/lean/operations:operations_physical_presentation",
     ],
 )
 

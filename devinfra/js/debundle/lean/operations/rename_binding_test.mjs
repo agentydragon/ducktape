@@ -210,7 +210,7 @@ test("moved methods, class and nested arrow retain source and names at native ca
 });
 
 test("each physical import alias resolves to its own live cell before comparing names", async () => {
-  async function stage(label, localName, imported, body, publicBinding = "counter") {
+  async function stage(label, localName, imported, body, publicBinding = "counter", publicName = "live") {
     const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, label));
     const decl = label === "original" ? "x" : "counter";
     writeFileSync(
@@ -219,7 +219,7 @@ test("each physical import alias resolves to its own live cell before comparing 
         `let ${decl} = 1;`,
         "let spare = 1;",
         `function advance() { ${decl}++; }`,
-        `export { ${decl} as value, spare as other, advance, ${publicBinding === "counter" ? decl : publicBinding} as live };`,
+        `export { ${decl} as value, spare as other, advance, ${publicBinding === "counter" ? decl : publicBinding} as ${publicName} };`,
       ].join("\n")
     );
     const entry = path.join(dir, "entry.mjs");
@@ -234,8 +234,45 @@ test("each physical import alias resolves to its own live cell before comparing 
   }
   const original = await stage("original", "short", "value", "export function read(local) { return short; }");
   assert.deepEqual(original.observation, [1, 2, 2]);
-  for (const [label, imported, body, publicBinding, observation, refusal] of [
-    ["fresh", "value", "export function read(arg) { return descriptive; }", "counter", [1, 2, 2], undefined],
+  const display = path.join(original.dir, "display.json");
+  writeFileSync(
+    display,
+    JSON.stringify([
+      ["entry.mjs", [["short", "descriptive"]]],
+      ["lib.mjs", [["x", "counter"]]],
+    ])
+  );
+
+  for (const [label, imported, body, publicBinding, observation, refusal, presentationRefusal, publicName] of [
+    ["fresh", "value", "export function read(local) { return descriptive; }", "counter", [1, 2, 2]],
+    [
+      "extra-rename",
+      "value",
+      "export function read(arg) { return descriptive; }",
+      "counter",
+      [1, 2, 2],
+      undefined,
+      /executable syntax/,
+    ],
+    [
+      "changed-body",
+      "value",
+      "export function read(local) { return descriptive + 1; }",
+      "counter",
+      [2, 3, 2],
+      undefined,
+      /executable syntax/,
+    ],
+    [
+      "renamed-public",
+      "value",
+      "export function read(local) { return descriptive; }",
+      "counter",
+      [1, 2, undefined],
+      /public exports/,
+      undefined,
+      "historical",
+    ],
     [
       "wrong-import",
       "other",
@@ -261,13 +298,50 @@ test("each physical import alias resolves to its own live cell before comparing 
       /public exports/,
     ],
   ]) {
-    const candidate = await stage(label, "descriptive", imported, body, publicBinding);
+    const candidate = await stage(label, "descriptive", imported, body, publicBinding, publicName);
     assert.deepEqual(candidate.observation, observation);
-    const result = spawnSync(process.env.BINDING_PROBE, ["--physical-bindings", original.dir, candidate.dir], {
+    for (const [mode, reason] of [
+      ["--physical-bindings", refusal],
+      ["--physical-presentation", refusal || presentationRefusal],
+    ]) {
+      const args = [mode, original.dir, candidate.dir];
+      if (mode === "--physical-presentation") args.push(display);
+      const result = spawnSync(process.env.BINDING_PROBE, args, { encoding: "utf8" });
+      assert.ifError(result.error);
+      assert.equal(result.status, reason ? 1 : 0, label + ": " + result.stdout + result.stderr);
+      if (reason) assert.match(result.stderr, reason);
+    }
+  }
+});
+
+test("the authored class display reaches its self-reference while preserving its public name and shadowing parameter", async () => {
+  function stage(name, self, nested) {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-scope-"));
+    writeFileSync(path.join(dir, "lib.mjs"), "let a = 0; let b = 1; let c = 2; export { a, b, c };");
+    writeFileSync(
+      path.join(dir, "entry.mjs"),
+      `import "./lib.mjs";
+class ${name} { static self() { return ${self}; } static local(${nested}) { return ${nested}; } }
+export { ${name} as Public };`
+    );
+    return dir;
+  }
+  const original = stage("Internal", "Internal", "Internal");
+  const display = path.join(original, "display.json");
+  writeFileSync(display, JSON.stringify([["entry.mjs", [["Internal", "Readable"]]]]));
+  for (const [dir, passes] of [
+    [stage("Readable", "Readable", "Internal"), true],
+    [stage("Readable", "Readable", "Readable"), false],
+  ]) {
+    const a = (await import(path.join(original, "entry.mjs"))).Public;
+    const b = (await import(path.join(dir, "entry.mjs"))).Public;
+    assert.deepEqual([a.self() === a, b.self() === b, a.local(8), b.local(8)], [true, true, 8, 8]);
+    assert.deepEqual([a.name, b.name], ["Internal", "Readable"]);
+    const result = spawnSync(process.env.BINDING_PROBE, ["--physical-presentation", original, dir, display], {
       encoding: "utf8",
     });
     assert.ifError(result.error);
-    assert.equal(result.status, refusal ? 1 : 0, result.stdout + result.stderr);
-    if (refusal) assert.match(result.stderr, refusal);
+    assert.equal(result.status, passes ? 0 : 1, result.stdout + result.stderr);
+    if (!passes) assert.match(result.stderr, /executable syntax/);
   }
 });

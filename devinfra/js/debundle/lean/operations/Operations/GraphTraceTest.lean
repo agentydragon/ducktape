@@ -1,5 +1,6 @@
 import Operations.CallableReadback
 import Operations.PhysicalContext
+import Operations.PhysicalPresentation
 import EsmSplit.CoreJS.LinkedInput
 import Operations.Deployment
 import Operations.Graph
@@ -137,15 +138,23 @@ private def hostApplyTest : IO Unit := do
 
 /-- The native Node test supplies both physical module trees. The placement
 numbers the declaration slots; all names are freshly lowered from each tree. -/
-def physicalBindingProbe (original emitted : System.FilePath) : IO Unit := do
+def physicalBindingProbe (original emitted : System.FilePath) (displayFile : Option System.FilePath) : IO Unit := do
   let placement : CallableReadback.Placement := [("entry.mjs", [1]), ("lib.mjs", [4, 5, 6])]
   let read (root : System.FilePath) := do
     let mut bytes : PhysicalContext.Sources := {}
     for (name, _) in placement do bytes := bytes.insert name (← IO.FS.readFile (root / name))
-    IO.ofExcept (PhysicalContext.parse bytes)
-  let left ← read original
-  let right ← read emitted
+    return bytes
+  let originalBytes ← read original
+  let emittedBytes ← read emitted
   let decode files := LinkedInput.decodePhysicalNames files "entry.mjs" placement ["entry.mjs", "lib.mjs"] [] false
+  if let some file := displayFile then
+    let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile file))
+    let display : PhysicalPresentation.Display ← IO.ofExcept (Lean.fromJson? json)
+    let physical files := (decode files).map fun p => (p,p)
+    let ⟨_presentation⟩ ← IO.ofExcept (PhysicalPresentation.checkReadback originalBytes emittedBytes physical physical display)
+    return
+  let left ← IO.ofExcept (PhysicalContext.parse originalBytes)
+  let right ← IO.ofExcept (PhysicalContext.parse emittedBytes)
   let a ← IO.ofExcept (decode left)
   let b ← IO.ofExcept (decode right)
   let rows ← IO.ofExcept (PhysicalContext.checkedSites left right a b a b)
@@ -156,7 +165,9 @@ end EsmSplit.Approaches.Operations
 
 def main (args : List String) : IO Unit := do
   if let ["--physical-bindings", before, after] := args then
-    return ← EsmSplit.Approaches.Operations.physicalBindingProbe before after
+    return ← EsmSplit.Approaches.Operations.physicalBindingProbe before after none
+  if let ["--physical-presentation", before, after, table] := args then
+    return ← EsmSplit.Approaches.Operations.physicalBindingProbe before after (some table)
 
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.publicationTest
