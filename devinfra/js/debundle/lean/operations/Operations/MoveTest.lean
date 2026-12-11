@@ -246,7 +246,15 @@ private def testDirectCallContinuation : IO Unit := do
     ⟨"entry", [⟨"provider", exported ++ hostNames⟩], tail afterCall, exported⟩]⟩
   let kept := split (.var "reply")
   let changed := split (.bool false)
-  let _ ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair before kept)))
+  let checked ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair before kept)))
+  unless checked.ordered.isSome do throw (IO.userError "lost the ordered-link witness")
+  -- The callback is still a bound name, but resolves to the host's cell.
+  let retargeted : Program := { kept with modules := kept.modules.map fun m =>
+    if m.name != "entry" then m else
+      { m with imports := [⟨"provider", exported ++ [("host", "host"), ("host", "callback")]⟩] } }
+  let changedCapture ← IO.ofExcept (checkProbePair before retargeted)
+  if (checkLinkedMove [] changedCapture).isOk then
+    throw (IO.userError "accepted the callback resolved to a different live cell")
   let mismatch ← IO.ofExcept (checkProbePair before changed)
   if (checkLinkedMove [] mismatch).isOk then
     throw (IO.userError "accepted a changed use of the host reply")

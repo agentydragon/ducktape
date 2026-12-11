@@ -191,6 +191,7 @@ private structure ReportSink where
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
   reportExchanges : Bool
+  orderedReadback : IO.Ref Bool
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
 
@@ -252,7 +253,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) :
-    IO ((CoreJS.Program × Renames) × List LogRefusal) := do
+    IO ((ProvenCoreJS × Renames) × List LogRefusal) := do
   let (source, uses) := source
   let ((state, renames), levels, refused) ← checkLog keepGoing refusal (·.1.strength)
     (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
@@ -261,7 +262,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
   guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
     (fun id => some (state.baseline.entry, id)) (·.units)
     levels (allOutcomesFailure := state.allOutcomesFailure)
-  return ((state.program, renames), refused)
+  return ((state, renames), refused)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
@@ -295,6 +296,7 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
 /-- The program to print and the original source data required for readback. -/
 private structure OutputLayout where
   program : CoreJS.Program
+  ordered : Option (OrderedOutput program)
   parts : List OutputPart
   nodes : CoreJS.LinkedInput.OriginalUnits
   /-- Restore the original binding identities in a reread module. -/
@@ -303,9 +305,14 @@ private structure OutputLayout where
   pinned : List String
   standIns : List CoreJS.Module := []
 
+/-- The verdict marker requires evidence at the actual decode result. -/
+private def orderedReadbackVerified {actual : Except String CoreJS.Program} {baseline templates}
+    (_ : ∃ source candidate, CoreJS.LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (CoreJS.LinkedInput.installTemplates · templates)) = .ok candidate ∧ OrderedLinks source candidate) : Bool := true
+
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json))) (orderedReadback : IO.Ref Bool)
     (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String Unit := fun _ _ => .ok ()) :
     IO CoreJS.Program := do
@@ -326,14 +333,16 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String Unit := do
+      let verified : Except String Bool := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
         checkReadback _ same
-      if verified.isOk then
+        return layout.ordered.any fun output => orderedReadbackVerified (output.readback same)
+      if let .ok ordered := verified then
+        orderedReadback.set ordered
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
-      pure verified
+      pure (verified.map fun _ => ())
   if let .error refusal := result then throw (IO.userError refusal)
 
   return program
@@ -375,6 +384,7 @@ private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
     | none => p
   return {
     program := graph.program
+    ordered := graph.ordered
     parts := parts.toList
     nodes := { nodes := graph.nodes, paths }
     restore
@@ -382,12 +392,15 @@ private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
 
 private def standaloneOutput (entry : GraphModule) (input work : System.FilePath)
-    (program : CoreJS.Program) (renames : Renames) : IO OutputLayout := do
+    (state : ProvenCoreJS) (renames : Renames) : IO OutputLayout := do
+  let program := state.program
   let name := entry.name
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
   let worker (module : String) := module != name && (program.find module).isSome
   return {
     program
+    ordered := state.ordered.map fun witness =>
+      ⟨state.baseline, [], state.baseline, state.program, rfl, rfl, witness.down⟩
     parts := [{
       programs
       source := entry.source
@@ -420,8 +433,8 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let check : IO (IO OutputLayout × List LogRefusal) := do
     if deps.isEmpty then
       if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap) then
-        let ((program, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-        return (standaloneOutput entry input work program renames, refused)
+        let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
+        return (standaloneOutput entry input work state renames, refused)
     IO.ofExcept (validateModulePaths [name])
     let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
       absentKeys emptyMap guarantees.frameMap.isSome
@@ -429,7 +442,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     return (graphOutput graph work, refused)
   let (prepare, refused) ← check
   record refused
-  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap guarantees.orderedReadback
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -511,7 +524,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         have _evidence := startup.readback (read.trans (congrArg Except.ok same))
       return ()
     let result ← EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap guarantees.orderedReadback
       (checkReadback := verify)
     if let some ⟨_, startup⟩ := checked then guarantees.startup.set (some startup.report)
     return result
@@ -765,6 +778,7 @@ An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 def main (args : List String) : IO UInt32 := do
+  let orderedReadback ← IO.mkRef false
   let startup ← IO.mkRef (none : Option Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
@@ -793,7 +807,7 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, orderedReadback, startup, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
@@ -829,6 +843,7 @@ def main (args : List String) : IO UInt32 := do
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    let evidence := if ← orderedReadback.get then evidence ++ [("orderedLinkedReadback", .bool true)] else evidence
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -883,7 +898,7 @@ def main (args : List String) : IO UInt32 := do
           throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap) with
-        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1
+        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1.program
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)

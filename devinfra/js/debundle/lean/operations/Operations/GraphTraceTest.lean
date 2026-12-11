@@ -1,9 +1,11 @@
 import Operations.Deployment
 import Operations.Graph
 import Operations.GraphTrace
+import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
+import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior ESTree
 
@@ -86,6 +88,33 @@ private def publicationTest : IO Unit := do
   refuse {state with parts := state.parts.map fun p => {p with modules := []}}
     "published layout differs from the checked installed program"
 
+/-- The byte-derived suffix and its resolved binding both participate in
+ordered readback, even when the modeled initializer cannot return. -/
+private def orderedReadbackTest : IO Unit := do
+  let first := "const reply = supply();"
+  let tail := "export const result = reply * 2;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource (first ++ tail))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let initial ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let state ← IO.ofExcept ((initial.apply (.move ⟨"entry.mjs", "provider.mjs", [0], .declared []⟩) []).mapError (·.reason))
+  let some ordered := state.checked.ordered | throw (IO.userError "missing ordered-link evidence")
+  let provider ← IO.ofExcept (NativeJs.resolveSource (first ++ "export {reply};"))
+  let read (entry : String) : Except String Unit := do
+    let parsed ← NativeJs.resolveSource entry
+    let files := (∅ : ESTree.Files).insert "entry.mjs" parsed.program |>.insert "provider.mjs" provider.program
+    let original : LinkedInput.OriginalUnits := .single "entry.mjs" state.nodes
+    let ⟨same⟩ ← ConstructedOutput.checkConstructedOutput files state.checked.program .openWorldReferences
+      (sourceNodes := some original) (pinned := ["entry.mjs"])
+    have _ := ordered.readback same
+    return ()
+  let request := "import {reply} from './provider.mjs';"
+  let _ ← IO.ofExcept (read (request ++ tail))
+  if (read (request ++ (tail.replace "* 2" "* 3"))).isOk then
+    throw (IO.userError "readback certified a different use of the reply")
+  if (read ((request.replace "reply}" "other as reply}") ++ tail)).isOk then
+    throw (IO.userError "readback certified a different live-cell import")
+
 /-- Exercise a host target directly; its owning realm supplies `push`, but
 no test needs to promise a separate property lookup for `push.apply`. -/
 private def hostApplyTest : IO Unit := do
@@ -108,4 +137,5 @@ end EsmSplit.Approaches.Operations
 def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.publicationTest
+  EsmSplit.Approaches.Operations.orderedReadbackTest
   EsmSplit.Approaches.Operations.hostApplyTest

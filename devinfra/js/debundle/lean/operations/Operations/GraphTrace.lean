@@ -1,8 +1,8 @@
 import Operations.Graph
+import EsmSplit.CoreJS.SyntaxMatch
 import Operations.Deployment
 import Operations.Reference
 import EsmSplit.CoreJS.IntrinsicInitializer
-import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.Run
 import EsmSplit.CoreJS.ThrowEquivalent
 import EsmSplit.Lower
@@ -263,35 +263,33 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
   | .normal units final =>
     checkConsumed deployment.replay final.world.state
-    match installed : LinkedInput.installTemplates state.checked.program state.templates with
-    | .error why => throw why
-    | .ok candidate =>
-      let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
-        throw "published layout differs from the checked installed program"
-      let split ← CoreJS.LinkedBehavior.checkLink candidate
-      let split := split.forWorld world []
-      let ⟨replay, candidateSites, _⟩ ← replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[]
-      match replay with
-      | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
-      | .normal _ observed =>
-        checkConsumed deployment.replay observed.world.state
-        let expected := deployedObservations (deployment := deployment) (ps := state.promises) final
-        let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
-        for ((name, a), (_, b)) in expected.zip actual do
-          unless a == b do throw s!"candidate startup differs from original: {name}"
-        let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
-          let source ← state.locateUnitSource (GraphUnitId.ofNat id)
-          return Lean.Json.mkObj [("position", Lean.toJson position), ("module", Lean.toJson source.module),
-            ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
-        let left ← describe originalSites
-        let right ← describe candidateSites
-        return { candidate, installed, admitted
-                 completed := ⟨final, (certified_normal_of_trace (same.symm ▸ state.layout.holds) admitted link
-                   (originalRun.trans trace)).1⟩
-                 report := Lean.Json.mkObj ([("world", .str "deployment"), ("end", .str "normal"),
-                   ("units", Lean.toJson units), ("candidateCertifiedNormal", .bool true),
-                   ("candidateReplayMatched", .bool true),
-                   ("collectionSites", Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)])] ++ expected) }
+    let assembled : Program := ⟨state.entry, state.parts.toList.flatMap (·.modules)⟩
+    unless (SyntaxMatch.programEq assembled state.checked.program).isSome do
+      throw "published layout differs from the checked installed program"
+    let split ← CoreJS.LinkedBehavior.checkLink state.layout.installed
+    let split := split.forWorld world []
+    let ⟨replay, candidateSites, _⟩ ← replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[]
+    match replay with
+    | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
+    | .normal _ observed =>
+      checkConsumed deployment.replay observed.world.state
+      let expected := deployedObservations (deployment := deployment) (ps := state.promises) final
+      let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
+      for ((name, a), (_, b)) in expected.zip actual do
+        unless a == b do throw s!"candidate startup differs from original: {name}"
+      let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
+        let source ← state.locateUnitSource (GraphUnitId.ofNat id)
+        return Lean.Json.mkObj [("position", Lean.toJson position), ("module", Lean.toJson source.module),
+          ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
+      let left ← describe originalSites
+      let right ← describe candidateSites
+      return { candidate := state.layout.installed, installed := state.layout.installation, admitted
+               completed := ⟨final, (certified_normal_of_trace state.layout.holds admitted link
+                 (originalRun.trans trace)).1⟩
+               report := Lean.Json.mkObj ([("world", .str "deployment"), ("end", .str "normal"),
+                 ("units", Lean.toJson units), ("candidateCertifiedNormal", .bool true),
+                 ("candidateReplayMatched", .bool true),
+                 ("collectionSites", Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)])] ++ expected) }
 
 /-- Keep the same wall-clock guard as the reference replay, including when
 both replays spend their fuel within a single deeply nested unit. -/
