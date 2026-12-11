@@ -65,7 +65,7 @@ for (const [description, first, second] of [
   ["a closure can move ahead of an array of primitive literals", heading, "var readHeading = () => 7;"],
 ]) {
   test(description, () => {
-    const verdict = run(`${first} ${second} export const result = [heading[1], readHeading()];`, {
+    run(`${first} ${second} export const result = [heading[1], readHeading()];`, {
       units: [1],
       status: 0,
     });

@@ -132,6 +132,9 @@ private structure ReportSink where
   orderedReadback : IO.Ref Bool
   /-- Which evidence the published certificate carries: `ordered-links` or `equal-runs`. -/
   agreement : IO.Ref (Option String)
+  /-- `--url-keyed-module-map`: the loader resolves a relative request against its importer's URL
+  and gives one module per URL, so a moved `import()` may spell the same target differently. -/
+  urlKeyedModuleMap : Bool
   physicalSyntax : IO.Ref (Option (Except String StockReadback.Receipt))
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
@@ -274,17 +277,19 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       let unproved := "publication requires ordered links or an all-outcomes proof of the final layout"
       let pair ← if layout.ordered.isSome || layout.exact.isSome then physicalSources layout readback
         else pure (.error unproved)
-      -- No deployment declares how its loader treats a new requester, hence `.unmoved`.
+      -- Without the loader premise, a unit that requests a module stays where it was.
+      let policy : PhysicalPresentation.ImportPolicy :=
+        if guarantees.urlKeyedModuleMap then .resolvedTargets else .unmoved
       let presentation : Except String StockReadback.Receipt := do
         let bytes ← pair
         match layout.ordered, layout.exact with
         | some ordered, _ =>
           let ⟨certificate⟩ ← StockReadback.check (ordered.readback same) same bytes.original bytes.emitted bytes.display
-            .unmoved pinned absentKeys emptyMap
+            policy pinned absentKeys emptyMap
           return certificate.receipt
         | none, some exact =>
           let ⟨certificate⟩ ← StockReadback.check (exact.readback same) same bytes.original bytes.emitted bytes.display
-            .unmoved pinned absentKeys emptyMap
+            policy pinned absentKeys emptyMap
           return certificate.receipt
         | none, none => throw unproved
       guarantees.physicalSyntax.set (some presentation)
@@ -371,7 +376,8 @@ private def standaloneOutput (entry : GraphModule) (input work : System.FilePath
       renames }]
     nodes := .single name entry.nodes
     restore := restoreProgram renames.restore worker
-    pinned := [name] }
+    -- The first operation can name an import-free input other than by its filename.
+    pinned := [program.entry] }
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
@@ -695,7 +701,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* (--source-order ID)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --require-callable-source, --frame-map, --keep-going, --host-promise ID (repeatable), " ++
-      "--browser-empty-import-map and --max-import-depth N"
+      "--browser-empty-import-map, --url-keyed-module-map and --max-import-depth N"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -713,16 +719,20 @@ private structure Flags where
   host : CoreJS.HostPromises := {}
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
+  /-- `--url-keyed-module-map`: admit a moved relative `import()` that still reaches its target. -/
+  urlKeyedModuleMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
 
 /-- Leading `--require-callable-source`, `--frame-map`, `--keep-going`, `--renames=on|off`,
-`--host-promise ID` (repeatable), `--browser-empty-import-map` and `--max-import-depth N`, in any order. -/
+`--host-promise ID` (repeatable), `--browser-empty-import-map`, `--url-keyed-module-map` and
+`--max-import-depth N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--require-callable-source" :: rest => flags { acc with requireCallableSource := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
+  | "--url-keyed-module-map" :: rest => flags { acc with urlKeyedModuleMap := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
@@ -760,11 +770,12 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { requireCallableSource := flagged.requireCallableSource
       frameMap := if flagged.frameMap then some frameMap else none
-      orderedReadback, agreement, physicalSyntax, startupPlans }
+      orderedReadback, agreement, physicalSyntax, startupPlans, urlKeyedModuleMap := flagged.urlKeyedModuleMap }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
+    let fields := if flagged.urlKeyedModuleMap then fields ++ [("urlKeyedModuleMap", .bool true)] else fields
     let fields := match ← physicalSyntax.get with
       | none => fields
       | some (.ok receipt) => fields ++ [("physicalSyntaxReadback", Json.mkObj [

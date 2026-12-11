@@ -111,7 +111,7 @@ for (const [name, first, expected] of [
 ]) {
   test(`exchange closure creation in ${name} at every fuel`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
-    const verdict = runExchange(name + ".mjs", name + ".json", out, 0);
+    runExchange(name + ".mjs", name + ".json", out, 0);
     const emitted = path.join(out, name + ".mjs");
     assert.equal(declarationsInEvaluationOrder(emitted)[0], first);
     const original = observeModule(path.join(exchange, name + ".mjs"), host);

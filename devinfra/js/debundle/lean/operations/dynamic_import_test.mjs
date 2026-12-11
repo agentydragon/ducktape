@@ -39,9 +39,13 @@ function observe(tree) {
 }
 
 function split(operations, out) {
-  return spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
+  return spawnSync(
+    process.env.OPERATIONS,
+    ["--url-keyed-module-map", path.join(fixture, "entry.mjs"), operations, out],
+    {
+      encoding: "utf8",
+    }
+  );
 }
 
 test("move units around pinned import() and import.meta units; the lazy module sees the same live bindings", () => {
@@ -140,9 +144,13 @@ test("a same-directory move keeps literal spelling; a necessary rebase changes c
   ]) {
     const out = path.join(root, label);
     writeFileSync(ops, JSON.stringify([...moves, { source: "entry.mjs", target, units: [4, 5] }]));
-    const run = spawnSync(process.env.OPERATIONS, [...(strict ? ["--require-callable-source"] : []), entry, ops, out], {
-      encoding: "utf8",
-    });
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--url-keyed-module-map", ...(strict ? ["--require-callable-source"] : []), entry, ops, out],
+      {
+        encoding: "utf8",
+      }
+    );
     if (label === "refused") {
       assert.equal(run.status, 1, run.stdout + run.stderr);
       assert.match(
@@ -181,7 +189,7 @@ test("same-directory literal import keeps callable source but moves the physical
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2, 3] }]));
   const preview = path.join(root, "preview");
   const run = (flags, out) => spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
-  const shown = run(["--require-callable-source"], preview);
+  const shown = run(["--url-keyed-module-map", "--require-callable-source"], preview);
   assert.equal(shown.status, 0, shown.stdout + shown.stderr);
   copyFileSync(path.join(root, "lazy.mjs"), path.join(preview, "lazy.mjs"));
   const before = (await import(entry)).load;

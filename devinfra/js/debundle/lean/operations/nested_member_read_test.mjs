@@ -79,7 +79,7 @@ test("exchange a deep primitive read with a literal at every evaluator fuel", ()
   const source = `const catalog = { ui: { button: { size: 8 } } };
     const first = 1; const size = catalog.ui.button.size; export { first, size };`;
   const { entry, operation, out } = stageMove(source, [0, 2]);
-  const verdict = run([entry, operation, out], 0, []);
+  run([entry, operation, out], 0, []);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
 

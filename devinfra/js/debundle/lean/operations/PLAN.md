@@ -101,13 +101,12 @@ obligations below remain for the checker behind it.
 ### Red after the single-mode switch
 
 Local `node --test` of the 68 Operations test files against a Lake build of
-the CLI: about 100 cases that passed before the switch now fail. Owner
+the CLI: about 90 cases that passed before the switch now fail. Owner
 decision (2026-12-11): they stay red as the backlog until their proofs land.
 
 | Cases | Cause                                                                                      | Resolution                                            |
 | ----: | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
 |    86 | An exchange proved only `up-to-stop`, mostly a pure initializer moved ahead of a host call | Milestone 3b, then readmit                            |
-|     8 | A unit with `import()` or `import.meta` moves                                              | Milestone 4                                           |
 |     4 | `physical module roster differs` with tagged templates; `ambiguous original module path`   | Diagnose: readback does not see the template provider |
 
 The 86 are a wanted capability with too weak a proof. `prologue(); const x =
@@ -151,11 +150,13 @@ named obligation is a real behavior change.
        from `const x = f(...args)` to every call and host reference, so an
        unanswered host operation is a request with a continuation.
        c. Delete `Res.unknown`; `Execution` then has no vacuous case.
-4. [ ] **Moved `import()`.** Owner decision: the replay-free gate keeps every
-       unit with `import()` or `import.meta` in its module
-       (`ImportPolicy.unmoved`). The ordinary gate authenticates a rebased
-       relative literal (`resolvedTargets`). Excalidraw needs 66 such edits in
-       eight units. Choose the loader premise that admits them.
+4. [ ] **Moved `import()` in Excalidraw.** `--url-keyed-module-map` admits a
+       moved literal relative `import()` (`ImportPolicy.resolvedTargets`);
+       `:operations_split` sets it. Still open: confirm the 66 rebased
+       requests in eight units pass, and decide bare requests such as
+       `@excalidraw/mermaid-to-excalidraw`, which
+       [#23444](https://github.com/agentydragon/ducktape/pull/23444) showed a
+       referrer-scoped loader can tell apart.
 5. [ ] **Exchanges across a host call.** An exchange with an all-outcomes
        proof publishes (`agreement: "equal-runs"`). The rest need 3b: prove
        the exchange against an arbitrary handler under a frame condition.

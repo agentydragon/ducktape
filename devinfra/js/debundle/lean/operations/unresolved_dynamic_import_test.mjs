@@ -14,7 +14,9 @@ function run(name, source, operations, { flags = [], provider } = {}) {
   writeFileSync(entry, source);
   writeFileSync(log, JSON.stringify(operations));
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--url-keyed-module-map", ...flags, entry, log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   return { entry, out, result };
 }
@@ -77,7 +79,6 @@ load();
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
 });
 
 for (const [name, request, flags] of [

@@ -36,6 +36,8 @@ def _lean_debundle_impl(ctx):
         args.add("--frame-map")
     if ctx.attr.keep_going:
         args.add("--keep-going")
+    if ctx.attr.url_keyed_module_map:
+        args.add("--url-keyed-module-map")
     if ctx.file.source_aliases:
         args.add("--source-aliases", ctx.file.source_aliases)
     for chunk, path in sorted(ctx.attr.chunk_modules.items()):
@@ -82,6 +84,7 @@ ordered-link certificate for the reread output. No program is evaluated.
         "source_aliases": attr.label(allow_single_file = True, doc = "Optional source roster of alias<TAB>physical path rows, or unchanged paths."),
         "source_order_chunks": attr.string_list(doc = "Chunk IDs to place in inferred executable source order."),
         "source_tree": attr.label(doc = "Bundle target containing one directory artifact."),
+        "url_keyed_module_map": attr.bool(doc = "Loader premise: a relative import resolves against its importer's URL to one module per URL. Admits a moved import() that still reaches its target."),
         "spec_config": attr.label(allow_single_file = [".yaml", ".yml"], mandatory = True),
         "srcs": attr.label_list(allow_files = True, doc = "Source graph files alongside an ordinary entry."),
         "_driver": attr.label(default = ":materialize_bin", executable = True, cfg = "exec"),

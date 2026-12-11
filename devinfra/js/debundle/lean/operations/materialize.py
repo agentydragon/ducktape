@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--url-keyed-module-map", action="store_true")
     args = parser.parse_args()
 
     command = [str(args.operations), f"--renames={args.renames}"]
@@ -39,6 +40,8 @@ def main() -> None:
         command.append("--frame-map")
     if args.keep_going:
         command.append("--keep-going")
+    if args.url_keyed_module_map:
+        command.append("--url-keyed-module-map")
     for promise in args.host_promise:
         command.extend(["--host-promise", promise])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])

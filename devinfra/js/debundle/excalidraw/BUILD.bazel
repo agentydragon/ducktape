@@ -173,6 +173,8 @@ lean_debundle(
     spec_config = "config.yaml",
     # Remove when the authored split passes publication.
     tags = ["manual"],
+    # A browser page resolves a relative request against the importing module's URL.
+    url_keyed_module_map = True,
     visibility = _OPERATIONS_VISIBILITY,
 )
 
