@@ -264,6 +264,13 @@ GPT_6_LUNA = Model(id="gpt-6-luna", display_name="GPT-6 Luna", limits=_CHATGPT_L
 # CLIProxyAPI Codex registry, checked 2026-11-21:
 # https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
 # Gateway declarations, not measured serving capacity or Codex client budgets.
+# CLIProxyAPI entry proposed in https://github.com/router-for-me/models/pull/113.
+GPT_6_3_ASTRA = Model(
+    id="gpt-6.3-astra",
+    display_name="GPT-6.3 Astra",
+    limits=TokenLimits(max_input_tokens=272_000, max_output_tokens=128_000),
+    reasoning=True,
+)
 GPT_6_2_ASTRA = Model(
     id="gpt-6.2-astra",
     display_name="GPT-6.2 Astra",
@@ -608,12 +615,25 @@ GPT6_2_SOL_MESSAGES = Route(GPT_6_2_SOL, CHATGPT_MESSAGES, publish_limits=True)
 GPT6_1_TERRA_MESSAGES = Route(GPT_6_1_TERRA, CHATGPT_MESSAGES, publish_limits=True)
 GPT6_MESSAGES_ROUTES = (GPT6_2_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, GPT6_2_SOL_MESSAGES, GPT6_1_TERRA_MESSAGES)
 CHATGPT_MESSAGES_ROUTES = (GPT6_2_ASTRA_MESSAGES, GPT6_2_SOL_MESSAGES, GPT6_LUNA_MESSAGES, GPT6_1_TERRA_MESSAGES)
+GPT6_3_ASTRA_RESPONSES = Route(GPT_6_3_ASTRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_2_ASTRA_RESPONSES = Route(GPT_6_2_ASTRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_LUNA_RESPONSES = Route(GPT_6_LUNA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_2_SOL_RESPONSES = Route(GPT_6_2_SOL, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_1_TERRA_RESPONSES = Route(GPT_6_1_TERRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
-GPT6_RESPONSES_ROUTES = (GPT6_2_ASTRA_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_2_SOL_RESPONSES, GPT6_1_TERRA_RESPONSES)
-CHATGPT_RESPONSES_ROUTES = (GPT6_2_ASTRA_RESPONSES, GPT6_2_SOL_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_1_TERRA_RESPONSES)
+GPT6_RESPONSES_ROUTES = (
+    GPT6_2_ASTRA_RESPONSES,
+    GPT6_LUNA_RESPONSES,
+    GPT6_2_SOL_RESPONSES,
+    GPT6_1_TERRA_RESPONSES,
+    GPT6_3_ASTRA_RESPONSES,
+)
+CHATGPT_RESPONSES_ROUTES = (
+    GPT6_2_ASTRA_RESPONSES,
+    GPT6_2_SOL_RESPONSES,
+    GPT6_LUNA_RESPONSES,
+    GPT6_1_TERRA_RESPONSES,
+    GPT6_3_ASTRA_RESPONSES,
+)
 OPENAI_RESPONSES = Upstream(Provider.OPENAI, "openai", "responses", supports_function_calling=True)
 
 # Direct OpenAI API routes are separate served identities from the matching

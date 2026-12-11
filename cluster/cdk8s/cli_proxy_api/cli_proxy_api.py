@@ -10,8 +10,10 @@ files beside the generated output.
 
 from __future__ import annotations
 
+import json
+
 from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import k8s
+from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -51,7 +53,19 @@ _ADMIN_OIDC = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-admin-oidc")
 MANAGEMENT_PASSWORD = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-management").key("management-password")
 KEY_FILES = ("client-key.sops.yaml", "management-key.sops.yaml")
 
-_CONFIG = (Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api/config.yaml").read_text()
+_FILES = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api"
+_CONFIG = (_FILES / "config.yaml").read_text()
+
+
+def _models() -> str:
+    # Temporary addition from router-for-me/models#113, until upstream includes it.
+    catalog = json.loads((_FILES / "upstream-models.json").read_text())
+    astra = json.loads((_FILES / "astra-6.3.json").read_text())
+    for plan in ("codex-team", "codex-plus", "codex-pro"):
+        if any(model["id"] == astra["id"] for model in catalog[plan]):
+            raise ValueError(f"{astra['id']} already exists in upstream {plan}; remove the overlay")
+        catalog[plan].insert(0, astra)
+    return json.dumps(catalog, separators=(",", ":"))
 
 
 def _namespace(scope: Construct) -> None:
@@ -94,7 +108,7 @@ def _config(scope: Construct) -> None:
     )
 
 
-def _deployment(scope: Construct) -> None:
+def _deployment(scope: Construct, models: ConfigMap) -> None:
     tcp_probe = k8s.TcpSocketAction(port=k8s.IntOrString.from_number(SERVICE.pod_port))
     k8s.KubeDeployment(
         scope,
@@ -148,12 +162,14 @@ def _deployment(scope: Construct) -> None:
                             ),
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
+                                k8s.VolumeMount(name="models", mount_path="/models", read_only=True),
                                 k8s.VolumeMount(name="data", mount_path="/data"),
                             ],
                         )
                     ],
                     volumes=[
                         k8s.Volume(name="config", secret=k8s.SecretVolumeSource(secret_name=_CONFIG_SECRET)),
+                        k8s.Volume(name="models", config_map=k8s.ConfigMapVolumeSource(name=models.name)),
                         k8s.Volume(
                             name="data",
                             persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_DATA_CLAIM),
@@ -227,7 +243,10 @@ def chart(app: App) -> Chart:
     _namespace(chart)
     _data_claim(chart)
     _config(chart)
-    _deployment(chart)
+    models = ConfigMap(
+        chart, "models", metadata=ApiObjectMetadata(name="models", namespace=NAMESPACE), data={"models.json": _models()}
+    )
+    _deployment(chart, models)
     _service(chart)
     _routes(chart)
     _network_policy(chart)

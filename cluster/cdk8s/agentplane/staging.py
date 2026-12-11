@@ -168,6 +168,7 @@ from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
+    GPT6_3_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     TABBYAPI_QWEN_STOCK,
     Provider,
@@ -861,7 +862,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 # Direct OpenAI routes were individually probed across Lite compaction, but not
                 # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
-                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
                 # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
                 "tabby-qwen3.8-flash-next": [
                     chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
