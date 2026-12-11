@@ -949,10 +949,8 @@ private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snaps
     apply (reachFrame_getNonProxyObj away access).bind
     intro item _
     split
+    · exact reachFrame_pure r R cells A _ trivial
     · exact reachFrame_unknown r R cells A _ _
-    · split
-      · exact reachFrame_pure r R cells A _ trivial
-      · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_writeArraySortItem {r R cells A} (away : Away r R A) (receiver : Val)
@@ -971,14 +969,16 @@ theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property :
     (keys : List (List Nat)) (order : List Nat) (receiver comparator : Val)
     (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
     ReachFrame G r R cells A (SafeVal A)
-      (replayArraySort property keys order receiver comparator : M W Val) := by
+      (ECMAScriptStartup.ArraySort.replay property keys order receiver comparator : M W Val) := by
+  unfold ECMAScriptStartup.ArraySort.replay
   cases receiver <;> simp only [replayArraySort] <;> try exact reachFrame_unknown r R cells A _ _
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
       apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro fn _
-      apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
+      apply (reachFrame_lift (P := fun _ => True)
+        (ECMAScriptStartup.ArraySort.stringKeyComparator fn) (fun _ _ => trivial)).bind
       intro key _
       split
       · exact reachFrame_unknown r R cells A _ _
@@ -997,14 +997,17 @@ theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property :
 
 theorem reachFrame_sortDistinctStringRecords {r R cells A} (away : Away r R A)
     (receiver comparator : Val) (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
-    ReachFrame G r R cells A (SafeVal A) (sortDistinctStringRecords receiver comparator : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A)
+      (ECMAScriptStartup.ArraySort.distinctStringRecords receiver comparator : M W Val) := by
+  unfold ECMAScriptStartup.ArraySort.distinctStringRecords
   cases receiver <;> simp only [sortDistinctStringRecords] <;> try exact reachFrame_unknown r R cells A _ _
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
       apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro fn _
-      apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
+      apply (reachFrame_lift (P := fun _ => True)
+        (ECMAScriptStartup.ArraySort.stringKeyComparator fn) (fun _ _ => trivial)).bind
       intro key _
       apply (reachFrame_getNonProxyObj away (safeVal_obj.1 receiverSafe)).bind
       intro snapshot guarded
@@ -1029,24 +1032,25 @@ private theorem reachFrame_arrayNumericSortKey {r R cells A} (away : Away r R A)
     apply (reachFrame_getNonProxyObj away ha).bind
     intro entry _
     split
-    · exact reachFrame_unknown r R cells A _ _
     · split
-      · split
-        · exact reachFrame_unknown r R cells A _ _
-        · exact reachFrame_pure r R cells A _ trivial
       · exact reachFrame_unknown r R cells A _ _
+      · exact reachFrame_pure r R cells A _ trivial
+    · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_sortNumericTuples {r R cells A} (away : Away r R A)
     (receiver comparator : Val) (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
-    ReachFrame G r R cells A (SafeVal A) (sortNumericTuples receiver comparator : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A)
+      (ECMAScriptStartup.ArraySort.numericTuples receiver comparator : M W Val) := by
+  unfold ECMAScriptStartup.ArraySort.numericTuples
   cases receiver <;> simp only [sortNumericTuples] <;> try exact reachFrame_unknown r R cells A _ _
   case obj target =>
     cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
     case obj address =>
       apply (reachFrame_getNonProxyObj away (safeVal_obj.1 comparatorSafe)).bind
       intro obj _
-      apply (reachFrame_lift (P := fun _ => True) (numericTupleComparator obj) (fun _ _ => trivial)).bind
+      apply (reachFrame_lift (P := fun _ => True)
+        (ECMAScriptStartup.ArraySort.numericTupleComparator obj) (fun _ _ => trivial)).bind
       intro key _
       apply (reachFrame_getNonProxyObj away (safeVal_obj.1 receiverSafe)).bind
       intro snapshot guarded
