@@ -1152,6 +1152,18 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
   exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
     fun result _ => reachFrame_requireSetSuccess result
 
+private theorem reachFrame_setFromResult {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base v,
+        SafeVal A f →
+          SafeVal A base → SafeVal A v → ReachFrame G r R cells A (SafeVal A) (call f base [v]))
+    {a : Addr} (ha : A (.obj a)) (receiver : Val) (safeReceiver : SafeVal A receiver)
+    (k : PropertyKey) (value : Val) (safeValue : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setFromResult call a receiver k value) := by
+  unfold setFromResult
+  exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
+    fun outcome _ => reachFrame_pure r R cells A outcome.toBool trivial
+
 theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base value,
@@ -1177,10 +1189,7 @@ theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Ca
         | cons _ tail =>
           cases tail with
           | nil => simpa [value] using undefSafe
-          | cons _ tail =>
-            cases tail with
-            | nil => simpa [value] using undefSafe
-            | cons explicit _ => exact safe explicit (by simp)
+          | cons explicit _ => exact safe explicit (by simp)
       have receiverSafe : SafeVal A receiver := by
         cases rest with
         | nil => simpa [receiver] using targetSafe
@@ -1198,9 +1207,9 @@ theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Ca
           let value := rest[1]?.getD .undef
           return .bool (← setFromResult call a receiver key value))
       exact (reachFrame_toKey r R cells A (rest[0]?.getD .undef)).bind fun key _ =>
-        (reachFrame_ordinarySetOutcome away call framed (safeVal_obj.1 targetSafe)
-          receiver receiverSafe key value valueSafe).bind fun outcome _ =>
-          reachFrame_pure r R cells A (.bool outcome.toBool) trivial
+        (reachFrame_setFromResult away call framed (safeVal_obj.1 targetSafe)
+          receiver receiverSafe key value valueSafe).bind fun result _ =>
+          reachFrame_pure r R cells A (Val.bool result) (by simp [SafeVal, Val.nodes])
     | host name =>
       change ReachFrame G r R cells A (SafeVal A) (unknown s!"Reflect.set reaches opaque host object {name}")
       exact reachFrame_unknown r R cells A (SafeVal A) _
