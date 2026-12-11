@@ -16,7 +16,7 @@ eager read and the translation validator's verdict, and runs the unsafe output i
 
 ## 3. Custom proofs for pairs the syntax check refuses
 
-[`CustomMoveExample.lean`](../CustomMoveExample.lean) starts with two expression statements that evaluate boolean literals. `movesOk` refuses to swap them. The example proves the two steps commute in either order and passes that relation to the production `moves_preserve_run_of_sound` theorem.
+[`CustomMoveExample.lean`](../x/corejs_research/CoreJSResearch/CustomMoveExample.lean) starts with two expression statements that evaluate boolean literals. `movesOk` refuses to swap them. The example proves the two steps commute in either order and passes that relation to the production `moves_preserve_run_of_sound` theorem.
 
 ## 4. How much does Lean's own automation write?
 

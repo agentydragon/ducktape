@@ -357,30 +357,15 @@ lean_library(
     name = "effects",
     srcs = ["EsmSplit/Effects.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
+    ],
     deps = [
         ":effects_domain",
         ":intrinsics",
         ":lower_module",
     ],
-)
-
-lean_library(
-    name = "analysis_inventory_modules",
-    srcs = ["AnalysisInventory.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [
-        ":effects",
-        ":estree_decode",
-        ":estree_units",
-    ],
-)
-
-lean_binary(
-    name = "analysis_inventory",
-    visibility = ["//devinfra/js/debundle/lean/translation:__pkg__"],
-    deps = [":analysis_inventory_modules"],
 )
 
 lean_proof_test(
@@ -3168,26 +3153,6 @@ lean_proof_test(
     ],
 )
 
-lean_library(
-    name = "custom_move_example_modules",
-    testonly = True,
-    srcs = ["CustomMoveExample.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [":corejs_move"],
-)
-
-lean_proof_test(
-    name = "custom_move_axioms_test",
-    allow_empty = True,
-    modules = ["CustomMoveExample"],
-    required_theorems = [
-        "CoreJS.CustomMoveExample.syntax_refuses",
-        "CoreJS.CustomMoveExample.swapped",
-    ],
-    deps = [":custom_move_example_modules"],
-)
-
 build_test(
     name = "corejs_uint8_test",
     targets = [
@@ -3376,29 +3341,6 @@ lean_proof_test(
         "CoreJS.LiteralSwapCheck.throw_order",
     ],
     deps = [":literal_swap_check"],
-)
-
-lean_library(
-    name = "split_declarator_schedule",
-    srcs = ["SplitDeclaratorSchedule.lean"],
-    deps = [
-        ":corejs_linked_behavior",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_suffix",
-    ],
-)
-
-lean_proof_test(
-    name = "split_declarator_schedule_axioms_test",
-    modules = ["SplitDeclaratorSchedule"],
-    required_theorems = [
-        "CoreJS.SplitDeclaratorSchedule.console_argument",
-        "CoreJS.SplitDeclaratorSchedule.retained_outcomes",
-        "CoreJS.SplitDeclaratorSchedule.retained_same_exports",
-        "CoreJS.SplitDeclaratorSchedule.dependency_schedule",
-        "CoreJS.SplitDeclaratorSchedule.prefix_outcomes",
-        "CoreJS.SplitDeclaratorSchedule.terminal_exports",
-    ],
-    deps = [":split_declarator_schedule"],
 )
 
 lean_library(
