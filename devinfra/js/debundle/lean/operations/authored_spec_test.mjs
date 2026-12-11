@@ -177,3 +177,229 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("source-order placement co-locates a writer and renames members in their physical fragments", async () => {
+  const dir = path.join(tmp, "authored-startup-phases");
+  const specModules = path.join(dir, "modules");
+  mkdirSync(path.join(specModules, "local"), { recursive: true });
+  mkdirSync(path.join(specModules, "dependency"));
+  const entry = path.join(dir, "main.js");
+  writeFileSync(
+    entry,
+    `import { extra } from "./other.mjs";
+var count = 1;
+const stride = 2;
+const advance = () => { count += stride; };
+advance();
+const total = count + extra;
+export { total as result };\n`
+  );
+  writeFileSync(path.join(dir, "other.mjs"), "const extra = 4; export { extra };\n");
+  writeFileSync(
+    path.join(specModules, "local/logic.yaml"),
+    `source_matches:
+  - match: 'var count = 1;'
+    bindings: [{local: count, name: counter}]
+  - match: 'const advance = () => { count += stride; };'
+    bindings: [{local: advance, name: increment}]
+  - match: 'const total = count + extra;'
+    bindings: [{local: total, name: finalTotal}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "local/constants.yaml"),
+    `source_matches:
+  - match: 'const stride = 2;'
+    bindings: [{local: stride, name: stepSize}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/offset.yaml"),
+    `source_matches:
+  - match: 'const extra = 4;'
+    bindings: [extra]
+`
+  );
+
+  function runSourceOrder(label, extraConfig) {
+    const spec = path.join(dir, `${label}.yaml`);
+    const out = path.join(dir, label);
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {local: main, dependency: other}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+import_order: {main: [logic, constants], other: [offset]}
+${extraConfig}
+`
+    );
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      [
+        "--renames=on",
+        "--spec-config",
+        spec,
+        "--modules-root",
+        specModules,
+        "--chunk",
+        "main=main.js",
+        "--source-order",
+        "main",
+        "--chunk",
+        "other=other.mjs",
+        entry,
+        out,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    assert.equal(run.signal, null, run.stderr);
+    return { out, status: run.status, verdict: JSON.parse(run.stdout) };
+  }
+
+  const refused = runSourceOrder("declared-imports", "chunk_imports: {main: []}");
+  assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+  assert.match(refused.verdict.reason, /spec declares exact imports for this chunk/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = runSourceOrder("colocated", "");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.equal(accepted.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(accepted.verdict.startupPlans[0].bindingGroups, [
+    { binding: "count", interval: { first: 1, last: 3 } },
+  ]);
+  assert.deepEqual(
+    accepted.verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
+    [
+      {
+        owner: "logic",
+        units: [1, 3, 5],
+        fragments: [
+          { target: "main/__startup/phase_1.mjs", units: [1, 3] },
+          { target: "main/logic.mjs", units: [5] },
+        ],
+      },
+      { owner: "constants", units: [2], fragments: [{ target: "main/__startup/phase_1.mjs", units: [2] }] },
+      { owner: "offset", units: [0], fragments: undefined },
+    ]
+  );
+  assert.deepEqual(
+    accepted.verdict.renames.map(({ to, module }) => [to, module]),
+    [
+      ["counter", "main/__startup/phase_1.mjs"],
+      ["increment", "main/__startup/phase_1.mjs"],
+      ["finalTotal", "main/logic.mjs"],
+      ["stepSize", "main/__startup/phase_1.mjs"],
+    ]
+  );
+  const emitted = await load(accepted.out, "main.js");
+  assert.deepEqual(Object.keys(emitted), ["result"]);
+  assert.equal(emitted.result, 7);
+});
+
+test("source-order placement keeps transitive private readers at the original module URL", async () => {
+  const dir = path.join(tmp, "authored-retained-interval");
+  const specModules = path.join(dir, "modules");
+  mkdirSync(path.join(specModules, "dependency"), { recursive: true });
+  const entry = path.join(dir, "main.mjs");
+  writeFileSync(entry, 'import { readUrl as here, total } from "./source.mjs"; export { here, total };');
+  writeFileSync(
+    path.join(dir, "source.mjs"),
+    `const first = 2;
+const here = () => import.meta.url;
+const location = () => here();
+const readUrl = () => location();
+const total = first * 2 + 3;
+export { readUrl, total };
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/logic.yaml"),
+    `source_matches:
+  - match: 'const first = 2;'
+    bindings: [{local: first, name: initialValue}]
+  - match: 'const here = () => import.meta.url;'
+    bindings: [{local: here, name: retainedUrl}]
+  - match: 'const total = first * 2 + 3;'
+    bindings: [{local: total, name: finalValue}]
+`
+  );
+  writeFileSync(
+    path.join(specModules, "dependency/retained.yaml"),
+    `source_matches:
+  - match: 'const readUrl = () => location();'
+    bindings: [{local: readUrl, name: retainedReader}]
+`
+  );
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {dependency: source}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {}
+import_order: {source: [logic, retained]}
+
+`
+  );
+  const out = path.join(dir, "out");
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      specModules,
+      "--chunk",
+      "main=main.mjs",
+      "--chunk",
+      "source=source.mjs",
+      "--source-order",
+      "source",
+      entry,
+      out,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.signal, null, run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(run.status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  const [plan] = verdict.startupPlans;
+  assert.deepEqual(plan.originalPathUnits, [1]);
+  assert.deepEqual(plan.retained, { first: 1, last: 3 });
+  assert.deepEqual(plan.retainedReaders, [
+    { declaration: 1, reader: 2, bindings: ["here"] },
+    { declaration: 2, reader: 3, bindings: ["location"] },
+  ]);
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units, fragments }) => ({ owner, units, fragments })),
+    [
+      {
+        owner: "logic",
+        units: [0, 4],
+        fragments: [
+          { target: "source/logic.mjs", units: [0] },
+          { target: "source/__startup/phase_4.mjs", units: [4] },
+        ],
+      },
+    ]
+  );
+  assert.deepEqual(
+    verdict.renames.map(({ to, module }) => [to, module]),
+    [
+      ["initialValue", "source/logic.mjs"],
+      ["finalValue", "source/__startup/phase_4.mjs"],
+    ]
+  );
+  for (const root of [dir, out]) {
+    const emitted = await load(root, "main.mjs");
+    assert.deepEqual(Object.keys(emitted), ["here", "total"]);
+    assert.equal(emitted.here(), pathToFileURL(path.join(root, "source.mjs")).href);
+    assert.equal(emitted.total, 7);
+  }
+});

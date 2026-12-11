@@ -27,6 +27,7 @@ def main() -> None:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--chunk", nargs=2, action="append", metavar=("ID", "PATH"), required=True)
     parser.add_argument("--source-aliases", type=Path)
+    parser.add_argument("--source-order", action="append", default=[])
     parser.add_argument("--deployment", type=Path)
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
@@ -47,6 +48,8 @@ def main() -> None:
     for promise in args.host_promise:
         command.extend(["--host-promise", promise])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])
+    for chunk in args.source_order:
+        command.extend(["--source-order", chunk])
     aliases = source_aliases(args.source_aliases)
     for chunk, path in args.chunk:
         command.extend(["--chunk", f"{chunk}={aliases.get(path, path)}"])

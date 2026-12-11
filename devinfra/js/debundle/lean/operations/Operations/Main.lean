@@ -188,6 +188,7 @@ private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
+  startupPlans : IO.Ref (List Json)
   placementOnly : Bool
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
@@ -466,6 +467,7 @@ private structure ResolvedArgs where
   chunks : Array String := #[]
   /-- Owners to leave unmoved. -/
   excluded : Array ChunkOwner := #[]
+  sourceOrder : Array String := #[]
   /-- Whether to check each owner's move on its own instead of all as one batch. -/
   sequential : Bool := false
 
@@ -475,6 +477,7 @@ private structure RawResolvedArgs where
   modulesRoot : Option String := none
   chunks : Array String := #[]
   excluded : Array ChunkOwner := #[]
+  sourceOrder : Array String := #[]
   sequential : Bool := false
 
 private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
@@ -485,6 +488,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     modulesRoot
     chunks := raw.chunks
     excluded := raw.excluded
+    sourceOrder := raw.sourceOrder
     sequential := raw.sequential
   }
 
@@ -497,10 +501,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
+  -- Ordinary chunks can name an opted-in chunk's new modules in their authored imports.
+  let chunks := chunks.filter (·.sourceOrder) ++ chunks.filter (!·.sourceOrder)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
+  guarantees.startupPlans.set (steps.filterMap fun step => step.phases.map (·.toJson))
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
-  let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
+  let existing ← (steps.flatMap (·.operation.targets)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
     publishGraph state.checked out work maxImportDepth
@@ -518,8 +525,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       Except RenameRefusal GraphState := do
     Resolved.distinct claims rename
     state.rename facts rename.operation
-  let operations := if sequentialMode then steps.map (·.operation)
-    else if steps.isEmpty then [] else [Resolved.Step.batch steps]
+  let phased := steps.filter (·.phases.isSome)
+  let ordinary := steps.filter (·.phases.isNone)
+  let attempt (step : Resolved.Step) := (step.operation, step.moves)
+  let attempts := if sequentialMode then steps.map attempt else
+    phased.map attempt ++ (if ordinary.isEmpty then [] else [(Resolved.Step.batch ordinary, ordinary.flatMap (·.moves))])
+  let operations := attempts.map (·.1)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -528,7 +539,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
+      let refused := (attempts[r.operation - 1]?.map (·.2)).getD []
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
@@ -562,7 +573,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
-      if pairs.length > 1 then
+      if step.phases.isNone && pairs.length > 1 then
         set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
         return some raw
       -- The owner's import-cycle step was refused first: a note on its final refusal.
@@ -580,9 +591,10 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
-      let accepted := (List.range resolved.length).map (· + 1)
+      let details := if phased.isEmpty then resolved.map (fun move => [move.operation]) else operations.map (·.moveOps)
+      let accepted := (List.range details.length).map (· + 1)
       pure (state, resolved.toArray,
-        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, state.layout.strength, [move.operation]) })
+        { accepted, levels := (accepted.zip details).map fun (n, physical) => (n, state.layout.strength, physical) })
     | .error refused => do
       batchRefusal.set (some refused)
       sequential
@@ -635,6 +647,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1)).eraseDups
+  for chunk in options.sourceOrder do
+    unless sources.contains chunk do throw (IO.userError s!"--source-order: no authored chunk `{chunk}`")
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
@@ -670,11 +684,17 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    chunks := chunks ++ [{ chunk, file, placement := resolved }]
+    let sourceOrder := options.sourceOrder.contains chunk
+    if sourceOrder && (chunkImports.isSome || !resolved.imports.isEmpty) then
+      throw (IO.userError s!"--source-order {chunk}: the spec declares exact imports for this chunk")
+    chunks := chunks ++ [{ chunk, file, placement := resolved, sourceOrder }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
+  | "--source-order" :: chunk :: rest =>
+    if acc.sourceOrder.contains chunk then throw s!"--source-order: repeated chunk `{chunk}`"
+    else resolvedArgs { acc with sourceOrder := acc.sourceOrder.push chunk } rest
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
@@ -689,7 +709,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR " ++
-    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
+    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* (--source-order ID)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
@@ -757,6 +777,7 @@ checked graph before publication. The verdict includes that observation under
 def main (args : List String)
     (inspectStartup : Option ((s : GraphState) → IO (Json × PLift (StartupCompletes s.promises s.installed))) := none) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
+  let startupPlans ← IO.mkRef ([] : List Json)
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
@@ -785,7 +806,7 @@ def main (args : List String)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, startupPlans, referenceDeployment
       deployment := inspectStartup.map fun inspect state => do
         let (json, evidence) ← inspect state
         startup.set (some json)
@@ -803,7 +824,9 @@ def main (args : List String)
     let selectorFailureFields := match ← selectorFailure.get with
       | none => []
       | some diagnostics => [("selectorFailure", diagnostics)]
-    let fields := fields ++ selectorFailureFields
+    let plans ← startupPlans.get
+    let fields := fields ++ selectorFailureFields ++
+      (if plans.isEmpty then [] else [("startupPlans", Lean.toJson plans)])
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
     let renames ← renamed.get
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
