@@ -42,6 +42,27 @@
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../integration/library_splits/retrier/README.md) checks a real package consumer. Retrier has one upstream implementation file. For multi-file packages, use the [public placement ladder](../integration/library_splits/COMPLEXITY_LADDER.md) to assess how closely the split recovers the upstream grouping of definitions.
 
+## Operation-log backend convergence
+
+The standalone and graph backends now share execution, keep-going, and
+operation numbering. Before removing the standalone backend, run the operation
+fixtures through the graph backend without changing the requests. The
+[forced-graph comparison](https://app.buildbuddy.io/invocation/fb5f098e-d8c4-42a8-a653-7f74381fdc1e)
+failed 22 of 82 tests. Two changed exit status:
+
+- [Logical entry names](static_graph_test.mjs): an import-free input can be
+  named by its first operation rather than by its filename.
+- [Retained loop redeclarations](retained_var_loop_test.mjs): moving the loop's
+  bound ahead of a separate `var` declaration passed graph checking but failed
+  the standalone planner's placement checks. Decide the desired acceptance
+  contract and demonstrate it with the corresponding proof and a Node consumer.
+
+The remaining failures were chiefly refusal diagnostics. For example, the
+graph validates an exact target import list before reporting a schedule or
+binding refusal, where the standalone checker examines it afterwards. Keep the
+standalone `importOrder` contract and establish which refusal details callers
+need before switching defaults.
+
 ## Publication gates
 
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
