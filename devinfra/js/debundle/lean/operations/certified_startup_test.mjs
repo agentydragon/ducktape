@@ -281,3 +281,17 @@ test("keep-going cannot publish an exact layout that stops", () => {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "stopped");
 });
+
+test("reference startup resumes an array callback after a nested builtin", () => {
+  const source = exact + "const log = []; [1, 2].forEach(value => log.push(value));";
+  const verdict = run(source, { flags: ["--host-promise", "ecmascript"], status: 0 });
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("reference startup propagates a throw from an array callback", () => {
+  const source = exact + "const log = []; [1, 2].forEach(value => { log.push(value); throw value; });";
+  const verdict = run(source, { flags: ["--host-promise", "ecmascript"], status: 1 });
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.certificateStartup, undefined);
+});
