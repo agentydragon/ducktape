@@ -442,9 +442,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
         let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base part.file.nodes.size
           | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
         if part.file.nodes[ordinal.toNat]?.any fun node =>
-            let n := ESTree.Node.ofModuleItem node.item
-            ModuleLocation.dependent part.absent n &&
-              !(ModuleLocation.relocatable part.absent part.location n && !stmt matches .opaque ..) then
+            originalPathRequirement part.location part.absent node stmt matches some .locationSensitive then
           throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
   return modules
 
@@ -509,6 +507,16 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+
+/-- Executable units that the move guard keeps at the original module path. -/
+def GraphInput.originalPathUnits (input : GraphInput) (file : GraphModule)
+    (rows : List (FileUnitOrdinal × CoreJS.Stmt)) : List Nat :=
+  let absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
+  let origin : ModuleInput.Location := ⟨file.name, input.emptyMap⟩
+  rows.filterMap fun (ordinal, stmt) => do
+    let node ← file.nodes[ordinal.toNat]?
+    let _ ← originalPathRequirement origin absent node stmt
+    some ordinal.toNat
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys input.emptyMap).mapError
