@@ -3,38 +3,33 @@ package shellpreview
 import (
 	"bytes"
 	"encoding/json"
-	"sort"
 
 	"mvdan.cc/sh/v3/syntax"
+	"mvdan.cc/sh/v3/syntax/typedjson"
 )
 
 // statements is the parsed file with every position dropped, so a redraw that only moves text
 // around compares equal to the text it came from.
 func statements(file *syntax.File) (string, error) {
-	raw, err := json.Marshal(file)
-	if err != nil {
+	var raw bytes.Buffer
+	if err := typedjson.Encode(&raw, file); err != nil {
 		return "", err
 	}
 	var tree any
-	if err := json.Unmarshal(raw, &tree); err != nil {
+	if err := json.Unmarshal(raw.Bytes(), &tree); err != nil {
 		return "", err
 	}
-	var out bytes.Buffer
-	encode(&out, omit(tree))
-	return out.String(), nil
+	out, err := json.Marshal(omit(tree))
+	return string(out), err
 }
 
-// omit drops position objects and the Semicolon marker. The marker is how the parser records that
-// two statements shared a line, which is exactly what a redraw is allowed to change.
+// omit drops source positions so the comparison allows line breaks and indentation to change.
 func omit(node any) any {
 	switch value := node.(type) {
 	case map[string]any:
-		if isPosition(value) {
-			return nil
-		}
 		kept := make(map[string]any, len(value))
 		for key, child := range value {
-			if key == "Semicolon" {
+			if position, ok := child.(map[string]any); ok && isPosition(position) {
 				continue
 			}
 			kept[key] = omit(child)
@@ -63,42 +58,4 @@ func isPosition(value map[string]any) bool {
 		}
 	}
 	return true
-}
-
-// encode writes a canonical form - sorted keys, no whitespace - so two trees holding the same
-// statements compare byte for byte.
-func encode(out *bytes.Buffer, node any) {
-	switch value := node.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(value))
-		for key := range value {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		out.WriteByte('{')
-		for i, key := range keys {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			encode(out, key)
-			out.WriteByte(':')
-			encode(out, value[key])
-		}
-		out.WriteByte('}')
-	case []any:
-		out.WriteByte('[')
-		for i, child := range value {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			encode(out, child)
-		}
-		out.WriteByte(']')
-	case string:
-		encoded, _ := json.Marshal(value)
-		out.Write(encoded)
-	default:
-		encoded, _ := json.Marshal(value)
-		out.Write(encoded)
-	}
 }

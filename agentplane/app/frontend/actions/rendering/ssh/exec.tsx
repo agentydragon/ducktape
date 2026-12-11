@@ -42,7 +42,7 @@ function ExecLabel({ args }: PreviewProps<SshExecArguments>): JSX.Element {
 
 function ExecCollapsed({ args, requestId }: PreviewProps<SshExecArguments>): JSX.Element {
   const redrawn = useShellCommandRedraw(requestId);
-  return <ShellCommandSummary text={redrawn?.text ?? args.command} />;
+  return <ShellCommandSummary text={args.command} redrawn={redrawn} />;
 }
 
 function ExecResult({ result }: ResultPreviewProps<SshExecResult>): JSX.Element {
@@ -85,6 +85,7 @@ export const execCollapsedPreview: ArgumentsPreview = definePreview(zSshExecArgu
 export const execResultPreview: ResultPreview = defineResultPreview(zSshExecResult, ExecResult);
 
 export const execPresentation: ActionPresentation = {
+  presentationContract: "shell.ssh_exec",
   outcome: (value) => {
     const parsed = zSshExecResult.safeParse(value);
     if (!parsed.success || parsed.data.exit_code === 0) return undefined;

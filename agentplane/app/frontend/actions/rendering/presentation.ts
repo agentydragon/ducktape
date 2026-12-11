@@ -17,6 +17,8 @@ export interface CardDecisionProps {
 }
 
 export interface ActionPresentation {
+  /** Also resolve this renderer by the recorded contract, regardless of the Action name. */
+  presentationContract?: string;
   /** The Action's interpretation of its returned value, separate from successful dispatch. */
   outcome?: (value: unknown) => ActionOutcome | undefined;
   /** A stable human-facing operation name used when `label` cannot decode the arguments. */

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import { act } from "react";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../../action_service/api/contracts/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../../call_tool_result";
-import { answerApi, mount, toolResult } from "../../testing/harness";
+import { answerApi, button, mount, shownCommand, TEST_SHELL_PREVIEW_PATH, toolResult } from "../../testing/harness";
 import { appActionRendering } from "../index";
 
 const PODS_EXEC = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
@@ -59,47 +60,66 @@ describe("Pod exec result presentation", () => {
     expect(view.textContent).toContain("separate diagnostic");
   });
 });
-/** The command block as its lines read, with the trailing newline of a script kept as a last line. */
-function shownCommand(view: HTMLElement): string[] {
-  return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
-}
 
 /** The recorded argv, shown shell-quoted on one line because the saved call passed it a script. */
-const SAVED_ARGV = "sh -c 'set -e; cp /etc/app/secrets.env /tmp/env; pg_dump app'";
+const SAVED_ARGV = "sh -c 'set -e; printf example; echo three'";
 
 describe("Pod exec command layout", () => {
   const wrapped = {
     name: "web-0",
     namespace: "apps",
     container: "main",
-    command: ["sh", "-c", "set -e; cp /etc/app/secrets.env /tmp/env; pg_dump app"],
+    command: ["sh", "-c", "set -e; printf example; echo three"],
   };
 
   it("shows the service layout of the wrapped script with the interpreter that receives it", async () => {
     answerApi(({ path }) =>
-      path.endsWith("/request-1/shell-command-preview")
+      path === TEST_SHELL_PREVIEW_PATH
         ? {
             preview: {
               program: "sh -c",
-              shellText: "set -e\ncp /etc/app/secrets.env /tmp/env\npg_dump app\n",
+              shellText: "set -e\nprintf example\necho three\n",
               changed: true,
             },
           }
         : undefined
     );
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
-    await vi.waitFor(() =>
-      expect(shownCommand(view)).toEqual(["set -e", "cp /etc/app/secrets.env /tmp/env", "pg_dump app", ""])
+    await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
+    expect(view.textContent).toContain("sh -c");
+    expect(view.textContent).toContain("Formatted preview · runs as recorded");
+    await act(async () => button(view, "Show recorded command").click());
+    expect(shownCommand(view)).toEqual([JSON.stringify(wrapped.command)]);
+  });
+
+  it("keeps the script lines and interpreter visible on a collapsed card for an aliased action", async () => {
+    const args = { ...wrapped, command: ["sh", "-c", "set -e; printf example; echo three; echo four"] };
+    answerApi(({ path }) =>
+      path === TEST_SHELL_PREVIEW_PATH
+        ? { preview: { program: "sh -c", shellText: "set -e\nprintf example\necho three\necho four\n", changed: true } }
+        : undefined
     );
-    expect(view.textContent).toContain("runs as sh -c");
-    expect(view.textContent).toContain("laid out for reading, the command runs as recorded");
+    const alias = {
+      ...PODS_EXEC,
+      group: "pods-alias",
+      name: "alternate_exec",
+      presentationContract: "shell.pods_exec",
+    };
+    const view = await mount(appActionRendering.renderPaneCollapsed(alias, args, "request-1"));
+    await vi.waitFor(() => expect(view.textContent).toContain("Formatted preview · sh -c"));
+    expect([...view.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
+      "sh -c",
+      "set -e\nprintf example\necho three",
+    ]);
+    expect(view.textContent).toContain("… 1 more line");
+    expect(view.querySelector(".cm-editor")).toBeNull();
   });
 
   it("shows the saved argv on one line when the service has no layout for the command", async () => {
-    answerApi(() => undefined);
+    const sent = answerApi(({ path }) => (path === TEST_SHELL_PREVIEW_PATH ? {} : undefined));
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
-    await vi.waitFor(() => expect(shownCommand(view).length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ path: TEST_SHELL_PREVIEW_PATH })));
     expect(shownCommand(view)).toEqual([SAVED_ARGV]);
-    expect(view.textContent).not.toContain("laid out for reading");
+    expect(view.textContent).not.toContain("Formatted preview");
   });
 });

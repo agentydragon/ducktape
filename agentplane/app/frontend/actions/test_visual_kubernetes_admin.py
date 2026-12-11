@@ -87,7 +87,7 @@ class TestActionPresentations(ActionPresentationCases):
                 "name": "web-0",
                 "namespace": "apps",
                 "container": "main",
-                "command": ["sh", "-c", "cd /var/log && printf %s hello world"],
+                "command": ["sh", "-c", "cd /var/log; printf %s hello world"],
             },
             "hello world",
             "hello world",

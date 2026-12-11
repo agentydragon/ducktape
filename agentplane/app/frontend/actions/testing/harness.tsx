@@ -564,6 +564,13 @@ export async function renderLive(node: ReactNode, pending: readonly ActionReques
   return container;
 }
 
+/** The lines in the expanded command block, including a final empty line if present. */
+export function shownCommand(view: HTMLElement): string[] {
+  return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
+}
+
+export const TEST_SHELL_PREVIEW_PATH = "/upstream/actions/v1/operator/action-requests/request-1/shell-command-preview";
+
 export function button(container: HTMLElement, label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find(
     (candidate) => candidate.getAttribute("aria-label") === label || candidate.textContent?.includes(label)

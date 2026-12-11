@@ -18,7 +18,7 @@ type PodsExecArguments = z.infer<typeof podsExecArguments>;
 
 function Collapsed({ args, requestId }: PreviewProps<PodsExecArguments>): JSX.Element {
   const redrawn = useShellCommandRedraw(requestId);
-  return <ShellCommandSummary text={redrawn?.text ?? argvText(args.command)} />;
+  return <ShellCommandSummary text={argvText(args.command)} redrawn={redrawn} />;
 }
 
 function PodsExecLabel({ args }: { args: PodsExecArguments }): JSX.Element {
@@ -92,6 +92,7 @@ export const podsDeletePresentation: ActionPresentation = {
 };
 
 export const podsExecPresentation: ActionPresentation = {
+  presentationContract: "shell.pods_exec",
   label: podsExecLabel,
   pane: { collapsed: podsExecCollapsed, opened: podsExecPane },
   details: { arguments: podsExecPane, envelopeResult: podExecOutput },

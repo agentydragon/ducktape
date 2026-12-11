@@ -66,11 +66,9 @@ service OperatorActionService {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-push-files-preview"};
   }
 
-  // The command a recorded request carries, redrawn one statement per line. A pod exec saves an
-  // argv array and an SSH exec saves the string a login shell receives; either is drawn as the
-  // shell it runs, whoever recorded it. Nothing is fetched: it is layout over the saved arguments,
-  // so arguments that carry no command, or a command that does not parse, have no preview and the
-  // reader sees what was recorded.
+  // A display-only layout for supported recorded SSH commands and pod exec shell scripts.
+  // The recorded presentation contract specifies how to interpret the arguments. Unsupported
+  // or unparseable commands have no preview. The recorded arguments remain authoritative.
   rpc GetShellCommandPreview(GetShellCommandPreviewRequest) returns (GetShellCommandPreviewResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/shell-command-preview"};
   }
@@ -215,8 +213,7 @@ message GetShellCommandPreviewRequest {
 }
 
 message GetShellCommandPreviewResponse {
-  // Absent when the saved arguments carry no command, carry more than this service will parse,
-  // or carry text that is not shell.
+  // Absent for unsupported contracts, missing commands, or commands the formatter cannot handle.
   ShellCommandPreview preview = 1;
 }
 
@@ -224,8 +221,7 @@ message ShellCommandPreview {
   // The interpreter that receives shell_text as its -c argument, such as "bash -lc". Absent when
   // the saved command is shell text in its own right, as an SSH exec saves it.
   optional string program = 1;
-  // The command with one statement per line. It is equivalent to the saved command, not equal to
-  // it: quoting and spacing may differ.
+  // Shell text formatted for display. Whitespace, quoting, and line numbers may change.
   string shell_text = 2;
   // Whether the redraw moved any bytes, so a view can say the command was laid out for
   // reading rather than shown exactly as recorded.

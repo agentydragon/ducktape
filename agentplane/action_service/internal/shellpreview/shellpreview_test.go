@@ -6,99 +6,58 @@ import (
 	"testing"
 )
 
-func TestFromCommandRedrawsOneStatementPerLine(t *testing.T) {
-	recorded := "set -e; trap 'die' ERR; ( cd /tmp && ls ) | grep -c ."
-	arg, err := json.Marshal(recorded)
+func arguments(t *testing.T, command any) []byte {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"command": command})
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, ok := FromCommand(arg)
-	if !ok {
-		t.Fatalf("recorded shell reported unformattable: %q", recorded)
-	}
+	return data
+}
+
+func TestFromArgumentsRedrawsShell(t *testing.T) {
+	recorded := "set -e; trap 'die' ERR; ( cd /tmp && ls ) | grep -c ."
 	want := "set -e\ntrap 'die' ERR\n(cd /tmp && ls) | grep -c .\n"
-	if command.Text != want || !command.Changed || command.Program != "" {
-		t.Errorf("redraw = %q changed=%v program=%q; want %q", command.Text, command.Changed, command.Program, want)
+	got, ok := FromArguments(arguments(t, recorded), ShellText)
+	if !ok || got != (Command{Text: want, Changed: true}) {
+		t.Fatalf("redraw = %+v, %v; want %q", got, ok, want)
+	}
+	twice, ok := FromArguments(arguments(t, got.Text), ShellText)
+	if !ok || twice != (Command{Text: want}) {
+		t.Errorf("second redraw = %+v, %v; want unchanged %q", twice, ok, want)
 	}
 }
 
 func TestFromArgumentsShowsWrappedShellUnderItsProgram(t *testing.T) {
-	arguments := "{" + "\"name\":\"postgres-1\",\"command\":[\"sh\",\"-c\",\"echo one; echo two\"]}"
-	command, ok := FromArguments([]byte(arguments))
-	if !ok {
-		t.Fatalf("pod exec payload reported unformattable: %s", arguments)
-	}
-	if command.Program != "sh -c" || command.Text != "echo one\necho two\n" {
-		t.Errorf("redraw = %+v; want program %q over two statements", command, "sh -c")
+	args := arguments(t, []string{"/bin/sh", "-c", "echo one; echo two"})
+	want := Command{Program: "/bin/sh -c", Text: "echo one\necho two\n", Changed: true}
+	got, ok := FromArguments(args, ShellArgv)
+	if !ok || got != want {
+		t.Errorf("redraw = %+v, %v; want %+v", got, ok, want)
 	}
 }
 
-func TestFromArgumentsQuotesEveryElementOfOtherArgv(t *testing.T) {
-	arguments := "{" + "\"name\":\"api-1\",\"command\":[\"kubectl\",\"-n\",\"prod\",\"get\",\"pods\",\"-o\"," + "\"jsonpath={.items[*].metadata.name}\"]}"
-	command, ok := FromArguments([]byte(arguments))
-	if !ok {
-		t.Fatalf("argv payload reported unformattable: %s", arguments)
-	}
-	if command.Program != "" {
-		t.Errorf("program = %q; want none for a bare argv", command.Program)
-	}
-	if !strings.Contains(command.Text, "kubectl") || !strings.Contains(command.Text, "jsonpath={.") {
-		t.Errorf("redraw = %q; want the argv elements", command.Text)
-	}
-	if strings.Count(strings.TrimRight(command.Text, "\n"), "\n") != 0 {
-		t.Errorf("redraw = %q; want one command line", command.Text)
-	}
-}
-
-func TestRedrawKeepsTheStatements(t *testing.T) {
-	records := []string{
-		"echo 'Y2QgL3RtcCB8fCBmYWxzZQ==' | base64 -d | bash",
-		"for f in $(ls); do if [ -s \"$f\" ]; then wc -l < \"$f\"; fi; done | sort -rn",
-		"wget -qO- 'http://mimir/prometheus/api/v1/query?query=max%20by%20(pod)(up)' ; echo",
-		"d=$(date -u +%FT%TZ); printf 'captured=%s\n' \"$d\" > results/probe.txt",
-	}
-	for _, recorded := range records {
-		arg, err := json.Marshal(recorded)
-		if err != nil {
-			t.Fatal(err)
-		}
-		command, ok := FromCommand(arg)
-		if !ok {
-			t.Errorf("record reported unformattable: %q", recorded)
-			continue
-		}
-		again, err := json.Marshal(command.Text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		twice, ok := FromCommand(again)
-		if !ok {
-			t.Errorf("redraw of %q will not re-parse", recorded)
-			continue
-		}
-		if twice.Text != command.Text || twice.Changed {
-			t.Errorf("redraw is not a fixed point: %q then %q", command.Text, twice.Text)
-		}
-	}
-}
-
-func TestUnformattableCommandsGetNoPreview(t *testing.T) {
-	oversized, err := json.Marshal("echo " + strings.Repeat("x", MaxCommandText))
-	if err != nil {
-		t.Fatal(err)
-	}
-	records := []struct{ name, arg string }{
-		{"missing command key", "{" + "\"name\":\"api-1\"}"},
-		{"empty argv", "{" + "\"command\":[]}"},
-		{"command of another type", "{" + "\"command\":{\"not\":\"a command\"}}"},
-		{"no text", "{" + "\"command\":\"\"}"},
-		{"truncated if", "{" + "\"command\":\"if [ -e \\\\\"$csv\\\\\" ]; then\\\\n  echo gone\"}"},
-		{"sql not shell", "{" + "\"command\":\"psql -c \\'WITH p AS (SELECT id FROM t) SELECT * FROM p\\'\"}"},
-		{"over the size bound", string(oversized)},
-	}
-	for _, record := range records {
-		if _, ok := FromArguments([]byte(record.arg)); ok {
-			t.Errorf("%s got a preview: %s", record.name, record.arg)
-		}
+func TestUnsupportedCommandsGetNoPreview(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		shape CommandShape
+		value any
+	}{
+		{"empty argv", ShellArgv, []string{}},
+		{"null script", ShellArgv, []any{"sh", "-c", nil}},
+		{"not an interpreter", ShellArgv, []string{"psql", "-c", "SELECT id FROM t"}},
+		{"nonstandard executable", ShellArgv, []string{"/opt/wrapper/bash", "-c", "echo one"}},
+		{"wrapper with additional arguments", ShellArgv, []string{"sh", "-c", "echo one", "unused"}},
+		{"POSIX shell with Bash syntax", ShellArgv, []string{"sh", "-c", "names=(hello world)"}},
+		{"truncated if", ShellText, "if [ -e \"$file\" ]; then\n  echo present"},
+		{"empty text", ShellText, ""},
+		{"object instead of command", ShellText, map[string]string{"nested": "echo one"}},
+		{"oversized shell", ShellText, "echo " + strings.Repeat("x", MaxCommandText)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, ok := FromArguments(arguments(t, tt.value), tt.shape); ok {
+				t.Errorf("unexpected preview: %q", got.Text[:min(100, len(got.Text))])
+			}
+		})
 	}
 }

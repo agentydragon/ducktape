@@ -9,7 +9,10 @@ go_library(
         "tree.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/shellpreview",
-    deps = ["@cc_mvdan_sh_v3//syntax"],
+    deps = [
+        "@cc_mvdan_sh_v3//syntax",
+        "@cc_mvdan_sh_v3//syntax/typedjson",
+    ],
 )
 
 go_test(

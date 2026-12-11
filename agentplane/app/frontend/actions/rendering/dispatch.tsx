@@ -17,10 +17,20 @@ export interface RenderedActionCall {
 export type ActionRegistry = ReadonlyMap<string, ReadonlyMap<string, ActionPresentation>>;
 
 export class ActionRendering {
-  constructor(private readonly registry: ActionRegistry) {}
+  private readonly contracts = new Map<string, ActionPresentation>();
+
+  constructor(private readonly registry: ActionRegistry) {
+    for (const group of registry.values()) {
+      for (const presentation of group.values()) {
+        if (presentation.presentationContract !== undefined) {
+          this.contracts.set(presentation.presentationContract, presentation);
+        }
+      }
+    }
+  }
 
   private presentation(action: PresentedAction): ActionPresentation | undefined {
-    return actionPresentation(this.registry, action);
+    return this.contracts.get(action.presentationContract ?? "") ?? actionPresentation(this.registry, action);
   }
 
   /** Interpret the tool's outcome using its own protocol; a generic receipt uses the execution state. */

@@ -32,7 +32,7 @@ class TestActionPresentations(ActionPresentationCases):
             {
                 "host": "archive.example.com",
                 "user": "backup",
-                "command": "cd /srv/backups && ls -lh | tail -5 && df -h /srv | tail -1",
+                "command": "cd /srv/backups; ls -lh | tail -5; df -h /srv | tail -1",
                 "timeout_seconds": 30,
             },
             {

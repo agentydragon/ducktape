@@ -16,30 +16,51 @@ export const SHELL_COMMAND_MAX_HEIGHT_REM = 10;
 /** How many lines of a command a compact card's collapsed row shows before cutting it off. */
 export const SHELL_COMMAND_SUMMARY_MAX_LINES = 3;
 
-/** The backend layout of a recorded command: the same statements one per line, the interpreter
- * that receives the script when the saved call wrapped one, and whether any line moved. */
+/** A display-only layout of recorded shell, with its interpreter when unwrapped from argv. */
 export type ShellCommandRedraw = { text: string; program?: string; changed: boolean };
 
 type Expansion = readonly [boolean, (expanded: boolean) => void];
 
 type ShellCommandInput = { command: string; argv?: never } | { command?: never; argv: readonly string[] };
 
-/** A command on a compact card's collapsed row: highlighted shell, its line breaks read as spaces, cut
- * off after `SHELL_COMMAND_SUMMARY_MAX_LINES` lines. The opened preview and the full card hold all of it. */
-export function ShellCommandSummary({ text }: { text: string }): JSX.Element {
+/** The collapsed row keeps formatted line breaks, without mounting an editor. */
+export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?: ShellCommandRedraw }): JSX.Element {
+  if (redrawn === undefined) {
+    return (
+      <Text size="xs" lineClamp={SHELL_COMMAND_SUMMARY_MAX_LINES} style={{ overflowWrap: "anywhere" }}>
+        <InlineCode text={text} language="bash" />
+      </Text>
+    );
+  }
+  const lines = redrawn.text.replace(/\n$/, "").split("\n");
+  const hidden = lines.length - SHELL_COMMAND_SUMMARY_MAX_LINES;
   return (
-    <Text size="xs" lineClamp={SHELL_COMMAND_SUMMARY_MAX_LINES} style={{ overflowWrap: "anywhere" }}>
-      <InlineCode text={text} language="bash" />
-    </Text>
+    <Stack gap={0}>
+      {(redrawn.changed || redrawn.program !== undefined) && (
+        <Text size="xs" c="dimmed">
+          Formatted preview
+          {redrawn.program === undefined ? null : (
+            <>
+              {" "}
+              · <InlineCode text={redrawn.program} />
+            </>
+          )}
+        </Text>
+      )}
+      <Text component="div" size="xs" style={{ whiteSpace: "pre", overflowX: "auto" }}>
+        <InlineCode
+          text={lines.slice(0, SHELL_COMMAND_SUMMARY_MAX_LINES).join("\n")}
+          language="bash"
+          preserveLineBreaks
+        />
+      </Text>
+      {hidden > 0 && (
+        <Text size="xs" c="dimmed">
+          … {hidden} more {hidden === 1 ? "line" : "lines"}
+        </Text>
+      )}
+    </Stack>
   );
-}
-
-/** Says what the reader is looking at when the command shown was laid out rather than recorded. */
-function redrawNotes(redrawn: ShellCommandRedraw): string[] {
-  const shown: string[] = [];
-  if (redrawn.program !== undefined) shown.push("runs as " + redrawn.program);
-  if (redrawn.changed) shown.push("laid out for reading, the command runs as recorded");
-  return shown;
 }
 
 /** The call as the reader judges it: what the model said it is for, the exact command, and the
@@ -55,22 +76,41 @@ export function ShellCommandView(
     surface?: CodeBlockSurface;
     /** Keep the Command heading pinned as the collapse control while scrolling expanded content. */
     stickyCollapse?: boolean;
-    /** The backend layout of the same bytes, shown instead of the recorded text when it exists. */
+    /** The display-only layout, when the service can format this command. */
     redrawn?: ShellCommandRedraw;
   } & ShellCommandInput
 ): JSX.Element {
   const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true, redrawn } = props;
   const command = "command" in props ? props.command : undefined;
   const argv = "argv" in props ? props.argv : undefined;
-  // The recorded bytes stay authoritative; a redraw only shows the same command differently.
-  const commandText = redrawn?.text ?? command ?? (argv === undefined ? "" : argvText(argv));
-  const commandLabel = command === undefined && redrawn === undefined ? "Arguments" : "Command";
-  const shown = redrawn === undefined ? notes : [...redrawNotes(redrawn), ...notes];
+  const [showRecorded, setShowRecorded] = useState(false);
+  const hasFormatting = redrawn !== undefined && (redrawn.changed || redrawn.program !== undefined);
+  const shown = showRecorded ? undefined : redrawn;
+  const exactArgv = hasFormatting && showRecorded && argv !== undefined;
+  const commandText =
+    shown?.text ?? command ?? (argv === undefined ? "" : exactArgv ? JSON.stringify(argv) : argvText(argv));
+  const commandLabel = command === undefined && shown === undefined ? "Arguments" : "Command";
   const content = (
     <Stack className="agentplane-command-call" gap={0}>
       {description && (
         <DisclosureBody>
           <Text size="sm">{description}</Text>
+        </DisclosureBody>
+      )}
+      {hasFormatting && (
+        <DisclosureBody>
+          <Text size="xs" c="dimmed">
+            {showRecorded ? "Recorded command" : "Formatted preview · runs as recorded"}
+            {shown?.program === undefined ? null : (
+              <>
+                {" "}
+                · <InlineCode text={shown.program} />
+              </>
+            )}
+          </Text>
+          <Button variant="subtle" size="compact-xs" onClick={() => setShowRecorded(!showRecorded)}>
+            {showRecorded ? "Show formatted preview" : "Show recorded command"}
+          </Button>
         </DisclosureBody>
       )}
       <ClampedBlock
@@ -87,12 +127,17 @@ export function ShellCommandView(
         expansion={expansion}
         stickyCollapse={stickyCollapse}
       >
-        <CodeBlock text={commandText} language="bash" surface="plain" releaseWhenFar={releaseWhenFar} />
+        <CodeBlock
+          text={commandText}
+          language={exactArgv ? "json" : "bash"}
+          surface="plain"
+          releaseWhenFar={releaseWhenFar}
+        />
       </ClampedBlock>
-      {shown.length > 0 && (
+      {notes.length > 0 && (
         <DisclosureBody>
           <Text size="xs" c="dimmed">
-            {shown.join(" · ")}
+            {notes.join(" · ")}
           </Text>
         </DisclosureBody>
       )}

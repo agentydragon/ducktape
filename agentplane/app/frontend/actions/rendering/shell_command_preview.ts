@@ -12,8 +12,7 @@ export function useShellCommandRedraw(requestId?: string): ShellCommandRedraw | 
     queryKey: ["shell-command-preview", requestId],
     queryFn: ({ signal }) => getShellCommandPreview(requestId ?? "", signal),
     enabled: requestId !== undefined,
-    // The layout follows only from the saved arguments, so one read per request serves every view.
-    gcTime: Infinity,
+    // The layout follows only from the saved arguments, so mounted views share one cached response.
     staleTime: Infinity,
     retry: false,
   });
