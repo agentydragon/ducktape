@@ -72,7 +72,8 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       setFrom call receiver (.obj receiver) (.str key) v s := by
     change setFromWithFuel proxySetDispatchLimit call receiver (.obj receiver) (.str key) v s = _
     rw [setFromWithFuel.eq_1]
-    simp only [M.bind_apply, inspectLookup, inspectReceiver]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, inspectReceiver, setFrom]
   have writes : writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s =
       .ok () (s.withOwnData receiver key v) := by
     simp only [State.rootAllowsOwnData] at allows

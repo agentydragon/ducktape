@@ -126,8 +126,9 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putMarked (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (marked W) =
       .ok () (written W stack value) := by
-    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel, proxySetDispatchLimit,
-      inspectProxyLookup, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
+    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel,
+      setFromWithOutcomeFuel, proxySetDispatchLimit, inspectProxyLookup, ordinarySetOutcome,
+      inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject, bind, pure, lift,
@@ -135,8 +136,9 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
   have putInitial (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (initial W) =
       .ok () (writtenBeforeMark W stack value) := by
-    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel, proxySetDispatchLimit,
-      inspectProxyLookup, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
+    simp [setProp, inspectProxy, State.proxyOf, setFromWith, setFromWithFuel,
+      setFromWithOutcomeFuel, proxySetDispatchLimit, inspectProxyLookup, ordinarySetOutcome,
+      inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome, stringKey, registry, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype,
       State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn, ownIndexWrite, applyDesc,
       writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn, initial, marked, written,
       writtenBeforeMark, SharedStackString.initial, emptyObject, receiverObject, StackReadBoundary.overrideObject,

@@ -59,7 +59,8 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
         setFrom (callFn (n + 2)) a (.obj a) (.str name) (.str value) s := by
     change setFromWithFuel proxySetDispatchLimit (callFn (n + 2)) a (.obj a) (.str name) (.str value) s = _
     rw [setFromWithFuel.eq_1]
-    simp only [M.bind_apply, inspectLookup, directProxy]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
     setProp, toKey_literal decodes, directProxy, get, noView]
   rw [dispatch]

@@ -89,8 +89,8 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
     exact hr site state
   rw [leftEq, rightEq]
   simp [original, moved, write, bind, pure, setCell, marker, setProp, inspectProxy, State.proxyOf, setFromWith,
-    setFromWithFuel, proxySetDispatchLimit, inspectProxyLookup, setFrom, ordinarySetOutcome, inspectMissingIntegerIndex,
-    missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome,
+    setFromWithFuel, setFromWithOutcomeFuel, proxySetDispatchLimit, inspectProxyLookup, ordinarySetOutcome,
+    inspectMissingIntegerIndex, missingIntegerIndexOwner, SetOutcome.requireSuccess, setOnReceiverOutcome,
     stringKey, registry, lift, lookupProp, hostConstructorLookup, hostConstructorLookupStep, proxyLookup, proxyLookupStep, findOnPrototype, State.objectCount, findProp, propertyAt, State.objAt, getNonProxyObj, defineOwn,
     ownIndexWrite, applyDesc, writeObj, World.sealedBy, State.rootWriteViolation, objectProto, modifyObj, Obj.withWrite, defineOwnProps, setOwn,
     initial, final, Except.pure]

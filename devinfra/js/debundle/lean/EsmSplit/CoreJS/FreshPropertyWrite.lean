@@ -109,7 +109,8 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
           setFrom (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 := by
       change setFromWithFuel proxySetDispatchLimit (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 = _
       rw [setFromWithFuel.eq_1]
-      simp only [M.bind_apply, inspectLookup, directProxy]
+      rw [setFromWithOutcomeFuel.eq_1]
+      simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
     simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject]
     rw [dispatch]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl

@@ -159,7 +159,8 @@ theorem setFromResult_le {call call' : Call W} (h : Call.le call call') (a : Add
   exact h _ _ _
 
 theorem setOnReceiverOutcome_le (receiver : Val) (key : PropertyKey) (value : Val) :
-    setOnReceiverOutcome receiver key value ⊑ setOnReceiverOutcome receiver key value := by
+    (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) ⊑
+      (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) := by
   exact M.le_refl _
 
 theorem ordinarySetOutcome_le {call call' : Call W} (h : Call.le call call') (a : Addr)
