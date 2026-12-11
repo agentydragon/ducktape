@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -28,8 +29,14 @@ py_binary(
 py_test(
     name = "materialize_publication_test",
     srcs = ["materialize_publication_test.py"],
-    data = ["//devinfra/js/debundle/lean:operations_core"],
-    env = {"OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)"},
+    data = [
+        ":materialize_empty_import_map_verdict.json",
+        "//devinfra/js/debundle/lean:operations_core",
+    ],
+    env = {
+        "EMPTY_IMPORT_MAP_REPORT": "$(rlocationpath :materialize_empty_import_map_verdict.json)",
+        "OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)",
+    },
     deps = [
         ":materialize",
         "//:conftest",
@@ -37,6 +44,17 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+lean_debundle(
+    name = "materialize_empty_import_map_fixture",
+    browser_empty_import_map = True,
+    chunk_modules = {"main": "main.js"},
+    entry = "fixtures/materialize_empty_import_map/main.js",
+    modules = ["fixtures/materialize_empty_import_map/modules/main/loader.yaml"],
+    modules_root = "fixtures/materialize_empty_import_map/modules",
+    report = "materialize_empty_import_map_verdict.json",
+    spec_config = "fixtures/materialize_empty_import_map/config.yaml",
 )
 
 js_test(
