@@ -141,6 +141,13 @@ private def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat
 private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
   (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
 
+/-- Execute either operation-log backend with the same numbering and keep-going rules. -/
+private def checkLog {σ : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (strength : σ → Strength) (step : σ → Operation → Except Refusal σ)
+    (init : σ) (requests : List Operation) : IO (σ × List (Nat × Level) × List LogRefusal) := do
+  let ((state, levels), refused) ← applyOperations keepGoing refusal (leveled strength step) (init, #[]) requests
+  return (state, numberLevels (acceptedNumbers requests.length refused) levels, refused)
+
 /-- What an accepted move or batch proved, and how much of it the reference run covers. -/
 private structure Proved where
   operation : Nat
@@ -251,15 +258,22 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (guarantees : ReportSink) :
     IO ((CoreJS.Program × Renames) × List LogRefusal) := do
   let (source, uses) := source
-  let (((state, renames), found), refused) ← applyOperations keepGoing refusal
-    (leveled (·.1.strength) (checkedStep uses (RenameFacts.ofNodes source.nodes) existing))
-    ((← IO.ofExcept (initialDecoded promises source emptyMap), []), #[]) requests
+  let ((state, renames), levels, refused) ← checkLog keepGoing refusal (·.1.strength)
+    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
+    (← IO.ofExcept (initialDecoded promises source emptyMap), []) requests
   -- One module: a move's units are the linked unit ids.
   guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
     (fun id => some (state.baseline.entry, id)) (·.units)
-    (numberLevels (acceptedNumbers requests.length refused) found)
-    (allOutcomesFailure := state.allOutcomesFailure)
+    levels (allOutcomesFailure := state.allOutcomesFailure)
   return ((state.program, renames), refused)
+
+private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (guarantees : ReportSink) : IO (CheckedGraph × List LogRefusal) := do
+  let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
+    (← IO.ofExcept (GraphState.init promises entry input)) requests
+  state.report guarantees levels
+  return (state.checked, refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -389,12 +403,9 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
-  let ((state, found), refused) ← applyOperations keepGoing refusal
-    (leveled (·.layout.strength) (·.apply · existing))
-    (← IO.ofExcept (GraphState.init promises name files), #[]) requests
-  state.report guarantees (numberLevels (acceptedNumbers requests.length refused) found)
+  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
   record refused
-  publishGraph state.checked out work maxImportDepth
+  publishGraph graph out work maxImportDepth
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap
 
 /-- A refusal: the operation's number (from 1), its request, why it was
@@ -833,11 +844,8 @@ def main (args : List String)
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises, emptyMap } : GraphInput).push file)
-          let init ← IO.ofExcept (GraphState.init promises module input)
-          let (state, found) ← ofLog refusal
-            (applyAll (leveled (·.layout.strength) (·.apply · [])) (init, #[]) requests)
-          state.report guarantees (numberLevels (acceptedNumbers requests.length []) found)
-          return state.checked.program
+          let (graph, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          return graph.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
