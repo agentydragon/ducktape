@@ -309,7 +309,7 @@ test("source-order placement keeps transitive private readers at the original mo
     `const first = 2;
 const here = () => import.meta.url;
 const location = () => here();
-const readUrl = () => location();
+const readUrl = function () { return location(); };
 const total = first * 2 + 3;
 export { readUrl, total };
 `
@@ -328,8 +328,7 @@ export { readUrl, total };
   writeFileSync(
     path.join(specModules, "dependency/retained.yaml"),
     `source_matches:
-  - match: 'const readUrl = () => location();'
-    exact: true
+  - match: 'const readUrl = function () { return location(); };'
     bindings: [{local: readUrl, name: retainedReader}]
 `
   );
