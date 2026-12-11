@@ -210,11 +210,38 @@ private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
   exact ⟨by change (s.heap[r + 1]?).isSome; simp [hh, heap, linkState],
     by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
 
-/-- The fields of a record with static keys and primitive literal values. -/
+/-- A record field holds a primitive literal or a minified boolean. -/
+private inductive LiteralFieldValue : Expr → Prop where
+  | primitive {e} : e.isLiteral = true → LiteralFieldValue e
+  | notNumber (n : Float) : LiteralFieldValue (.unary .not (.num n))
+
+private def literalFieldValue? : (e : Expr) → Option (PLift (LiteralFieldValue e))
+  | .unary .not (.num n) => some ⟨.notNumber n⟩
+  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
+
+private theorem LiteralFieldValue.allocOnly {e} (checked : LiteralFieldValue e) : e.allocOnly = true := by
+  cases checked with
+  | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
+  | notNumber => rfl
+
+private theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
+  cases checked with
+  | primitive literal =>
+    cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+    all_goals exact ⟨_, by cases fuel <;> rfl⟩
+  | notNumber n =>
+    refine ⟨.bool (!(!(n == 0.0 || n.isNaN))), ?_⟩
+    cases fuel with
+    | zero => rfl
+    | succ remaining => cases remaining <;> rfl
+
+/-- The fields of a record with static string keys and local values. -/
 private inductive LiteralFields : List PropDef → List String → Prop where
   | nil : LiteralFields [] []
   | cons {key value name props names} : key.toString? = some name →
-      value.isLiteral = true → LiteralFields props names →
+      LiteralFieldValue value → LiteralFields props names →
       LiteralFields (.init (.str key) value :: props) (name :: names)
 
 private def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
@@ -222,64 +249,70 @@ private def literalFields? : (props : List PropDef) → Option ((names : List St
   | .init (.str key) value :: props => do
     match decoded : key.toString? with
     | none => none
-    | some name =>
-      if literal : value.isLiteral = true then do
-        let ⟨names, checked⟩ ← literalFields? props
-        return ⟨name :: names, .cons decoded literal checked⟩
-      else none
+    | some name => do
+      let ⟨field⟩ ← literalFieldValue? value
+      let ⟨names, checked⟩ ← literalFields? props
+      return ⟨name :: names, .cons decoded field checked⟩
   | _ => none
 
 private theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
     (Expr.obj props).allocOnly = true := by
   induction checked with
   | nil => rfl
-  | @cons key value name props names decoded literal _ ih =>
-    have valueAlloc : value.allocOnly = true := by
-      cases value <;> simp_all [Expr.isLiteral, Expr.allocOnly]
-    simpa [Expr.allocOnly, allocOnlyProps, Expr.propertyKey, valueAlloc] using ih
+  | @cons key value name props names decoded field _ ih =>
+    simpa [Expr.allocOnly, allocOnlyProps, Expr.propertyKey, field.allocOnly] using ih
 
-/-- With literal keys and values, each field consumes one level of the
-property evaluator's bound. Even an empty list needs one level. -/
+/-- The exact bound accounts for both the value of each field and its position. -/
 private theorem LiteralFields.evaluate {w : World} {props names}
     (checked : LiteralFields props names) (distinct : names.Nodup)
     (env : Env) (a : Addr) (fuel : Nat) (s : State w) (sized : Sized s)
     (fresh : Fresh s a names) :
-    if fuel ≤ props.length then evalProps fuel env a props s = .fuel
+    if fuel < needProps props then evalProps fuel env a props s = .fuel
     else ∃ t, evalProps fuel env a props s = .ok () t ∧ Sized t := by
   induction checked generalizing fuel s with
   | nil =>
     cases fuel with
     | zero => rfl
     | succ n => exact ⟨s, rfl, sized⟩
-  | @cons key value name props names decoded literal _ ih =>
+  | @cons key value name props names decoded field _ ih =>
     match fuel with
     | 0 => rfl
     | 1 =>
-      simp only [List.length_cons, Nat.succ_le_succ_iff, Nat.zero_le, ite_true]
+      have insufficient : 1 < needProps (.init (.str key) value :: props) := by
+        simp only [needProps, Expr.need]
+        omega
+      rw [ite_eq_left insufficient]
       rfl
     | n + 2 =>
-      have valueRun : ∃ v, evalExpr (W := w) (n + 1) env value = pure v := by
-        cases value <;> simp_all [Expr.isLiteral, evalExpr] <;> exact ⟨_, rfl⟩
-      obtain ⟨v, hv⟩ := valueRun
-      obtain ⟨t, wrote, sizedT, _, _, freshT⟩ :=
-        createData_fresh (v := v) fresh (List.nodup_cons.mp distinct).1 sized
-      have step : evalProps (n + 2) env a (.init (.str key) value :: props) s =
-          evalProps (n + 1) env a props t := by
+      have compare : n + 2 < needProps (.init (.str key) value :: props) ↔
+          n + 1 < value.need ∨ n + 1 < needProps props := by
+        simp only [needProps, Expr.need]
+        omega
+      obtain ⟨v, valueRun⟩ := field.evaluate w (n + 1) env
+      have withKey : evalProps (n + 2) env a (.init (.str key) value :: props) s =
+          (evalExpr (n + 1) env value >>= fun v =>
+            createData a (.str name) v >>= fun _ => evalProps (n + 1) env a props) s := by
         simp only [evalProps, M.bind_apply]
         change (toKey (.str key) >>= fun k =>
           evalExpr (n + 1) env value >>= fun v =>
             createData a k v >>= fun _ => evalProps (n + 1) env a props) s = _
         rw [M.bind_apply, toKey_literal decoded]
-        change (evalExpr (n + 1) env value >>= fun v =>
-          createData a (.str name) v >>= fun _ => evalProps (n + 1) env a props) s = _
-        rw [hv, pure_bind, M.bind_apply, wrote]
-      simpa only [List.length_cons, Nat.succ_le_succ_iff, step] using
-        ih (List.nodup_cons.mp distinct).2 (n + 1) t sizedT freshT
+        rfl
+      by_cases exhausted : n + 1 < value.need
+      · rw [ite_eq_left (compare.mpr (.inl exhausted)), withKey, valueRun, ite_eq_left exhausted]
+        rfl
+      · obtain ⟨t, wrote, sizedT, _, _, freshT⟩ :=
+          createData_fresh (v := v) fresh (List.nodup_cons.mp distinct).1 sized
+        have step : evalProps (n + 2) env a (.init (.str key) value :: props) s =
+            evalProps (n + 1) env a props t := by
+          rw [withKey, valueRun, ite_eq_right exhausted, pure_bind, M.bind_apply, wrote]
+        simpa only [compare, exhausted, false_or, step] using
+          ih (List.nodup_cons.mp distinct).2 (n + 1) t sizedT freshT
 
 private theorem LiteralFields.evalRecord {w : World} {props names}
     (checked : LiteralFields props names) (distinct : names.Nodup)
     (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
-    if fuel ≤ props.length + 1 then evalExpr fuel env (.obj props) s = .fuel
+    if fuel ≤ needProps props then evalExpr fuel env (.obj props) s = .fuel
     else ∃ v t, evalExpr fuel env (.obj props) s = .ok v t ∧ Sized t := by
   cases fuel with
   | zero => rfl
@@ -289,12 +322,14 @@ private theorem LiteralFields.evalRecord {w : World} {props names}
     have fresh : Fresh t a names :=
       ⟨_, alloc_objAt allocated, rfl, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
     have fields := checked.evaluate distinct env a n t sizedT fresh
-    by_cases h : n ≤ props.length
-    · simp only [h, ite_true] at fields
-      simp only [Nat.succ_le_succ_iff, h, ite_true, evalExpr, M.bind_apply, allocated, fields]
-    · simp only [h, ite_false] at fields
+    by_cases h : n < needProps props
+    · have insufficient : n + 1 ≤ needProps props := by omega
+      simp only [h, ite_true] at fields
+      simp only [insufficient, ite_true, evalExpr, M.bind_apply, allocated, fields]
+    · have completes : ¬ n + 1 ≤ needProps props := by omega
+      simp only [h, ite_false] at fields
       obtain ⟨u, run, sizedU⟩ := fields
-      simp only [Nat.succ_le_succ_iff, h, ite_false, evalExpr, M.bind_apply, allocated, run]
+      simp only [completes, ite_false, evalExpr, M.bind_apply, allocated, run]
       exact ⟨.obj a, u, rfl, sizedU⟩
 
 /-- Dense arrays of primitive literals, including the unary minus retained by lowering. -/
@@ -460,7 +495,7 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
           if distinct : names.Nodup then
             return ⟨by
               subst e
-              exact uniformAlloc linked writable rows checked.allocOnly (props.length + 1)
+              exact uniformAlloc linked writable rows checked.allocOnly (needProps props)
                 (fun _ => checked.evalRecord distinct env)⟩
           else none
         else none
