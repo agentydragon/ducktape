@@ -527,6 +527,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_loop_progress",
+    srcs = ["EsmSplit/CoreJS/LoopProgress.lean"],
+    module_system = True,
+    deps = [":hoisted_function_link"],
+)
+
+lean_proof_test(
+    name = "corejs_loop_progress_axioms_test",
+    allow_empty = True,
+    modules = ["EsmSplit.CoreJS.LoopProgress"],
+    required_theorems = [
+        "CoreJS.LoopProgress.Infinite.exhausts",
+        "CoreJS.LoopProgress.linked",
+        "CoreJS.LoopProgress.execution",
+        "CoreJS.LoopProgress.statement",
+        "CoreJS.LoopProgress.forever",
+        "CoreJS.LoopProgress.firstThrow",
+        "CoreJS.LoopProgress.afterHostReply",
+    ],
+    deps = [":corejs_loop_progress"],
+)
+
+lean_library(
     name = "corejs_microtask",
     srcs = ["EsmSplit/CoreJS/Microtask.lean"],
     module_system = True,
