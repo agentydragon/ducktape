@@ -235,7 +235,7 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
       request: {
         ...request(ActionState.DECISION_PENDING, 7),
         action: create(ActionIdentitySchema, { group: "mail-alias", name: "threads_list" }),
-        presentationContract: "gmail.threads_list.v1",
+        presentationContract: "gmail.threads_list",
         arguments: { q: "from:deployments@example.com", maxResults: 5 },
         title: "search deployment mail",
       },
@@ -375,7 +375,7 @@ it("offers draft creation decisions while keeping the full message one expansion
     drafts.map((draft, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
       action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
-      presentationContract: "gmail.drafts_create.v1",
+      presentationContract: "gmail.drafts_create",
       arguments: draft,
     }))
   );
@@ -514,9 +514,9 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
       action,
       presentationContract:
         example.group === "gmail"
-          ? `gmail.${example.name}.v1`
+          ? `gmail.${example.name}`
           : example.group === "grocy_sf"
-            ? `grocy.${example.name}.v1`
+            ? `grocy.${example.name}`
             : "",
       arguments: argumentsValue,
     })
@@ -636,11 +636,7 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     ...request(ActionState.DECISION_PENDING, index + 1),
     action,
     presentationContract:
-      example.group === "gmail"
-        ? `gmail.${example.name}.v1`
-        : example.group === "grocy_sf"
-          ? `grocy.${example.name}.v1`
-          : "",
+      example.group === "gmail" ? `gmail.${example.name}` : example.group === "grocy_sf" ? `grocy.${example.name}` : "",
     arguments: argumentsValue,
   }));
   let completeLookup!: (value: unknown) => void;

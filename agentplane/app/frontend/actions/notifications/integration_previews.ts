@@ -7,7 +7,7 @@ export function notificationPreviewKind(request: ActionRequest): "gmail" | "tana
   const action = actionIdentity(request);
   const args = actionArguments(request);
   if (
-    request.presentationContract === "gmail.threads_modify_labels.v1" &&
+    request.presentationContract === "gmail.threads_modify_labels" &&
     modifyThreadLabelsArguments.safeParse(args).success
   ) {
     return "gmail";

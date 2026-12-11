@@ -111,7 +111,7 @@ function stateName(state: ActionState): string {
 function gmailDraft(): ActionRequest {
   const row = request(ActionState.SUCCEEDED, 1);
   row.action = create(ActionIdentitySchema, { group: "mail-alias", name: "create_draft" });
-  row.presentationContract = "gmail.drafts_create.v1";
+  row.presentationContract = "gmail.drafts_create";
   row.arguments = {
     to: ["reader@example.com"],
     cc: ["copy@example.com"],

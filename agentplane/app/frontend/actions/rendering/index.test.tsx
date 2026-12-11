@@ -18,8 +18,8 @@ import { ACTION_RENDERERS, appActionRendering } from "./index";
 
 function identity(group: string, name: string): PresentedAction {
   const action = create(ActionIdentitySchema, { group, name });
-  if (group === "gmail") return { ...action, presentationContract: `gmail.${name}.v1` };
-  if (group === "grocy_sf") return { ...action, presentationContract: `grocy.${name}.v1` };
+  if (group === "gmail") return { ...action, presentationContract: `gmail.${name}` };
+  if (group === "grocy_sf") return { ...action, presentationContract: `grocy.${name}` };
   return action;
 }
 
@@ -39,14 +39,14 @@ describe("Action presentation slots", () => {
   it("selects a reviewed contract across mount and tool aliases and checks its payload", async () => {
     const args = { draft_id: "sample-draft" };
     const alias = create(ActionIdentitySchema, { group: "personal-mail", name: "remove_draft" });
-    const known = { ...alias, presentationContract: "gmail.drafts_delete.v1" };
+    const known = { ...alias, presentationContract: "gmail.drafts_delete" };
     expect((await mount(appActionRendering.renderPaneOpened(known, args))).textContent).toContain("Permanently delete");
     expect(
       (await mount(appActionRendering.renderPaneOpened(known, { ...args, unexpected: true }))).textContent
     ).toContain("Details shown as recorded data");
     for (const action of [
       create(ActionIdentitySchema, { group: "gmail", name: "drafts_delete" }),
-      { ...alias, presentationContract: "gmail.drafts_delete.v2" },
+      { ...alias, presentationContract: "gmail.unknown_operation" },
     ]) {
       expect(appActionRendering.renderPaneOpened(action, args)).toBeUndefined();
     }

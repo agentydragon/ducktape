@@ -413,7 +413,7 @@ def _static_bearer_group(
 # Tool names are the upstream wire names; contract IDs stay stable across mount renames.
 # Reuse the tool profile on another compatible mount, but give it a distinct binding ID.
 def _presentation_contracts(family: str, tools: tuple[str, ...]) -> dict[str, str]:
-    return {tool: f"{family}.{tool}.v1" for tool in tools}
+    return {tool: f"{family}.{tool}" for tool in tools}
 
 
 _GMAIL_PRESENTATION_CONTRACTS = _presentation_contracts(

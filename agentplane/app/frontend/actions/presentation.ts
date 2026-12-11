@@ -33,17 +33,17 @@ export function actionIdentity(request: ActionRequest): PresentedAction {
   return { ...request.action, presentationContract: request.presentationContract };
 }
 
-/** Versioned registry namespaces contain a dot, which an ActionGroup key cannot contain. */
+/** The contract: prefix contains a colon, which an ActionGroup key cannot contain. */
 export function actionPresentation<T>(
   registry: ReadonlyMap<string, ReadonlyMap<string, T>>,
   action: PresentedAction
 ): T | undefined {
   const contract = action.presentationContract;
   if (!contract) return registry.get(action.group)?.get(action.name);
-  const match = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\.(v[1-9][0-9]*)$/.exec(contract);
-  const [, family, operation, version] = match ?? [];
-  if (!family || !operation || !version) return undefined;
-  return registry.get(`${family}.${version}`)?.get(operation);
+  const match = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(contract);
+  const [, family, operation] = match ?? [];
+  if (!family || !operation) return undefined;
+  return registry.get(`contract:${family}`)?.get(operation);
 }
 
 /** Newer caller kinds may be unknown to this UI, so the wire contract can omit both known forms. */

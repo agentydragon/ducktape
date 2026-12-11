@@ -520,4 +520,4 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ],
 ]);
 
-export const grocyPresentationGroup: readonly [string, typeof grocyRenderers] = ["grocy.v1", grocyRenderers];
+export const grocyPresentationGroup: readonly [string, typeof grocyRenderers] = ["contract:grocy", grocyRenderers];

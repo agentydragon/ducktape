@@ -511,7 +511,7 @@ in-flight execution leases and connections through bounded result persistence.
 ### MCP presentation contracts
 
 A reviewed MCP binding can set `presentation_contracts`, a mapping from advertised
-tool names to stable IDs of the form `family.operation.vN`, and a unique
+tool names to stable IDs of the form `family.operation`, and a unique
 `presentation_binding_id`. The catalog applies this mapping to offered tools;
 neither tool discovery metadata nor the caller chooses a presentation contract.
 Requests snapshot the contract at admission. Unmapped tools and older requests

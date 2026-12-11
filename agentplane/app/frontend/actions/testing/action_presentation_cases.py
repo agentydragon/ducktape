@@ -111,7 +111,7 @@ class ActionPresentationCases:
         page = view.page
         registered = await page.evaluate("window.agentplaneVisual.actionRendererKeys()")
         family = {"gmail": "gmail", "grocy_sf": "grocy"}.get(example.group)
-        keys = [f"{family}.v1.{item.name}" if family else item.key for item in self.examples]
+        keys = [f"contract:{family}.{item.name}" if family else item.key for item in self.examples]
         assert len(keys) == len(set(keys)), "Duplicate Action visual example"
         assert set(keys) == set(registered), "Every registered Action renderer needs a named visual example"
 
@@ -151,7 +151,7 @@ class ActionPresentationCases:
                 "isError": False,
             }
         )
-        contract = f"{family}.{example.name}.v1" if family else ""
+        contract = f"{family}.{example.name}" if family else ""
         await app.show_action_receipt(
             example.group, example.name, example.arguments, result, presentation_contract=contract
         )

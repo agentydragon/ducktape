@@ -266,7 +266,7 @@ describe("action notification formatting", () => {
     for (const [name, actionTitle] of cases) {
       const request = actionRequest({
         action: { group: "renamed-mount", name },
-        presentationContract: `grocy.${name}.v1`,
+        presentationContract: `grocy.${name}`,
         arguments: {},
         title: "Check the pantry service",
         description: "Read-only Grocy request.",
@@ -282,7 +282,7 @@ describe("action notification formatting", () => {
   it("adds Gmail's draft description through the shared notification title combiner", () => {
     const request = actionRequest({
       action: { group: "mail-alias", name: "drafts_create" },
-      presentationContract: "gmail.drafts_create.v1",
+      presentationContract: "gmail.drafts_create",
       arguments: { to: ["reader@example.com"], subject: "Release notes", body: "Ready to review." },
       title: "Prepare the release email",
       description: "Check the recipients and body before approving.",
@@ -297,7 +297,7 @@ describe("action notification formatting", () => {
   it("uses Gmail's thread-search description without duplicating a matching caller title", () => {
     const request = actionRequest({
       action: { group: "mail-alias", name: "threads_list" },
-      presentationContract: "gmail.threads_list.v1",
+      presentationContract: "gmail.threads_list",
       arguments: { q: "from:alerts@example.com" },
       title: "Gmail: Search threads",
       description: null,
@@ -328,7 +328,7 @@ describe("action notification formatting", () => {
   ])("formats the Gmail notification for %s using caller-approved copy", (name, title) => {
     const request = actionRequest({
       action: { group: "renamed-mount", name },
-      presentationContract: `gmail.${name}.v1`,
+      presentationContract: `gmail.${name}`,
       arguments: { to: ["test-address@example.com"], subject: "Private example subject" },
       title: "Review Gmail access",
       description: null,

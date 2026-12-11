@@ -20,7 +20,7 @@ _GROUPS = [
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
 ]
-_CONTRACT_NAMESPACES = {"gmail": "gmail.v1", "grocy_sf": "grocy.v1"}
+_CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy"}
 VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, group) for group, _, _, _, _ in _GROUPS]
 
 def visual_group_bundles():

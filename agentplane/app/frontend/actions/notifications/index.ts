@@ -82,7 +82,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "grocy.v1",
+    "contract:grocy",
     new Map([
       ["products_list", fixedActionNotification("List Grocy products")],
       ["quantity_units_list", fixedActionNotification("List quantity units")],
@@ -184,7 +184,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "gmail.v1",
+    "contract:gmail",
     new Map([
       ["drafts_create", fixedActionNotification("Gmail: Draft email")],
       ["drafts_delete", fixedActionNotification("Delete Gmail draft")],

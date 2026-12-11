@@ -35,10 +35,6 @@ func presentationOperation(contract, family string) string {
 	if !ok {
 		return ""
 	}
-	operation, ok = strings.CutSuffix(operation, ".v1")
-	if !ok {
-		return ""
-	}
 	return operation
 }
 
