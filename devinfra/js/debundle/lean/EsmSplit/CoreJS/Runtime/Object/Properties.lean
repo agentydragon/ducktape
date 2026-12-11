@@ -433,8 +433,10 @@ def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : Property
     | some owner =>
       -- TypedArray [[Set]] returns true without creating a receiver property
       -- for an invalid index. Only the view itself converts the incoming value.
-      if receiver == .obj owner then discard (lift (toNumber v))
-      return .applied
+      if receiver == .obj owner then
+        let _ ← lift (toNumber v)
+        return .applied
+      else return .applied
   | some _ => setOnReceiverOutcome receiver k v
 
 def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
