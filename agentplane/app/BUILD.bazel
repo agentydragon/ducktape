@@ -97,6 +97,7 @@ py_test(
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:settings",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
         "//agentplane/app/testing:replication_process",
         "//agentplane/identity/auth:listener",
         "//agentplane/identity/operator:settings",
