@@ -1085,7 +1085,8 @@ private theorem reachFrame_missingIntegerIndex {r R cells A} (away : Away r R A)
   constructor
   · intro s H C hs _
     have same (b : Addr) (hb : A (.obj b)) : s.objAt b = (s.put r H C).objAt b := by
-      rw [State.objAt_put, ite_eq_right (away.region _ hb)]
+      have excluded : b.region ≠ r := away.region _ hb
+      rw [State.objAt_put, ite_eq_right excluded]
     change Res.ok (missingIntegerIndexOwner (s.put r H C) a k) (s.put r H C) =
       Res.ok (missingIntegerIndexOwner s a k) (s.put r H C)
     unfold missingIntegerIndexOwner
@@ -1117,6 +1118,7 @@ theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : 
     cases owner with
     | none => exact define
     | some owner =>
+      dsimp only
       split
       · apply (reachFrame_lift (P := fun _ => True) (toNumber value) (fun _ _ => trivial)).bind
         intro _ _
