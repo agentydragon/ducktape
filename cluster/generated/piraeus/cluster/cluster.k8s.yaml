@@ -4160,6 +4160,19 @@ spec:
                 operator: In
                 values:
                   - "true"
+      patches:
+        - patch: |
+            - op: test
+              path: /spec/template/spec/containers/3/name
+              value: csi-provisioner
+            - op: add
+              path: /spec/template/spec/containers/3/args/-
+              value: --strict-topology
+          target:
+            group: apps
+            kind: Deployment
+            name: linstor-csi-controller
+            version: v1
       properties:
         - name: TcpPortAutoRange
           value: 7900-7999
