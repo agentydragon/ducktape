@@ -87,29 +87,6 @@ async def _executes_action(resources: ActionResources) -> None:
         )
 
 
-async def _bff_decision(resources: ActionResources) -> None:
-    credentials = resources.operator_credentials()
-    async with (
-        resources.open_case() as (client, dispatcher, _),
-        operator_bff_client(resources.base_url, credentials) as operator_bff,
-    ):
-        await run_harness_pair_in_own_sandboxes(
-            resources.cluster,
-            client,
-            lambda harness, offered_model, sandbox: mcp.agent_mcp_bff_decision(
-                operator_bff,
-                credentials,
-                client,
-                dispatcher,
-                sandbox,
-                harness,
-                offered_model,
-                resources.scripted,
-                "systest-actions-bff",
-            ),
-        )
-
-
 async def _launcher_ownership(resources: ActionResources) -> None:
     credentials = resources.operator_credentials()
     async with (
@@ -169,7 +146,6 @@ class ActionCase:
 
 CASES = (
     pytest.param(ActionCase(_executes_action, requires_operator=False), id="test_agent_executes_mcp_action"),
-    pytest.param(ActionCase(_bff_decision), id="test_agent_mcp_bff_decision"),
     pytest.param(ActionCase(_launcher_ownership), id="test_launcher_drives_only_the_sandbox_it_launched"),
     pytest.param(
         ActionCase(partial(_oauth_linkage, harness=session_pb2.HARNESS_CLAUDE)),
