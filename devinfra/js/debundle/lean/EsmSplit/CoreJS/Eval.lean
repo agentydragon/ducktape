@@ -1016,7 +1016,7 @@ def baseConstructorResult (receiver result : Val) : M W Val :=
   | .obj _ | .error .. => pure result
   | .host name =>
     if (W.hostObject name).isSome then pure result
-    else unknown s!"host value {name} is inspected"
+    else worldUnknown s!"host value {name} is not classified"
   | _ => pure receiver
 
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
@@ -1278,7 +1278,7 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
   | ok v s' =>
     cases ht : toBoolean v W.hostObject with
     | ok b => cases b <;> simp [bind, h, ht, lift, pure]
-    | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown]
+    | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown, worldUnknown]
   | _ => simp [bind, h]
 
 /-- A skipped chain executes no keys or arguments up to its enclosing boundary. -/

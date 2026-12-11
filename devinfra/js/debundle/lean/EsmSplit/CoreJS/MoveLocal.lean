@@ -179,9 +179,10 @@ theorem local_unknown {α : Type} (why : String) : Local r R (unknown why : M W 
 theorem local_outOfFuel {α : Type} : Local r R (outOfFuel : M W α) := fun _ _ _ _ _ h => by cases h
 
 theorem local_lift {α : Type} (x : Except Abort α) : Local r R (lift x : M W α) := by
-  rcases x with (_ | _) | a
+  rcases x with (_ | _ | _) | a
   · exact local_throwErr _ _
   · exact local_unknown _
+  · exact fun _ _ _ _ _ h => by cases h
   · exact local_pure a
 
 /-- `m`, then `f` of what it gave. `f` need only be local for the values `m` can give in region `r`. -/

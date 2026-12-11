@@ -853,7 +853,7 @@ def decodePhysicalNames (files : ESTree.Files) (entry : String) (placement : Lis
   installTemplates ⟨entry, modules.toList⟩ templates.toList
 
 private def explain : Abort → String
-  | .error _ why | .unknown why => why
+  | .error _ why | .unknown why | .declined why => why
 
 private def scopes (p : Program) : Except String (List (Module × Env)) := do
   unless p.evalOrder.Perm (p.modules.map (·.name)) do

@@ -118,12 +118,15 @@ def violate {α : Type} (promise : String) : M W α := fun _ => .violated promis
 inductive Abort where
   | error (kind : ErrorKind) (msg : String)
   | unknown (why : String)
+  /-- The world gave no answer to an observation the operation needs. -/
+  | declined (why : String)
 
 /-- An operation on values that reads no state. -/
 def lift {α : Type} : Except Abort α → M W α
   | .ok a => pure a
   | .error (.error kind msg) => throwErr kind msg
   | .error (.unknown why) => unknown why
+  | .error (.declined why) => worldUnknown why
 
 /-! ## The heap and the bindings -/
 

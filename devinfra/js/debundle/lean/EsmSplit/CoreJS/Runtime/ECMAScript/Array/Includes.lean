@@ -67,7 +67,7 @@ def resume (pending : Pending) (result : Told) : Next :=
     match beginTraversal traversal length fromIndex with
     | .ok step => step
     | .error (.error kind message) => (.throw (.error kind message), none)
-    | .error (.unknown reason) => (.unknown reason, none)
+    | .error (.unknown reason) | .error (.declined reason) => (.unknown reason, none)
   | .item traversal, .value value =>
     match sameValueZero value traversal.search with
     | some true => (.done (.prim (.bool true)), none)

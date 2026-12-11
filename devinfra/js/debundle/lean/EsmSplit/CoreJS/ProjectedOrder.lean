@@ -151,7 +151,7 @@ theorem linked_ids (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) {w
       .ok before.linked before.ready at linked
   cases result : program.scopes frames program.loaded with
   | error why =>
-    cases why <;> simp [result, lift, M.bind_apply, throwErr, throwVal, unknown] at linked
+    cases why <;> simp [result, lift, M.bind_apply, throwErr, throwVal, unknown, worldUnknown] at linked
   | ok scope =>
     rw [result] at linked
     change

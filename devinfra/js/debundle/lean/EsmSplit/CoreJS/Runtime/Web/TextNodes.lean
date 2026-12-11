@@ -45,7 +45,7 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
   return match toStr value.val with
   | .ok text => (.ret .undef, {state with data := state.data.set! id text})
   | .error (.error kind message) => (.error kind message, state)
-  | .error (.unknown why) => (.unknown why, state)
+  | .error (.unknown why) | .error (.declined why) => (.unknown why, state)
 
 def talk (message : Told) (state : State) : Option (Request × State) := do
   let .host name (.host "document") (.prim (.str text) :: _) false := message | none

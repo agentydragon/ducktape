@@ -196,6 +196,11 @@ Order: the sites Excalidraw's startup reaches first, starting with
 request is sound only when the world is handed everything the operation can
 touch; argue that at each site.
 
+- [x] Stops where a `World` field gave no answer are `world` stops, not
+      `model` stops: `hostObject` and `hostTypeof` classification
+      (`unclassifiedHost`, `Abort.declined`), `hostIn`, `hostSet`,
+      `hostSetHandle`. Twelve sites. Rule for the rest: a site is a `world`
+      stop only if the stop is exactly a `World` field returning no answer.
 - [ ] Split the 63 unclassified sites.
 - [ ] A world request for an operation on a host-owned value, and its frame
       lemma for the pivot check.

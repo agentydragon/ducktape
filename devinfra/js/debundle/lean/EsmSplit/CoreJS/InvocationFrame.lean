@@ -407,7 +407,7 @@ private theorem reachFrame_baseConstructorResult {r R cells A}
     · simp [baseConstructorResult, object]
       exact reachFrame_pure r R cells A _ hs
     · simp [baseConstructorResult, object]
-      exact reachFrame_unknown r R cells A _ _
+      exact reachFrame_worldUnknown r R cells A _ _
   | _ =>
     exact reachFrame_pure r R cells A _ hr
 

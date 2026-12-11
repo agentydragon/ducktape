@@ -37,7 +37,7 @@ private def checkHostComparisons : IO Unit := do
   | .ok false => pure ()
   | _ => throw (IO.userError "distinct registered Number identities were conflated")
   match strictEq (.host "Number") (.host "unclassified") with
-  | .error (.unknown "host value Number is inspected") => pure ()
+  | .error (.declined "host value Number is not classified") => pure ()
   | _ => throw (IO.userError "a native identity compared with an opaque host value")
   let window := Expr.prim (.globalRef "window") []
   let self := Expr.get window (.str "self")
@@ -67,10 +67,10 @@ private def checkHostComparisons : IO Unit := do
       .binary .eq window opaqueHandle, .binary .ne opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
-    | .unknown (.model "host value unclassified is inspected") _ => pure ()
+    | .unknown (.world "host value unclassified is not classified") _ => pure ()
     | _ => throw (IO.userError "comparison accepted an unclassified handle")
   match runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
-  | .unknown (.model "host value document.all is inspected") _ => pure ()
+  | .unknown (.world "host value document.all is not classified") _ => pure ()
   | _ => throw (IO.userError "a handle's spelling supplied its HTMLDDA classification")
   match runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
   | .unknown (.model "host value document is inspected") _ => pure ()
@@ -144,7 +144,7 @@ private def checkHostTruthiness : IO Unit := do
   let handle := Expr.host "unclassified"
   for expr in [Expr.unary .not handle, .logical .nullish handle .null, .cond handle .null .undef] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
-    | .unknown (.model "host value unclassified is inspected") _ => pure ()
+    | .unknown (.world "host value unclassified is not classified") _ => pure ()
     | _ => throw (IO.userError "truthiness accepted an unclassified handle")
 
 private def checkDescriptorComparisons : IO Unit := do

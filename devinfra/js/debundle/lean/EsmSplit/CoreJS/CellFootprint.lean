@@ -238,6 +238,10 @@ theorem cellFootprint_lift (result : Except Abort α) :
     cases why with
     | error kind msg => exact cellFootprint_throwErr kind msg
     | unknown why => exact cellFootprint_unknown why
+    | declined why =>
+      constructor
+      intro s a s' h
+      cases h
 
 /-- A branch selected from one complete binding record adds that cell to the read footprint. -/
 theorem cellFootprint_inspect (a : Addr) {rd wr : Addr → Prop} (f : Option Binding → M W α)
