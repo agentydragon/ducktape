@@ -1,26 +1,5 @@
 # TODO — sampler
 
-## Fix JSONB persistence of agent-controlled JSON
-
-**PostgreSQL `jsonb` cannot store every valid JSON value.** In particular, a JSON string can
-contain `\u0000`, but `jsonb` rejects it. Agent output, tool results and other external data can
-contain this value; do not assume JSON serialization makes them safe for `jsonb`.
-
-On 2026-12-04, [this staging Session](https://agentplane-staging.allegedly.works/#/threads/7c0ab87e-c982-4a49-8923-7c8c71bf4b91)
-printed the `gazelle` executable with `cat | head`. Its ELF output included NUL; saving the nested
-tool result to `sampler_intent.result` failed with `22P05`, failing the turn and leaving the cell
-and tool outcomes unresolved. A new sampler owner abandoned them without replay and unblocked the
-Session. The command was read-only; its exit status was not durably recorded.
-
-Use raw PostgreSQL `json` for opaque evidence. The effect payload columns coexist with the
-legacy scheduler projection during the rollout. Move the remaining intent writers and SQL
-predicates to typed metadata, backfill legacy rows, and remove the legacy columns only after
-older readers and writers and the rollback window are gone.
-
-Audit other agent-controlled persistence boundaries, with lossless
-round-trip and recovery coverage. Track the work in
-[`AGENT_JSON_PERSISTENCE`](../plans/task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
-
 ## Decide how to represent blocked Session causes
 
 Decide whether the sampler should persist a machine-readable block cause and evidence, or derive

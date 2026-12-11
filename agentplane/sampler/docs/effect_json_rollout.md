@@ -1,10 +1,22 @@
 # Retiring the sampler effect JSONB columns
 
+On 2026-12-04, a tool printed bytes from an executable. The NUL in its output caused
+`sampler.finish_nested` to fail with PostgreSQL error `22P05` when writing the tool result to
+`sampler_intent.result`. The turn left unresolved work; the next owner abandoned it without
+replay. The same write failed again in staging on 2026-12-10. The raw JSON columns preserve
+NUL and lone surrogate escapes; typed columns carry the scheduler and recovery fields.
+
+[The effect-column drop](https://github.com/agentydragon/ducktape/pull/23298) completed in
+staging on 2026-12-11. A read-only database check confirmed migrations 37–39 applied, all
+three old columns were gone, the raw-effect readiness check passed, and both typed constraints
+were valid.
+
+## Effect rollout sequence (completed in staging)
+
 Migration 0030 added `sampler_intent.request_json`, `sampler_intent.result_json`, and
-`sampler_interrupt.result_json` to retain payloads that PostgreSQL's `jsonb` cannot
-represent. The existing JSONB columns still serve the scheduler and older images.
-Data copying and column removal are separate rollout steps. Use the binaries
-from steps 1–3 for the maintenance command; the drop release retires it.
+`sampler_interrupt.result_json` while the old columns still served the scheduler and older
+images. The sequence below records how the data was moved. The drop release retired
+`backfill-effect-json`; the command examples apply only to the older rollout images.
 
 1. Roll out the sampler that writes the raw columns on all intent and interrupt
    paths. Check that no previous sampler or maintenance process can still write.
@@ -54,3 +66,26 @@ from steps 1–3 for the maintenance command; the drop release retires it.
    the columns. The sampler releases that predate step 3 cannot serve after
    this point. A column drop makes space reusable but does not by itself shrink
    the table files on disk.
+
+## Conversation metadata
+
+The sampler moved the environment baseline to plain `json` in migrations 31–33 and
+[removed the old copy](https://github.com/agentydragon/ducktape/pull/23346) in migration 40.
+Migrations 41–42 [add and backfill the typed pending ID and kind](https://github.com/agentydragon/ducktape/pull/23353).
+Migrations 43–45 [switch transcript and active-context controls to plain JSON](https://github.com/agentydragon/ducktape/pull/23360).
+The [last pending reader](https://github.com/agentydragon/ducktape/pull/23369), the provider
+dispatch fence, now uses the typed pair. On 2026-12-11, both staging replicas ran that image
+and a read-only check confirmed migrations 40–45, a valid typed constraint and zero pending
+mismatches. [The final drop](https://github.com/agentydragon/ducktape/pull/23377) still needs
+to deploy and be checked in staging. After the drop, the last-reader image can serve as a
+rollback because it uses only the typed pair. Older binaries that read the legacy column cannot.
+
+## Related storage cutovers
+
+The main-branch migrations also switched these boundaries to plain JSON: Action request
+arguments and execution results/errors (15–17), History summary and entity fields (22–27),
+[PolicySet documents](https://github.com/agentydragon/ducktape/pull/23233),
+[registered OAuth client metadata](https://github.com/agentydragon/ducktape/pull/23232),
+and [Action OAuth scope snapshots](https://github.com/agentydragon/ducktape/pull/23235).
+Several retain compatibility copies; the schema changes do not establish that all legacy
+columns are gone or that every service's rollout was verified in staging.
