@@ -14,9 +14,7 @@ with PostgreSQL and a signed OIDC fixture. It signs into the App, grants the cli
 through the operator API, then denies an externally submitted Action through that API. It reads
 the retained denial back with the caller's exact Identity UID and Connection grant provenance.
 
-`//agentplane/system_tests/suites/mcp:test_delegation` opens a fresh SDK connection against the
-deployed Edge image and generated configuration through the k3s Service and port-forward
-([deployment guide](deployment/README.md)). Setup checks that the unauthenticated challenge
-advertises discovery on the configured loopback Edge URL, then registers, completes operator
-consent and OAuth through Dex with the fixture CA, and initializes the authenticated MCP session.
-The case exercises the granted Identity and Action boundaries with the App scaled to zero.
+`//agentplane/mcp_edge/cmd:external_actions_integration_test` runs the Go SDK against the production
+Edge handlers. It completes Connection consent and OAuth against a signed upstream fixture, then
+exercises Action delegation and foreign Environment isolation with real service handlers and
+PostgreSQL. It needs neither the App nor a Kubernetes API server.
