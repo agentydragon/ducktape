@@ -45,7 +45,9 @@ structure Events extends EventTarget.State where
 def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | name => if (config.root.map Prod.snd) == some name then some .other else none
+  | name => if (config.root.map Prod.snd) == some name || config.dom.isDocumentElement name then
+      some .other
+    else none
 
 inductive Frame where
   | enqueueMicrotask (callback : WVal)
@@ -139,11 +141,13 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
     let callback := args.headD (.prim .undef)
     return ⟨.prim .valueTypeof [callback], s, some (.enqueueMicrotask callback)⟩
   | .getElementById, .host "document", [.prim (.str key)] =>
-    match config.root with
-    | some (id, name) =>
+    if let some (id, name) := config.root then
       if key == id then return ⟨.done (.host name), s, none⟩
-      else return ⟨.unknown "document.getElementById queries an unmodeled element", s, none⟩
-    | none => return ⟨.unknown "no modeled element for document.getElementById", s, none⟩
+    let some id := key.toString? |
+      return ⟨.unknown "document.getElementById requires a well-formed element ID", s, none⟩
+    if config.dom.documentElementIds.contains id then
+      return ⟨.done (.host (DOM.documentElementIdentity id)), s, none⟩
+    else return ⟨.unknown s!"document.getElementById queries an undeclared element {repr id}", s, none⟩
   | .addEventListener, _, _ =>
     let s := {s with calls := s.calls.push "addEventListener"}
     if config.recordListenerArguments then
@@ -251,7 +255,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
     some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
   hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
   hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
-  hostInObject := DOM.canObserveIn
+  hostInObject := fun owner => DOM.canObserveIn owner config.dom
   hostIn := fun owner key s => (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
