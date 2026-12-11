@@ -159,7 +159,7 @@ def editor_providers(runfiles: Runfiles, editor_source: Path) -> list[str]:
 async def subset_in_worker(page: Page, route: str) -> list[str]:
     """Use the published module's own URL and send two jobs to its native worker."""
     async with asyncio.timeout(30), page.expect_worker() as started:
-        results = await page.evaluate(
+        results: list[str] = await page.evaluate(
             """async route => {
                 const {WorkerUrl} = await import(route);
                 if (WorkerUrl.href !== new URL(route, location.href).href)
