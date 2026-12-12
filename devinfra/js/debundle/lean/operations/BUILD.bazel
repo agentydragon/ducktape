@@ -1356,7 +1356,10 @@ lean_library(
     name = "operations_host_branch",
     srcs = ["Operations/HostBranch.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_window_guard",
+    ],
 )
 
 lean_proof_test(
