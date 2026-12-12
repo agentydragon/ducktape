@@ -806,6 +806,9 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
 			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
 			identityArgs[0], identityArgs[1], identityArgs[2], identityArgs[3], serviceBytes))
+		if threadIDConflict(err) {
+			return ErrThreadIDInUse
+		}
 		if err != nil {
 			return err
 		}

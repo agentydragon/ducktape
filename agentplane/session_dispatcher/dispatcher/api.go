@@ -284,6 +284,8 @@ func apiError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrCommandConflict):
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
+	case errors.Is(err, store.ErrThreadIDInUse):
+		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
 	case errors.Is(err, store.ErrSandboxDeleted):
@@ -542,6 +544,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		row, err = commit(ctx)
 	}
 	if err != nil {
+		if errors.Is(err, store.ErrThreadIDInUse) && !isAppCaller(caller) {
+			return nil, status.Error(codes.NotFound, "session not found")
+		}
 		if isIdentityCaller && errors.Is(err, store.ErrSandboxDeleted) {
 			return nil, status.Error(codes.NotFound, "sandbox not found")
 		}
@@ -586,28 +591,35 @@ func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessi
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
 }
 
+func sessionListPage(limit uint32, token string) (uint32, string, error) {
+	if limit == 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		return 0, "", status.Error(codes.InvalidArgument, "limit must be between 1 and 100")
+	}
+	var after string
+	if token != "" {
+		if len(token) > 128 {
+			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil || canonicalSessionID(string(decoded)) != nil {
+			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
+		}
+		after = string(decoded)
+	}
+	return limit, after, nil
+}
+
 func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	limit := request.GetLimit()
-	if limit == 0 {
-		limit = 50
-	}
-	if limit > 100 {
-		return nil, status.Error(codes.InvalidArgument, "limit must be between 1 and 100")
-	}
-	var after string
-	if token := request.GetPageToken(); token != "" {
-		if len(token) > 128 {
-			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
-		}
-		decoded, err := base64.RawURLEncoding.DecodeString(token)
-		if err != nil || canonicalSessionID(string(decoded)) != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
-		}
-		after = string(decoded)
+	limit, after, err := sessionListPage(request.GetLimit(), request.GetPageToken())
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.Store.ListSessionsForCaller(ctx, after, int(limit)+1, caller)
 	if err != nil {

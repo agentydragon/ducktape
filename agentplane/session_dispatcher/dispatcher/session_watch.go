@@ -44,19 +44,53 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 	if err != nil {
 		return err
 	}
-	digest := sessionWatchDigest(caller)
-	last, err := resumetoken.Decode(request.GetResumeToken(), digest)
+	watch := currentRecordWatch[*store.Session, dispatcherpb.WatchSessionsResponse]{
+		key:          sessionWatchKey(caller),
+		digest:       sessionWatchDigest(caller),
+		counterQuery: "SELECT version FROM session_watch_version WHERE singleton",
+		rows: func(ctx context.Context, last int64) ([]*store.Session, error) {
+			return s.Store.SessionsAfter(ctx, last, caller)
+		},
+		rowFrame: func(session *store.Session) (*dispatcherpb.WatchSessionsResponse, int64, error) {
+			resource, err := DescribeSession(session)
+			return &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_Session{Session: resource}}, session.Version, err
+		},
+		caughtUp: func() *dispatcherpb.WatchSessionsResponse {
+			return &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}
+		},
+		reconnect: func() *dispatcherpb.WatchSessionsResponse {
+			return &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}}
+		},
+		setToken: func(frame *dispatcherpb.WatchSessionsResponse, token string) { frame.ResumeToken = token },
+	}
+	return watch.run(s, request.GetResumeToken(), stream)
+}
+
+// Sessions and historical Threads use independent committed version counters and notification keys.
+// Both replay current rows in version order and checkpoint only records sent to this subscriber.
+type currentRecordWatch[Row, Frame any] struct {
+	key, counterQuery   string
+	digest              [32]byte
+	rows                func(context.Context, int64) ([]Row, error)
+	rowFrame            func(Row) (*Frame, int64, error)
+	caughtUp, reconnect func() *Frame
+	setToken            func(*Frame, string)
+}
+
+func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grpc.ServerStreamingServer[Frame]) error {
+	ctx := stream.Context()
+	last, err := resumetoken.Decode(token, w.digest)
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 	if s.Hub == nil {
-		return status.Error(codes.Unavailable, "Session watch listener unavailable")
+		return status.Error(codes.Unavailable, "record watch listener unavailable")
 	}
 	generation := s.Hub.Generation()
 	// Subscribe before reading so a commit cannot fall between the read and subscription.
-	changed, unsubscribe, err := s.Hub.SubscribeKey(store.SessionNotifyChannel, sessionWatchKey(caller))
+	changed, unsubscribe, err := s.Hub.SubscribeKey(store.SessionNotifyChannel, w.key)
 	if err != nil {
-		return status.Error(codes.Unavailable, "Session watch listener unavailable")
+		return status.Error(codes.Unavailable, "record watch listener unavailable")
 	}
 	defer unsubscribe()
 	if s.WatchLease <= 0 {
@@ -65,18 +99,18 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)
 	defer endLease()
 	var high int64
-	if err := s.Store.DB.QueryRowContext(leaseCtx, "SELECT version FROM session_watch_version WHERE singleton").Scan(&high); err != nil {
+	if err := s.Store.DB.QueryRowContext(leaseCtx, w.counterQuery).Scan(&high); err != nil {
 		return watchEnd(ctx, leaseCtx, apiError(err))
 	}
 	if last > high {
-		return status.Error(codes.InvalidArgument, "watch resume version is ahead of stored Sessions")
+		return status.Error(codes.InvalidArgument, "watch resume version is ahead of stored records")
 	}
 	caughtUp := false
-	send := func(sendCtx context.Context, frame *dispatcherpb.WatchSessionsResponse) error {
-		frame.ResumeToken = resumetoken.Encode(last, digest)
+	send := func(sendCtx context.Context, frame *Frame) error {
+		w.setToken(frame, resumetoken.Encode(last, w.digest))
 		err := streaming.SendWithin(sendCtx, watchWriteTimeout, stream.Send, frame)
 		if errors.Is(err, streaming.ErrSendTimeout) {
-			return status.Error(codes.DeadlineExceeded, "Session watch write deadline expired")
+			return status.Error(codes.DeadlineExceeded, "record watch write deadline expired")
 		}
 		return err
 	}
@@ -85,25 +119,25 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 			generation, last, caughtUp = current, 0, false
 		}
 		if s.Hub.Connected() {
-			sessions, err := s.Store.SessionsAfter(leaseCtx, last, caller)
+			rows, err := w.rows(leaseCtx, last)
 			if err != nil {
 				return watchEnd(ctx, leaseCtx, apiError(err))
 			}
-			for _, session := range sessions {
-				resource, err := DescribeSession(session)
+			for _, row := range rows {
+				frame, version, err := w.rowFrame(row)
 				if err != nil {
 					return apiError(err)
 				}
-				last = session.Version
-				if err := send(leaseCtx, &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_Session{Session: resource}}); err != nil {
+				last = version
+				if err := send(leaseCtx, frame); err != nil {
 					return watchEnd(ctx, leaseCtx, err)
 				}
 			}
-			if len(sessions) > 0 {
+			if len(rows) > 0 {
 				continue
 			}
 			if !caughtUp && s.Hub.Connected() && s.Hub.Generation() == generation {
-				if err := send(leaseCtx, &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
+				if err := send(leaseCtx, w.caughtUp()); err != nil {
 					return watchEnd(ctx, leaseCtx, err)
 				}
 				caughtUp = true
@@ -114,7 +148,7 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return send(ctx, &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
+			return send(ctx, w.reconnect())
 		case <-changed:
 		}
 	}

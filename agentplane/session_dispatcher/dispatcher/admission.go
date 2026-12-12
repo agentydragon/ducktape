@@ -11,14 +11,18 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// AdmissionMethods are the RPCs that close and reopen a Session's admission. They take their own rule,
+// AdmissionMethods governs Session admission and the historical Thread catalog. They take their own rule,
 // so no caller admitted to the rest of the API gains them by the way.
 func AdmissionMethods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:   rule,
-		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   rule,
+		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              rule,
+		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             rule,
+		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          rule,
 	}
 }
 

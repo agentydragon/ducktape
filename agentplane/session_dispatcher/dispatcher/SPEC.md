@@ -63,6 +63,19 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+### Historical Threads
+
+The App can record an archive decision for a canonical UUID with no Dispatcher Session.
+`ArchiveHistoricalThread` creates or archives the record. `UnarchiveHistoricalThread` retains the
+record and clears its archive mark. Repeating either decision returns the same current state and
+watch position. `ListHistoricalThreads` and `WatchHistoricalThreads` include both states.
+All four RPCs require the direct App service principal. The historical catalog carries no Identity
+or placement and grants no access to History.
+
+A historical Thread and a Session share an exclusive UUID namespace, including after unarchive.
+Only Sessions support commands, admission, mailboxes and delivery. The database enforces exclusion
+across rolling upgrades through a shared primary key claimed when either record commits.
+
 ### Session admission state
 
 The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
