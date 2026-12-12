@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { parseModule } from "./parse_module.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 import { checkMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_initializer");

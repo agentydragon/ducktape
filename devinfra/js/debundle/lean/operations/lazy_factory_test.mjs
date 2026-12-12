@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { parseModule } from "./parse_module.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/lazy_factory");
 

@@ -70,8 +70,8 @@ js_test(
 )
 
 _PARSE_DATA = [
-    "parse_module.mjs",
     "//devinfra/js/debundle/lean/native_js:native_js",
+    "//devinfra/js/debundle/lean/native_js:parse_module",
 ]
 
 _PARSE_ENV = {
