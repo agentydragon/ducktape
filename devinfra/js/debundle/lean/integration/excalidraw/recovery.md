@@ -144,7 +144,7 @@ makes the binding read return `%WeakMap%` without effects. The zero-argument
 construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration
 ([IntrinsicInitializer.lean](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)).
-[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
+WeakMapBoundary.lean (research proof, deleted 2026-12-11)
 proves that the object record cannot carry the native brand; without the fact,
 `new` of any other identity is world talk (`Told.host` with `construct`). That is
 sound because collection methods and brand checks are host calls that end

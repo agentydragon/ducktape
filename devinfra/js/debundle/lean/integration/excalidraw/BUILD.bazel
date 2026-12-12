@@ -32,7 +32,7 @@ test_runner(
         "//devinfra/js/debundle/lean:corejs_read_argument_frame",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/operations:operations_discover",
-        "//devinfra/js/debundle/lean/x/corejs_research:undefined_call",
+        "//devinfra/js/debundle/lean:corejs_undefined_call",
     ],
 )
 
