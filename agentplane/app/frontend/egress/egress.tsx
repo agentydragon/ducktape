@@ -4,6 +4,7 @@ import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { useSearchParams } from "react-router";
 
 import { WatchDecisionsResponseSchema, type Decision } from "../../../egress/api/admin/egress_admin_pb";
+import type { Identity } from "../../../proto/identity_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
 import {
@@ -223,9 +224,12 @@ function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
   );
 }
 
-/** Complete recent windows for the Identity, which span every Sandbox and incarnation that has used it. */
-function useEgressDecisions(identity: string): { decisions: Decision[] | null; connection: StreamConnection } {
-  const query = new URLSearchParams({ "filter.identity.name": identity }).toString();
+/** Complete recent windows for one Identity incarnation across its Sandboxes. */
+function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
+  decisions: Decision[] | null;
+  connection: StreamConnection;
+} {
+  const query = new URLSearchParams({ "filter.exactIdentity.name": name, "filter.exactIdentity.uid": uid }).toString();
   const follow = useMemo(
     () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Decision>>) =>
       followWatch(`/upstream/egress/v1/decisions:watch?${query}`, {
@@ -269,23 +273,22 @@ function useEgressDecisions(identity: string): { decisions: Decision[] | null; c
           }),
     [items]
   );
-  useStreamStatus(`Egress decisions of Identity ${identity}`, connection);
+  useStreamStatus(`Egress decisions of Identity ${name}`, connection);
   return { decisions, connection };
 }
 
-/** The Identity's recent Egress decisions: the whole Identity's, not only one Sandbox's. */
-export function EgressLog({ identity }: { identity: string }): JSX.Element {
+/** The Identity incarnation's recent Egress decisions across all its Sandboxes. */
+export function EgressLog({ identity }: { identity: Pick<Identity, "name" | "uid"> }): JSX.Element {
   const { decisions, connection } = useEgressDecisions(identity);
   return (
     <Stack gap="xs">
       <Title order={5}>Recent decisions</Title>
       <Text size="xs" c="dimmed">
-        Requests made as Identity {identity}, not only this Sandbox&apos;s: includes every Sandbox using it and earlier
-        incarnations.
+        Requests made as Identity {identity.name}, across all Sandboxes using this incarnation.
       </Text>
       {connection.phase === "reconnecting" && (
         <Text size="sm" c="dimmed">
-          Egress decisions for Identity {identity} are unavailable. Reconnecting…
+          Egress decisions for Identity {identity.name} are unavailable. Reconnecting…
         </Text>
       )}
       {decisions !== null && <DecisionsTable decisions={decisions} />}

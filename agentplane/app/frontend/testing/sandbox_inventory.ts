@@ -53,6 +53,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         phase: SandboxPhase.RUNNING,
       },
       identityName: "sandbox-policy-identity",
+      identityUid: "identity-sandbox-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
         sandboxStatus: {
@@ -188,6 +189,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       stopStage: "Stopped",
     },
     identityName: "referenced-identity",
+    identityUid: "identity-referenced-identity",
     executionAccount: { account: { namespace: "agentplane-visual", name: "suspended-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
