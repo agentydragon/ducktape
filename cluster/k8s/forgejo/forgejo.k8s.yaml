@@ -489,6 +489,231 @@ spec:
       storage: 200Gi
   storageClassName: seaweedfs-ovh-ssd
 ---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Restic snapshots of Forgejo's git repositories.
+  name: forgejo-backups
+  namespace: forgejo
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: forgejo-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: forgejo-backups
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Restic snapshots of Forgejo's git repositories.
+  name: forgejo-backups
+  namespace: forgejo
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: forgejo-backups
+  namespace: forgejo
+spec:
+  identityRef:
+    name: forgejo-backups
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: forgejo-backups-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: volsync-egress
+  namespace: forgejo
+spec:
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+    - ports:
+        - port: 8333
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: seaweedfs
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: s3
+              app.kubernetes.io/instance: seaweedfs
+              app.kubernetes.io/managed-by: seaweedfs-operator
+              app.kubernetes.io/name: seaweedfs
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo-volsync
+  policyTypes:
+    - Egress
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volsync-repository-reader
+  namespace: forgejo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-repository-reader
+  namespace: forgejo
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - forgejo-backups-s3-credentials
+      - forgejo-volsync-restic-password
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-repository-reader
+  namespace: forgejo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-repository-reader
+subjects:
+  - kind: ServiceAccount
+    name: volsync-repository-reader
+    namespace: forgejo
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: forgejo-volsync-s3
+  namespace: forgejo
+spec:
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: volsync-repository-reader
+          namespace: forgejo
+      remoteNamespace: forgejo
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-git-rwx-ssd-restic
+  namespace: forgejo
+spec:
+  data:
+    - remoteRef:
+        key: forgejo-backups-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: AWS_ACCESS_KEY_ID
+    - remoteRef:
+        key: forgejo-backups-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: AWS_SECRET_ACCESS_KEY
+    - remoteRef:
+        key: forgejo-volsync-restic-password
+        property: RESTIC_PASSWORD
+      secretKey: RESTIC_PASSWORD
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: forgejo-volsync-s3
+  target:
+    creationPolicy: Owner
+    name: forgejo-git-rwx-ssd-restic
+    template:
+      mergePolicy: Merge
+      templateFrom:
+        - literal: |
+            RESTIC_REPOSITORY: s3:http://seaweedfs-s3.seaweedfs.svc:8333/forgejo-backups
+            AWS_DEFAULT_REGION: us-east-1
+      type: Opaque
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: forgejo-git-rwx-ssd-restic
+  namespace: forgejo
+spec:
+  restic:
+    cacheAccessModes:
+      - ReadWriteOnce
+    cacheCapacity: 1Gi
+    cacheStorageClassName: piraeus-hdd-local
+    copyMethod: Direct
+    moverAffinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values:
+                    - hil-ovh
+    moverPodLabels:
+      app.kubernetes.io/name: forgejo-volsync
+    moverResources:
+      limits:
+        cpu: "1"
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 512Mi
+    moverSecurityContext:
+      fsGroup: 1000
+      runAsGroup: 1000
+      runAsNonRoot: true
+      runAsUser: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    pruneIntervalDays: 7
+    repository: forgejo-git-rwx-ssd-restic
+    retain:
+      daily: 7
+      monthly: 6
+      weekly: 4
+  sourcePVC: forgejo-git-rwx-ssd
+  trigger:
+    schedule: 47 10 * * *
+---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

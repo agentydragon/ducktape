@@ -1,7 +1,8 @@
-"""Forgejo: the Helm release, its git volume, S3 bucket, identity and credentials, metrics
+"""Forgejo: the Helm release, its git volume and its Restic backup, S3 buckets, identity and credentials, metrics
 token, route, public SSH listener, disruption budget and ServiceMonitor.
 
-Hand-written beside the generated outputs: `forgejo-admin-password.sops.yaml`. OAuth OIDC credentials
+Hand-written beside the generated outputs: `forgejo-admin-password.sops.yaml` and the backup's
+`forgejo-volsync-restic-password.sops.yaml`. OAuth OIDC credentials
 come from `tf/gitops/sso-providers/`.
 """
 
@@ -23,8 +24,15 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecValuesFromKind,
 )
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
+from volsync_replicationsource_crds.backube.volsync import (
+    ReplicationSourceSpecResticMoverAffinity,
+    ReplicationSourceSpecResticMoverAffinityNodeAffinity,
+    ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution,
+    ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms,
+    ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions,
+)
 
-from cluster.cdk8s import node_scheduling
+from cluster.cdk8s import node_scheduling, piraeus_storage
 from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.forgejo import cache, db
@@ -32,6 +40,7 @@ from cluster.cdk8s.forgejo.namespace import NAMESPACE
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, oci_helm_repository
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
+from cluster.cdk8s.restic_backup import ResticBackup
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3_AUTHORITY
 from cluster.cdk8s.secret_ref import SecretRef
@@ -42,6 +51,7 @@ _NAME = "forgejo"
 HOSTNAME = "git.allegedly.works"
 _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="forgejo-metrics-token").key("token")
 _GIT_CLAIM = "forgejo-git-rwx-ssd"
+_BACKUP_BUCKET = "forgejo-backups"
 _RELEASE_LABELS = {"app.kubernetes.io/name": _NAME, "app.kubernetes.io/instance": _NAME}
 # The chart's HTTP and SSH Services.
 HTTP = ServiceRef(
@@ -69,6 +79,8 @@ def _git_storage(scope: Construct) -> None:
     # *.lock files do not serialize ref updates between replicas on different nodes, and a
     # collision can leave the ref empty:
     # cluster/docs/lessons_learned/2026_09_23_forgejo_cross_mount_ref_lock_zeroed_main.md.
+    # seaweedfs-ovh-ssd provisions with reclaimPolicy Delete; keep the bound PV patched to Retain
+    # so deleting this claim cannot delete the repositories.
     volume_claim(
         scope,
         "git-storage",
@@ -78,6 +90,51 @@ def _git_storage(scope: Construct) -> None:
         size="200Gi",
         access_mode="ReadWriteMany",
         annotations={"description": "Forgejo git repos on the SeaweedFS SSD tier, RWX for 2-replica HA"},
+    )
+
+
+def _git_backup(scope: Construct) -> None:
+    """Nightly Restic snapshots of the git volume into a bucket of their own. Forgejo keeps
+    writing while the Direct mover reads, so a snapshot can hold a ref newer than the objects
+    it captured; restore and run `git fsck`."""
+    bucket = s3.PrivateBucket(
+        scope,
+        "backup-storage",
+        name=_BACKUP_BUCKET,
+        tenant=NAMESPACE,
+        adopt_existing=False,
+        description="Restic snapshots of Forgejo's git repositories.",
+    )
+    ResticBackup(
+        scope,
+        "git-backup",
+        namespace=NAMESPACE,
+        name=f"{_GIT_CLAIM}-restic",
+        repository=f"{_GIT_CLAIM}-restic",
+        source_pvc=_GIT_CLAIM,
+        bucket=_BACKUP_BUCKET,
+        s3_credentials=bucket.access_key.secret.name,
+        # 10:47 UTC is 02:47 PST / 03:47 PDT.
+        schedule="47 10 * * *",
+        # The OVH workers are the untainted nodes with a local HDD pool.
+        cache_storage_class_name=piraeus_storage.HDD_LOCAL,
+        # The PV predates the CSI driver's topology reporting and carries no node affinity, so
+        # pin the mover to OVH, where the SeaweedFS CSI driver mounts it.
+        mover_affinity=ReplicationSourceSpecResticMoverAffinity(
+            node_affinity=ReplicationSourceSpecResticMoverAffinityNodeAffinity(
+                required_during_scheduling_ignored_during_execution=ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution(
+                    node_selector_terms=[
+                        ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms(
+                            match_expressions=[
+                                ReplicationSourceSpecResticMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions(
+                                    key=node_scheduling.ZONE_LABEL, operator="In", values=[node_scheduling.HIL_OVH_ZONE]
+                                )
+                            ]
+                        )
+                    ]
+                )
+            )
+        ),
     )
 
 
@@ -352,6 +409,7 @@ def chart(app: App) -> Chart:
         listener=None,
     )
     _git_storage(chart)
+    _git_backup(chart)
     # Keep at least one Forgejo replica serving during voluntary disruption (node drain,
     # descheduler eviction, rolling update). With replicaCount 2 this lets one pod be
     # evicted at a time but never both — git/CI/registry/API stay up. The descheduler

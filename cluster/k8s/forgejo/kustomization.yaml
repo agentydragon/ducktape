@@ -5,3 +5,4 @@ resources:
   - forgejo-db-ssd-creds.sops.yaml
   - forgejo-admin-password.sops.yaml
   - forgejo-secret-key.sops.yaml
+  - forgejo-volsync-restic-password.sops.yaml

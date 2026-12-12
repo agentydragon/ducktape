@@ -1437,6 +1437,7 @@ def generate_manifests(root: Path) -> None:
                 "forgejo-db-ssd-creds.sops.yaml",
                 "forgejo-admin-password.sops.yaml",
                 "forgejo-secret-key.sops.yaml",
+                "forgejo-volsync-restic-password.sops.yaml",
             ],
         ),
         cnpg_kustomization,
@@ -1444,6 +1445,7 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
         monitoring_crds_kustomization,
         valkey_kustomization,
+        volsync_kustomization,
     )
     gitlab_dependencies_artifact = artifact("gitlab-dependencies", gitlab_dependencies.OUTPUT_DIR)
     gitlab_dependencies_kustomization = gitlab_flux.dependencies(
