@@ -161,7 +161,7 @@ func TestParsePostgresRuleRequiresAnExactValidTarget(t *testing.T) {
 		},
 	}
 	parsed, err := ParseRule(valid)
-	if err != nil || parsed.Postgres == nil || parsed.CredentialRef == nil || *parsed.CredentialRef != "db-password" {
+	if err != nil || parsed.Postgres == nil || parsed.CredentialRef == nil || parsed.CredentialRef.Name != "db-password" {
 		t.Fatalf("parsed %#v, error %v", parsed, err)
 	}
 

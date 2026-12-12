@@ -3,6 +3,8 @@ package sessionaccess
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -47,11 +49,11 @@ func TestIdentityGrants(t *testing.T) {
 
 func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 	for _, ops := range [][]string{nil, {"read", "other"}, {"create", "create"}} {
-		if _, err := ParseRule(policyapi.Rule{Type: RuleType, Operations: ops, TargetIdentity: &policyapi.SessionIdentity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}}); err == nil {
+		if _, err := sessionrule.ParseRule(policyapi.Rule{Type: RuleType, Operations: ops, TargetIdentity: &policyapi.SessionIdentity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}}); err == nil {
 			t.Errorf("accepted %v", ops)
 		}
 	}
-	if _, err := ParseRule(policyapi.Rule{Type: RuleType, Operations: []string{"control"}, TargetIdentity: &policyapi.SessionIdentity{Name: "worker"}}); err == nil {
+	if _, err := sessionrule.ParseRule(policyapi.Rule{Type: RuleType, Operations: []string{"control"}, TargetIdentity: &policyapi.SessionIdentity{Name: "worker"}}); err == nil {
 		t.Error("accepted a name-only target")
 	}
 }

@@ -10,7 +10,8 @@ import (
 
 type PolicyBindingSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.PolicyBindingSpec `json:"forProvider"`
+	ForProvider              policyapi.PolicyBindingSpec     `json:"forProvider"`
+	ReferencePolicies        *PolicyBindingReferencePolicies `json:"referencePolicies,omitempty"`
 }
 
 type PolicyBindingStatus struct {

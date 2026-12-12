@@ -111,7 +111,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	identity := policy.CreateIdentityAndWait(t, "test-execution")
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name}},
+		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
 		Status: sandboxapi.SandboxStatus{Conditions: []metav1.Condition{{
 			Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "TestReady", LastTransitionTime: metav1.Now(),
 		}}},

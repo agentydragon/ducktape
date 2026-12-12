@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -100,6 +101,13 @@ func TestSharedHistorySurvivesReplacementAndSeparatesSubjects(t *testing.T) {
 	if err := replacement.Readable(ctx); err != nil {
 		t.Fatalf("history health read failed: %v", err)
 	}
+	// A notification can repeat an ID or refer to a row already removed by retention.
+	changed, err := replacement.ByEventIDs(ctx, []uuid.UUID{a.EventID, uuid.New(), a.EventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, changed, []decision.Record{a})
+
 	got, err := replacement.Recent(ctx, subject)
 	if err != nil {
 		t.Fatal(err)
@@ -193,6 +201,26 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 		t.Fatalf("feed ended: %v", err)
 	case <-ctx.Done():
 		t.Fatal("the Identity's decision was not notified")
+	}
+}
+
+func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
+	store := testStore(t, 1)
+	ctx := t.Context()
+	legacy := decision.Identity{Name: uuid.NewString()}
+	old := decision.Identity{Name: legacy.Name, UID: uuid.NewString()}
+	current := decision.Identity{Name: legacy.Name, UID: uuid.NewString()}
+	now := time.Now()
+	records := []decision.Record{stored(old, now.Add(-3*time.Second)), stored(legacy, now.Add(-2*time.Second)), stored(current, now.Add(-time.Second))}
+	if err := store.Append(ctx, records); err != nil {
+		t.Fatal(err)
+	}
+	for subject, index := range map[decision.Identity]int{legacy: 2, old: 0, current: 2} {
+		got, err := store.Recent(ctx, subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, got, records[index:index+1])
 	}
 }
 
@@ -517,5 +545,21 @@ func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing
 	case <-resumedEnded:
 	case <-time.After(5 * time.Second):
 		t.Fatal("reconnected feed did not end on cancellation")
+	}
+}
+
+func TestBaselinePreservesDecisionsWithoutIdentityUID(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	// Recreate the deployed v4 shape before inserting a decision from an old writer.
+	postgres.Exec(t, db, `ALTER TABLE egress_decision DROP COLUMN subject_identity_uid`)
+	postgres.Exec(t, db, `UPDATE egress_goose_version SET version_id = 4 WHERE version_id = 5`)
+	postgres.Exec(t, db, `INSERT INTO egress_decision
+		(event_id, decided_at, producer_id, connection_id, phase, method, host, port, outcome, substituted, subject_identity)
+		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'conn', 'request', 'GET', 'example.org', 443, 'allow', false, 'agent')`)
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM egress_decision WHERE subject_identity = 'agent' AND subject_identity_uid IS NULL`); n != 1 {
+		t.Fatalf("preserved decisions = %d, want 1", n)
 	}
 }

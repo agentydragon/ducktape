@@ -22,7 +22,10 @@ export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
   const [state, setState] = useState<ThreadNotices>(() => ({ bySession: new Map(), live: new Set() }));
   useEffect(() => {
     const ids = key === "" ? [] : key.split("\n");
-    setState({ bySession: new Map(), live: new Set() });
+    setState((old) => ({
+      bySession: new Map(ids.flatMap((id) => (old.bySession.has(id) ? [[id, old.bySession.get(id)!] as const] : []))),
+      live: new Set(),
+    }));
     const stops = ids.map((id) =>
       followMailboxStatus(
         id,
@@ -31,13 +34,12 @@ export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
             const bySession = new Map(old.bySession);
             if (status) bySession.set(id, status);
             else bySession.delete(id);
-            return { ...old, bySession };
+            return { live: new Set(old.live).add(id), bySession };
           }),
         (connection) =>
           setState((old) => {
             const live = new Set(old.live);
-            if (connection.phase === "live") live.add(id);
-            else live.delete(id);
+            if (connection.phase !== "live") live.delete(id);
             return { ...old, live };
           })
       )

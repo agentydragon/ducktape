@@ -558,8 +558,6 @@ central-sampler ownership reverse --account-uid <account-uid> --manifest <sessio
   service identity if a bearer-only caller needs access to them after rollback.
 
 Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
-Rolling back [migration 18](migrations/schema/0018_service_session_owners.sql) requires restoring
-every service-owned Session first.
 
 Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
 `cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match

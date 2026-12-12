@@ -91,13 +91,13 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 		t.Fatalf("opened Session executes as %v (%v), want %v", opened.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
 	}
 	// A retry from a Dispatcher that predates the field keeps the retained Identity.
-	older := proto.Clone(request).(*harnesshostpb.CreateSessionRequest)
+	older := proto.CloneOf(request)
 	older.ExecutionIdentity = nil
 	retried, err := (&harnessHost{runtime: r}).CreateSession(ctx, older)
 	if err != nil || !proto.Equal(retried.GetAttached().GetExecutionIdentity(), request.ExecutionIdentity) {
 		t.Fatalf("retry without the Identity: %v (%v), want %v", retried.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
 	}
-	replaced := proto.Clone(request).(*harnesshostpb.CreateSessionRequest)
+	replaced := proto.CloneOf(request)
 	replaced.ExecutionIdentity.Uid = "replacement-identity-uid"
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, replaced); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("retry under another Identity = %v, want AlreadyExists", err)

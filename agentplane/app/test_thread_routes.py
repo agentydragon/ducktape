@@ -18,8 +18,8 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
-# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
 

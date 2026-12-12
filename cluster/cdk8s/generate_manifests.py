@@ -182,6 +182,7 @@ from cluster.cdk8s.haku import (
     workspaces as haku_workspaces,
 )
 from cluster.cdk8s.haku_ci import runner as haku_ci_runner
+from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci_runner
 from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
     backup as home_assistant_backup,
@@ -791,12 +792,7 @@ def generate_manifests(root: Path) -> None:
     budget_namespace_artifact = artifact("budget-namespace", forgejo_budget_namespace.OUTPUT_DIR)
     forgejo_budget_namespace.budget_namespace(
         flux_chart,
-        write_directory(
-            root,
-            budget_namespace_artifact,
-            forgejo_budget_namespace.chart,
-            forgejo_budget_namespace.git_credentials_chart,
-        ),
+        write_directory(root, budget_namespace_artifact, forgejo_budget_namespace.chart),
         external_secrets_operator_kustomization,
     )
     external_secrets_config_artifact = artifact("external-secrets-config", external_secrets_config.OUTPUT_DIR)
@@ -1729,6 +1725,15 @@ def generate_manifests(root: Path) -> None:
         keda_kustomization,
         external_secrets_operator_kustomization,
     )
+    haku_gitlab_ci_app = App()
+    haku_gitlab_ci_chart = haku_gitlab_ci_runner.chart(haku_gitlab_ci_app)
+    haku_gitlab_ci_artifact = artifact(haku_gitlab_ci_runner.NAME, haku_gitlab_ci_runner.OUTPUT_DIR)
+    haku_gitlab_ci_kustomization = haku_gitlab_ci_runner.haku_gitlab_ci(
+        flux_chart,
+        write_directory(root, haku_gitlab_ci_artifact, app=haku_gitlab_ci_app),
+        runner_chart=haku_gitlab_ci_chart,
+        external_secrets_operator=external_secrets_operator_kustomization,
+    )
     flux_annotations_app = App()
     flux_annotations_chart = flux_annotations.chart(flux_annotations_app)
     flux_annotations_artifact = artifact("flux-grafana-secrets", flux_annotations.OUTPUT_DIR)
@@ -2450,6 +2455,7 @@ def generate_manifests(root: Path) -> None:
         "grocy-vallejo": grocy_vallejo_kustomization,
         "ha-mcp": ha_mcp_kustomization,
         "haku-ci": haku_ci_kustomization,
+        "haku-gitlab-ci": haku_gitlab_ci_kustomization,
         "haku-sandbox": haku_rbac_kustomization,
         "kyverno": kyverno_kustomization,
         "litellm": litellm_kustomization,
@@ -2606,6 +2612,7 @@ def generate_manifests(root: Path) -> None:
             haku_workspaces_app_artifact,
             host_firewall_artifact,
             haku_ci_artifact,
+            haku_gitlab_ci_artifact,
             headlamp_app_artifact,
             infra_drift_artifact,
             keda_artifact,

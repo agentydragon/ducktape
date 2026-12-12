@@ -3,62 +3,23 @@
 package sessionaccess
 
 import (
-	"errors"
-	"fmt"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/google/uuid"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 )
 
-const RuleType = "session_access"
-
-type Permission uint8
+type (
+	Permission = sessionrule.Permission
+	Rule       = sessionrule.Rule
+)
 
 const (
-	Read Permission = 1 << iota
-	Control
-	Create
+	RuleType = sessionrule.RuleType
+	Read     = sessionrule.Read
+	Control  = sessionrule.Control
+	Create   = sessionrule.Create
 )
 
-type Rule struct {
-	target      reader.Identity
-	permissions Permission
-}
-
-func ParseRule(r policyapi.Rule) (Rule, error) {
-	target := r.TargetIdentity
-	if r.Type != RuleType || target == nil || target.Name == "" || len(r.Operations) == 0 {
-		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
-	}
-	if err := uuid.Validate(string(target.UID)); err != nil {
-		return Rule{}, fmt.Errorf("invalid target Identity UID: %w", err)
-	}
-	var permissions Permission
-	for _, op := range r.Operations {
-		var bit Permission
-		switch op {
-		case "read":
-			bit = Read
-		case "control":
-			bit = Control
-		case "create":
-			bit = Create
-		default:
-			return Rule{}, fmt.Errorf("unknown session_access operation %q", op)
-		}
-		if permissions&bit != 0 {
-			return Rule{}, fmt.Errorf("duplicate session_access operation %q", op)
-		}
-		permissions |= bit
-	}
-	if permissions&Control != 0 {
-		permissions |= Read
-	}
-	return Rule{target: reader.Identity{Name: target.Name, UID: target.UID}, permissions: permissions}, nil
-}
-
-func NewIndex() *reader.Index[Rule] { return reader.NewIndex(RuleType, ParseRule) }
+func NewIndex() *reader.Index[Rule] { return reader.NewIndex(RuleType, sessionrule.ParseRule) }
 
 // Scope is a point-in-time view. Re-resolve it before delivering queued commands or stream data.
 type Scope map[reader.Identity]Permission
@@ -74,7 +35,7 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 		for _, grant := range index.Grants(caller) {
 			for _, set := range grant.Sets {
 				for _, entry := range set.Rules {
-					scope[entry.Rule.target] |= entry.Rule.permissions
+					scope[reader.Identity(entry.Rule.Target)] |= entry.Rule.Permissions
 				}
 			}
 		}

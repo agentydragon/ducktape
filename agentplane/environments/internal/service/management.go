@@ -156,6 +156,9 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 		if err != nil {
 			return err
 		}
+		if expected := request.GetIdentityUid(); expected != "" && expected != identity.GetUid() {
+			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
+		}
 		return access.SetIdentity(ctx, name, uid, identity)
 	})
 }

@@ -109,6 +109,18 @@ func (s *Store) RegisterClaim(ctx context.Context, ownerKind, name string, uid u
 	return revision, err
 }
 
+// GetClaimedIdentityUID returns the live incarnation held by exactly this owner kind and key.
+func (s *Store) GetClaimedIdentityUID(ctx context.Context, ownerKind, name, key string) (string, error) {
+	var uid string
+	err := s.db.QueryRowContext(ctx, `SELECT i.uid::text FROM identity AS i
+		JOIN identity_claim AS c ON c.identity_uid = i.uid
+		WHERE i.name = $1 AND i.deleted_at IS NULL AND c.owner_kind = $2 AND c.claim_key = $3`, name, ownerKind, key).Scan(&uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return uid, err
+}
+
 // ReleaseClaim removes ownerKind's claim key on the Identity incarnation uid. An unknown claim is released.
 func (s *Store) ReleaseClaim(ctx context.Context, ownerKind string, uid uuid.UUID, key string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM identity_claim WHERE identity_uid = $1 AND owner_kind = $2 AND claim_key = $3`, uid, ownerKind, key); err != nil {
@@ -133,7 +145,8 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 	var dead []SyncClaim
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		dead = nil
-		var uids, keys []string
+		var uids []uuid.UUID
+		var keys []string
 		for _, claim := range sent {
 			live, err := shareLive(ctx, tx, claim.Name, claim.UID)
 			if err != nil {
@@ -146,7 +159,7 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 			if err := insertClaim(ctx, tx, claim.UID, ownerKind, claim.Key); err != nil {
 				return err
 			}
-			uids, keys = append(uids, claim.UID.String()), append(keys, claim.Key)
+			uids, keys = append(uids, claim.UID), append(keys, claim.Key)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM identity_claim AS c WHERE c.owner_kind = $1 AND c.registered_at < $2
 			AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[], $4::text[]) AS kept(uid, key) WHERE kept.uid = c.identity_uid AND kept.key = c.claim_key)`,

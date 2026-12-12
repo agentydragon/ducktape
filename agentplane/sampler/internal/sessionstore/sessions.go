@@ -63,7 +63,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
 			previous.ExpectedIncarnationUid = ""
-			admission := proto.Clone(request).(*sessionconfig.Configuration)
+			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
@@ -207,7 +207,7 @@ func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	spec := proto.Clone(request.GetSpec()).(*sessionpb.SessionSpec)
+	spec := proto.CloneOf(request.GetSpec())
 	spec.Model, spec.ReasoningEffort = session.Model, session.Effort
 	state := sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	if session.Blocked || session.SetupState == sessionpb.SetupState_SETUP_STATE_RUNNING {
@@ -247,7 +247,7 @@ func cloneExecutionIdentity(identity *identitypb.Identity) *identitypb.Identity 
 	if identity == nil {
 		return nil
 	}
-	return proto.Clone(identity).(*identitypb.Identity)
+	return proto.CloneOf(identity)
 }
 
 // Service owners use a separate column; a certificate never supplies an account UID.

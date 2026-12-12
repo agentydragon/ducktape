@@ -5,6 +5,19 @@ in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, 
 and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
 [staging cutover guide](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md).
 
+## PolicyBinding storage follow-up
+
+[Review on #23566](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
+raised whether the binding document should remain the source of truth for fields the database
+needs to enforce. Today `policy_object` stores `identity_uid` and `identity_owned` in columns.
+The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document.
+
+**TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
+PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
+from a same-name replacement. Keep free-form condition messages out of the expiry and
+authorization queries. Verify upgrade, expiry and deletion behavior before retiring duplicate
+JSON fields and the old-writer projection trigger.
+
 ## Running
 
 Staging runs it from

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
-const editor = readFileSync(path.join(bundle, "chunk-PN7KOLDJ.js"), "utf8");
-const units = topLevelStatements(parseModule(editor, acorn.parse).ast).map(({ node }) => node);
-const text = ({ start, end }) => editor.slice(start, end);
+const editor = parseModule(path.join(bundle, "chunk-PN7KOLDJ.js"));
+const units = topLevelStatements(editor).map(({ node }) => node);
+const text = ({ start, end }) => editor.sourceText.slice(start, end);
 const decl = (ordinal) => `${units[ordinal].kind} ${text(units[ordinal].declarations[0])};`;
 
 // Keep the actual imports of the field helper, clsx, Rough.js and esbuild, the

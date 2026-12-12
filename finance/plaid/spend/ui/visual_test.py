@@ -373,19 +373,23 @@ async def test_spending_decision_dark_theme(
     await view.capture(
         initial.removesuffix(".png"), label=f"{width}px dark theme", full_page=True, animations="disabled"
     )
-    await page.get_by_label("Hypothetical flexible purchase").fill("100")
-    await page.get_by_text("Forecast or pace warning", exact=True).last.wait_for()
+    purchase_check = page.get_by_role("region", name="Can I afford this?")
+    await purchase_check.get_by_label("Hypothetical flexible purchase").fill("100")
+    await expect(purchase_check.get_by_text("Forecast or pace warning", exact=True)).to_be_visible()
     view.errors.assert_none(context="Spend")
     warning = f"dashboard-dark-{width}-warning.png"
     await view.capture(
-        warning.removesuffix(".png"), label=f"{width}px dark pace warning", full_page=True, animations="disabled"
+        warning.removesuffix(".png"), label=f"{width}px dark pace warning", target=purchase_check, animations="disabled"
     )
-    await page.get_by_label("Hypothetical flexible purchase").fill("250")
-    await page.get_by_text("Over allowance", exact=True).last.wait_for()
+    await purchase_check.get_by_label("Hypothetical flexible purchase").fill("250")
+    await expect(purchase_check.get_by_text("Over allowance", exact=True)).to_be_visible()
     view.errors.assert_none(context="Spend")
     exceeded = f"dashboard-dark-{width}-exceeded.png"
     await view.capture(
-        exceeded.removesuffix(".png"), label=f"{width}px dark over allowance", full_page=True, animations="disabled"
+        exceeded.removesuffix(".png"),
+        label=f"{width}px dark over allowance",
+        target=purchase_check,
+        animations="disabled",
     )
 
 

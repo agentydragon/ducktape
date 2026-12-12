@@ -93,22 +93,71 @@ These migrations landed on `devel`. The staging checks above cover the sampler o
 | [MCP edge](../../mcp_edge/migrations/mcp_edge)                      | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
 | [Policy](../../policy_controller/internal/identitystore/migrations) | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
 
-## Remaining JSONB uses
+## Caller-controlled fields
 
-The remaining columns serve different purposes. A column's type alone does not establish
-that a tool result or other arbitrary input can reach it.
+The next three cutovers are proposed in [Environments #23559](https://github.com/agentydragon/ducktape/pull/23559),
+[Actions #23567](https://github.com/agentydragon/ducktape/pull/23567) and
+[Policy #23566](https://github.com/agentydragon/ducktape/pull/23566). The behavior below describes
+those changes and their tests. Deployment remains unverified.
 
-- [Browser sessions](../../app/internal/auth/auth.go) store pending login attempts. The app
-  generates the state, nonce, PKCE verifier and expiry. The payload contains no conversation data.
-- [MCP connections](../../mcp_edge/internal/connections/store.go) encode Identity names and UIDs.
-  [Migration 2](../../mcp_edge/migrations/mcp_edge/00002_identity_connection_bindings.sql)
-  retired the old caller binding and retained historical attribution.
-  [Dispatcher attribution](../../session_dispatcher/internal/store/service_attribution.go)
-  records the service SPIFFE ID and optional Identity and Action identifiers.
-- [Action execution profiles](../../action_service/migrations/actions/00014_execution_profiles.sql),
-  [Sandbox records and templates](../../environments/internal/recordstore/migrations) and
-  [PolicyBinding checks](../../policy_controller/internal/identitystore/migrations/00013_drop_binding_jsonb_copy.sql)
-  still use JSONB columns or casts. Check which fields callers can supply before proposing migrations.
+- Sandbox creates accept UTF-8 bootstrap scripts and inbox tags. Both reach the record
+  document along with the create receipt. Migration 6 changes the document to `json`.
+  The lost-response test checks the same UID and both strings after recovery.
+  [Sandbox access](../../environments/internal/service/management/access.go)
+- Environment template names are DNS subdomains. The typed spec carries strings such as
+  Pod annotations. Migration 6 changes the spec to `json`. Migration 7 stores NUL-bearing
+  receipt keys in `bytea` and keeps existing text keys readable by older replicas.
+  Tests cover keyed retry, readback and deletion.
+  [Template RPCs](../../environments/internal/service/templates.go)
+- Action submitters select a configured execution profile by ID. The catalog validates
+  its ID and mode and bounds the description by length. Migration 23 changes the snapshot
+  to `json` so the description survives submit and readback.
+  [Profile selection](../../action_service/internal/rpc/submit.go)
+- PolicyBinding condition reporters supply reason and message. The retired-condition checks
+  and expiry trigger used to decode unrelated strings. The proposed writer reads expiry and
+  condition types in Go, writes the typed expiry and carries the original `json` into PostgreSQL.
+  Migration 19 retains the old checks and expiry projection for overlapping writers on previously
+  representable documents. Older binaries still reject updates to documents containing these escapes.
+  [PolicyBinding writes](../../policy_controller/internal/identitystore/policies.go)
+- MCP enrollment and rebind require an exact selectable Identity and recheck the live
+  incarnation. The persisted name is a PolicyService DNS subdomain and the Identity store
+  assigns the UID. The grant and enrollment JSONB snapshots retain those identifiers.
+  [MCP connections](../../mcp_edge/internal/connections/store.go)
+- Dispatcher attribution takes the authenticated service SPIFFE ID from the admitted allowlist.
+  Delegation adds a validated Identity name, its current UID and the UUIDs of the Action
+  request and execution. [Dispatcher caller admission](../../session_dispatcher/dispatcher/api.go)
+- Browser login attempts carry an app-generated state, nonce, PKCE verifier and expiry.
+  [Browser authentication](../../app/internal/auth/auth.go)
+
+The typed protobuf string inputs in Environments and Actions carry NUL. They require valid
+UTF-8 and cannot express a lone surrogate. Raw PolicyBindings written through the store
+preserve escaped NUL and lone surrogates even when projecting expiry. Existing [Actions
+settlement](../../action_service/internal/store/leases_integration_test.go) and [History
+byte-storage](../../history_service/internal/storage/store_integration_test.go) tests cover
+opaque JSON and retained binary records respectively.
+
+## Remaining reachability
+
 - [GitHub delivery ingestion](../../notification_service/internal/sources/github/state/ingest.go)
-  casts both the raw webhook body and its derived fact to JSONB. These have different fidelity
-  requirements. The raw body can contain externally authored text.
+  casts the signed body and derived fact to `jsonb`. The body can carry escaped NUL or a lone
+  surrogate. [Fact projection](../../notification_service/internal/sources/github/facts/project.go)
+  copies externally authored titles, bodies and other text into a separate document, so it can
+  carry the same escapes. GitHub's normalized PR, check and status state also uses `jsonb`
+  and compares selected fields in SQL. Body retention, fact fanout and normalized state have
+  separate persistence and readback paths. The [staging inventory](../../debug/2026_11_25_staging_storage.md)
+  measured approximately 4 GiB of webhook TOAST data in November.
+- [Action request and decision envelopes](../../action_service/migrations/actions/00023_baseline.sql)
+  store length-checked title, description, notes and idempotency keys as text. This is a separate
+  write path from profile snapshots and effect payloads.
+- [Policy create receipts](../../policy_controller/internal/identitystore/policies.go)
+  and [Identity create](../../policy_controller/internal/identitystore/identities.go) still
+  store length-bounded idempotency keys as text. Identity descriptions are also text. In
+  Environments, a template reference on Sandbox create is only checked for nonemptiness before
+  the controller later uses it in a [text lookup](../../environments/internal/recordstore/templates.go).
+- [MCP enrollment](../../mcp_edge/internal/authserver/authorize.go) copies the client's
+  display name and OAuth state into text fields, even though registered client metadata is
+  stored as `json`. [Connection display names](../../mcp_edge/internal/connections/service.go)
+  are trimmed and length-checked before text storage.
+- [Dispatcher mailbox messages](../../session_dispatcher/internal/store/mailbox.go) validate
+  UTF-8 and byte length before writing the body to text. The sender's receipt key also uses
+  text. Provider event payloads in the same mailbox use `bytea`.

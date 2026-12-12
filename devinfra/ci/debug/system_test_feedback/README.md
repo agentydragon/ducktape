@@ -4,6 +4,11 @@ Start with the [four-minute system-test graph investigation](four_minute_system_
 
 ## December 2026 follow-up
 
+The [current selector replay](selector_fanout_2026_12_12.md) measures four
+representative source edits after splitting the VM's App-independent runner
+identity checks from its manual OOM scenario. App schema edits no longer select
+the required VM suite; the other three representative selections are unchanged.
+
 [#22110](https://github.com/agentydragon/ducktape/pull/22110) gave the live
 workload-reader roll its own target. Dispatcher caller authentication and the
 unknown History session check moved to service fixtures in

@@ -112,13 +112,10 @@ type OrchestrationBinding struct {
 	Presets json.RawMessage
 }
 
-// ServiceBinding selects the executor for one native service. The catalog's
-// public executor enum remains stable across the settings migration.
+// ServiceBinding selects the executor for one native service.
 type ServiceBinding struct {
-	// Keep older MCP Edge and sampler consumers able to decode results until settings switch.
-	LegacyDiscovery bool
-	Kind            string
-	Description     string
+	Kind        string
+	Description string
 }
 
 const (
@@ -357,7 +354,7 @@ func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
 		s.kind = &podExecutorSettings{}
 	case "orchestration_v1":
 		s.kind = &orchestrationExecutorSettings{}
-	case Environments, SessionDispatcher, History, "session_delegation":
+	case Environments, SessionDispatcher, History:
 		s.kind = &serviceExecutorSettings{}
 	default:
 		return &yaml.TypeError{Errors: []string{
@@ -465,13 +462,9 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 	}
 	if binding, ok := executor.(ServiceBinding); ok {
 		expected := map[string]string{"environments": Environments, "sessions": SessionDispatcher, "history": History}[key]
-		// Older staging ConfigMaps use a single kind for these three groups.
-		if expected == "" || (binding.Kind != "session_delegation" && binding.Kind != expected) {
+		if binding.Kind != expected {
 			return nil, fmt.Errorf("executor %q cannot serve group %q", binding.Kind, key)
 		}
-		binding.LegacyDiscovery = binding.Kind == "session_delegation"
-		binding.Kind = expected
-		executor = binding
 	}
 	// The operator settings page joins a group to its MCP server's linkage by this key.
 	if mcp, ok := s.Executor.kind.(*mcpExecutorSettings); ok {

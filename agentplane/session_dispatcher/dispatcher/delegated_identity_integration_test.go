@@ -263,13 +263,13 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CreateSession(actingFor(ownerIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("non-creator recovered another Identity's CreateSession receipt: %v", err)
 	}
-	altered := proto.Clone(createAsOther).(*dispatcherpb.CreateSessionRequest)
+	altered := proto.CloneOf(createAsOther)
 	changedSetup := "different setup"
 	altered.SetupScript = &changedSetup
 	if _, err := client.CreateSession(actingFor(otherIdentity), altered); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator altered the retained CreateSession request: %v", err)
 	}
-	renamed := proto.Clone(createAsOther).(*dispatcherpb.CreateSessionRequest)
+	renamed := proto.CloneOf(createAsOther)
 	renamed.Identity = &identitypb.Identity{Name: ownerIdentity.GetName(), Uid: uuid.NewString()}
 	if _, err := client.CreateSession(actingFor(otherIdentity), renamed); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator retried the CreateSession receipt naming another Identity: %v", err)
@@ -294,7 +294,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("central Session creator gained execution ownership: %v", err)
 	}
 	rules.DeleteBinding("delegated-bind-session")
-	ungranted := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	ungranted := proto.CloneOf(central)
 	ungranted.SessionId = uuid.NewString()
 	if _, err := client.CreateSession(actingFor(otherIdentity), ungranted); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-Identity central create without grant = %v, want NotFound", err)

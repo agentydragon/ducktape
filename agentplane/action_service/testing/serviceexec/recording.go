@@ -75,7 +75,7 @@ type RecordingBackend struct {
 
 func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
 	b.assertCaller(ctx)
-	b.GotList = proto.Clone(request).(*environmentpb.ListEnvironmentsRequest)
+	b.GotList = proto.CloneOf(request)
 	return &environmentpb.ListEnvironmentsResponse{
 		Items:         []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}},
 		NextPageToken: "next-page",
@@ -84,27 +84,40 @@ func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *enviro
 
 func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	b.assertCaller(ctx)
-	b.GotGet = proto.Clone(request).(*environmentpb.GetEnvironmentRequest)
+	b.GotGet = proto.CloneOf(request)
 	// The Sandbox acts as the delegating Identity.
-	name := "test-identity"
-	if b.Identity != nil {
-		name = b.Identity.GetName()
+	descriptor := &environmentpb.EnvironmentDescriptor{
+		Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String("test-identity"),
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget), IdentityName: &name}, nil
+	if b.Identity != nil || !b.Direct {
+		identity := b.recordedIdentity()
+		descriptor.IdentityName = proto.String(identity.GetName())
+		if uid := identity.GetUid(); uid != "" {
+			descriptor.IdentityUid = proto.String(uid)
+		}
+	}
+	return descriptor, nil
+}
+
+func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {
+	if b.Identity != nil {
+		return b.Identity
+	}
+	return &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
 }
 
 func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
 	b.assertCaller(ctx)
 	b.ResumeCalls++
-	b.GotResume = proto.Clone(request).(*environmentpb.ResumeEnvironmentRequest)
+	b.GotResume = proto.CloneOf(request)
 	if b.ResumeErr != nil {
 		return nil, b.ResumeErr
 	}
 	if b.ResumeResponse != nil {
-		return proto.Clone(b.ResumeResponse).(*environmentpb.ResumeEnvironmentResponse), nil
+		return proto.CloneOf(b.ResumeResponse), nil
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget),
+		Target:  proto.CloneOf(request.GetTarget()),
 		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
@@ -114,19 +127,19 @@ func (b *RecordingBackend) GetSession(ctx context.Context, request *dispatcherpb
 	if b.Opening == nil {
 		return nil, status.Error(codes.NotFound, "opening not found")
 	}
-	return &dispatcherpb.GetSessionResponse{Session: proto.Clone(b.Opening).(*dispatcherpb.Session)}, nil
+	return &dispatcherpb.GetSessionResponse{Session: proto.CloneOf(b.Opening)}, nil
 }
 
 func (b *RecordingBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
 	b.assertCaller(ctx)
-	b.GotSummary = proto.Clone(request).(*historypb.GetSessionSummaryRequest)
+	b.GotSummary = proto.CloneOf(request)
 	if b.SummaryErr != nil {
 		return nil, b.SummaryErr
 	}
 	if b.Summary == nil {
 		return nil, status.Error(codes.NotFound, "summary not found")
 	}
-	return proto.Clone(b.Summary).(*historypb.SessionSummary), nil
+	return proto.CloneOf(b.Summary), nil
 }
 
 func (b *RecordingBackend) FollowSession(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
@@ -138,7 +151,7 @@ func (b *RecordingBackend) FollowSession(request *historypb.FollowSessionRequest
 
 func (b *RecordingBackend) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 	b.assertCaller(ctx)
-	b.GotReadEvents = proto.Clone(request).(*historypb.ReadSessionEventsRequest)
+	b.GotReadEvents = proto.CloneOf(request)
 	if b.ReadEvents == nil {
 		return nil, status.Error(codes.NotFound, "history not found")
 	}
@@ -168,10 +181,7 @@ func (b *RecordingBackend) assertCaller(ctx context.Context) {
 	if envelope.GetAction().GetRequestId() != requestID.String() || envelope.GetAction().GetExecutionId() != executionID.String() {
 		b.T.Fatalf("delegation envelope = %v", &envelope)
 	}
-	wantIdentity := b.Identity
-	if wantIdentity == nil {
-		wantIdentity = &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
-	}
+	wantIdentity := b.recordedIdentity()
 	if !proto.Equal(envelope.GetIdentity(), wantIdentity) {
 		b.T.Fatalf("delegation envelope = %v, want it for Identity %v", &envelope, wantIdentity)
 	}
@@ -183,7 +193,7 @@ func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatche
 	if b.OpenErr != nil {
 		return nil, b.OpenErr
 	}
-	b.GotOpen = proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+	b.GotOpen = proto.CloneOf(request)
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
 		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
@@ -193,7 +203,7 @@ func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatche
 func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	b.assertCaller(ctx)
 	b.SubmitCalls++
-	b.GotSubmit = proto.Clone(request).(*dispatcherpb.SubmitInputRequest)
+	b.GotSubmit = proto.CloneOf(request)
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
 		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), Sandbox: "sandbox-one",
 		SandboxUid: request.GetExpectedSandboxUid(), Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
@@ -209,7 +219,7 @@ func (b *RecordingBackend) GetDispatch(ctx context.Context, request *dispatcherp
 	if b.Lookup == nil || b.Lookup.GetCommandId() != request.GetCommandId() {
 		return nil, status.Error(codes.NotFound, "dispatch not found")
 	}
-	return &dispatcherpb.GetDispatchResponse{Dispatch: proto.Clone(b.Lookup).(*dispatcherpb.Dispatch)}, nil
+	return &dispatcherpb.GetDispatchResponse{Dispatch: proto.CloneOf(b.Lookup)}, nil
 }
 
 func (b *RecordingBackend) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {

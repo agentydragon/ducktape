@@ -203,7 +203,8 @@ func settle(span []*eventlogpb.EventEntry) *historypb.SettledDeltas {
 	if !identitiesAgree(deltas, *item, completionFrame, startFrame) || !completionHolds(deltas, *item, completion, completionFrame) {
 		return nil
 	}
-	settlement := &historypb.SettledDeltas{
+	return &historypb.SettledDeltas{
+		Ranges:           cursorRanges(elided),
 		ItemId:           item.itemID,
 		Template:         string(template),
 		CompletionCursor: completion.GetCursor(),
@@ -211,20 +212,16 @@ func settle(span []*eventlogpb.EventEntry) *historypb.SettledDeltas {
 		FirstChunkAt:     pairs[0].entry.GetEvent().GetAt(),
 		LastChunkAt:      pairs[len(pairs)-1].entry.GetEvent().GetAt(),
 	}
-	for _, cursorRange := range cursorRanges(elided) {
-		settlement.Ranges = append(settlement.Ranges, &historypb.CursorRange{First: cursorRange.First, Last: cursorRange.Last})
-	}
-	return settlement
 }
 
 // cursorRanges merges the cursors into ascending ranges of adjacent ones.
-func cursorRanges(cursors map[uint64]bool) []CursorRange {
-	var ranges []CursorRange
+func cursorRanges(cursors map[uint64]bool) []*historypb.CursorRange {
+	var ranges []*historypb.CursorRange
 	for _, cursor := range slices.Sorted(maps.Keys(cursors)) {
 		if last := len(ranges) - 1; last >= 0 && ranges[last].Last == cursor-1 {
 			ranges[last].Last = cursor
 		} else {
-			ranges = append(ranges, CursorRange{cursor, cursor})
+			ranges = append(ranges, &historypb.CursorRange{First: cursor, Last: cursor})
 		}
 	}
 	return ranges

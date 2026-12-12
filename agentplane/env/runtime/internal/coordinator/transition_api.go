@@ -32,7 +32,7 @@ func (r *Runtime) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest
 	defer r.transitionMu.Unlock()
 	var idleSince *timestamppb.Timestamp
 	if request != nil && request.IfIdleSince != nil {
-		idleSince = proto.Clone(request.IfIdleSince).(*timestamppb.Timestamp)
+		idleSince = proto.CloneOf(request.IfIdleSince)
 	}
 	if err := r.requestTransition(ctx, runtimeQuiesce, "", idleSince); err != nil {
 		return nil, err

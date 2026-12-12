@@ -94,7 +94,7 @@ The finance preset has a named `get` grant for the **one** spend-policy Secret
 `config/plaid-spend/spend-policy.yaml` in the private finance-agent repo. Read IDs
 only in process when needed; never print or copy them into notes, analyses, logs,
 tool output, or ducktape. The app's configuration endpoint omits account IDs.
-Flux reads the private repo through a separate Forgejo account with read access to
+Flux reads the private repo through a separate GitLab token with read access to
 that repo only. Its impersonated service account can create Secrets in the isolated
 `finance-spend-config` namespace and can get, patch, or update only the named
 policy Secret; it cannot delete resources, create namespaces, or manage other

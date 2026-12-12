@@ -51,7 +51,7 @@ func (s *Server) Set(response *workload.X509SVIDResponse) error {
 	if response == nil {
 		return errors.New("X.509 SVID response is nil")
 	}
-	candidate := proto.Clone(response).(*workload.X509SVIDResponse)
+	candidate := proto.CloneOf(response)
 	identity, err := validateResponse(candidate)
 	if err != nil {
 		return err
@@ -68,7 +68,7 @@ func (s *Server) Set(response *workload.X509SVIDResponse) error {
 	s.identity = identity
 	s.snapshot = candidate
 	for subscriber := range s.subscribers {
-		replacePending(subscriber.updates, proto.Clone(candidate).(*workload.X509SVIDResponse))
+		replacePending(subscriber.updates, proto.CloneOf(candidate))
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func (s *Server) Snapshot() (*workload.X509SVIDResponse, error) {
 	if s.snapshot == nil {
 		return nil, errors.New("X.509 identity has not been set")
 	}
-	return proto.Clone(s.snapshot).(*workload.X509SVIDResponse), nil
+	return proto.CloneOf(s.snapshot), nil
 }
 
 // FetchX509SVID streams the current identity and every later complete rotation.
@@ -89,7 +89,7 @@ func (s *Server) FetchX509SVID(_ *workload.X509SVIDRequest, stream workload.Spif
 		if err := validateForServing(response); err != nil {
 			return err
 		}
-		return stream.Send(proto.Clone(response).(*workload.X509SVIDResponse))
+		return stream.Send(proto.CloneOf(response))
 	})
 }
 
@@ -134,7 +134,7 @@ func (s *Server) subscribe() (<-chan *workload.X509SVIDResponse, func(), error) 
 		return nil, nil, errors.New("X.509 identity has not been set")
 	}
 	subscriber := &subscriber{updates: make(chan *workload.X509SVIDResponse, 1)}
-	subscriber.updates <- proto.Clone(s.snapshot).(*workload.X509SVIDResponse)
+	subscriber.updates <- proto.CloneOf(s.snapshot)
 	s.subscribers[subscriber] = struct{}{}
 	return subscriber.updates, func() {
 		s.mu.Lock()

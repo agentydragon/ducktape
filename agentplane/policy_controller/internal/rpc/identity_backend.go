@@ -42,6 +42,7 @@ type identityBackend interface {
 	remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error)
 	// registerClaim, releaseClaim and syncClaims are the claim methods; owner is the caller's kind. Database store only.
 	registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error)
+	getClaimedIdentityUID(ctx context.Context, owner ClaimOwnerKind, name, key string) (string, error)
 	releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error
 	syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error
 	watch(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error

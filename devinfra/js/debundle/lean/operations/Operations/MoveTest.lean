@@ -1,7 +1,12 @@
 import Operations.Move
+import Operations.HostBranch
 import Operations.GraphTrace
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
+import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.OpenCall
+import EsmSplit.ESTreeUnits
+import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
 
@@ -28,19 +33,20 @@ private def checkModule (program : Program) (name : String) (units : List Nat)
   unless decide (m.imports = imports) do
     throw (IO.userError s!"wrong ordered binding imports in {name}")
 
-private def checkResult (baseline output : Program) : IO Unit := do
-  let some before := exports World.probe baseline | throw (IO.userError "source exports failed")
-  let some after := exports World.probe output | throw (IO.userError "output exports failed")
-  unless decide (before = after) do
-    throw (IO.userError "the operation changed the public live cell")
-  let some [("result", resultCell)] := some after
+private def resultCell (output : Program) : IO Addr := do
+  let some [("result", cell)] := exports World.probe output
     | throw (IO.userError "the operation changed the public export")
   let .ok () state := runProgram World.probe [] 16 output
     | throw (IO.userError "the moved bundle did not complete normally")
-  let .ok (.num value) _ := readCell resultCell state
+  let .ok (.num value) _ := readCell cell state
     | throw (IO.userError "the moved bundle did not publish a number")
   unless value == 7 do
     throw (IO.userError "the moved bundle changed its result")
+  return cell
+
+private def checkResult (baseline output : Program) : IO Unit := do
+  unless exports World.probe baseline == some [("result", ← resultCell output)] do
+    throw (IO.userError "the operation changed the public live cell")
 
 private def reject (state : ProvenCoreJS) (request : MoveOperation) (reason : String) : IO Unit := do
   match applyChecked state request with
@@ -65,6 +71,19 @@ private def testChain : IO Unit := do
   unless movedB.program.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
     throw (IO.userError "wrong module evaluation order")
   checkResult baseline movedB.program
+  let .ordered links := movedB.proof | throw (IO.userError "the ordered moves discarded their link proof")
+  have _exports : SameExports movedB.baseline movedB.program := links.sameExports
+  -- Only the entry export changes. Both cells contain 7 and every executable
+  -- unit still captures the same addresses.
+  let wrong := { movedB.program with modules := movedB.program.modules.map fun m =>
+    if m.name == movedB.program.entry then { m with exports := [("result", "b")] } else m }
+  if (← resultCell wrong) == (← resultCell movedB.program) then
+    throw (IO.userError "the edit did not retarget the live cell")
+  for swaps in [false, true] do
+    let .error refusal := checkMoveSchedule [] baseline wrong swaps
+      | throw (IO.userError "accepted an export of the wrong live cell")
+    unless refusal.reason.startsWith "entry exports do not resolve to the same live cells" do
+      throw (IO.userError s!"wrong reason for refusing the retargeted export: {refusal.reason}")
   reject movedA { first with target := "stale.mjs" } "source unit 0 belongs to `a.mjs`"
   reject movedA { second with source := "missing.mjs" } "the operation source `missing.mjs`"
   reject movedA { second with units := [1, 1] } "the operation selects a unit more than once"
@@ -85,6 +104,8 @@ private def testRequestedOrder : IO Unit := do
   unless movedPair.program.evalOrder == ["x.mjs", "a.mjs", "pair.mjs", "entry.mjs"] do
     throw (IO.userError "the requested dependency order did not drive evaluation")
   checkResult baseline movedPair.program
+  if movedPair.proof matches .ordered _ then
+    throw (IO.userError "an initializer exchange claimed ordered links")
 
 private def opaqueWorld (shouldThrow : Bool) : World where
   σ := Nat
@@ -222,6 +243,55 @@ private def testRegistryAhead : IO Unit := do
     | .ok _ => pure ()
     | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
 
+private abbrev branchWorld (present : Bool) : World where
+  σ := List String
+  init := []
+  step := fun _ _ _ trace => (.unknown "unexpected host call", trace)
+  talk := fun _ trace => (.unknown "unexpected host conversation", trace)
+  hostRef := fun
+    | .binding "window", trace => some (.identity "window", trace)
+    | _, _ => none
+  hostInObject := (· == "window")
+  hostIn := fun
+    | "window", "x", trace => some (present, trace ++ ["x"])
+    | "window", "y", trace => some (true, trace ++ ["y"])
+    | _, _, _ => none
+
+/-- Moving the guard preserves the schedule. Moving the continuation instead
+exposes a second host observation even when the guard throws. -/
+private def testHostBranch : IO Unit := do
+  let before := HostBranch.original
+  let kept := HostBranch.splitGuard
+  let names := HostBranch.names
+  let early : Program := ⟨"entry.mjs", [
+    ⟨"entry.mjs", [⟨"result.mjs", names⟩], [(0, HostBranch.guardStmt)], names⟩,
+    ⟨"result.mjs", [], [(1, HostBranch.result)], names⟩]⟩
+  let pair ← IO.ofExcept (checkProbePair before kept)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair (allowInitializerSwap := true))
+  unless checked.proof.strength == .runs do
+    throw (IO.userError "expected all-outcomes equality for the order-preserving split")
+  for p in [before, kept] do
+    let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
+    let .ok () normal := runProgram (branchWorld false) [] 32 p
+      | throw (IO.userError "absent x must reach the continuation")
+    unless normal.world.state == ["x", "y"] &&
+        (normal.cellAt cell).bind Binding.value == some (.bool true) do
+      throw (IO.userError "wrong probe order or result after absent x")
+    let .throw (.str "present") abrupt := runProgram (branchWorld true) [] 32 p
+      | throw (IO.userError "present x must throw")
+    unless abrupt.world.state == ["x"] do
+      throw (IO.userError "the continuation ran despite the throw")
+  let changed ← IO.ofExcept (checkProbePair before early)
+  match checkLinkedMove [] changed (allowInitializerSwap := true) with
+  | .ok _ => throw (IO.userError "accepted the second probe ahead of the guard")
+  | .error why =>
+    unless why.contains "unit 1 may throw ahead" do
+      throw (IO.userError s!"unexpected refusal: {why}")
+  let .throw (.str "present") bad := runProgram (branchWorld true) [] 32 early
+    | throw (IO.userError "the reordered program lost the throw")
+  unless bad.world.state == ["y", "x"] do
+    throw (IO.userError "expected the same throw with a different host trace")
+
 private def testChangedCachedBindings : IO Unit := do
   let before := source [.decl .const "stale" (.num 1)]
   let after := source [.decl .const "result" (.num 7)]
@@ -247,7 +317,8 @@ private def testDirectCallContinuation : IO Unit := do
   let kept := split (.var "reply")
   let changed := split (.bool false)
   let pair ← IO.ofExcept (checkProbePair before kept)
-  let _ ← IO.ofExcept (checkLinkedMove [] pair)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
+  have _openCalls := checked.orderedLinks.directCalls
   -- The callback is still a bound name, but resolves to the host's cell.
   let retargeted : Program := { kept with modules := kept.modules.map fun m =>
     if m.name != "entry" then m else
@@ -269,16 +340,72 @@ private def testDirectCallContinuation : IO Unit := do
     let .unknown (.model "deferred function host: test host") _ := runProgram World.probe [] 24 p
       | throw (IO.userError "expected the ordinary evaluator to stop at host")
   for p in [before, kept] do
+    let linked ← IO.ofExcept (checkLink p)
+    let [first, (id, .decl .const x (.call f args), env), last] :=
+        captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
+      | throw (IO.userError "expected a direct initializer between two executable units")
+    let .ok pending atCall :=
+        HoistedFunctionLink.suspend callFn 22 [first] id env x f args [last] linked.ready
+      | throw (IO.userError "the real prefix did not reach dispatch")
+    let reenterThenThrow : Call World.probe := fun f receiver args => do
+      discard (reenter 22 f receiver args)
+      throwVal .null
+    let .throw .null abrupt := pending.invoke reenterThenThrow atCall
+      | throw (IO.userError "an abrupt reply reached the suffix")
+    let .throw (.bool true) resumed := pending.invoke (reenter 22) atCall
+      | throw (IO.userError "a reentrant reply did not reach the suffix")
     let .throw (.bool true) state := run reenter p
       | throw (IO.userError "the suffix did not throw the callback's reply")
     let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
+    let .ok (.bool false) _ := readCell cell atCall | throw (IO.userError "callback ran before dispatch")
+    let .ok (.bool true) _ := readCell cell abrupt | throw (IO.userError "throw lost the live write")
+    let .ok (.bool true) _ := readCell cell resumed | throw (IO.userError "resumption lost the live write")
     let .ok (.bool true) _ := readCell cell state | throw (IO.userError "lost the callback's live write")
   let .throw (.bool false) _ := run reenter changed
     | throw (IO.userError "the changed suffix did not produce its distinct value")
   let .throw .null _ := run (fun _ _ _ _ => throwVal .null) kept
     | throw (IO.userError "the suffix ran after an abrupt dispatch")
 
+open CoreJS.HoistedFunctionLink in
+private def testMovedOpenCall : IO Unit := do
+  let text := "function make(x) { return x; } const arg = 7; export const result = make(arg); throw result;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
+  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
+  let state ← IO.ofExcept (initialDecoded [] decoded)
+  let linked ← IO.ofExcept (checkLink state.baseline)
+  if root : linked.ready.region = 0 then
+    match cut : captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert) with
+    | [first, (id, .decl .const x (.call f args), env), last] =>
+      match reached : suspend callFn 22 [first] id env x f args [last] linked.ready with
+      | .ok pending atCall =>
+        have hit : Reaches state.baseline [] callFn 22 id pending atCall :=
+          ⟨linked, [first], env, x, f, args, [last], root, cut, reached⟩
+        match accepted : applyChecked state (extract "worker.mjs" [0]) with
+        | .error why => throw (IO.userError why)
+        | .ok moved =>
+          if ordered : (moved.proof matches .ordered _) = true then
+            have output := applyChecked_openCall accepted ordered hit
+            have _run : runProgram World.probe [] 24 moved.program = pending.invoke (callFn 22) atCall :=
+              output.runProgram
+            checkModule moved.program "worker.mjs" [0] []
+            let .throw (.num actual) _ := runProgram World.probe [] 24 moved.program
+              | throw (IO.userError "the moved call did not reach the throw")
+            unless actual == 7 do throw (IO.userError "the moved call lost its argument")
+            let some [("result", cell)] := exports World.probe moved.program
+              | throw (IO.userError "missing result export")
+            let .throw (.num value) final := pending.invoke (fun _ _ _ => pure (.num 11)) atCall
+              | throw (IO.userError "the continuation did not throw the reply")
+            unless value == 11 && (final.cellAt cell).bind Binding.value == some (.num 11) do
+              throw (IO.userError "the reply did not reach the moved export")
+          else throw (IO.userError "lost ordered evidence")
+      | _ => throw (IO.userError "source did not reach dispatch")
+    | _ => throw (IO.userError "expected a direct initializer between two executable units")
+  else throw (IO.userError "link did not finish in the root region")
+
 def test : IO Unit := do
+  testMovedOpenCall
+  testHostBranch
   testDirectCallContinuation
   testCollectionSites
   testChangedCachedBindings

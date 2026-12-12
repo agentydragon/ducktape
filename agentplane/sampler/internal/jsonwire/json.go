@@ -25,6 +25,16 @@ func DecodeJSONValue(data []byte) (any, error) {
 	return value, nil
 }
 
+// Canonical encodes one JSON value with sorted object keys and the original
+// number tokens. Its bytes determine stored provider content IDs.
+func Canonical(data []byte) ([]byte, error) {
+	value, err := DecodeJSONValue(data)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
+}
+
 func Object(value any) (map[string]any, error) {
 	data, err := json.Marshal(value)
 	if err != nil {

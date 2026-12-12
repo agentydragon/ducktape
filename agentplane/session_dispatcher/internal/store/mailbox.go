@@ -80,6 +80,7 @@ type MailboxMessage struct {
 	SenderIdentityName string
 	SenderIdentityUID  string
 	SenderSandbox      string
+	SenderSandboxUID   string
 	IdempotencyKey     string
 	Body               string
 	// FromSession is the sender's own unverified label.
@@ -95,17 +96,17 @@ type MailboxEntry struct {
 }
 
 const mailboxEntryColumns = `cursor, created_at, kind, provider, source_event_key, subscription_ids, payload,
-	message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session`
+	message_id, sender_identity_name, sender_identity_uid, sender_sandbox, sender_sandbox_uid, idempotency_key, body, from_session`
 
 func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error) {
 	var entry MailboxEntry
 	var kind int
-	var provider, eventKey, senderName, senderUID, senderSandbox, idempotencyKey, body, fromSession sql.NullString
+	var provider, eventKey, senderName, senderUID, senderSandbox, senderSandboxUID, idempotencyKey, body, fromSession sql.NullString
 	var subscriptions pq.StringArray
 	var payload []byte
 	var messageID uuid.NullUUID
 	if err := row.Scan(&entry.Cursor, &entry.CreatedAt, &kind, &provider, &eventKey, &subscriptions, &payload,
-		&messageID, &senderName, &senderUID, &senderSandbox, &idempotencyKey, &body, &fromSession); err != nil {
+		&messageID, &senderName, &senderUID, &senderSandbox, &senderSandboxUID, &idempotencyKey, &body, &fromSession); err != nil {
 		return nil, err
 	}
 	entry.CreatedAt = entry.CreatedAt.UTC()
@@ -115,7 +116,7 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			ID: messageID.UUID, SenderIdentityName: senderName.String, SenderIdentityUID: senderUID.String,
-			SenderSandbox: senderSandbox.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
+			SenderSandbox: senderSandbox.String, SenderSandboxUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
 		}
 		if fromSession.Valid {
 			message.FromSession = &fromSession.String
@@ -315,10 +316,10 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 			return nil, ErrMailboxQuota
 		}
 		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9)`,
+			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
+			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
 			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
-			message.IdempotencyKey, message.Body, message.FromSession)
+			message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
 	})
 }
 

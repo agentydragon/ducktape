@@ -91,7 +91,17 @@ func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, 
 
 // Attempt runs one execution while Execute holds the worker lease.
 func (e *Executor) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	backendContext, peers, err := e.selectExecution(ctx, request)
+	return Attempt(ctx, request, e.selectExecution, e.dispatch)
+}
+
+// Attempt keeps failures selecting authority separate from errors after dispatch,
+// when an unclassified failure may mean the operation took effect.
+func Attempt[Backend any](
+	ctx context.Context, request store.ExecutionRequest,
+	selectBackend func(context.Context, store.ExecutionRequest) (context.Context, Backend, error),
+	dispatch func(context.Context, store.ExecutionRequest, Backend) (any, error),
+) (store.ExecutionOutcome, error) {
+	backendContext, peers, err := selectBackend(ctx, request)
 	if err != nil {
 		var refused *Refusal
 		if errors.As(err, &refused) {
@@ -99,7 +109,7 @@ func (e *Executor) Attempt(ctx context.Context, request store.ExecutionRequest) 
 		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
 	}
-	result, err := e.dispatch(backendContext, request, peers)
+	result, err := dispatch(backendContext, request, peers)
 	var refused *Refusal
 	var outcomeError *OutcomeError
 	switch {

@@ -337,6 +337,11 @@ async def test_action_argument_layouts(
                 await expect(section.get_by_text(value, exact=False)).to_be_visible()
         await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
         await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
+    if group == "tana" and name == "get_or_create_calendar_node":
+        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
+            "Get or create Tana calendar node"
+        )
+        await expect(section.get_by_role("link", name=f"View details for {title}")).to_be_visible()
     await view.capture(target=section)
 
 
@@ -467,13 +472,6 @@ async def test_action_argument_layouts(
         pytest.param("sandbox", "list", {}, "List sandboxes", id="sandbox-list"),
         pytest.param("grocy_sf", "products_list", {"detail": "full"}, "List Grocy products", id="grocy-products"),
         pytest.param("grocy_sf", "quantity_units_list", {}, "List quantity units", id="grocy-units"),
-        pytest.param(
-            "tana",
-            "get_or_create_calendar_node",
-            {"workspaceId": "workspace-123", "granularity": "week", "date": "2026-10-12"},
-            "For week containing 2026-10-12",
-            id="tana-calendar-node",
-        ),
     ],
 )
 async def test_compact_action_summaries(
@@ -541,10 +539,6 @@ async def test_compact_action_summaries(
             "get_system_info": "Show Grocy system information",
         }[name]
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(expected_label)
-    if group == "tana" and name == "get_or_create_calendar_node":
-        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
-            "Get or create Tana calendar node"
-        )
     await expect(section.get_by_role("link", name=f"View details for {title}")).to_be_visible()
     if (group, name) in {
         ("kubernetes_admin", "resources_get"),
@@ -913,17 +907,6 @@ async def test_oauth_clients_update_while_settings_stays_open(view: VisualPage, 
     await view.capture(name="oauth_clients_live_rename")
 
 
-@MOBILE_ONLY
-async def test_connections_settings_modal_connections_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/")
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_settings(page)
-    await expect(page.locator("[data-connection-id]").first).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(target=view.page.locator("#app"))
-
-
 @pytest_asyncio.fixture(loop_scope="session")
 async def reconnect_review(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     """The consent page with an existing Connection picked for reconnecting."""
@@ -1221,7 +1204,8 @@ async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: 
     await view.page.get_by_role("link", name="Manage Identity bindings").click()
     await expect(view.page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
     await expect(view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
+    # test_identity_bindings captures the destination on both viewports.
+    await view.check(context="Manage Identity bindings opened the Bindings tab")
 
 
 @DESKTOP_AND_MOBILE

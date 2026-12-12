@@ -31,15 +31,16 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 	if identity.identity == nil && !broad {
 		return status.Error(codes.NotFound, "environment not found")
 	}
-	target := request.GetTarget()
-	get := &environmentpb.GetEnvironmentRequest{Target: target}
+	get := &environmentpb.GetEnvironmentRequest{Target: request.GetTarget()}
 	// Authorize the target before allocating watches or reading any collection.
-	if _, _, err := s.getEnvironment(ctx, get, identity); err != nil {
+	initial, _, err := s.getEnvironment(ctx, get, identity)
+	if err != nil {
 		if authErr := auth.RevalidateStream(ctx); authErr != nil {
 			return authErr
 		}
 		return err
 	}
+	target := initial.GetTarget()
 	// sandboxChanged signals after the Sandbox's row changed or the change listener reconnected.
 	sandboxChanged, stopSandboxes, err := s.records.SubscribeName(types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()})
 	if err != nil {

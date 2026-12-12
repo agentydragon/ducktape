@@ -13,23 +13,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("reads generated snapshots, clears on disconnect, and cancels when the Identity changes", async () => {
+it("reads exact Identity snapshots, clears on disconnect, and cancels for a same-name successor", async () => {
   vi.useFakeTimers();
   const fetch = stubWatchFetch();
   const container = document.createElement("div");
   const root = createRoot(container);
-  const render = (name: string) =>
+  const render = (uid: string) =>
     root.render(
       <MantineProvider>
         <MemoryRouter>
-          <EgressLog key={name} identity={name} />
+          <EgressLog key={uid} identity={{ name: "agent", uid }} />
         </MemoryRouter>
       </MantineProvider>
     );
   await act(async () => render("first"));
-  expect(fetch.served[0]?.url.searchParams.get("filter.identity.name")).toBe("first");
-  expect(fetch.served[0]?.url.searchParams.has("filter.subject.name")).toBe(false);
-  expect(container.textContent).toContain("every Sandbox using it");
+  expect(Object.fromEntries(fetch.served[0]!.url.searchParams)).toEqual({
+    "filter.exactIdentity.name": "agent",
+    "filter.exactIdentity.uid": "first",
+  });
+  expect(container.textContent).toContain("across all Sandboxes using this incarnation");
   await act(async () =>
     fetch.served[0]?.send({
       snapshot: {
@@ -71,7 +73,10 @@ it("reads generated snapshots, clears on disconnect, and cancels when the Identi
   expect(container.textContent).toContain("unavailable");
   await act(async () => render("second"));
   expect(fetch.served[0]?.signal?.aborted).toBe(true);
-  expect(fetch.served[1]?.url.searchParams.get("filter.identity.name")).toBe("second");
+  expect(Object.fromEntries(fetch.served[1]!.url.searchParams)).toEqual({
+    "filter.exactIdentity.name": "agent",
+    "filter.exactIdentity.uid": "second",
+  });
   await act(async () => fetch.served[1]?.send({ snapshot: { decisions: [] } }));
   expect(container.textContent).toContain("No decisions yet.");
   await act(async () => root.unmount());

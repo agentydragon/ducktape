@@ -1,14 +1,18 @@
 # Setup-time initializers that "may throw ahead"
 
-Goal: move common setup-time initializers that the operations CLI refuses with `unit N may throw ahead of units it follows in the source`. Owner-approved design. Parked 2026-12-05.
+The operations CLI can refuse a move with `unit N may throw ahead of units it follows in the source`.
+The [proven function facts plan](proven_function_facts.md) now owns G (React factories), B, C and the front end of F.
+Use it for implementation status. The measurements and proposal letters below record the original trials.
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
 ## Status (parked 2026-12-05)
 
+The owner approved the setup-time design. The exceptions and open questions are recorded below.
+
 Pivot checks already take host promises; `ecmascript` already covers `Math.PI`, `Symbol.for` and no-argument `new WeakMap/Map/Set/WeakSet()`; the evaluator already has a `violated` outcome and a `World.sealed` write guard that no promise sets yet; `const` call/member initializers already lower concretely.
 
-**Remaining, in order:**
+**Proposed sequence at the time**
 
 1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `ecmascript`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
 2. C on (2): TS enum IIFEs, `new LocalClass()`, side-effect-free bundle calls, closed IIFEs, `var`-record field reads (Tana `infra/config/env` + 5 readers), `Object.defineProperty` alias read. Callee shape for later reuse by vendor summaries: inline `.func` or a cell holding a known closure.
@@ -16,24 +20,31 @@ Pivot checks already take host promises; `ecmascript` already covers `Math.PI`, 
 4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `ecmascript`.
 5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `ecmascript`; `navigator`/`devicePixelRatio` in a separate browser-host bundle.
 
-**Waiting on the owner:**
+**Decisions and open questions at the time**
 
 - F (cached `__toESM`, Card/PickerHeading/HotkeyLabel/ExcalidrawLogo and every React component owner) and G (React factories): not approved. Proving them from bundle code instead of promising: G ~1,500–2,500 lines on top of B and C (needs a fact table on React's exports object); F needs a stable `Object` binding and property facts plus the same function facts, ~2,000–3,000 lines on top of B.
 - B (pinned esbuild runtime exports): deferred; unblocks 1 owner (es6-promise-pool). Kept as infrastructure for G; `vendor-proofs-design`'s "lowered stand-in exports" would subsume it.
 - `utils` / `scene/Scene`: decided, stays in the chunk for now. Their blocker is a first call of a vendor require thunk (`ns=ra(i1())`, `is=ra(t1())`), which reorders the vendor body if moved; the modeling of that is imperfect.
 - Not planned: `new Random(Date.now())`, `Y(...)` registrations (shared-array order), DOM construction.
 
-## Where it stops
+## Diagnosing the refusal
 
-- Pre-filter `throwingAdvance?` ([`Hoisted.lean`](../Operations/Hoisted.lean)) admits a run-ahead unit only if it is `quietAhead`, `allocs.isSome`, `pureInitializer?`, `o.k`, Number arithmetic or `PrefixProjection.nestedReads`.
+When the exact check fails and initializer swaps are allowed,
+[`throwingAdvance?`](../Operations/Schedule.lean) looks for a possible pivot.
+The advancing unit can qualify itself, or the checker can consider moving
+each crossed unit in the reverse direction. [`runsAhead`](../../EsmSplit/CoreJS/RunAhead.lean)
+defines which units qualify. Passing this filter still leaves the proof obligations below.
+
 - Proof: `checkLinkedSchedules` → `checkRuns` → `checkMove` ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)). A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
-- Setup-time host and runtime calls:
+- Setup-time host and runtime calls in the original trials:
   - `new X()` of other host values under `open-world-references`: world talk (`Told.host` with `construct`).
   - The `__commonJS` and `__toESM` exports in `chunk-BLPUKQJE.js` still come from an opaque stand-in. The `__publicField` export in `chunk-DIC2VAWC.js` now links to the actual wrapper and writer (E).
   - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` reads the member from the world, and the call is world talk (`Told.host`) or a world step, with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 
 ## Measurements
+
+These results describe the parked experiments on the then-current bundles and checker.
 
 Scratch harness, never committed: a `js_test` moving each sampled unit (plus the top-level declarations it references, ≤ 20 units, in source order) into a fresh module of its own chunk, so it runs ahead of everything before it. One `operations --host-profile browser-page` process per probe, 93 probes (2 per census class), on devel `0a7edc4795`.
 
@@ -45,7 +56,7 @@ Scratch harness, never committed: a `js_test` moving each sampled unit (plus the
 
 - Filter fired on 77/93 probes. The proof refused all 77, each `unit N is not a local allocating declaration`. 0 false refusals; same verdict on every probe in both variants.
 - Bypass cost per filtered move: median +105 ms on `main.js` (946 → 1061 ms, 38 probes), +1 ms on `editor` (`chunk-PN7KOLDJ.js`, 39 probes). Unfiltered probes: no difference.
-- Full spec on devel: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [historical refusal buckets](../../integration/excalidraw/README.md#refusal-buckets-before-pruning)).
+- Full spec at the time: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [historical refusal buckets](../../integration/excalidraw/README.md#refusal-buckets-before-pruning)).
 - Tana web: bounded runs only (below); full-spec list pending from `tana-lean-run` (gaffer-private #1548). [Production inventory](../debug/production_app_inventory/README.md) shows `may throw ahead` as the per-run blocker of the entry peel (292 s/run), so per-move savings there are untested.
 
 ## Census

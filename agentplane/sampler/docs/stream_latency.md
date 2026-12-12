@@ -241,7 +241,7 @@ check how much each benefits from removing the separate renewal transaction.
   reconnect/replay semantics. Reading ahead alone could just move the backlog into memory.
 
 **Interrupt delivery after the staging sample.** The turn now subscribes to its conversation
-before reading pending interrupts. [Database triggers](../migrations/schema/0020_turn_wakeups.sql)
+before reading pending interrupts. [Database triggers](../migrations/schema/0047_baseline.sql)
 notify that key when an interrupt or command commits, including writes from older replicas.
 The [turn](../internal/residentruntime/session/turn.go) re-reads durable state when the key
 wakes or the listener reconnects. A tool entering the foreground also wakes the turn so that

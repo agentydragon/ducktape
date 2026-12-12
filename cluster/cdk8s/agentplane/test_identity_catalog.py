@@ -13,12 +13,19 @@ from more_itertools import one
 
 from cluster.cdk8s import agent_access_profiles
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import binding_delegation, egress, kubernetes_account_ref, policy_controller, staging
+from cluster.cdk8s.agentplane import (
+    actions,
+    binding_delegation,
+    egress,
+    kubernetes_account_ref,
+    policy_controller,
+    staging,
+)
 from cluster.cdk8s.agentplane.actions_staging_policies import COMMON_GITHUB_READ_SET
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
 from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.testing.manifests import config_map_yaml
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -37,9 +44,11 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(catalog_manifests:
     assert bindings
     for binding in bindings:
         namespace = binding["metadata"]["namespace"]
-        assert {(namespace, name) for name in binding["spec"]["forProvider"]["policySets"]} <= policy_sets, binding[
-            "metadata"
-        ]
+        names = binding["spec"]["forProvider"]["policySets"]
+        assert {(namespace, name) for name in names} <= policy_sets, binding["metadata"]
+        assert binding["spec"]["referencePolicies"]["policySets"] == {name: {"resolve": "Always"} for name in names}, (
+            binding["metadata"]
+        )
 
     config = config_map_yaml(catalog_manifests, "app-config", "config.yaml")
     environments = config_map_yaml(catalog_manifests, "environments-settings", "config.yaml")
@@ -152,6 +161,10 @@ def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
         ],
         "public-coder-openclaw-actions": [COMMON_GITHUB_READ_SET],
     }
+    policy = find_resource(catalog_manifests, "PolicySet", public_coder_egress.POLICY, namespace=staging.ENV.namespace)
+    actions_host = actions.service(staging.ENV.namespace).fqdn
+    [rule] = [rule for rule in policy["spec"]["forProvider"]["rules"] if actions_host in rule.get("hosts", [])]
+    assert "credentialRef" not in rule
 
 
 def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
@@ -165,28 +178,44 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
         assert (policy_namespace, identity) in identities, registration["metadata"]
 
 
-def test_every_binding_names_an_identity_that_exists(identity_catalog_manifests: list[dict[str, Any]]) -> None:
-    bindings = _of(identity_catalog_manifests, "PolicyBinding")
+def test_every_binding_follows_a_rendered_identity(catalog_manifests: list[dict[str, Any]]) -> None:
+    bindings = _of(catalog_manifests, "PolicyBinding")
     assert bindings
-    identities = _names(identity_catalog_manifests, "Identity")
+    identities = _names(catalog_manifests, "Identity")
     for binding in bindings:
         subject = binding["spec"]["forProvider"]["subject"]
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
+        assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
 
 
-def test_every_grant_names_role_sets_and_an_account_that_exist(
-    identity_catalog_manifests: list[dict[str, Any]],
+def test_every_grant_follows_rendered_role_sets_and_names_a_rendered_account(
+    catalog_manifests: list[dict[str, Any]],
 ) -> None:
-    grants = _of(identity_catalog_manifests, "ServiceAccountGrant")
+    grants = _of(catalog_manifests, "ServiceAccountGrant")
     assert grants
-    role_sets = _names(identity_catalog_manifests, "KubernetesRoleSet")
-    accounts = _names(identity_catalog_manifests, "ServiceAccount")
+    role_sets = _names(catalog_manifests, "KubernetesRoleSet")
+    accounts = _names(catalog_manifests, "ServiceAccount")
     for grant in grants:
         namespace = grant["metadata"]["namespace"]
-        assert {(namespace, name) for name in grant["spec"]["forProvider"]["roleSets"]} <= role_sets, grant["metadata"]
+        names = grant["spec"]["forProvider"]["roleSets"]
+        assert {(namespace, name) for name in names} <= role_sets, grant["metadata"]
+        assert grant["spec"]["referencePolicies"]["roleSets"] == {name: {"resolve": "Always"} for name in names}, grant[
+            "metadata"
+        ]
         account = grant["spec"]["forProvider"]["serviceAccount"]
         assert (account["namespace"], account["name"]) in accounts, grant["metadata"]
+
+
+def test_policy_sets_follow_only_rendered_credentials(catalog_manifests: list[dict[str, Any]]) -> None:
+    credentials = _names(catalog_manifests, "EgressCredential")
+    for resource in _of(catalog_manifests, "PolicySet"):
+        spec = resource["spec"]
+        names = {rule["credentialRef"]["name"] for rule in spec["forProvider"]["rules"] if "credentialRef" in rule}
+        namespace = resource["metadata"]["namespace"]
+        assert spec.get("referencePolicies", {}).get("credentials", {}) == {
+            name: {"resolve": "Always"} for name in names if (namespace, name) in credentials
+        }, resource["metadata"]
 
 
 def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manifests: list[dict[str, Any]]) -> None:

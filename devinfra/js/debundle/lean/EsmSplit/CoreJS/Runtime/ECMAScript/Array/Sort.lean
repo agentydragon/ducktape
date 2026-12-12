@@ -39,6 +39,11 @@ def writeArraySortItem (receiver : Val) (snapshot : Obj) (source destination : N
   | some (.data value ..) => setOnReceiver receiver (.str (toString destination)) value
   | _ => unknown "Array.sort observation names a missing data property"
 
+def writeArraySortOrder (receiver : Val) (snapshot : Obj) (order : List Nat) : M W Unit := do
+  let _ ← order.zipIdx.mapM fun (source, destination) =>
+    writeArraySortItem receiver snapshot source destination
+  pure ()
+
 /-- Replay a profile-provided order only after checking the dense array, own
 string keys, and ascending UTF-16 permutation against the current heap.
 ECMA-262 leaves ordering to SortIndexedProperties and the supplied comparator;
@@ -54,7 +59,7 @@ def replayArraySort (property : String) (observedKeys : List (List Nat)) (order 
     "Array.sort requires an ordinary array length" snapshot)
   let keys ← indices.mapM (arraySortKey snapshot property)
   lift (checkArraySortOrder observedKeys order keys)
-  let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
+  let _ ← writeArraySortOrder receiver snapshot order
   pure receiver
 
 /-- Compute the unique ascending UTF-16 permutation for distinct keys. -/
@@ -77,7 +82,7 @@ def sortDistinctStringRecords (property : String) (receiver : Val) : M W Val := 
     "Array.sort requires an ordinary array length" snapshot)
   let keys ← indices.mapM (arraySortKey snapshot property)
   let order ← lift (distinctStringSortOrder keys)
-  let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
+  let _ ← writeArraySortOrder receiver snapshot order
   pure receiver
 
 def arrayNumericSortKey (array : Obj) (property : String) (index : Nat) : M W Float := do
@@ -102,7 +107,7 @@ def sortNumericTuples (property : String) (receiver : Val) : M W Val := do
     "Array.sort requires an ordinary array length" snapshot)
   let keys ← indices.mapM (arrayNumericSortKey snapshot property)
   let order := keys.zipIdx.mergeSort (fun (a, _) (b, _) => a <= b)
-  let _ ← order.zipIdx.mapM fun ((_, source), destination) => writeArraySortItem receiver snapshot source destination
+  let _ ← writeArraySortOrder receiver snapshot (order.map Prod.snd)
   pure receiver
 
 end CoreJS

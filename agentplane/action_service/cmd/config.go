@@ -74,7 +74,7 @@ type config struct {
 	EnvironmentService *peer `mapstructure:"environment_service"`
 }
 
-// peer is a gRPC service this one calls as its workload, with its projected token for the peer's audience.
+// peer configures a gRPC endpoint and the credentials used to call it.
 type peer struct {
 	Target                string             `mapstructure:"target"`
 	TokenFile             string             `mapstructure:"token_file"`
@@ -196,7 +196,7 @@ func (c *config) validate() error {
 	if err := c.validateSessionDelegation(); err != nil {
 		return err
 	}
-	if err := c.validateEnvironmentService(); err != nil {
+	if err := c.EnvironmentService.validate("environment_service", peertls.SandboxControllerURI); err != nil {
 		return err
 	}
 	if err := c.validateExecutionProfilePeers(); err != nil {
@@ -208,22 +208,25 @@ func (c *config) validate() error {
 	return nil
 }
 
-func (c *config) validateEnvironmentService() error {
-	p := c.EnvironmentService
+// validate checks a configured peer. A pinned server URI also requires the Actions SVID.
+// The caller decides whether this peer must be present.
+func (p *peer) validate(key, serverURI string) error {
 	if p == nil {
 		return nil
 	}
 	if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-		return errors.New("environment_service requires target and a finite positive request_timeout_s")
+		return fmt.Errorf("%s requires target and a finite positive request_timeout_s", key)
 	}
-	if p.TLS == nil || p.TLS.ServerURI != peertls.SandboxControllerURI {
-		return fmt.Errorf("environment_service.tls.server_uri must identify %s", peertls.SandboxControllerURI)
-	}
-	if !p.TLS.UsesSVID() {
-		return errors.New("environment_service must present the Actions service SVID")
+	if serverURI != "" {
+		if p.TLS == nil || p.TLS.ServerURI != serverURI {
+			return fmt.Errorf("%s.tls.server_uri must identify %s", key, serverURI)
+		}
+		if !p.TLS.UsesSVID() {
+			return fmt.Errorf("%s must present the Actions service SVID", key)
+		}
 	}
 	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-		return fmt.Errorf("environment_service authentication: %w", err)
+		return fmt.Errorf("%s authentication: %w", key, err)
 	}
 	return nil
 }
@@ -264,24 +267,14 @@ func (c *config) validateExecutionProfilePeers() error {
 		{"session_service_dispatcher", c.SessionServiceDispatcher, needs.Dispatcher, peertls.SessionDispatcherURI},
 		{"session_service_history", c.SessionServiceHistory, needs.History, peertls.HistoryIngressURI},
 	} {
-		switch p := called.peer; {
-		case called.required && p == nil:
+		switch {
+		case called.required && called.peer == nil:
 			return fmt.Errorf("%s is required by action_service execution profiles that call it", called.key)
-		case !called.required && p != nil:
+		case !called.required && called.peer != nil:
 			return fmt.Errorf("%s is set, but no Action with an action_service profile calls it", called.key)
-		case p != nil:
-			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
-			}
-			if p.TLS == nil || p.TLS.ServerURI != called.serverURI {
-				return fmt.Errorf("%s.tls.server_uri must identify %s", called.key, called.serverURI)
-			}
-			if !p.TLS.UsesSVID() {
-				return fmt.Errorf("%s must present the Actions service SVID", called.key)
-			}
-			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-				return fmt.Errorf("%s authentication: %w", called.key, err)
-			}
+		}
+		if err := called.peer.validate(called.key, called.serverURI); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -330,18 +323,14 @@ func (c *config) validateSessionDelegation() error {
 		{"session_delegation_dispatcher", c.SessionDelegationDispatcher, needs.Dispatcher},
 		{"session_delegation_history", c.SessionDelegationHistory, needs.History},
 	} {
-		switch p := called.peer; {
-		case called.required && p == nil:
+		switch {
+		case called.required && called.peer == nil:
 			return fmt.Errorf("%s is required by service Actions or orchestration caller_identity profiles", called.key)
-		case !called.required && p != nil:
+		case !called.required && called.peer != nil:
 			return fmt.Errorf("%s is set, but no caller_identity execution profile uses it", called.key)
-		case p != nil:
-			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
-			}
-			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-				return fmt.Errorf("%s authentication: %w", called.key, err)
-			}
+		}
+		if err := called.peer.validate(called.key, ""); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -363,18 +352,14 @@ func (c *config) validateOrchestration() error {
 		key  string
 		peer *peer
 	}{{"session_dispatcher", c.SessionDispatcher}, {"history_service", c.HistoryService}} {
-		switch p := called.peer; {
-		case orchestration && p == nil:
+		switch {
+		case orchestration && called.peer == nil:
 			return fmt.Errorf("%s is required by the orchestration_v1 groups", called.key)
-		case !orchestration && p != nil:
+		case !orchestration && called.peer != nil:
 			return fmt.Errorf("%s is set, but no orchestration_v1 group calls it", called.key)
-		case p != nil:
-			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
-			}
-			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-				return fmt.Errorf("%s authentication: %w", called.key, err)
-			}
+		}
+		if err := called.peer.validate(called.key, ""); err != nil {
+			return err
 		}
 	}
 	return nil

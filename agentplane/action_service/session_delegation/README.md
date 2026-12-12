@@ -69,8 +69,10 @@ direct tool as `<group>__<action>`:
 | `history/read_turns`               | `history__read_turns`               |
 | `history/wait_for_turn`            | `history__wait_for_turn`            |
 
-The schemas are defined by the typed Go input records in each executor’s `contract/inputs.go`; unknown fields are
-rejected. Target references include namespace, name and immutable UID. Session and command IDs are
+The input schemas are the typed Go records in the [Environment](../environments/contract/inputs.go),
+[Session Dispatcher](../session_dispatcher/contract/inputs.go) and
+[History](../history/contract/inputs.go) contracts. Unknown fields are rejected.
+Target references include namespace, name and immutable UID. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.

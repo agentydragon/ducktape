@@ -47,8 +47,8 @@ from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 # gazelle:include_dep //agentplane/app/testing:pytest_logfile
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
-# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
 
