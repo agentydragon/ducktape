@@ -16,7 +16,7 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"k8s.io/client-go/util/workqueue"
@@ -26,7 +26,7 @@ import (
 // Keeping the cursor beside the description prevents an export from announcing newer metadata
 // than the event prefix it is prepared to send.
 type Snapshot struct {
-	Description *samplerpb.GetSessionResponse
+	Description *sampleradminpb.GetSessionResponse
 	Cursor      uint64
 }
 

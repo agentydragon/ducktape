@@ -11,7 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -222,7 +222,7 @@ func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
 	return request.GetExecutionIdentity(), nil
 }
 
-func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
+func Describe(session *Session) (*sampleradminpb.GetSessionResponse, error) {
 	request, err := session.configurationWithIdentity()
 	if err != nil {
 		return nil, err
@@ -259,7 +259,7 @@ func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
 	if session.BlockedReason != nil {
 		blockedReason = *session.BlockedReason
 	}
-	return &samplerpb.GetSessionResponse{
+	return &sampleradminpb.GetSessionResponse{
 		Attached: attached, Executor: request.GetExecutor(),
 		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Blocked: session.Blocked,
 		BlockedReason: blockedReason,

@@ -53,6 +53,7 @@ go_library(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
         "//agentplane/sampler/internal/codemode",
