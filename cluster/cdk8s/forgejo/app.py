@@ -218,6 +218,9 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                     "NAME": db.DATABASE,
                     "USER": db.DATABASE,
                 },
+                # Block public signup. Authentik first login provisions agentydragon before
+                # the forgejo-agentydragon Workspace attaches SSH keys.
+                "service": {"DISABLE_REGISTRATION": True},
                 "oauth2_client": {
                     "REGISTER_EMAIL_CONFIRM": False,
                     "ENABLE_AUTO_REGISTRATION": True,

@@ -401,6 +401,8 @@ spec:
           SSH_DOMAIN: git.allegedly.works
           SSH_PORT: 2222
           START_SSH_SERVER: true
+        service:
+          DISABLE_REGISTRATION: true
         session:
           PROVIDER: db
         storage:
