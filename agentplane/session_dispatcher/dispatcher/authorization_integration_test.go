@@ -92,6 +92,7 @@ func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSn
 	}
 	if identity != nil {
 		environment.IdentityName = new(identity.GetName())
+		environment.IdentityUid = new(identity.GetUid())
 	}
 	return environment, true, nil
 }

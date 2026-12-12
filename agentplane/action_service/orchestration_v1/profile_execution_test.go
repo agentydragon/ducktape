@@ -41,7 +41,7 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	caller := store.IdentityCaller{Identity: store.Identity{Name: callerIdentity.GetName(), UID: callerIdentity.GetUid()}}
 	sessionID := uuid.NewString()
 	peer := &orchestrationProfilePeer{
-		identities: map[string]string{owned.Name: owned.Name, foreign.Name: foreign.Name},
+		identities: map[string]*identitypb.Identity{owned.Name: callerIdentity, foreign.Name: f.sandboxIdentity(t, foreign)},
 		session: &dispatcherpb.Session{
 			SessionId: sessionID,
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
@@ -187,7 +187,7 @@ type orchestrationProfilePeer struct {
 
 	mu                    sync.Mutex
 	calls                 []orchestrationProfileCall
-	identities            map[string]string
+	identities            map[string]*identitypb.Identity
 	rejectEnvironmentName string
 	session               *dispatcherpb.Session
 	summary               *historypb.SessionSummary
@@ -237,12 +237,12 @@ func (p *orchestrationProfilePeer) count(suffix string) int {
 func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	p.mu.Lock()
 	rejected := request.GetTarget().GetName() == p.rejectEnvironmentName
-	identityName := p.identities[request.GetTarget().GetName()]
+	identity := p.identities[request.GetTarget().GetName()]
 	p.mu.Unlock()
 	if rejected {
 		return nil, status.Error(codes.PermissionDenied, "caller cannot read this Sandbox")
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: proto.CloneOf(request.GetTarget()), IdentityName: &identityName}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String(identity.GetName()), IdentityUid: proto.String(identity.GetUid())}, nil
 }
 
 func (p *orchestrationProfilePeer) ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
