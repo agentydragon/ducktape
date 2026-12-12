@@ -8,6 +8,35 @@ namespace CoreJS.GlobalResolution
 
 variable {W : World}
 
+/-- Resolve a direct binding read against a complete global environment when
+available. Without the records, the host must answer: a declined request
+cannot establish that the binding is unresolvable. -/
+@[expose] def readBinding (call : Call W) (env : Env) (name : Name)
+    (records : Option GlobalEnv) : M W Val :=
+  match records with
+  | some global => resolveGlobal env global name >>= readGlobal call name
+  | none => readObservedRef (.binding name)
+
+theorem readBinding_unresolvable (call : Call W) (env : Env) (name : Name)
+    (global : GlobalEnv) (s resolved : State W)
+    (miss : resolveGlobal env global name s = .ok .unresolvable resolved) :
+    readBinding call env name (some global) s =
+      .throw (.error .reference s!"{name} is not defined") resolved := by
+  rw [readBinding, M.bind_apply, miss]
+  rfl
+
+theorem readBinding_unanswered (call : Call W) (env : Env) (name : Name)
+    (s : State W) (miss : W.hostRef (.binding name) s.world.state = none) :
+    readBinding call env name none s = .unknown (.unansweredHostRef (.binding name)) s := by
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, World.observeRef, miss]
+
+theorem readBinding_undefined (call : Call W) (env : Env) (name : Name)
+    (s : State W) (next : W.σ)
+    (answer : W.hostRef (.binding name) s.world.state = some (.undef, next)) :
+    readBinding call env name none s = .ok .undef { s with world := { s.world with state := next } } := by
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, World.observeRef, answer]
+  cases h : W.errorRealm.isSome <;> rfl
+
 /-- A miss in all three records establishes absence. Only the direct read
 throws. Neither operation changes the state or invokes a getter. -/
 theorem absent (env : Env) (global : GlobalEnv) (name : Name) (call : Call W)
@@ -52,8 +81,7 @@ theorem declined (env : Env) (name : Name) (s : State W) (why : String) (next : 
     evalExpr 2 env (.prim (.globalTypeof name) []) s =
       .unknown (.world why) { s with world := { s.world with state := next } } := by
   constructor
-  · change readObservedRef (.binding name) s = _
-    simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, unanswered]
+  · exact readBinding_unanswered (callFn 2) env name s unanswered
   · change observeGlobalTypeof name s = _
     simp [observeGlobalTypeof, World.observeBindingType, unanswered, decline, fromWorld]
 
