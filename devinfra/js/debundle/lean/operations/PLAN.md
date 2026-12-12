@@ -6,7 +6,7 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 
 **Goal.** Excalidraw debundled by an authored spec, with every reordering proved to have the same outcome in every world, and no accepted verdict resting on a run the model could not finish. Owner decisions are in [SPEC](../SPEC.md) and under [Model stops](#model-stops).
 
-**One PR.** The work is squashed onto `devel` as a single PR (owner decision 2026-12-11). The 13 stacked PRs it replaces (#23445 through #23472) are closed; their branches remain for reference. In order, the PR contains:
+**One PR.** The work is squashed onto `devel` as a single PR (owner decision 2026-12-11). The 13 stacked PRs it replaces (#23445 through #23472) are closed in favour of #23474; their branches remain for reference. In order, the PR contains:
 
 1. Renames in the replay-free mode; one CLI mode, where a verdict that needed a reference run is refused; equal-runs exchanges.
 2. The Excalidraw integration on the single mode, with the spec refused and `manual`; `retainedOwners` in startup plans.
