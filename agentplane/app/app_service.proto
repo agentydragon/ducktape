@@ -346,6 +346,14 @@ message WriteThreadDraftRequest {
   // An empty text retires only base_revision_id. Nonempty text creates revision_id exactly once.
   string revision_id = 4;
   string text = 5;
+  // Instead of revision_id, send a contiguous parent-to-child UUIDv8 chain
+  // from one composer. Only the last revision carries text. Earlier revisions
+  // become retired bases. An older replica sees no revision_id and rejects it.
+  message Sequence {
+    string first_revision_id = 1;
+    string last_revision_id = 2;
+  }
+  Sequence sequence = 6;
 }
 
 message WriteThreadDraftResponse {

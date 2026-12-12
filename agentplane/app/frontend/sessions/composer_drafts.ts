@@ -3,7 +3,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { fetchJson } from "../transport/client";
+import { fetchJson, HttpError } from "../transport/client";
 import { Listeners } from "../transport/listeners";
 import { Operation } from "../../../proto/command_pb";
 import { MAX_DISPATCH_BATCH } from "./client";
@@ -45,6 +45,28 @@ const OFFLINE_EDITS = "agentplane:drafts:unverified-edits:";
 function writerPrefix(): string {
   const id = crypto.randomUUID();
   return id.slice(0, 14) + "8" + id.slice(15, -8);
+}
+
+// Storage order need not match ancestry. Coalesce only adjacent parent/child
+// edges with consecutive counters. Gaps and other writers may be independent.
+function sequences(ordered: Edit[]): Edit[][] {
+  const runs: Edit[][] = [];
+  for (const edit of ordered) {
+    const run = runs.at(-1);
+    const parent = run?.at(-1);
+    if (
+      run &&
+      parent?.text &&
+      edit.text &&
+      edit.baseRevisionId === parent.revisionId &&
+      edit.revisionId[14] === "8" &&
+      edit.revisionId.slice(0, -8) === parent.revisionId.slice(0, -8) &&
+      parseInt(edit.revisionId.slice(-8), 16) === parseInt(parent.revisionId.slice(-8), 16) + 1
+    ) {
+      run.push(edit);
+    } else runs.push([edit]);
+  }
+  return runs;
 }
 
 export class ComposerDrafts extends Listeners {
@@ -308,15 +330,20 @@ export class ComposerDrafts extends Listeners {
     void this.sync();
   };
 
-  private async drain(): Promise<void> {
-    // Refresh inside the lock: a sibling may have retired and removed pending operations.
-    this.readPending();
-    this.publish();
-    let wrote = false;
-    for (const edit of this.ordered()) {
-      const { revisionId, baseRevisionId, text } = edit;
-      const body: JsonValue = { revisionId, baseRevisionId, text, accountKey: this.account };
-      const result = fromJson(
+  private async write(run: Edit[]): Promise<void> {
+    const first = run[0];
+    const last = run[run.length - 1];
+    const body: JsonValue = {
+      accountKey: this.account,
+      baseRevisionId: first.baseRevisionId,
+      text: last.text,
+      ...(run.length === 1
+        ? { revisionId: last.revisionId }
+        : { sequence: { firstRevisionId: first.revisionId, lastRevisionId: last.revisionId } }),
+    };
+    let result;
+    try {
+      result = fromJson(
         WriteThreadDraftResponseSchema,
         await fetchJson(this.path, {
           method: "POST",
@@ -324,16 +351,30 @@ export class ComposerDrafts extends Listeners {
           body: JSON.stringify(body),
         })
       );
-      // Keep the picker current even if the next request fails.
-      this.shared = this.shared.filter((draft) => draft.revisionId !== baseRevisionId);
-      if (text) this.shared = [edit, ...this.shared.filter((draft) => draft.revisionId !== revisionId)];
-      this.forget(revisionId);
-      wrote = true;
-      if (result.separated && this.ownsEditorDescendant(revisionId)) {
-        this.publish({ notice: "Saved as a separate draft" });
-      }
+    } catch (error) {
+      // An old replica rejects sequences (422). An overlapping drain, including
+      // a lost response, can have saved any prefix (409). Replay the original
+      // operations so the server preserves each revision's fork decision.
+      if (run.length === 1 || !(error instanceof HttpError) || (error.status !== 422 && error.status !== 409))
+        throw error;
+      for (const edit of run) await this.write([edit]);
+      return;
     }
-    if (wrote) {
+    const separated = result.separated && this.ownsEditorDescendant(first.revisionId);
+    // Keep the picker current even if the next request fails.
+    this.shared = this.shared.filter((draft) => draft.revisionId !== first.baseRevisionId);
+    if (last.text) this.shared = [last, ...this.shared.filter((draft) => draft.revisionId !== last.revisionId)];
+    for (const edit of run) this.forget(edit.revisionId);
+    if (separated) this.publish({ notice: "Saved as a separate draft" });
+  }
+
+  private async drain(): Promise<void> {
+    // Refresh inside the lock: a sibling may have retired and removed pending operations.
+    this.readPending();
+    this.publish();
+    const runs = sequences(this.ordered());
+    for (const run of runs) await this.write(run);
+    if (runs.length > 0) {
       // Acknowledged changes no longer need an indicator even while the list refreshes.
       this.publish();
       await this.list();

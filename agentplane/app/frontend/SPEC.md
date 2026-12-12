@@ -193,8 +193,9 @@ Check status and retain their original input.
   A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
   open Session excludes the draft currently visible in its composer, just like the button.
 - Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
-  edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,
-  the edit is saved as a separate draft.
+  edits retry sync on reconnect. The browser saves each change locally and can sync several edits
+  together. A stale tab that edits a changed or discarded revision gets a separate draft, including
+  when the tab selected that revision midway through a burst of typing.
 - A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
   label, and menu explain the status without moving the composer. The dot clears when the App confirms
   the last pending change and there are no save problems.

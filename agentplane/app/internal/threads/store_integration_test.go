@@ -372,3 +372,109 @@ func TestDraftReplayWaitingForRetirement(t *testing.T) {
 		t.Fatalf("contending replay resurrected drafts=%v, err=%v", drafts, err)
 	}
 }
+
+func TestDraftSequence(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx := t.Context()
+	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "issuer", Subject: "operator"}
+	id := func(n byte) uuid.UUID {
+		revision := uuid.MustParse("77777777-7777-8777-8777-777700000000")
+		revision[15] = n
+		return revision
+	}
+	write := func(base, revision uuid.UUID, text string, wantSeparated bool) {
+		t.Helper()
+		if separated, err := store.WriteDraft(ctx, scope, base, revision, text); err != nil || separated != wantSeparated {
+			t.Fatalf("write %v separated=%v, err=%v; want separated=%v", revision, separated, err, wantSeparated)
+		}
+	}
+	sequence := func(base, first, last uuid.UUID, text string, wantSeparated bool, wantErr error) {
+		t.Helper()
+		separated, err := store.WriteDraftSequence(ctx, scope, base, first, last, text)
+		if !errors.Is(err, wantErr) || separated != wantSeparated {
+			t.Fatalf("sequence %v..%v separated=%v, err=%v; want separated=%v err=%v", first, last, separated, err, wantSeparated, wantErr)
+		}
+	}
+	sequence(uuid.Nil, id(2), id(1), "reversed", false, ErrDraftSequenceInvalid)
+	sequence(uuid.Nil, id(1), uuid.New(), "other writer", false, ErrDraftSequenceInvalid)
+	sequence(id(2), id(1), id(3), "cycle", false, ErrDraftSequenceInvalid)
+	sequence(id(0), id(1), id(3), "missing parent", false, ErrDraftBaseUnknown)
+	sequence(uuid.Nil, id(1), id(100), "tip", false, nil)
+	var revisions, ranges int
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM thread_draft_revision),
+		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
+		t.Fatal(err)
+	}
+	if revisions != 1 || ranges != 1 {
+		t.Fatalf("got %d revisions, %d ranges, want one tip and one compact range", revisions, ranges)
+	}
+	// A lost reply or competing drain replays the immutable individual edits.
+	sequence(uuid.Nil, id(1), id(100), "tip", false, ErrDraftSequenceOverlap)
+	sequence(uuid.Nil, id(35), id(110), "retired overlap", false, ErrDraftSequenceOverlap)
+	sequence(uuid.Nil, id(100), id(110), "live overlap", false, ErrDraftSequenceOverlap)
+	write(uuid.Nil, id(1), "first", false)
+	write(id(49), id(50), "intermediate", false)
+	write(id(99), id(100), "tip", false)
+	// A sibling pinned the middle of the burst before this tab synced.
+	sequence(id(50), id(101), id(103), "sibling", true, nil)
+	write(id(50), id(101), "s", true)
+	write(id(101), id(102), "si", false)
+	write(id(102), id(103), "sibling", false)
+	sequence(id(100), id(104), id(105), "new tip", false, nil)
+	write(id(105), uuid.New(), "", false)
+	write(id(104), id(105), "new tip", false)
+	drafts, err := store.ListDrafts(ctx, scope)
+	if err != nil || len(drafts) != 1 || drafts[0].Text != "sibling" {
+		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
+	}
+}
+
+// An older replica can be inserting a skipped ID while a sequence is
+// committing. Its INSERT must wait even though the two primary keys differ.
+func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "issuer", Subject: "operator"}
+	first := uuid.MustParse("77777777-7777-8777-8777-777700000000")
+	last := uuid.MustParse("77777777-7777-8777-8777-777700000001")
+	sequence, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sequence.Rollback()
+	const insert = `INSERT INTO thread_draft_revision
+		(thread_id, operator_issuer, operator_subject, revision_id, body)
+		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`
+	if _, err := sequence.ExecContext(ctx, insert, scope.ThreadID, scope.Issuer, scope.Subject, last, "tip"); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	blocked := postgres.BackendPID(t, ctx, replay)
+	blocker := postgres.BackendPID(t, ctx, sequence)
+	done := make(chan error, 1)
+	go func() {
+		_, err := replay.ExecContext(ctx, insert, scope.ThreadID, scope.Issuer, scope.Subject, first, "intermediate")
+		done <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, db, blocked, blocker)
+	if _, err := sequence.ExecContext(ctx, `INSERT INTO thread_draft_replay
+		(thread_id, operator_issuer, operator_subject, writer, retired, separated)
+		VALUES ($1,$2,$3,substring(uuid_send($4) FOR 12),'{[0,1)}','{}')`, scope.ThreadID, scope.Issuer, scope.Subject, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := sequence.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("concurrent insert resurrected skipped text")
+	}
+	if drafts, err := store.ListDrafts(ctx, scope); err != nil || len(drafts) != 1 || drafts[0].RevisionID != last {
+		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
+	}
+}

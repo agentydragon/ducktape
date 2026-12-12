@@ -22,6 +22,7 @@ type DraftStore interface {
 	DraftThreads(context.Context, string, string) ([]string, error)
 	ListDrafts(context.Context, threadstore.NoticeScope) ([]threadstore.Draft, error)
 	WriteDraft(context.Context, threadstore.NoticeScope, uuid.UUID, uuid.UUID, string) (bool, error)
+	WriteDraftSequence(context.Context, threadstore.NoticeScope, uuid.UUID, uuid.UUID, uuid.UUID, string) (bool, error)
 }
 
 func draftAccountKey(scope threadstore.NoticeScope) string {
@@ -87,13 +88,31 @@ func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThre
 			return nil, status.Error(codes.InvalidArgument, "Invalid base draft revision")
 		}
 	}
-	revision, err := uuid.Parse(request.GetRevisionId())
 	body := request.GetText()
-	if err != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) ||
-		len(body) > 262144 || strings.ContainsRune(body, 0) {
+	if len(body) > 262144 || strings.ContainsRune(body, 0) {
 		return nil, status.Error(codes.InvalidArgument, "Invalid draft revision or text")
 	}
-	separated, err := h.store.WriteDraft(ctx, scope, base, revision, body)
+	var separated bool
+	if sequence := request.GetSequence(); sequence != nil {
+		first, firstErr := uuid.Parse(sequence.GetFirstRevisionId())
+		last, lastErr := uuid.Parse(sequence.GetLastRevisionId())
+		if firstErr != nil || lastErr != nil || request.GetRevisionId() != "" {
+			return nil, status.Error(codes.InvalidArgument, "Invalid draft revision sequence")
+		}
+		separated, err = h.store.WriteDraftSequence(ctx, scope, base, first, last, body)
+	} else {
+		revision, parseErr := uuid.Parse(request.GetRevisionId())
+		if parseErr != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) {
+			return nil, status.Error(codes.InvalidArgument, "Invalid draft revision or text")
+		}
+		separated, err = h.store.WriteDraft(ctx, scope, base, revision, body)
+	}
+	if errors.Is(err, threadstore.ErrDraftSequenceInvalid) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if errors.Is(err, threadstore.ErrDraftSequenceOverlap) {
+		return nil, status.Error(codes.Aborted, "Retry the original draft revisions individually")
+	}
 	if errors.Is(err, threadstore.ErrDraftBaseUnknown) {
 		return nil, status.Error(codes.FailedPrecondition, "Base draft revision has not been saved")
 	}
