@@ -53,11 +53,11 @@
       "sha256": "4EEHz2QLWv4E08sU53kYLu/kg9J5VKzs+J0V8CTs1oM="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-3753e52de9b8/aiquota.zip",
-      "sha256": "1ktJ4y9DR3l6XW4fmJfZoM6URY8kDkkcLH6p0lqrW38="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-251fc02668d7/aiquota.zip",
+      "sha256": "O910Ia3qh1yWqykEq6Rjt8uUzYCjn4XoE3eBd1+lbVc="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-3753e52de9b8/aiquota-0.1.0-py3-none-any.whl",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-251fc02668d7/aiquota-0.1.0-py3-none-any.whl",
       "sha256": "iVzFO3NI5aBsw9VL5RFcJCO44aViYxHt6FAazqCLEyU="
     },
     "debundle": {
@@ -209,20 +209,20 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-ef0f9850389a/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-0aacbf95d146/plaid_spend_desktop-0.1.0-py3-none-any.whl",
       "sha256": "QVyftYxRed7AXLdo7v43cU6Mezf/kGjgq5Zg3LbYwGA="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-ef0f9850389a/plaid-spend-desktop.zip",
-      "sha256": "XZQtRB68G5vU1MnOATG1DV3n/4BDwCPEUcAGByYWy7g="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-0aacbf95d146/plaid-spend-desktop.zip",
+      "sha256": "5t4g+fUuZeu+F/TvkmOUkBkSqWZkSv7ERpRp+yL/xLc="
     },
     "pr-visuals": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-1c30978555bf/pr_visuals-0.1.0-py3-none-any.whl",
       "sha256": "HDCXhVW/M7brrw2o37DSJUjBvIMTPMEMvkS/kUpclSE="
     },
     "skill-ci_reliability": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-010fac91af19/ci_reliability.skill",
-      "sha256": "AQ+ska8Z2KJ6ABfLHuo8AW7QNQ0WqtvAD8vF9WSlCvs="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-2e39ec5d1e17/ci_reliability.skill",
+      "sha256": "LjnsXR4XrMedf8QqIuTHKM+HfaKjwXN9KFzAe05BQzI="
     },
     "cpap-gateway-health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",
