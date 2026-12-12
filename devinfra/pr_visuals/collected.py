@@ -19,8 +19,8 @@ class CollectedVariant:
 
     @property
     def cas_source(self) -> ImageSource | None:
-        source = self.results[0]
-        if source.uri is None:
+        source = self.results[0] if self.results else None
+        if source is None or source.uri is None:
             return None
         return ImageSource(source.uri, source.invocation, self.size)
 

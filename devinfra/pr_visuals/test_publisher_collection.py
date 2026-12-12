@@ -164,11 +164,11 @@ def test_failed_shards_are_grouped_and_linked_in_comment_and_gallery(
     )
     tests = collect_visual_tests([invocation], tmp_path / "downloads", repository="owner/repo")
     bundle = build_bundle(tests, tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha="a" * 40)
-    test = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    test = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text()).tests[0]
     comment = success_comment_body(
         repository="owner/repo", commit_sha="b" * 40, url="https://visuals/", review_tests=[test], base_sha="a" * 40
     )
-    page = (bundle / "tests" / test.slug / "index.html").read_text()
+    page = (bundle.directory / "tests" / test.slug / "index.html").read_text()
     for rendered in (comment, page):
         assert rendered.count(message) == 1
         assert "shards 1-3, 5, 10-11" in rendered
@@ -315,8 +315,8 @@ def test_unstable_variant_provenance_groups_shards_and_uses_distinguishable_link
     )
     base_sha = "a" * 40
     bundle = build_bundle([test], tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha=base_sha)
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    page = (bundle / "tests" / test.slug / "index.html").read_text()
+    metadata = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text())
+    page = (bundle.directory / "tests" / test.slug / "index.html").read_text()
     comment = success_comment_body(
         repository="owner/repo",
         commit_sha="b" * 40,
@@ -366,9 +366,9 @@ def test_fallback_target_title_is_not_repeated_in_gallery_or_comment(tmp_path: P
     source = CollectedVisualTest(source.target_label, source.slug, label, source.assets, source.configuration, [])
     base_sha = "a" * 40
     bundle = build_bundle([source], tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha=base_sha)
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    index = (bundle / "index.html").read_text()
-    page = (bundle / "tests" / source.slug / "index.html").read_text()
+    metadata = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text())
+    index = (bundle.directory / "index.html").read_text()
+    page = (bundle.directory / "tests" / source.slug / "index.html").read_text()
     asset = metadata.tests[0].assets[0].model_copy(update={"classification": "new"})
     comment_test = metadata.tests[0].model_copy(update={"assets": [asset]})
     comment = success_comment_body(
@@ -501,7 +501,7 @@ def test_produced_outputs_survive_collection_and_content_addressed_publication(t
         base_sha="b" * 40,
         baseline_source=FakeBaselineSource({}),
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_bytes()).tests[0]
+    review = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_bytes()).tests[0]
     assert review.baseline_eligible
     assert not review.issues
     assert review.notices
