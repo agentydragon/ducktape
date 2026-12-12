@@ -11,7 +11,6 @@ import (
 // Session's inbox row, which still holds the lease until the claim machinery goes.
 func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	migratetest.UpTo(t, db, schema, 27)
 	inboxID := uuid.New()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
@@ -49,7 +48,6 @@ func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T)
 
 func TestSubscriptionOwnerAndLeaseMigrationBackfillsTheOwnerAndDropsTheInboxReference(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	migratetest.UpTo(t, db, schema, 28)
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
 		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
@@ -91,7 +89,6 @@ func TestSubscriptionOwnerAndLeaseMigrationBackfillsTheOwnerAndDropsTheInboxRefe
 // hold, and the subscription's own tables survive.
 func TestDropInboxTablesDiscardsLeftoverRows(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	migratetest.UpTo(t, db, schema, 29)
 	inboxID := uuid.New()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,

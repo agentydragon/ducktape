@@ -10,7 +10,6 @@ import (
 
 func TestLegacyGitHubFactMigrationKeepsReceiptAndBody(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	migratetest.UpTo(t, db, schema, 32)
 
 	const repositoryID = int64(44)

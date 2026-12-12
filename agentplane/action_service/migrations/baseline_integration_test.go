@@ -12,7 +12,7 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, Up, &integrationDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
 func cloneDatabase(t *testing.T) *sql.DB {
@@ -27,7 +27,6 @@ func seed(t *testing.T, db *sql.DB) {
 
 func TestFreshBaseline(t *testing.T) {
 	db := cloneDatabase(t)
-	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,6 @@ func TestFreshBaseline(t *testing.T) {
 
 func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T) {
 	db := cloneDatabase(t)
-	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	priorSchema := migratetest.Through(t, schema, 11)
 	priorProvider, err := priorSchema.Provider(db)
 	if err != nil {
@@ -97,7 +95,6 @@ func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T)
 
 func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *testing.T) {
 	db := cloneDatabase(t)
-	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	priorProvider, err := migratetest.Through(t, schema, 12).Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +146,6 @@ func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *te
 
 func TestDropActionJSONBCopiesKeepsOpaqueValues(t *testing.T) {
 	db := cloneDatabase(t)
-	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
 	priorProvider, err := migratetest.Through(t, schema, 20).Provider(db)
 	if err != nil {
 		t.Fatal(err)
