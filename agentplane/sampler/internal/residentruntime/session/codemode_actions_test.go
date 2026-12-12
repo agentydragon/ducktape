@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -265,13 +266,10 @@ func newCodeModeActionService(t *testing.T, terminal pb.ActionState, loseSubmitR
 func (s *codeModeActionService) publish(t *testing.T, code *CodeMode) {
 	t.Helper()
 	close(s.catalogReady)
-	deadline := time.Now().Add(5 * time.Second)
-	for code.actions.Catalog().Groups == nil || code.actions.Catalog().Profiles == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("catalog snapshot did not arrive")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		catalog := code.actions.Catalog()
+		return catalog.Groups != nil && catalog.Profiles != nil, "catalog snapshot did not arrive"
+	})
 }
 
 type actionTurn struct {

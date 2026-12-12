@@ -36,6 +36,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -661,15 +662,17 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 
 func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for len(f.peers()) == 0 {
-		if time.Now().After(deadline) {
+	var peers []*runtimetesting.CodeModePeer
+	defer func() {
+		if len(peers) == 0 {
 			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
-			t.Fatal("fake Code Mode host did not start")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	return f.peers()[0]
+	}()
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		peers = f.peers()
+		return len(peers) > 0, "fake Code Mode host did not start"
+	})
+	return peers[0]
 }
 
 func sendNestedExecCommand(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, id int64) {

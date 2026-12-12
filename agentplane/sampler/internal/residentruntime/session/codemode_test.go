@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -254,13 +255,9 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 	if err := peers()[0].Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for manager.InstanceID() == before && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if manager.InstanceID() == before {
-		t.Fatal("host process exit did not rotate its durable instance identity")
-	}
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		return manager.InstanceID() != before, "host process exit did not rotate its durable instance identity"
+	})
 }
 
 func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
@@ -295,13 +292,9 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 	if err := peer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for manager.InstanceID() == openedID && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if manager.InstanceID() == openedID {
-		t.Fatal("host failure did not rotate its instance")
-	}
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		return manager.InstanceID() != openedID, "host failure did not rotate its instance"
+	})
 	close(allowStamp)
 	select {
 	case err := <-opened:

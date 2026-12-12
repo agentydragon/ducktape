@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -431,13 +433,13 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	second := bind("018f4e32-6632-7e7f-83dd-7f90ccf84f70", "two")
 	wait := func(check func(Catalog) bool) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for !check(first.Catalog()) || !check(second.Catalog()) {
-			if time.Now().After(deadline) {
-				t.Fatalf("Sessions did not observe expected catalog: %+v", first.Catalog())
+		eventually.Within(t, 3*time.Second, func() (bool, string) {
+			a, b := first.Catalog(), second.Catalog()
+			if check(a) && check(b) {
+				return true, ""
 			}
-			time.Sleep(time.Millisecond)
-		}
+			return false, fmt.Sprintf("Sessions did not observe expected catalog: first=%+v second=%+v", a, b)
+		})
 	}
 	stream := nextStream(t, service.streams)
 	profiles := nextStream(t, service.profileStreams)
