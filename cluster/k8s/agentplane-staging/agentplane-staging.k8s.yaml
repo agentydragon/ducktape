@@ -14414,6 +14414,9 @@ metadata:
 spec:
   forProvider:
     identityName: haku-ui
+  referencePolicies:
+    identity:
+      resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: StandingWorkloadRegistration
@@ -14426,6 +14429,9 @@ metadata:
 spec:
   forProvider:
     identityName: haku-ui
+  referencePolicies:
+    identity:
+      resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: StandingWorkloadRegistration
@@ -14438,6 +14444,9 @@ metadata:
 spec:
   forProvider:
     identityName: haku-ui
+  referencePolicies:
+    identity:
+      resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -14468,6 +14477,9 @@ metadata:
 spec:
   forProvider:
     identityName: haku-gitlab-ci-egress
+  referencePolicies:
+    identity:
+      resolve: Always
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret

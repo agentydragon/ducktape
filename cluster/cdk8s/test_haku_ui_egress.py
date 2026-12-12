@@ -114,7 +114,10 @@ def test_each_haku_workload_has_a_standing_record_as_the_haku_ui_identity(resour
     assert record_names == set(ui_egress.STANDING_WORKLOADS)
     for record in records:
         assert "ownerReferences" not in record["metadata"]
-        assert record["spec"] == {"forProvider": {"identityName": ui_egress.IDENTITY}}
+        assert record["spec"] == {
+            "forProvider": {"identityName": ui_egress.IDENTITY},
+            "referencePolicies": {"identity": {"resolve": "Always"}},
+        }
         assert record["metadata"]["annotations"]["kustomize.toolkit.fluxcd.io/force"] == "enabled"
 
 

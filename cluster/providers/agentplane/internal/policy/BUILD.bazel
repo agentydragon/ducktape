@@ -32,6 +32,7 @@ go_test(
     srcs = [
         "policy_test.go",
         "references_test.go",
+        "standing_workloads_test.go",
     ],
     embed = [":policy"],
     deps = [
@@ -42,6 +43,10 @@ go_test(
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@agentplane_provider_k8s_apimachinery//pkg/types",
         "@org_golang_google_protobuf//proto",
     ],
 )

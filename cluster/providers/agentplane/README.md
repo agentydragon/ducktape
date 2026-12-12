@@ -58,6 +58,18 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
   follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.
 
+## StandingWorkloadRegistration
+
+- `forProvider.identityName` selects the Identity and cannot change on an existing declaration. Optional
+  `forProvider.identityUid` pins a specific Identity record; when omitted, the provider resolves the name with
+  `GetIdentity`. `referencePolicies.identity.resolve` defaults to `IfNotPresent` and can be set to `Always`.
+- Existing registrations without an Identity UID are pinned in place using their observed registration UID. The provider
+  checks that PolicyService retained the requested Identity UID before reporting the pin as complete. An API server that
+  ignores the pin fields stays unready and reports a reconcile error.
+- Once a registration has an Identity UID, a later same-name Identity with another UID is never adopted. `Always` detects
+  that replacement and reports that the declaration must be replaced; PolicyService only allows an empty-to-live pin
+  update. `status.atProvider.uid` is the registration record UID used to fence pin updates and deletion.
+
 ## Kubernetes account intent
 
 ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,

@@ -175,6 +175,7 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
     registrations = _of(staging_manifests, "StandingWorkloadRegistration")
     assert registrations
     for registration in registrations:
+        assert registration["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}
         identity = registration["spec"]["forProvider"]["identityName"]
         assert (policy_namespace, identity) in identities, registration["metadata"]
 

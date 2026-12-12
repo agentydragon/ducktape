@@ -63,6 +63,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
             ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
+            (
+                "StandingWorkloadRegistration",
+                "standingworkloadregistrations",
+                {"identityName": "test-agent", "identityUid": "identity-uid"},
+                {"identityName": ""},
+            ),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
             (
                 "EnvironmentTemplate",
@@ -85,6 +91,7 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         await _check_policy_set_rules(api)
         await _check_policy_bindings(api)
         await _check_reference_policies(api)
+        await _check_standing_workload_reference_policies(api)
 
 
 async def _check_egress_credentials(api: k8s.CustomObjectsApi) -> None:
@@ -363,6 +370,29 @@ async def _check_reference_policies(api: k8s.CustomObjectsApi) -> None:
     )
     with pytest.raises(ApiException) as rejected:
         await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "policybindings", invalid)
+    assert rejected.value.status == 422, rejected.value.body
+
+
+async def _check_standing_workload_reference_policies(api: k8s.CustomObjectsApi) -> None:
+    declaration = _resource(
+        "StandingWorkloadRegistration",
+        "identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Always"}},
+    )
+    created = await api.create_namespaced_custom_object(
+        GROUP, "v1alpha1", "test", "standingworkloadregistrations", declaration
+    )
+    assert created["spec"]["referencePolicies"] == declaration["spec"]["referencePolicies"]
+
+    invalid = _resource(
+        "StandingWorkloadRegistration",
+        "invalid-identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Sometimes"}},
+    )
+    with pytest.raises(ApiException) as rejected:
+        await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "standingworkloadregistrations", invalid)
     assert rejected.value.status == 422, rejected.value.body
 
 
