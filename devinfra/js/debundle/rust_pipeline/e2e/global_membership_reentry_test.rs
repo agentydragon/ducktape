@@ -34,11 +34,14 @@ const SOURCE: &str = "import './prelude.js';\nfunction read() { return later; }\
 
 #[test]
 fn listed_host_membership_can_preserve_deferred_callback_initialization() {
-    for root in ["globalThis", "window"] {
-        let source = SOURCE.replace("in globalThis;", &format!("in {root};"));
-        let mut opts = probe_opts(&source).with_import_order(&["state/value", "startup/probe"]);
-        let assertions = [(root, "feature")];
-        opts.non_reentrant_global_membership = &assertions;
+    for (root, name) in [
+        (BuiltinGlobalRoot::GlobalThis, "globalThis"),
+        (BuiltinGlobalRoot::Window, "window"),
+    ] {
+        let source = SOURCE.replace("in globalThis;", &format!("in {name};"));
+        let opts = probe_opts(&source)
+            .with_import_order(&["state/value", "startup/probe"])
+            .with_non_reentrant_global_membership(&[(root, "feature")]);
         let fixture = run_fixture_with_graphs(opts);
         assert_preserved_entry_output(&fixture, "42\n");
         assert_probe_read(&fixture, false);
@@ -76,9 +79,10 @@ fn descendant_record_writes_do_not_mutate_the_global_root() {
             "globalThis.addEventListener('neutral', read);",
         ],
     );
-    opts.non_reentrant_global_membership = &[("globalThis", "feature")];
-    let fixture =
-        run_fixture_with_graphs(opts.with_import_order(&["state/value", "startup/probe"]));
+    let fixture = run_fixture_with_graphs(
+        opts.with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")])
+            .with_import_order(&["state/value", "startup/probe"]),
+    );
     assert_preserved_entry_output(&fixture, "42\n7\n");
     assert_probe_read(&fixture, false);
 }
@@ -160,7 +164,8 @@ fn descendant_write_calls_keep_ordinary_callback_reads() {
         vec![logical_module_with_anon("all", &members, &statements)],
     );
     colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    colocated.non_reentrant_global_membership = &[("globalThis", "feature")];
+    let colocated = colocated
+        .with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")]);
     let fixture = run_fixture(colocated);
     assert_preserved_entry_output(&fixture, "0 42\n");
     let mut split = FixtureOpts::new(
@@ -179,7 +184,8 @@ fn descendant_write_calls_keep_ordinary_callback_reads() {
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.non_reentrant_global_membership = &[("globalThis", "feature")];
+    let split =
+        split.with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")]);
     expect_atomic_conflict_rejection(split, &["startup/probe", "state/value"], &[]);
 }
 
@@ -209,9 +215,9 @@ fn assert_conservative_probe(
     let mut all_statements = statements.to_vec();
     all_statements.extend(["globalThis.inspectState = read;", "later = 42;"]);
     let assertions = [
-        ("globalThis", "feature"),
-        ("window", "feature"),
-        ("globalThis", "\u{fffd}"),
+        (BuiltinGlobalRoot::GlobalThis, "feature"),
+        (BuiltinGlobalRoot::Window, "feature"),
+        (BuiltinGlobalRoot::GlobalThis, "\u{fffd}"),
     ];
     let mut colocated = FixtureOpts::new(
         source,
@@ -222,7 +228,7 @@ fn assert_conservative_probe(
         )],
     );
     colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    colocated.non_reentrant_global_membership = &assertions;
+    let colocated = colocated.with_non_reentrant_global_membership(&assertions);
     let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, expected);
     assert_probe_read(&fixture, true);
@@ -236,7 +242,7 @@ fn assert_conservative_probe(
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.non_reentrant_global_membership = &assertions;
+    let split = split.with_non_reentrant_global_membership(&assertions);
     expect_atomic_conflict_rejection(split, &["startup/probe", "state/value"], &[]);
 }
 
@@ -312,7 +318,7 @@ fn recognized_root_replacement_and_prototype_mutation_keep_fallback() {
 #[test]
 fn certified_protocol_does_not_remove_receiver_reference_errors() {
     let source = "let supported = false;\ntry { supported = 'feature' in window; } catch (error) { console.log(error.name); }\nconsole.log(supported);\n";
-    let mut opts = FixtureOpts::new(
+    let opts = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "probe",
@@ -321,8 +327,7 @@ fn certified_protocol_does_not_remove_receiver_reference_errors() {
                 "try { supported = 'feature' in window; } catch (error) { console.log(error.name); }",
             ],
         )],
-    );
-    opts.non_reentrant_global_membership = &[("window", "feature")];
+    ).with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::Window, "feature")]);
     let fixture = run_fixture(opts);
     assert_preserved_entry_output(&fixture, "ReferenceError\nfalse\n");
 }
@@ -337,16 +342,17 @@ fn confined_earlier_alias_does_not_publish_or_modify_probe_surface() {
         &[Member::new("supported")],
         &[prefix, "globalThis.addEventListener('neutral', read);"],
     );
-    opts.non_reentrant_global_membership = &[("globalThis", "feature")];
-    let fixture =
-        run_fixture_with_graphs(opts.with_import_order(&["state/value", "startup/probe"]));
+    let fixture = run_fixture_with_graphs(
+        opts.with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")])
+            .with_import_order(&["state/value", "startup/probe"]),
+    );
     assert_preserved_entry_output(&fixture, "42\n");
     assert_probe_read(&fixture, false);
 }
 
 #[test]
 fn deferred_publication_assertion_does_not_certify_membership_reentry() {
-    let mut opts = probe_opts(SOURCE);
-    opts.deferred_global_publications = &[("globalThis", "unusedSlot")];
+    let opts = probe_opts(SOURCE)
+        .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "unusedSlot");
     expect_atomic_conflict_rejection(opts, &["startup/probe", "state/value"], &[]);
 }

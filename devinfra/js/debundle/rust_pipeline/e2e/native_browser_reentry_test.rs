@@ -79,7 +79,7 @@ console.log(later);
         ],
     );
     opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    opts.deferred_global_publications = &[("globalThis", "inspectState")];
+    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     let fixture = run_fixture(opts);
     assert_preserved_entry_output(&fixture, "42\n");
 }
@@ -139,7 +139,8 @@ console.log(later);
 
     let mut asserted = FixtureOpts::new(source, modules()).with_extra_files(&files);
     asserted.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    asserted.deferred_global_publications = &[("window", "inspectState")];
+    let asserted =
+        asserted.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     let fixture = run_fixture(asserted);
     assert_preserved_entry_output(&fixture, "42\n");
     assert_generated_module_after_entry_script(
@@ -195,7 +196,8 @@ console.log(later);
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("globalThis", "inspectState")];
+    let split =
+        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     assert_preserved_entry_output(&run_fixture(split), "42\n");
 }
 
@@ -231,7 +233,8 @@ console.log(later);
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("globalThis", "inspectState")];
+    let split =
+        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     assert_preserved_entry_output(&run_fixture(split), "42\n");
 }
 
@@ -265,7 +268,8 @@ fn confined_local_global_alias_is_not_a_publication() {
             ],
         );
         split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        split.deferred_global_publications = &[("globalThis", "inspectState")];
+        let split =
+            split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         assert_preserved_entry_output(&run_fixture(split), "42\n");
     }
 }
@@ -541,7 +545,8 @@ fn local_global_alias_must_not_escape_its_one_shot_iife() {
             ],
         );
         opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        opts.deferred_global_publications = &[("globalThis", "inspectState")];
+        let opts =
+            opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
     }
 }
@@ -564,7 +569,7 @@ console.log(later);
     ];
     let mut opts = FixtureOpts::new(source, modules);
     opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    opts.deferred_global_publications = &[("globalThis", "inspectState")];
+    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 
     let source = r#"globalThis.inspectState = () => later;
@@ -586,7 +591,7 @@ console.log(later);
         ],
     );
     opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    opts.deferred_global_publications = &[("globalThis", "inspectState")];
+    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 }
 
@@ -631,7 +636,8 @@ fn deferred_global_certificate_rejects_visible_descriptor_or_alias() {
             &["debug/exposure", "startup", "state/later"]
         });
         opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        opts.deferred_global_publications = &[("globalThis", "inspectState")];
+        let opts =
+            opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
     }
 }
@@ -669,7 +675,8 @@ console.log(globalThis.observed, later);
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("globalThis", "inspectState")];
+    let split =
+        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -712,7 +719,7 @@ fn block_shadowed_window_in_protocol_cannot_hide_proxy_reentry() {
     )
     .with_extra_files(&files);
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("window", "inspectState")];
+    let split = split.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -743,7 +750,7 @@ fn replaced_window_alias_cannot_certify_a_global_write() {
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("window", "inspectState")];
+    let split = split.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -779,7 +786,8 @@ console.log(startup, later);
         ],
     );
     split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    split.deferred_global_publications = &[("globalThis", "inspectState")];
+    let split =
+        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -793,7 +801,7 @@ const later = 42;
 console.log(startup, later);
 "#;
     let files = [("static/peer.js", "export function tick() { return 0; }\n")];
-    let mut opts = FixtureOpts::new(
+    let opts = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -806,7 +814,7 @@ console.log(startup, later);
         ],
     )
     .with_extra_files(&files);
-    opts.deferred_global_publications = &[("globalThis", "inspectState")];
+    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 }
 
