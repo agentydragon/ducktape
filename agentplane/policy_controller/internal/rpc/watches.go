@@ -17,6 +17,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -50,7 +51,9 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 		decorate = egressDiagnostics
 	}
 	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
-		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
+		func(record identitystore.PolicyRecord, binding *policyapi.PolicyBinding) bool {
+			return selected(record, binding.Spec.Subject)
+		}, bindingMessageWithRecord, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
 			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
 				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}}
@@ -68,31 +71,32 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 }
 
 // selectBindings requires an explicit subject: a service caller has no account identity.
-func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(policyapi.Subject) bool, error) {
+func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identitystore.PolicyRecord, policyapi.Subject) bool, error) {
 	switch selector := request.GetSelector().(type) {
-	case *policypb.WatchPolicyBindingsRequest_Identity:
-		if selector.Identity == "" {
-			return nil, status.Error(codes.InvalidArgument, "identity name is required")
+	case *policypb.WatchPolicyBindingsRequest_IdentityUid:
+		identityUID, err := uuid.Parse(selector.IdentityUid)
+		if err != nil || identityUID == uuid.Nil || identityUID.String() != selector.IdentityUid {
+			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a nonzero UUID")
 		}
-		return func(bound policyapi.Subject) bool {
-			return bound.Identity != nil && bound.Identity.Name == selector.Identity
+		return func(record identitystore.PolicyRecord, bound policyapi.Subject) bool {
+			return bound.Identity != nil && record.IdentityUID.Valid && record.IdentityUID.UUID == identityUID
 		}, nil
 	case *policypb.WatchPolicyBindingsRequest_EveryBinding:
 		if !selector.EveryBinding {
 			return nil, status.Error(codes.InvalidArgument, "every_binding must be true when set")
 		}
-		return every[policyapi.Subject], nil
+		return func(_ identitystore.PolicyRecord, _ policyapi.Subject) bool { return true }, nil
 	case *policypb.WatchPolicyBindingsRequest_EveryIdentity:
 		if !selector.EveryIdentity {
 			return nil, status.Error(codes.InvalidArgument, "every_identity must be true when set")
 		}
-		return func(bound policyapi.Subject) bool { return bound.Identity != nil }, nil
+		return func(_ identitystore.PolicyRecord, bound policyapi.Subject) bool { return bound.Identity != nil }, nil
 	case *policypb.WatchPolicyBindingsRequest_Subject, nil:
 		subject := request.GetSubject()
 		if subject.GetNamespace() == "" || subject.GetName() == "" {
 			return nil, status.Error(codes.InvalidArgument, "subject namespace and name are required")
 		}
-		return func(bound policyapi.Subject) bool {
+		return func(_ identitystore.PolicyRecord, bound policyapi.Subject) bool {
 			return bound.Identity == nil && bound.Namespace == subject.GetNamespace() && bound.Name == subject.GetName()
 		}, nil
 	default:
@@ -111,7 +115,11 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
+	return servePolicyWatch(stream, s.policies, identitystore.Set, nil,
+		func(_ identitystore.PolicyRecord, _ *policyapi.PolicySet) bool { return true },
+		func(_ identitystore.PolicyRecord, set *policyapi.PolicySet) (*policypb.PolicySet, error) {
+			return policySetMessage(set)
+		}, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
@@ -151,7 +159,7 @@ func servePolicyWatch[T any, O interface {
 }, W policyResource, F any](
 	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
 	decorate func([]identitystore.PolicyRecord) (func(W), error),
-	keep func(O) bool, convert func(O) (W, error),
+	keep func(identitystore.PolicyRecord, O) bool, convert func(identitystore.PolicyRecord, O) (W, error),
 	invalid string, frames watchFrames[W, F],
 ) error {
 	ctx := stream.Context()
@@ -194,8 +202,8 @@ func servePolicyWatch[T any, O interface {
 			if err := record.Decode(object); err != nil {
 				return nil, unavailable(ctx, err)
 			}
-			if keep(object) {
-				message, err := convert(object)
+			if keep(record, object) {
+				message, err := convert(record, object)
 				if err != nil {
 					return nil, status.Error(codes.Internal, invalid)
 				}
@@ -210,8 +218,6 @@ func servePolicyWatch[T any, O interface {
 	}
 	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
 }
-
-func every[O any](O) bool { return true }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
 func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicySetNamesRequest) (*policypb.ListPolicySetNamesResponse, error) {
@@ -250,6 +256,26 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 		result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller})
 	}
 	return result, nil
+}
+
+func bindingMessageWithRecord(record identitystore.PolicyRecord, obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
+	identityUID := ""
+	if record.IdentityUID.Valid && obj.Spec.Subject.Identity != nil {
+		identityUID = record.IdentityUID.UUID.String()
+	}
+	return bindingMessageWithIdentityUID(obj, identityUID)
+}
+
+func bindingMessageWithIdentityUID(obj *policyapi.PolicyBinding, identityUID string) (*policypb.PolicyBinding, error) {
+	message, err := bindingMessage(obj)
+	if err != nil {
+		return nil, err
+	}
+	if obj.Spec.Subject.Identity == nil {
+		identityUID = ""
+	}
+	message.SubjectIdentityUid = identityUID
+	return message, nil
 }
 
 func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {

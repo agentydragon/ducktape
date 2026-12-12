@@ -6,9 +6,9 @@ import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 /**
  * The bindings naming an identity, split by what a delete does to them. An identity's own bindings
- * (identity-uid label matching its UID) are deleted with it. Any other binding names its subject
- * by name only, so it would grant a later identity of the same name: it references the identity,
- * and the Policy Controller refuses the delete while one does.
+ * (identity-uid label matching its UID) are deleted with it. The PolicyBinding response carries
+ * its resolved subject Identity UID separately from the writable spec, so a later Identity with
+ * the same name does not inherit its references.
  */
 export interface IdentityBindings {
   own: PolicyBinding[];
@@ -16,9 +16,8 @@ export interface IdentityBindings {
 }
 
 export function identityBindings(identity: Identity, bindings: readonly PolicyBinding[]): IdentityBindings {
-  const name = identity.identity?.name;
   const uid = identity.identity?.uid;
-  const naming = bindings.filter((binding) => binding.spec?.subject?.identity?.name === name);
+  const naming = bindings.filter((binding) => !!uid && binding.subjectIdentityUid === uid);
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   return {
     own: naming.filter(owned),

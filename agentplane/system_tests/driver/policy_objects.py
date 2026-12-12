@@ -137,7 +137,9 @@ class PolicyObjects:
 
     async def ensure_basic_binding(self, sandbox: environment_service_pb2.EnvironmentDescriptor) -> list[str]:
         async with policy_client(self.cluster) as client:
-            bindings = await client.bindings_for_identity(sandbox.identity_name)
+            if not sandbox.identity_uid:
+                raise ValueError("Sandbox Identity UID is required to watch its PolicyBindings")
+            bindings = await client.bindings_for_identity(sandbox.identity_uid)
         names = [binding.identity.name for binding in bindings if "basic-identity" in binding.spec.policy_sets]
         if not names:
             names = [

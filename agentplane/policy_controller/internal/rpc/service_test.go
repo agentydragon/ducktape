@@ -687,31 +687,79 @@ func identityCredential(namespace, name string, identity *identitySeed) *workloa
 	}
 }
 
+func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
+	storedUID := uuid.New()
+	claimedUID := uuid.New()
+	binding := &policyapi.PolicyBinding{Spec: policyapi.PolicyBindingSpec{
+		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent", UID: claimedUID.String()}},
+	}}
+	message, err := bindingMessageWithRecord(identitystore.PolicyRecord{
+		IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
+	}, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.GetSubjectIdentityUid(); got != storedUID.String() {
+		t.Fatalf("subject_identity_uid = %q, want stored UID %q", got, storedUID)
+	}
+	message, err = bindingMessageWithRecord(identitystore.PolicyRecord{}, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.GetSubjectIdentityUid(); got != "" {
+		t.Fatalf("subject_identity_uid without a stored Identity FK = %q, want empty", got)
+	}
+}
+
 func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
-	api, _ := fixture(t, identityBinding("names-agent", "fake-agent"), identityBinding("names-other", "other-agent"), binding("account", "fake-agent", "base"))
-	byName := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Identity{Identity: "fake-agent"}}
+	identity := testIdentity("fake-agent")
+	otherIdentity := testIdentity("other-agent")
+	staleReference := identityBinding("same-name-old-incarnation", identity.Name)
+	api, kube := fixture(t, identity, otherIdentity,
+		identityBinding("names-agent", identity.Name), identityBinding("names-other", otherIdentity.Name),
+		staleReference, binding("account", "fake-agent", "base"))
+	// The writable subject still names fake-agent, but the stored foreign key belongs to a different
+	// Identity incarnation. The watch must follow the stored UID rather than resolve the name again.
+	staleRecord, err := kube.policies.Policy(testContext(t), identitystore.Binding, staleReference.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleRecord.IdentityUID = uuid.NullUUID{UUID: uuid.MustParse(otherIdentity.UID), Valid: true}
+	if err := kube.policies.PolicyTransaction(testContext(t), func(tx *identitystore.PolicyTx) error {
+		return tx.Update(&staleRecord)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
+	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
+	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
 	every := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{EveryIdentity: true}}
+	account := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "fake-agent"}}}
 	for _, tc := range []struct {
 		request *policypb.WatchPolicyBindingsRequest
 		want    []string
 	}{
-		{byName, []string{"names-agent"}},
-		{every, []string{"names-agent", "names-other"}},
+		{byUID, []string{"names-agent"}},
+		{otherUID, []string{"names-other", "same-name-old-incarnation"}},
+		{absentUID, nil},
+		{every, []string{"names-agent", "names-other", "same-name-old-incarnation"}},
+		{account, []string{"account"}},
 	} {
-		stream, err := api["app"].WatchPolicyBindings(testContext(t), tc.request)
-		if err != nil {
-			t.Fatal(err)
+		got := bindingWatchSnapshot(t, api["app"], tc.request)
+		var names []string
+		for _, item := range got {
+			names = append(names, item.GetIdentity().GetName())
+			wantUID := map[string]string{
+				"names-agent":               identity.UID,
+				"names-other":               otherIdentity.UID,
+				"same-name-old-incarnation": otherIdentity.UID,
+			}[item.GetIdentity().GetName()]
+			if wantUID != "" && item.GetSubjectIdentityUid() != wantUID {
+				t.Errorf("%s subject Identity UID = %q, want %q", item.GetIdentity().GetName(), item.GetSubjectIdentityUid(), wantUID)
+			}
 		}
-		first, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, item := range first.GetSnapshot().GetBindings() {
-			got = append(got, item.GetIdentity().GetName())
-		}
-		if !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%v snapshot = %v, want %v", tc.request, got, tc.want)
+		if !reflect.DeepEqual(names, tc.want) {
+			t.Errorf("%v snapshot = %v, want %v", tc.request, names, tc.want)
 		}
 	}
 	for _, tc := range []struct {
@@ -719,10 +767,11 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		request *policypb.WatchPolicyBindingsRequest
 		want    codes.Code
 	}{
-		{"unlisted", byName, codes.PermissionDenied},
+		{"unlisted", byUID, codes.PermissionDenied},
 		{"unlisted", every, codes.PermissionDenied},
 		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{}}, codes.InvalidArgument},
-		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Identity{}}, codes.InvalidArgument},
+		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{}}, codes.InvalidArgument},
+		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: "fake-agent"}}, codes.InvalidArgument},
 		{"app", &policypb.WatchPolicyBindingsRequest{}, codes.InvalidArgument},
 	} {
 		refused, err := api[tc.caller].WatchPolicyBindings(testContext(t), tc.request)
@@ -731,6 +780,27 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		}
 		if _, err := refused.Recv(); status.Code(err) != tc.want {
 			t.Errorf("%s watching %v: %v, want %v", tc.caller, tc.request, err, tc.want)
+		}
+	}
+}
+
+func bindingWatchSnapshot(t *testing.T, client policypb.PolicyServiceClient, request *policypb.WatchPolicyBindingsRequest) []*policypb.PolicyBinding {
+	t.Helper()
+	stream, err := client.WatchPolicyBindings(testContext(t), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot []*policypb.PolicyBinding
+	for {
+		frame, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch item := frame.GetFrame().(type) {
+		case *policypb.WatchPolicyBindingsResponse_Snapshot:
+			snapshot = append(snapshot, item.Snapshot.GetBindings()...)
+		case *policypb.WatchPolicyBindingsResponse_SnapshotComplete:
+			return snapshot
 		}
 	}
 }

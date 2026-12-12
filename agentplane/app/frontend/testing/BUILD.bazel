@@ -266,6 +266,7 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -353,6 +354,7 @@ ts_library(
     deps = [
         ":clock",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

@@ -23,7 +23,11 @@ const identities = ["referenced-identity", "unreferenced-identity"].map((name) =
 );
 const standingGrant = create(PolicyBindingSchema, {
   identity: { namespace: "fake-policies", name: "standing-grant", uid: "uid-standing-grant" },
-  spec: { subject: { identity: { name: "referenced-identity" } }, policySets: ["base"] },
+  subjectIdentityUid: "uid-referenced-identity",
+  spec: {
+    subject: { identity: { name: "referenced-identity", uid: "uid-referenced-identity" } },
+    policySets: ["base"],
+  },
 });
 
 async function render(route: string): Promise<void> {

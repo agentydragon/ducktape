@@ -164,8 +164,8 @@ export function SandboxPage({
   // as the delete preflight does, and fence the watch by both resource incarnations. Older
   // ServiceAccount-backed Sandboxes keep their existing selector.
   const policySelector = identityName
-    ? identity?.identity
-      ? { case: "identity" as const, value: identityName }
+    ? identity?.identity?.uid
+      ? { case: "identityUid" as const, value: identity.identity.uid }
       : undefined
     : account
       ? { case: "subject" as const, value: account }
@@ -621,6 +621,7 @@ export function SandboxPage({
               <NewThreadForm
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
+                identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
                 showIdentity={launching}
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}

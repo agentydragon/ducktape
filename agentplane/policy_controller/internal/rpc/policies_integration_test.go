@@ -151,6 +151,9 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := first.GetBinding().GetIdentity().GetUid()
+	if got := first.GetBinding().GetSubjectIdentityUid(); got != subject.GetIdentity().GetIdentity().GetUid() {
+		t.Fatalf("binding subject Identity UID = %q, want %q", got, subject.GetIdentity().GetIdentity().GetUid())
+	}
 	if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetUid() != uid {
 		t.Fatalf("new binding event = %v, %v", frame, err)
 	}
@@ -453,7 +456,8 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
-	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
+	subject, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	createSet := func(name string, spec *resourcepb.PolicySetSpec) *policypb.PolicySet {
@@ -498,7 +502,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("proxy still receives the undecorated binding: %v, %v", frame, err)
 	}
 	operator, err := f.operator.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
-		Selector:                 &policypb.WatchPolicyBindingsRequest_Identity{Identity: "agent"},
+		Selector:                 &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: subject.GetIdentity().GetIdentity().GetUid()},
 		IncludeEgressDiagnostics: true,
 	})
 	if err != nil {

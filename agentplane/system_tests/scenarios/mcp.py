@@ -208,7 +208,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
         launched_identity = await get_identity(cluster, name)
         async with policy_client(cluster) as policy:
-            bindings = await policy.bindings_for_identity(name)
+            bindings = await policy.bindings_for_identity(launched_identity.uid)
         identity_binding = one(
             binding for binding in bindings if binding.labels.get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
@@ -216,6 +216,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
             "identity": {"name": name, "uid": launched_identity.uid}
         }
         assert list(identity_binding.spec.policy_sets) == sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        assert identity_binding.subject_identity_uid == launched_identity.uid
 
         session_id = str(uuid4())
         session = {"sandbox": target, "session_id": session_id}

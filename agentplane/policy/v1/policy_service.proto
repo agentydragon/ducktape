@@ -231,16 +231,17 @@ message RevokeSandboxPolicyBindingResponse {}
 
 message WatchPolicyBindingsRequest {
   // Required: a service caller has no implicit ServiceAccount subject.
+  reserved 2;
+  reserved "identity";
   oneof selector {
     // The bindings naming this ServiceAccount.
     agentplane.proto.ServiceAccount subject = 1;
-    // The bindings whose subject is the Identity of this name in the policy namespace, of whichever
-    // incarnation.
-    string identity = 2;
     // Every binding whose subject is an Identity; only true is valid.
     bool every_identity = 3;
     // All bindings, including ServiceAccount subjects; only true is valid.
     bool every_binding = 4;
+    // The bindings whose subject is the exact Identity incarnation with this UID.
+    string identity_uid = 6;
   }
   // Include catalog resolution for each binding. Set changes can produce binding upserts
   // without changing the binding itself. This is not a proxy observation.
@@ -361,6 +362,9 @@ message PolicyBinding {
   string resource_version = 7;
   // Present only in binding watches that request egress diagnostics.
   EgressBindingDiagnostics egress_diagnostics = 8;
+  // Canonical Identity UID resolved for the subject when this binding was stored. Empty for
+  // ServiceAccount subjects or records without a resolved Identity foreign key.
+  string subject_identity_uid = 9;
 }
 
 // PolicyService resolves the referenced sets as an egress reader does. A set with any

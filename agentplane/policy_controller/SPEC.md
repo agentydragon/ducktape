@@ -262,12 +262,18 @@ have CRD admission schemas.
 ## Policy resource watches
 
 `PolicyService` serves the policy namespace on every controller replica. `WatchPolicyBindings`
-observes bindings for one ServiceAccount, one Identity name, or every Identity subject;
+observes bindings for one ServiceAccount, one exact Identity UID, or every Identity subject;
 `WatchPolicySets` observes PolicySets; `WatchIdentities` observes Identities; `GetIdentity` reads
 one Identity from PostgreSQL for a reader whose watch has not yet seen it; and
 `ListPolicySetNames` returns one sorted snapshot of the PolicySet names visible to the caller. A
 configured reader service may select any explicit ServiceAccount or Identity subject, see every
 set and watch or get Identities. A binding watch requires a selector: the service has no implicit account.
+An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
+falls back to the subject name. The old name selector's field number and JSON name are reserved;
+the UID selector uses a new field number so mixed-version clients and servers fail closed during rollout.
+Binding responses expose that stored UID as `subject_identity_uid`, separate from the writable
+spec. This lets an `every_identity` watch group bindings without attaching one Identity
+incarnation's grants to a same-named replacement.
 The server revalidates the service certificate at admission, before each stream frame, and while
 idle; an expired or refused certificate ends the stream.
 

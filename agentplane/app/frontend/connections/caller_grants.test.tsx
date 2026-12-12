@@ -45,14 +45,15 @@ async function render(onModalClose?: () => void): Promise<void> {
 it("watches the selected subject and displays empty grants without mutation controls", async () => {
   watch.mockReturnValue({ resources: { bindings: [], sets: [] }, error: null });
   await render();
-  expect(watch).toHaveBeenCalledWith({ case: "identity", value: identity.name }, identity.uid);
+  expect(watch).toHaveBeenCalledWith({ case: "identityUid", value: identity.uid }, identity.uid);
   expect(container.textContent).toContain("No binding names this identity");
   expect(container.textContent).not.toContain("Revoke");
 });
 it("shows missing referenced sets", async () => {
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
-    spec: { subject: { identity: { name: "caller" } }, policySets: ["removed"] },
+    subjectIdentityUid: "caller-uid",
+    spec: { subject: { identity: { name: "caller", uid: "caller-uid" } }, policySets: ["removed"] },
   });
   watch.mockReturnValue({ resources: { bindings: [binding], sets: [] }, error: null });
   await render();
@@ -75,7 +76,8 @@ it("closes policy set details before Settings when Escape is pressed", async () 
   });
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
-    spec: { subject: { identity: { name: "caller" } }, policySets: ["shared"] },
+    subjectIdentityUid: "caller-uid",
+    spec: { subject: { identity: { name: "caller", uid: "caller-uid" } }, policySets: ["shared"] },
     egressDiagnostics: {
       resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
     },

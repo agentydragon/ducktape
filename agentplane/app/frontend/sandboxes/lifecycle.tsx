@@ -96,10 +96,8 @@ export function ConfirmDelete({
   const identity = identityUid
     ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
     : null;
-  const policy = usePolicyResources(
-    identity ? { case: "identity", value: identityName } : undefined,
-    identity?.identity?.uid
-  );
+  const identityUID = identity?.identity?.uid;
+  const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find(
     (item) =>
       item.target?.namespace === target.namespace && item.target.name === target.name && item.target.uid === target.uid

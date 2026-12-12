@@ -186,7 +186,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 			return nil, err
 		}
 	}
-	message, err := bindingMessage(binding)
+	message, err := bindingMessageWithIdentityUID(binding, identity.UID)
 	if err != nil {
 		slog.ErrorContext(ctx, "PolicyService created an invalid PolicyBinding", "error", err)
 		return nil, status.Error(codes.Internal, "PolicyBinding response is invalid")
