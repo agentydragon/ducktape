@@ -98,7 +98,7 @@ func postSignedGitHubDelivery(t *testing.T, service running, event string, paylo
 
 func githubSubscription(t *testing.T, service running, id string) map[string]any {
 	t.Helper()
-	code, result := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
+	code, result := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: id})
 	})
 	if code != codes.OK {
@@ -234,7 +234,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 			}},
 		}}},
 	}
-	code, created := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
+	code, created := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, request)
 	})
 	if code != codes.OK {

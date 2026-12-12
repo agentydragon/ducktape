@@ -85,7 +85,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
 		c.OperatorReaderServices = []string{peertls.AppURI}
 	})
-	_, err := service.notifications.ListSubscriptions(bearing(t, sandboxToken), &notificationspb.ListSubscriptionsRequest{})
+	_, err := service.notifications.ListSubscriptions(metadata.AppendToOutgoingContext(asCaller(t, ""), "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("diagnostic reader admitted bearer: %v", err)
 	}

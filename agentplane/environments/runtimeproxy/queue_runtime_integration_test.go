@@ -188,8 +188,8 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Catalog = catalog
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
-		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.target,
-		GatewayTLS: proxy.ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
+		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
 	}
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- worker.Run(ctx) }()
