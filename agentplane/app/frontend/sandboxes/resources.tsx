@@ -68,7 +68,10 @@ export function ResourceWarningsProvider({
   return <ResourceWarningsContext.Provider value={warnings}>{children}</ResourceWarningsContext.Provider>;
 }
 
-export function warningPresentation(reason: EnvironmentResourceWarning_Reason) {
+export function warningPresentation(reason: EnvironmentResourceWarning_Reason): {
+  text: string;
+  Icon: typeof IconMemory | typeof IconHardDrive;
+} {
   switch (reason) {
     case EnvironmentResourceWarning_Reason.LOW_MEMORY:
       return { text: "Low memory", Icon: IconMemory };
