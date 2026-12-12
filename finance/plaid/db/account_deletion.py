@@ -26,6 +26,7 @@ from finance.plaid.db.models import (
     SyncRunRow,
     TransactionRow,
 )
+from finance.plaid.db.read_model import BALANCE_NEWEST_FIRST
 from finance.plaid.models import AccountDeletionPreview, AccountInventory
 
 
@@ -191,7 +192,7 @@ async def _build_account_deletion_preview(
     balance = await session.scalar(
         select(BalanceSnapshotRow)
         .where(BalanceSnapshotRow.account_id == account.account_id)
-        .order_by(BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc())
+        .order_by(*BALANCE_NEWEST_FIRST)
         .limit(1)
     )
     latest_sync_run_id = await session.scalar(

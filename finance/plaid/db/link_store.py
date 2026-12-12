@@ -38,6 +38,7 @@ from finance.plaid.db.models import (
     utcnow,
 )
 from finance.plaid.db.products import merge_products
+from finance.plaid.db.read_model import BALANCE_RANK
 from finance.plaid.models import AccountDeletionPreview, AccountInventory, ItemInventory
 from finance.plaid.payloads import (
     PlaidAccount,
@@ -305,12 +306,7 @@ class PlaidLinkStorage:
         latest_balances = select(
             BalanceSnapshotRow.id.label("balance_id"),
             BalanceSnapshotRow.account_id.label("account_id"),
-            func.row_number()
-            .over(
-                partition_by=BalanceSnapshotRow.account_id,
-                order_by=(BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc()),
-            )
-            .label("row_number"),
+            BALANCE_RANK.label("row_number"),
         ).subquery()
         latest_syncs = (
             select(

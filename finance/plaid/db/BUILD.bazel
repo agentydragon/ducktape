@@ -168,6 +168,7 @@ py_library(
         ":errors",
         ":models",
         ":products",
+        ":read_model",
         "//finance/plaid:models",
         "//finance/plaid:payloads",
         "//util:alembic_upgrade",
@@ -266,6 +267,7 @@ py_library(
     deps = [
         ":errors",
         ":models",
+        ":read_model",
         "//finance/plaid:models",
         "@pypi//sqlalchemy",
     ],

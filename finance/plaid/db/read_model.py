@@ -22,6 +22,10 @@ from finance.plaid.db.models import (
     SecurityRow,
 )
 
+# Two observations can have the same timestamp. The higher snapshot ID wins the tie.
+BALANCE_NEWEST_FIRST = (BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc())
+BALANCE_RANK = func.row_number().over(partition_by=BalanceSnapshotRow.account_id, order_by=BALANCE_NEWEST_FIRST)
+
 
 def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
     """Return the latest capture row for each Item containing a selected account."""
@@ -106,15 +110,7 @@ async def read_current_cash_balances(
     if not account_ids:
         return ()
     ranked = (
-        select(
-            BalanceSnapshotRow.id.label("balance_snapshot_id"),
-            func.row_number()
-            .over(
-                partition_by=BalanceSnapshotRow.account_id,
-                order_by=(BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc()),
-            )
-            .label("row_number"),
-        )
+        select(BalanceSnapshotRow.id.label("balance_snapshot_id"), BALANCE_RANK.label("row_number"))
         .join(AccountRow, AccountRow.account_id == BalanceSnapshotRow.account_id)
         .join(LinkRow, LinkRow.item_id == BalanceSnapshotRow.item_id)
         .where(
