@@ -74,7 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	for _, namespace := range []string{f.rules, f.credentials, f.elsewhere} {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
-	f.policy = policyservice.NewFromConfig(t, apiConfig, f.rules, peertls.EgressProxyURI)
+	f.policy = policyservice.New(t, f.rules, peertls.EgressProxyURI)
 	return f
 }
 

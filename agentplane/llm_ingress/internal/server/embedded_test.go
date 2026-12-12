@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -47,7 +48,8 @@ func TestEmbeddingDoesNotRequireInferenceConfigOrModelKeyWhenDisabled(t *testing
 }
 
 func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
-	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, testPolicyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, []string{testNamespace})
+	policy := policyservice.NewWithWorkloadReader(t, testPolicyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, []string{testNamespace})
+	peer := policy.PeerFor(peertls.EgressProxyURI)
 	workload := workloadauthtesting.NewWorkload(t, api, policy, testNamespace, "embedded-current")
 	outside := workloadauthtesting.NewWorkload(t, api, policy, "embedded-outside", "embedded-other")
 	connection, err := peer.Dial()

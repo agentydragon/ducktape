@@ -6,9 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/http"
 	"os"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,8 +44,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -67,18 +63,6 @@ func TestMain(m *testing.M) {
 			return err
 		})
 	}))
-}
-
-type reviewTransport struct {
-	next    http.RoundTripper
-	reviews *atomic.Int32
-}
-
-func (r reviewTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.Method == http.MethodPost && request.URL.Path == "/apis/authentication.k8s.io/v1/tokenreviews" {
-		r.reviews.Add(1)
-	}
-	return r.next.RoundTrip(request)
 }
 
 type noDecisions struct{}
@@ -157,22 +141,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	if err != nil || !valid.Status.Authenticated {
 		t.Fatalf("legacy bearer is not valid: review=%v, err=%v", valid, err)
 	}
-	// Count all Kubernetes transport requests used by the receiver's live workload resolver.
-	// A valid legacy bearer must never trigger TokenReview, even without a certificate.
-	var reviews atomic.Int32
-	kubeConfig := rest.CopyConfig(api.Config)
-	kubeConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
-		return reviewTransport{next: transport, reviews: &reviews}
-	})
-	policyScheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(policyScheme); err != nil {
-		t.Fatal(err)
-	}
-	identityObjects, err := client.NewWithWatch(kubeConfig, client.Options{Scheme: policyScheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policies := policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI)
+	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	records := policies.WorkloadResolver(t, []string{"test-ns"}, policies.View())
 	authentication, err := identity.NewAuthenticator(forward, records)
 	if err != nil {
@@ -260,9 +229,6 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	untrusted := dial(t, untrustedTLS)
 	if _, err := egressadminpb.NewEgressAdminClient(untrusted).GetHealth(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken), &egressadminpb.GetHealthRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
-	}
-	if got := reviews.Load(); got != 0 {
-		t.Fatalf("TokenReview calls = %d, want zero", got)
 	}
 }
 
@@ -480,7 +446,7 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 		t.Fatal(err)
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policies := policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI)
+	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{

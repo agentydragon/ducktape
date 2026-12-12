@@ -67,9 +67,9 @@ here or in the owning service's `testing/`.
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
-  The Kubernetes client supplied to `New` serves live native Kubernetes objects. Use
+  Keep Kubernetes clients with the tests that manage live resources. Use
   `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
-  `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  `ForTest` shares one fixture for the same test, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.

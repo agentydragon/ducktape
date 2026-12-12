@@ -77,7 +77,7 @@ func newServer(t *testing.T, lease time.Duration) testServer {
 // newTestPolicy serves PolicyService for the Identities of testPolicyNamespace.
 func newTestPolicy(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	return policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.SessionsURI)
+	return policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
 }
 
 // newSVIDResolver admits the workload callers of the test API server, with Identities resolved through policy.

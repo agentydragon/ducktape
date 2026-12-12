@@ -189,10 +189,10 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 	return server
 }
 
-// identities reads the fixture's Identities through PolicyService, as the Kubernetes-backed production wiring does.
+// identities reads the fixture's Identities through PolicyService.
 func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
 	t.Helper()
-	return policyservicetesting.New(t, f.objects, f.namespace, peertls.RuntimeProxyURI).View()
+	return policyservicetesting.New(t, f.namespace, peertls.RuntimeProxyURI).View()
 }
 
 func (f *sandboxFixture) callerContext(service string) context.Context {

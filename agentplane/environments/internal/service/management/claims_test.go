@@ -23,7 +23,7 @@ import (
 func claimingAccess(t *testing.T, identityNames ...string) (*Access, sandboxRows, *claimstesting.Fake, map[string]auth.Identity) {
 	t.Helper()
 	rows := newSandboxRows(t)
-	policy := policyservicetesting.New(t, rows.objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	fake := claimstesting.New()
 	identities := map[string]auth.Identity{}
 	for _, name := range identityNames {

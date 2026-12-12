@@ -166,8 +166,8 @@ const testPolicyNamespace = "test-policies"
 // newPolicyFixture admits History's workload lookup over credentials in test-sandbox-namespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
-		t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
+	policy := policyservicetesting.NewWithWorkloadReader(
+		t, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
 	)
 	return policy
 }

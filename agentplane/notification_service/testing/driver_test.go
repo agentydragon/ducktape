@@ -31,7 +31,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -41,9 +40,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -85,10 +82,12 @@ type processReady struct {
 	Subscription *seededSubscription `json:"subscription,omitempty"`
 }
 
-func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
-
-func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
-	database, err := postgres.Start(t.Context(), migrations.Up)
+// Only the process hosting PolicyService needs a PostgreSQL container here.
+// The Go parent gives the driver both endpoints. Python supplies its own Notification
+// database and asks the driver to host PolicyService.
+func processPostgres(t *testing.T) *postgres.Database {
+	t.Helper()
+	database, err := postgres.Start(t.Context(), postgres.NoMigrations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,14 +96,25 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 			t.Errorf("stop PostgreSQL fixture: %v", err)
 		}
 	})
-	databaseURL := database.Clone(t)
+	return database
+}
 
-	apiServer := kubeapiserver.StartForTest(t)
-
-	// The notification process reads Identities through this PolicyService (the Python fixture passes its Policy Controller instead).
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
-		t, apiServer, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+func processPolicy(t *testing.T, databaseURL, namespace string) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.NewAPIOnlyWithWorkloadReader(
+		t, databaseURL, namespace, []string{peertls.NotificationsURI}, nil, peertlstesting.NewCA(t),
+		peertls.NotificationsURI, []string{namespace},
 	)
+}
+
+func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
+	database := processPostgres(t)
+	databaseURL := database.Clone(t)
+	if err := migrations.Up(t.Context(), postgres.Open(t, databaseURL)); err != nil {
+		t.Fatal(err)
+	}
+	policy := processPolicy(t, database.URL, testNamespace)
+	apiServer := kubeapiserver.StartForTest(t)
 	workload := workloadauthtesting.NewWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 
 	ca := peertlstesting.NewCA(t)
@@ -340,14 +350,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 
 func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policy, _ := policyservice.NewWithWorkloadReader(
-		t, objects, namespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{namespace},
-	)
+	policy := processPolicy(t, processPostgres(t).URL, namespace)
 	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
 	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}
 	uri, err := id.URI()

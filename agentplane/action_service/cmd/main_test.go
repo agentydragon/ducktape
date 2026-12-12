@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -78,11 +77,11 @@ func actionsPolicyForTest(t *testing.T, boxNamespaces ...string) *policyservice.
 	t.Helper()
 	if actionTestPolicy == nil {
 		if len(boxNamespaces) == 0 {
-			actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-				t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+			actionTestPolicy = policyservice.NewWithWorkloadReader(
+				t, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
 			)
 		} else {
-			actionTestPolicy = policyservice.NewWithActionBoxes(t, kubeObjects(t), policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
+			actionTestPolicy = policyservice.NewWithActionBoxes(t, policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
 		}
 		t.Cleanup(func() { actionTestPolicy = nil })
 	}
@@ -109,8 +108,7 @@ type running struct {
 	stop func() error
 }
 
-// start serves groups over a database of its own, reading the policy objects of, and running the sandbox groups on,
-// the API server kubeConfig reaches.
+// start serves groups over a fresh database and runs sandbox groups on the API server kubeConfig reaches.
 func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
 	t.Helper()
 	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
@@ -128,7 +126,6 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.ServiceReaders = []string{peertls.NotificationsURI}
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
-	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
 	c.PolicyService = actionsPolicyForTest(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
@@ -336,14 +333,12 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	}
 }
 
-// kubeObjects reads and writes the policy objects, Certificates and Secrets on the test API server.
+// kubeObjects accesses the resources needed for workload credential issuance.
 func kubeObjects(t *testing.T) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
