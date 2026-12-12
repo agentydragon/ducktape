@@ -20,7 +20,7 @@ import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./sandbox_status";
 import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
-import { testSandbox } from "../testing/sandbox";
+import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
   EnvironmentResourceSummarySchema,
   ResourceStatus,
@@ -464,4 +464,46 @@ it("requires a sample of the pressured resource before declaring recovery", () =
       create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["disk"] })
     )
   ).toEqual([]);
+});
+
+it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
+  liveSandboxData.snapshot = null;
+  const { container, watches } = await render();
+  const inventory = () => latestOn(watches, "/upstream/environments/v1/environments:watch");
+  const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
+  const snapshot = (name: string, uid: string) => ({
+    snapshot: { environments: [toJson(EnvironmentDescriptorSchema, readySandbox(name, uid))] },
+  });
+  await act(async () => {
+    inventory().send(snapshot("original", "u1"));
+    inventory().send({ snapshotComplete: {} });
+  });
+  expect(button()?.disabled).toBe(false);
+  vi.useFakeTimers();
+  try {
+    await act(async () => inventory().drop());
+    expect(button()?.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await act(async () => inventory().send(snapshot("replacement", "u2")));
+    expect(container.textContent).toContain("original");
+    expect(container.textContent).not.toContain("replacement");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => inventory().send({ removed: { namespace: "agentplane-test", name: "original", uid: "u1" } }));
+    expect(container.textContent).toContain("original");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await act(async () => {
+      inventory().send(snapshot("replacement", "u2"));
+      inventory().send({ snapshotComplete: {} });
+    });
+    expect(container.textContent).toContain("replacement");
+    expect(container.textContent).not.toContain("original");
+    expect(button()?.disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
