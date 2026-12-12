@@ -40,11 +40,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	authenticationv1 "k8s.io/api/authentication/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const testAudience = "test-audience"
@@ -435,17 +432,10 @@ type rulesWorkloads struct {
 // testWorkloads registers both a Pod-bound runner and a standing credential for the same Identity.
 func testWorkloads(t *testing.T) rulesWorkloads {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
 	uri, err := workloadid.ID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
@@ -458,10 +448,6 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
-	}
-	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", UID: types.UID("test-account-uid")}}
-	if err := objects.Create(t.Context(), account); err != nil {
-		t.Fatal(err)
 	}
 	policies.RegisterWorkload(t, record)
 	agentURI := policies.RegisterStandingWorkload(t, testAgent, workloadid.ID{
