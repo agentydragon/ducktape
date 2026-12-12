@@ -186,6 +186,20 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
     | _ => facts
   facts
 
+/-- In a body, a destructuring default such as `{ run: task = () => 7 }`
+names the arrow after the target, not the property key. The child enumerated
+by the scanner records the target regardless of the preceding key's facts. -/
+theorem scan_default_arrow (self : Option ClassSelf.Binding) (unit : Nat) (exported : Bool)
+    (key : PropertyKey) (target : Identifier) (arrow : ESTree.Function)
+    (resolved : target.binding = some .module) :
+    let property := Node.patternProperty key (.assign (.identifier target) (.arrow arrow)) false
+    ∃ child ∈ property.children, ∀ facts : RenameFacts,
+      (scanNode self unit exported true facts child).namedInBody.contains target.name := by
+  refine ⟨.pattern (.assign (.identifier target) (.arrow arrow)), ?_, ?_⟩
+  · simp [Node.children, Node.ofPattern]
+  · intro facts
+    simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
+
 partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
   node.children.foldl (scan self unit exported (inBody || opensBody node))
