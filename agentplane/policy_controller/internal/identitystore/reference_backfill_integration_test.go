@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -16,13 +17,7 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 	ctx := t.Context()
 	url := integrationDatabase.Clone(t)
 	db := postgres.Open(t, url)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 19); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 19)
 	store := &Store{db: db, databaseURL: url}
 	identityUID := uuid.New()
 	if err := insertIdentity(t, db, identityUID.String(), "test-member", nil); err != nil {
