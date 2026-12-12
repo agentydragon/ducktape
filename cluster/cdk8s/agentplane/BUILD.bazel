@@ -668,6 +668,7 @@ py_library(
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/providers/agentplane:identity",
+        "//cluster/cdk8s/providers/agentplane:policy_binding",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/crossplane:policy_binding",
         "//cluster/cdk8s/providers/crossplane:policy_set",
@@ -1188,6 +1189,7 @@ py_library(
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
+        "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/agentplane:service_account_grant",
         "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
@@ -1804,6 +1806,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":actions",
         ":actions_staging_policies",
         ":binding_delegation",
         ":conftest",

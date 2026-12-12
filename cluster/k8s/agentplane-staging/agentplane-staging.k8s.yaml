@@ -3404,6 +3404,12 @@ spec:
           - /v1/embeddings
           - /v1/audio/transcriptions
         type: egress
+  referencePolicies:
+    credentials:
+      litellm-cheap-experiments:
+        resolve: Always
+      ollama:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -3532,6 +3538,10 @@ spec:
           - PATCH
           - DELETE
         type: egress
+  referencePolicies:
+    credentials:
+      github-pat:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -3577,6 +3587,10 @@ spec:
           - app.buildbuddy.io
           - remote.buildbuddy.io
         type: egress
+  referencePolicies:
+    credentials:
+      buildbuddy:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15314,6 +15328,10 @@ spec:
         paths:
           - /api/query
         type: egress
+  referencePolicies:
+    credentials:
+      plaid-pgweb:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15348,6 +15366,10 @@ spec:
         paths:
           - /api/query
         type: egress
+  referencePolicies:
+    credentials:
+      plaid-pgweb:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
@@ -15785,6 +15807,10 @@ spec:
     serviceAccount:
       name: shared-diagnostics
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      shared-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -15817,6 +15843,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-shared-diagnostics:
+        resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -15841,6 +15871,14 @@ spec:
     serviceAccount:
       name: public-coder
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      cluster-diagnostics:
+        resolve: Always
+      public-inventory:
+        resolve: Always
+      shared-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -15873,6 +15911,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-public-coder:
+        resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -15901,6 +15943,22 @@ spec:
     serviceAccount:
       name: finance-agent
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      cluster-diagnostics:
+        resolve: Always
+      coinbase:
+        resolve: Always
+      ovh-billing:
+        resolve: Always
+      plaid-diagnostics:
+        resolve: Always
+      public-inventory:
+        resolve: Always
+      shared-diagnostics:
+        resolve: Always
+      spend-policy-config:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -15933,6 +15991,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-finance-agent:
+        resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -15960,6 +16022,20 @@ spec:
     serviceAccount:
       name: haku
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      cluster-diagnostics:
+        resolve: Always
+      coinbase:
+        resolve: Always
+      haku-sandbox-write:
+        resolve: Always
+      ovh-billing:
+        resolve: Always
+      plaid-diagnostics:
+        resolve: Always
+      shared-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -15992,6 +16068,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-haku:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
@@ -16043,6 +16123,14 @@ spec:
     serviceAccount:
       name: claude-ai
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      claude-ai-static:
+        resolve: Always
+      coinbase:
+        resolve: Always
+      plaid-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -16075,6 +16163,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-claude-ai:
+        resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -16098,6 +16190,12 @@ spec:
     serviceAccount:
       name: haku-agent
       namespace: agentplane-staging-k8s-accounts
+  referencePolicies:
+    roleSets:
+      coinbase:
+        resolve: Always
+      plaid-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -16130,6 +16228,10 @@ spec:
         hosts:
           - kubernetes.default.svc.cluster.local
         type: egress
+  referencePolicies:
+    credentials:
+      k8s-account-haku-agent:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -17948,6 +18050,70 @@ spec:
     subject:
       identity:
         name: claude-ai
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      activitywatch-read:
+        resolve: Always
+      aiquota-read:
+        resolve: Always
+      basic-identity:
+        resolve: Always
+      buildbuddy:
+        resolve: Always
+      coinbase-identity:
+        resolve: Always
+      forgejo-haku:
+        resolve: Always
+      github-actions-logs:
+        resolve: Always
+      github-agentydragon-agent:
+        resolve: Always
+      github-clone:
+        resolve: Always
+      github-downloads:
+        resolve: Always
+      github-identity-reads:
+        resolve: Always
+      github-reads:
+        resolve: Always
+      gmail-reads:
+        resolve: Always
+      google-calendar-reads:
+        resolve: Always
+      google-readonly:
+        resolve: Always
+      grocy-sf-reads:
+        resolve: Always
+      haku-mailbox:
+        resolve: Always
+      home-assistant-reads:
+        resolve: Always
+      inference-experiments:
+        resolve: Always
+      k8s-account-claude-ai:
+        resolve: Always
+      kubernetes-inspection-reads:
+        resolve: Always
+      mimir-reads:
+        resolve: Always
+      orchestration-presets:
+        resolve: Always
+      packages:
+        resolve: Always
+      plaid-diagnostics-identity:
+        resolve: Always
+      quest-scheduler-read:
+        resolve: Always
+      sandbox-self:
+        resolve: Always
+      ssh-reads:
+        resolve: Always
+      tana-reads:
+        resolve: Always
+      thrive-read:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -17999,6 +18165,18 @@ spec:
     subject:
       identity:
         name: haku-ui
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      ankiweb-sync:
+        resolve: Always
+      grocy-sf-reads:
+        resolve: Always
+      haku-notebook-fetch:
+        resolve: Always
+      home-assistant-reads:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -18045,6 +18223,12 @@ spec:
     subject:
       identity:
         name: haku-ci-egress
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      haku-ci-build-fetch:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -18086,6 +18270,64 @@ spec:
     subject:
       identity:
         name: haku-agent
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      activitywatch-read:
+        resolve: Always
+      aiquota-read:
+        resolve: Always
+      basic-identity:
+        resolve: Always
+      coinbase-identity:
+        resolve: Always
+      forgejo-haku:
+        resolve: Always
+      github-actions-logs:
+        resolve: Always
+      github-agentydragon-agent:
+        resolve: Always
+      github-clone:
+        resolve: Always
+      github-downloads:
+        resolve: Always
+      github-identity-reads:
+        resolve: Always
+      github-reads:
+        resolve: Always
+      gmail-reads:
+        resolve: Always
+      google-calendar-reads:
+        resolve: Always
+      google-readonly:
+        resolve: Always
+      grocy-sf-reads:
+        resolve: Always
+      haku-mailbox:
+        resolve: Always
+      home-assistant-reads:
+        resolve: Always
+      inference-experiments:
+        resolve: Always
+      k8s-account-haku-agent:
+        resolve: Always
+      kubernetes-inspection-reads:
+        resolve: Always
+      packages:
+        resolve: Always
+      plaid-diagnostics-identity:
+        resolve: Always
+      quest-scheduler-read:
+        resolve: Always
+      sandbox-self:
+        resolve: Always
+      ssh-reads:
+        resolve: Always
+      tana-reads:
+        resolve: Always
+      thrive-read:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -18166,6 +18408,10 @@ spec:
           - /api/states/*
           - /api/history/period/*
         type: egress
+  referencePolicies:
+    credentials:
+      home-assistant-readonly:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -18283,6 +18529,10 @@ spec:
           - /api/system/info
           - /api/user
         type: egress
+  referencePolicies:
+    credentials:
+      grocy-sf-readonly:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -18351,6 +18601,12 @@ spec:
     subject:
       identity:
         name: public-coder-openclaw
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      common-github-read:
+        resolve: Always
 ---
 apiVersion: v1
 kind: Namespace
@@ -18498,6 +18754,10 @@ spec:
         paths:
           - /agentydragon/gaffer-private/legacy.tar.gz/*
         type: egress
+  referencePolicies:
+    credentials:
+      gaffer-private-archive:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -18617,6 +18877,12 @@ spec:
             read: true
             unstack: true
         type: githubApi
+  referencePolicies:
+    credentials:
+      ducktape-scoped-contribute:
+        resolve: Always
+      gaffer-private-contribute:
+        resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -18726,6 +18992,10 @@ spec:
         hosts:
           - git.allegedly.works
         type: egress
+  referencePolicies:
+    credentials:
+      forgejo-haku:
+        resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -18835,6 +19105,10 @@ spec:
         hosts:
           - git.allegedly.works
         type: egress
+  referencePolicies:
+    credentials:
+      forgejo-finance-agent:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -18894,6 +19168,10 @@ spec:
         paths:
           - /v2/activity:query
         type: egress
+  referencePolicies:
+    credentials:
+      google-readonly:
+        resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -19185,6 +19463,10 @@ spec:
           - /api/0/query
           - /api/0/query/
         type: egress
+  referencePolicies:
+    credentials:
+      activitywatch-read:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -19328,6 +19610,12 @@ spec:
         paths:
           - /
         type: egress
+  referencePolicies:
+    credentials:
+      aiquota-read:
+        resolve: Always
+      clickhouse-aiquota-history-credentials:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -19386,6 +19674,10 @@ spec:
           - /proxy/quest-scheduler/guest/verifyInsurance/V2
           - /proxy/quest-scheduler/guest/getPricing
         type: egress
+  referencePolicies:
+    credentials:
+      quest-scheduler-read:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -19426,6 +19718,10 @@ spec:
           - /proxy/thrive/autoship/items
           - /proxy/thrive/autoship/schedule/first
         type: egress
+  referencePolicies:
+    credentials:
+      thrive-read:
+        resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -19542,6 +19838,10 @@ spec:
         paths:
           - /jmap/**
         type: egress
+  referencePolicies:
+    credentials:
+      haku-mailbox:
+        resolve: Always
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -19832,6 +20132,10 @@ spec:
           port: 5432
           username: plaid_ro
         type: postgres
+  referencePolicies:
+    credentials:
+      plaid-postgres-read:
+        resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -20231,8 +20535,6 @@ spec:
           - /_matrix/client/v3/login
         type: egress
       - clusterInternal: true
-        credentialRef:
-          name: agentplane-workload
         hosts:
           - actions.agentplane-staging.svc.cluster.local
         methods:
@@ -20247,6 +20549,18 @@ spec:
           - /v1/action-requests
           - /v1/action-requests/**
         type: egress
+  referencePolicies:
+    credentials:
+      aiquota-read:
+        resolve: Always
+      brave-search:
+        resolve: Always
+      github-pat:
+        resolve: Always
+      public-coder-clickhouse:
+        resolve: Always
+      public-coder-matrix:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -20262,6 +20576,16 @@ spec:
     subject:
       identity:
         name: public-coder-openclaw
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      inference-experiments:
+        resolve: Always
+      public-coder-openclaw:
+        resolve: Always
+      public-internet:
+        resolve: Always
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

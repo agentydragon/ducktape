@@ -65,7 +65,7 @@ from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
 
@@ -259,17 +259,20 @@ def _present(
         scope,
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(credential)
+        ),
     )
 
 
 def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
     # Keep the current PolicySet name so existing bindings select the two repositories.
     rules = []
-    for name, repo in (
-        (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private"),
-        (gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape"),
-    ):
+    repositories = {
+        gaffer_archive.CONTRIBUTOR_TOKEN: "gaffer-private",
+        gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN: "ducktape",
+    }
+    for name, repo in repositories.items():
         EgressCredential(
             scope,
             f"egresscredential-{name}",
@@ -285,7 +288,9 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
         scope,
         f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
         metadata=ApiObjectMetadata(name=GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(*repositories)
+        ),
     )
 
 
@@ -713,7 +718,8 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         paths=["/"],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(credential, history),
         ),
     )
 
@@ -773,7 +779,8 @@ def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(QUEST_SCHEDULER_READ_POLICY),
         ),
     )
 
@@ -809,7 +816,8 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(THRIVE_READ_POLICY),
         ),
     )
 

@@ -111,7 +111,11 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     EgressCredentials,
     credential_external_secret,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import PLAID_POSTGRES_CA_COPY, add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    PLAID_PGWEB_CREDENTIAL,
+    PLAID_POSTGRES_CA_COPY,
+    add_staging_egress_credentials,
+)
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
     AppProps,
@@ -158,7 +162,7 @@ from cluster.cdk8s.haku_ci import egress_gateway, runner
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
@@ -1169,6 +1173,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
+        reference_policies = (
+            follow_git_credentials(PLAID_PGWEB_CREDENTIAL)
+            if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
+            else None
+        )
         if not env.identity_catalog:
             PolicySet(
                 chart,
@@ -1177,7 +1186,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 spec=PolicySetSpec(
                     for_provider=PolicySetSpecForProvider(
                         rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
-                    )
+                    ),
+                    reference_policies=reference_policies,
                 ),
             )
         if name in ASSIGNABLE_EGRESS_RULES:
@@ -1186,7 +1196,10 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{policy_name}",
                 metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                spec=PolicySetSpec(
+                    for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name]),
+                    reference_policies=reference_policies,
+                ),
             )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,
