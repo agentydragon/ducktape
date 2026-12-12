@@ -14,7 +14,7 @@ import (
 
 // completeRefresh validates the lease and access fences in the same transaction as its writes.
 func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fences []AccessFence, write func(transaction.Tx) error) error {
-	return g.runner.Run(ctx, func(tx transaction.Tx) error {
+	return g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}

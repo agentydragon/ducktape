@@ -76,6 +76,27 @@ A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
 wakeups before commit. Quiet workers wait on committed notifications or a real due
 deadline; retry timers cover storage failures only.
 
+## Transaction and matching measurements
+
+The runner names write transactions with a closed operation set in PostgreSQL's
+`application_name`. `agentplane_notifications_transaction_setup_seconds` measures
+client time from transaction start through backend naming, before participant work.
+The existing lock-wait histogram includes the operation label. The lock-hold
+histogram starts when `pg_advisory_xact_lock` returns successfully and ends after
+commit or rollback returns, so it is client-observed lock duration rather than a
+server-side estimate. Transaction outcomes distinguish committed work, callback
+rollbacks, and transaction setup or finalization errors. Invalidated PR subject
+rows and wake selection/rescheduling counts are added only after commit.
+
+The GitHub phase histogram uses the fixed `pr_invalidation`, `receipt`, `wake`,
+`raw_matching`, and `checkpoint` phases with the transaction operation. Matching
+records delivery counts and empty results by bounded event family. Worker lag
+records the overdue age of the oldest claimable subscription when work is claimed.
+Coordinator receipt storage records `new`, `duplicate`, and `storage_error` outcomes
+by bounded event family after the transaction completes. Mailbox append results use
+normalized gRPC codes. These measurements use the service's existing OpenTelemetry
+export path; IDs, repository names, backend PIDs, and error text are not metric dimensions.
+
 Webhook ingress verifies and digests the complete signed request before its transaction.
 The receipt identity, digest, compact fact and subject/revision links commit together; with
 zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.

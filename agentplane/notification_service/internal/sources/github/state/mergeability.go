@@ -181,14 +181,20 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 // invalidateChangedSubjects fences in-flight branch and pull-request reads affected by a GitHub event.
 // A saved PR base is authoritative only while no refresh is running; a retarget may race that read.
 func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
+	started := time.Now()
+	defer func() { tx.Phase(ctx, transaction.PhasePRInvalidation, time.Since(started)) }()
 	for _, subject := range ingest.Subjects {
 		switch {
 		case ingest.Event == string(githubmodel.EventPullRequest) && subject.Kind == "pull_request":
-			if _, err := tx.ExecContext(ctx, `UPDATE github_subject
+			result, err := tx.ExecContext(ctx, `UPDATE github_subject
 				SET generation = generation + 1, last_success_at = NULL,
 					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
 				WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
-				subject.RepositoryID, subject.Kind, subject.Key); err != nil {
+				subject.RepositoryID, subject.Kind, subject.Key)
+			if err != nil {
+				return err
+			}
+			if err := addPRInvalidationRows(tx, result); err != nil {
 				return err
 			}
 			if ingest.HeadSHA != nil {
@@ -215,7 +221,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 			// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
 			// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
 			// A claim must always be fenced, including the first read and a retarget in progress.
-			if _, err := tx.ExecContext(ctx, `WITH affected AS (
+			result, err := tx.ExecContext(ctx, `WITH affected AS (
 				SELECT s.subject_key FROM github_subject s
 				LEFT JOIN github_pull_request p ON p.repository_id = s.repository_id AND p.number::text = s.subject_key
 				WHERE s.repository_id = $1 AND s.kind = 'pull_request'
@@ -226,10 +232,22 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 				SET generation = generation + 1, last_success_at = NULL,
 					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
 				FROM affected WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND s.subject_key = affected.subject_key`,
-				subject.RepositoryID, subject.Key); err != nil {
+				subject.RepositoryID, subject.Key)
+			if err != nil {
+				return err
+			}
+			if err := addPRInvalidationRows(tx, result); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func addPRInvalidationRows(tx transaction.Tx, result sql.Result) error {
+	rows, err := result.RowsAffected()
+	if err == nil {
+		tx.AddPRRowsChanged(rows)
+	}
+	return err
 }

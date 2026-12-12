@@ -466,6 +466,19 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	}
 }
 
+func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "already-due")
+	due := now().Add(-5 * time.Minute)
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, due)
+
+	g.deliver(t, "issues", onIssue(8))
+
+	if got := g.wakeState(t, sub).nextAttempt; !got.Equal(due) {
+		t.Errorf("already-due source moved from %v to %v after a wake", due, got)
+	}
+}
+
 func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	g := newGitHubFixture(t)
 	check := observeFanoutWakeups(t, g)

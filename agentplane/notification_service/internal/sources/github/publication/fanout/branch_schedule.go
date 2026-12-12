@@ -12,7 +12,7 @@ import (
 // ScheduleIdleBranches repairs old idle subscriptions, including those an older replica left unscheduled
 // during a rolling upgrade. It does not shorten an explicit retry or schedule a cancelled subscription.
 func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time) error {
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+	return c.runner.RunNamed(ctx, transaction.OperationSourceSchedule, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx, `WITH due AS (
 			SELECT id FROM subscription WHERE github_subject_kind = 'branch' AND NOT cancelled
 			AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
