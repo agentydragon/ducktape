@@ -82,7 +82,7 @@ def _config() -> runner_config.Config:
             runner_config.Runner(
                 executor="kubernetes",
                 clone_url=_GITLAB_URL,
-                # Matches the manager's , so a pipeline's jobs start together.
+                # Matches the manager's `concurrent`, so a pipeline's jobs start together.
                 request_concurrency=4,
                 environment=[f"{name}={value}" for name, value in _ENVIRONMENT.items()],
                 # Bazel test output on failure exceeds the 4 MiB default.
