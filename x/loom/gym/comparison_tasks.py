@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
 from x.loom.gym.task import BinaryOutcome, BinaryQuestion, GridCoordinates, GridShape, Task
 
 HORIZON_MONTHS = 12
@@ -46,15 +46,13 @@ def comparison_task(a: MonthlySeries, b: MonthlySeries, anchor: date) -> Task | 
     )
 
 
-def comparison_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
+def comparison_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
     by_id = {one_series.series_id: one_series for one_series in series}
     pairs = tuple((by_id[a_id], by_id[b_id]) for a_id, b_id in PAIRS)
     last_anchor = max(min(a.last_month(), b.last_month()) for a, b in pairs)
-    tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= last_anchor:
-        tasks.extend(task for a, b in pairs if (task := comparison_task(a, b, anchor)) is not None)
-        anchor = add_months(anchor, anchor_step_months)
-    return tuple(tasks)
+    return tuple(
+        task
+        for anchor in grid.through(last_anchor)
+        for a, b in pairs
+        if (task := comparison_task(a, b, anchor)) is not None
+    )

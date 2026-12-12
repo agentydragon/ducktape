@@ -34,7 +34,7 @@ from x.loom.gym.inspect_harness import (
     sample_for_task,
     write_sandbox_compose,
 )
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
 from x.loom.gym.series_tasks import SeriesTaskSpec, tasks_for_spec
 from x.loom.gym.task import BinaryOutcome, EvidenceItem, ScalarOutcome, ScalarQuestion, Task
 from x.loom.wayback.proxy import fake_ia, wayback_proxy_image
@@ -54,8 +54,7 @@ RAMP = MonthlySeries(
 GYM_TASK = one(
     tasks_for_spec(
         SeriesTaskSpec(series=RAMP, binary_thresholds=((6, 1.05),), scalar_horizons=()),
-        anchor_start=date(2020, 1, 1),
-        anchor_step_months=12,
+        grid=AnchorGrid(date(2020, 1, 1), step_months=12),
     )
 )
 

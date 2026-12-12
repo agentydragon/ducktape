@@ -16,13 +16,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
 
 from x.loom.gym.bundle_tasks import bundle_tasks
 from x.loom.gym.comparison_tasks import comparison_tasks
 from x.loom.gym.market_seed_tasks import MARKET_SEED_TASKS
 from x.loom.gym.model_cutoffs import KNOWN_MODEL_CUTOFFS
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
 from x.loom.gym.path_tasks import path_tasks
 from x.loom.gym.seed_tasks import SEED_TASKS
 from x.loom.gym.task import (
@@ -83,15 +82,13 @@ def default_specs(series: Sequence[MonthlySeries]) -> tuple[SeriesTaskSpec, ...]
     )
 
 
-def tasks_for_spec(spec: SeriesTaskSpec, anchor_start: date, anchor_step_months: int) -> list[Task]:
+def tasks_for_spec(spec: SeriesTaskSpec, grid: AnchorGrid) -> list[Task]:
     series = spec.series
     last_month = series.last_month()
     tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= last_month:
+    for anchor in grid.through(last_month):
         anchor_level = series.values.get(anchor)
         if anchor_level is None:
-            anchor = add_months(anchor, anchor_step_months)
             continue
         as_of = add_months(anchor, 1)
         header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
@@ -159,18 +156,11 @@ def tasks_for_spec(spec: SeriesTaskSpec, anchor_start: date, anchor_step_months:
                     grid=GridCoordinates(shape=GridShape.FLOOR, anchor=anchor, horizon_months=horizon),
                 )
             )
-        anchor = add_months(anchor, anchor_step_months)
     return tasks
 
 
-# Anchors on Mar/Jun/Sep/Dec: 2024-06 lands on the grid, which is exactly
-# glm-4.5's probed cutoff month (its first admissible as_of is 2024-07-01).
-def series_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    return tuple(
-        task for spec in default_specs(series) for task in tasks_for_spec(spec, anchor_start, anchor_step_months)
-    )
+def series_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(task for spec in default_specs(series) for task in tasks_for_spec(spec, grid))
 
 
 def all_tasks(series: Sequence[MonthlySeries]) -> tuple[Task, ...]:

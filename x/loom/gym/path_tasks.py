@@ -16,7 +16,7 @@ from itertools import pairwise
 from more_itertools import first
 
 from x.loom.gym.bundle_tasks import bucket_for
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion, GridCoordinates, GridShape, Task
 
 HORIZON_MONTHS = 12
@@ -147,13 +147,10 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     return tasks
 
 
-def path_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    tasks: list[Task] = []
-    for one_series in series:
-        anchor = anchor_start
-        while anchor <= one_series.last_month():
-            tasks.extend(tasks_for_path(one_series, anchor))
-            anchor = add_months(anchor, anchor_step_months)
-    return tuple(tasks)
+def path_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(
+        task
+        for one_series in series
+        for anchor in grid.through(one_series.last_month())
+        for task in tasks_for_path(one_series, anchor)
+    )

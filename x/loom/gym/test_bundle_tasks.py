@@ -5,7 +5,7 @@ from datetime import date
 import pytest_bazel
 
 from x.loom.gym.bundle_tasks import BundleSpec, tasks_for_bundle, tasks_for_bundle_spec
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
 from x.loom.gym.task import BinaryOutcome, CategoricalOutcome, CategoricalQuestion
 
 # Linear ramp 100, 102, ... over 2020-01..2021-06: at +12m from 2020-01 the
@@ -45,7 +45,7 @@ def test_bundle_beyond_data_not_emitted() -> None:
 def test_bundle_tasks_iterates_anchor_grid() -> None:
     # The ramp runs through 2021-06, so only the 2020-01 and 2020-04 anchors
     # have a full 12-month window; later grid anchors are not emitted.
-    tasks = tasks_for_bundle_spec(SPEC, anchor_start=date(2020, 1, 1), anchor_step_months=3)
+    tasks = tasks_for_bundle_spec(SPEC, grid=AnchorGrid(date(2020, 1, 1), step_months=3))
     assert {task.bundle_id for task in tasks} == {"ramp-bundle-2020-01", "ramp-bundle-2020-04"}
     assert len({task.task_id for task in tasks}) == len(tasks)
 

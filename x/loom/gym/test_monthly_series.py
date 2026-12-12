@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months, load_series, month_end, validate_known_history
+from x.loom.gym.monthly_series import (
+    AnchorGrid,
+    MonthlySeries,
+    add_months,
+    load_series,
+    month_end,
+    validate_known_history,
+)
 
 # 2020-05 is a hole (mimics the BLS Oct-2025 CPI gap).
 HOLEY = MonthlySeries(
@@ -21,6 +28,12 @@ HOLEY = MonthlySeries(
 def test_month_arithmetic() -> None:
     assert add_months(date(2024, 11, 1), 2) == date(2025, 1, 1)
     assert month_end(date(2024, 2, 1)) == date(2024, 2, 29)
+
+
+@pytest.mark.parametrize("step", [0, -1])
+def test_anchor_grid_rejects_non_advancing_steps(step: int) -> None:
+    with pytest.raises(ValueError, match="anchor step"):
+        next(AnchorGrid(date(2020, 3, 1), step).through(date(2020, 6, 1)))
 
 
 def test_max_observed_skips_holes() -> None:

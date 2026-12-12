@@ -13,6 +13,7 @@ Oct-2025 BLS CPI gap).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -40,6 +41,25 @@ def add_months(month: date, n: int) -> date:
 
 def month_end(month: date) -> date:
     return add_months(month, 1) - timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class AnchorGrid:
+    start: date
+    step_months: int
+
+    def through(self, last: date) -> Iterator[date]:
+        if self.step_months <= 0:
+            raise ValueError("anchor step must advance by at least one month")
+        anchor = self.start
+        while anchor <= last:
+            yield anchor
+            anchor = add_months(anchor, self.step_months)
+
+
+# Mar/Jun/Sep/Dec includes glm-4.5's probed cutoff month (June 2024),
+# so the first admissible as_of is July 1.
+QUARTERLY = AnchorGrid(date(2016, 3, 1), step_months=3)
 
 
 @dataclass(frozen=True)

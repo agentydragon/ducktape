@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
 from x.loom.gym.task import (
     BinaryOutcome,
     BinaryQuestion,
@@ -179,20 +179,9 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     return tasks
 
 
-def tasks_for_bundle_spec(spec: BundleSpec, anchor_start: date, anchor_step_months: int) -> list[Task]:
-    tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= spec.series.last_month():
-        tasks.extend(tasks_for_bundle(spec, anchor))
-        anchor = add_months(anchor, anchor_step_months)
-    return tasks
+def tasks_for_bundle_spec(spec: BundleSpec, grid: AnchorGrid) -> list[Task]:
+    return [task for anchor in grid.through(spec.series.last_month()) for task in tasks_for_bundle(spec, anchor)]
 
 
-def bundle_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    return tuple(
-        task
-        for spec in default_bundle_specs(series)
-        for task in tasks_for_bundle_spec(spec, anchor_start, anchor_step_months)
-    )
+def bundle_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(task for spec in default_bundle_specs(series) for task in tasks_for_bundle_spec(spec, grid))
