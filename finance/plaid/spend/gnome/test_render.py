@@ -735,6 +735,17 @@ def test_history_from_daemon_drops_stale_replies(
         _assert_no_plaid_extension_error(session)
 
 
+@pytest.fixture
+def hidden_clock(session: GnomeSession) -> Iterator[None]:
+    # Keep the live panel indicator in the preferences screenshots without the wall clock.
+    session.call("SetClockVisible", "false")
+    try:
+        yield
+    finally:
+        session.call("SetClockVisible", "true")
+
+
+@pytest.mark.usefixtures("hidden_clock")
 def test_preferences_window_opens(
     session: GnomeSession, test_outputs: BoundTestOutputs, panel_settings: PanelSettings
 ) -> None:
