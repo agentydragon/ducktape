@@ -3,20 +3,15 @@
 # The pinned nixpkgs package is older than this explicitly maintained version.
 {
   lib,
-  python3Packages,
-  fetchurl,
+  buildPy3Wheel,
+  python,
 }:
-python3Packages.buildPythonPackage rec {
+buildPy3Wheel {
   pname = "httpx2";
   version = "2.17.0";
-  format = "wheel";
+  hash = "sha256-Q0WpMjkUlqCCtlkp9yJg28nOXNLSG8so0A8FaZNabrE=";
 
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/a6/3c/6112b7c372a84a332db85f208ba31fccf9287d6ca67d6107c454e00ba4f3/httpx2-2.17.0-py3-none-any.whl";
-    hash = "sha256-Q0WpMjkUlqCCtlkp9yJg28nOXNLSG8so0A8FaZNabrE=";
-  };
-
-  dependencies = with python3Packages; [
+  dependencies = with python.pkgs; [
     anyio
     httpcore2
     idna
