@@ -8,10 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
 function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
-    encoding: "utf8",
-    env: { ...process.env, DEBUNDLE_LEAN_OUTPUT_AUDIT: "1" },
-  });
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return run;
 }

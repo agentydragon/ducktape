@@ -716,9 +716,9 @@ Pass the original JavaScript entry to the same command for both kinds of input:
 operations consumer.mjs operations.json OUT
 ```
 
-Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
-each `ImportDeclaration` with the linker's module resolver, then asks Node to
-read and parse newly reached files. Side-effect, named and default imports use
+The [Lean frontend](../native_js/README.md) parses the entry and resolves its
+bindings. Operations follows each `ImportDeclaration` through the linker's
+module resolver and parses newly reached files. Side-effect, named and default imports use
 paths relative to each importer. These paths must stay inside the entry
 directory and name regular `.mjs` or `.js` dependencies. Shared dependencies
 are read once. The host must load every file as an ES module in both trees.
@@ -798,11 +798,8 @@ therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
 [Pinned runtime and cache test](../integration/excalidraw/bounds_cache_write_test.mjs)
 
-Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
-resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
-default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
-`DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
-`--lower-all` lowers every module instead.
+Operations collects typed stand-in summaries in Lean. The resolver refuses
+direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
@@ -1609,16 +1606,10 @@ harness that runs a deeper output passes `--stack-size` (e.g.
 
 ## Output printer
 
-The Bazel `operations` launcher ships the Lean core. Use `//devinfra/js/debundle/lean:operations_with_node`
-when selecting the Node printer, Acorn frontend, or Acorn output audit.
-
-Operations uses the Lean printer by default when it parses JavaScript in Lean. The printer emits
-generated imports and export lists and uses source ranges to retain the original spelling of
-executable statements and declarators. Binding renames and rebased dynamic import requests apply to
-those ranges. The staged-output checker verifies the generated JavaScript before publication.
-
-With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, the default printer is `node`. Set
-`DEBUNDLE_LEAN_OUTPUT_PRINTER=node` or `DEBUNDLE_LEAN_OUTPUT_PRINTER=native` to select a printer explicitly.
+The Lean printer emits generated imports and export lists. It uses source
+ranges to retain the spelling of executable statements and declarators,
+applying binding renames and rebasing dynamic import requests within those
+ranges. Lean reparses and checks the staged JavaScript before publication.
 
 ## Renaming bindings
 

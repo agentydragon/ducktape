@@ -51,11 +51,11 @@ private def traceGraph (state : GraphState) (origin : String) (replay : StartupR
 
 def run (origin : String) (replay : StartupReplay) (path : System.FilePath)
     (registrationSlot : Option String := none) :
-    IO Json := IO.FS.withTempDir fun work => do
+    IO Json := do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
-  let parsed ← loadModule path work true
+  let parsed ← loadModule path
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false []
+  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") false []
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state

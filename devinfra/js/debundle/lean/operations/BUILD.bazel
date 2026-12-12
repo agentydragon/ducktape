@@ -220,10 +220,10 @@ js_test(
         "fixtures/dynamic_import_request/sibling.mjs",
         "fixtures/dynamic_import_request/vendor.mjs",
         "fixtures/dynamic_import_request/vendor_operations.json",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "dynamic_import_request_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
@@ -289,18 +289,22 @@ js_test(
         "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "static_graph_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
     name = "native_pipeline_test",
     data = [
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "fixtures/stand_in/dependency.mjs",
         "fixtures/stand_in/entry.mjs",
         "fixtures/stand_in/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "native_pipeline_test.mjs",
@@ -314,9 +318,11 @@ js_test(
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
         "fixtures/ambient_call/receiver.mjs",
+        "fixtures/computed_call/captured.json",
         "fixtures/computed_call/entry.mjs",
         "fixtures/computed_call/host.mjs",
         "fixtures/computed_call/operation.json",
+        "fixtures/computed_call/shadowed.json",
         "fixtures/computed_call/throwing_key.mjs",
         "fixtures/computed_call/write.mjs",
         "fixtures/hoisted_throw/entry.mjs",
@@ -706,10 +712,10 @@ js_test(
         "fixtures/rename_named/entry.mjs",
         "fixtures/rename_named/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "rename_binding_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
@@ -981,12 +987,10 @@ js_test(
         "fixtures/resolved/source/main.js",
         ":operations_resolved_test",
         ":resolved_spec",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "authored_spec_test.mjs",
-    env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
-    },
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(

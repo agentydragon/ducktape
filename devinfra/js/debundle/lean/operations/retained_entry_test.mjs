@@ -122,13 +122,14 @@ test("refuse to move n when the retained expression writes to it", () => {
 });
 
 test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
-  const operations = path.join(import.meta.dirname, "fixtures", "computed_call", "operation.json");
-  const ast = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-")), "input.json");
-  for (const [callback, status] of [
-    ["() => n++", "rejected"],
-    ["(n) => n++", "accepted"],
+  const fixture = path.join(import.meta.dirname, "fixtures", "computed_call");
+  const operations = path.join(fixture, "operation.json");
+  // Generated with native_js parse from each fixture's sourceText.
+  for (const [file, status] of [
+    ["captured.json", "rejected"],
+    ["shadowed.json", "accepted"],
   ]) {
-    writeFileSync(ast, JSON.stringify(dump(`const n = 7; foo(n, ${callback}); export const result = n;`)));
+    const ast = path.join(fixture, file);
     const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ast, operations], { encoding: "utf8" });
     assert.ifError(run.error);
     const verdict = JSON.parse(run.stdout);

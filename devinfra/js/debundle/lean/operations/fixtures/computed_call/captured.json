@@ -1,0 +1,74 @@
+{
+  "annotationVersion": 2,
+  "body": [
+    {
+      "declarations": [
+        {
+          "end": 11,
+          "id": { "d": 1, "k": "T", "name": "n", "type": "Identifier" },
+          "init": { "lit": "n:7", "raw": "7", "type": "Literal", "value": 7 },
+          "start": 6,
+          "type": "VariableDeclarator"
+        }
+      ],
+      "end": 12,
+      "kind": "const",
+      "start": 0,
+      "type": "VariableDeclaration"
+    },
+    {
+      "end": 31,
+      "expression": {
+        "arguments": [
+          { "k": "T", "name": "n", "type": "Identifier" },
+          {
+            "async": false,
+            "body": {
+              "argument": { "k": "T", "name": "n", "type": "Identifier" },
+              "operator": "++",
+              "prefix": false,
+              "type": "UpdateExpression"
+            },
+            "end": 29,
+            "expression": true,
+            "generator": false,
+            "id": null,
+            "opaqueCaptures": ["n"],
+            "params": [],
+            "start": 20,
+            "type": "ArrowFunctionExpression"
+          }
+        ],
+        "callee": { "k": "G", "name": "foo", "type": "Identifier" },
+        "optional": false,
+        "type": "CallExpression"
+      },
+      "start": 13,
+      "type": "ExpressionStatement"
+    },
+    {
+      "attributes": [],
+      "declaration": {
+        "declarations": [
+          {
+            "end": 55,
+            "id": { "d": 1, "k": "T", "name": "result", "type": "Identifier" },
+            "init": { "k": "T", "name": "n", "type": "Identifier" },
+            "start": 45,
+            "type": "VariableDeclarator"
+          }
+        ],
+        "kind": "const",
+        "type": "VariableDeclaration"
+      },
+      "end": 56,
+      "source": null,
+      "specifiers": [],
+      "start": 32,
+      "type": "ExportNamedDeclaration"
+    }
+  ],
+  "sourceText": "const n = 7; foo(n, () => n++); export const result = n;\n",
+  "sourceType": "module",
+  "type": "Program"
+}

@@ -282,9 +282,6 @@ def program (p : Program) : Json :=
       (p.annotationVersion.toList.map fun v => ("annotationVersion", .num v)) ++
       (p.hashbang.toList.map fun h => ("hashbang", .str h)))
 
-def files (f : Files) : Json :=
-  Json.mkObj (f.toList.map fun (path, p) => (path, program p))
-
 end ESTree.Encode
 
 end

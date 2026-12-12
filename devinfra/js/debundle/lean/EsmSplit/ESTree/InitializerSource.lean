@@ -41,7 +41,7 @@ def check (source : String) (original caller provider : TopLevel) (providerText 
   unless binding.name == helper && !fn.async && !fn.generator && fn.params.isEmpty do
     throw "initializer provider differs"
   let .expression body := fn.body | throw "expected an expression-bodied initializer provider"
-  OutputCheck.compare (← OutputCheck.original source []) (projection rhs source) (projection body providerText)
+  discard <| OutputCheck.compare (← OutputCheck.original source []) (projection rhs source) (projection body providerText)
 
 /-- Render the two declarations from a resolved source unit. Taking the original
 RHS after the lexed assignment token keeps parentheses, comments, and callable

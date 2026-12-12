@@ -316,12 +316,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
   let pinned := layout.pinned
   let standIns := layout.standIns
   IO.ofExcept (checkImportDepth program maxImportDepth)
-  let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
-    | none => useNativeFrontend
-    | some "node" => pure false
-    | some "native" => pure true
-    | some value => throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_PRINTER '{value}' (expected node or native)")
-  let result ← certifyOutput parts out work (nativePrinter := nativePrinter)
+  let result ← certifyOutput parts out work
     (collectConstructorOffsets := frameMap.isSome)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
@@ -338,28 +333,23 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
 
   return program
 
-private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
-    (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
+private def graphOutput (graph : CheckedGraph)
+    (parsed : Option NativeJs.ResolvedProgram := none) :
     IO OutputLayout := do
   let mut parts := #[]
-  for (part, i) in graph.parts.zipIdx do
+  for part in graph.parts do
     let file := part.file
     let verbatim := match part.modules with
       | [m] => m.imports == part.original.imports
       | _ => false
-    let input := work / s!"original-{i}.mjs"
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
-      else do
-        IO.FS.writeFile input file.source
-        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
+      else IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
           part.renames.display)
     let output : OutputPart :=
       { programs := programs
         source := file.source
         sourceNodes := file.nodes
         constructorOffsets := file.constructorOffsets
-        input := input
-        work := work
         verbatim := verbatim
         writtenImports := file.writtenImports
         standIn := part.standIn
@@ -381,7 +371,7 @@ private def graphOutput (graph : CheckedGraph) (work : System.FilePath)
     pinned := graph.parts.map (·.file.name)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }
 
-private def standaloneOutput (entry : GraphModule) (input work : System.FilePath)
+private def standaloneOutput (entry : GraphModule)
     (program : CoreJS.Program) (renames : Renames) : IO OutputLayout := do
   let name := entry.name
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
@@ -393,8 +383,6 @@ private def standaloneOutput (entry : GraphModule) (input work : System.FilePath
       source := entry.source
       sourceNodes := entry.nodes
       constructorOffsets := entry.constructorOffsets
-      input
-      work
       renames }]
     nodes := .single name entry.nodes
     restore := restoreProgram renames.restore worker
@@ -406,10 +394,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
-  let source ← IO.FS.readFile path
-  let input := work / "input.mjs"
-  IO.FS.writeFile input source
-  let parsed ← loadModule input work true (collectConstructorOffsets := guarantees.frameMap.isSome)
+  let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
@@ -421,12 +406,12 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     if deps.isEmpty then
       if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap) then
         let ((program, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-        return (standaloneOutput entry input work program renames, refused)
+        return (standaloneOutput entry program renames, refused)
     IO.ofExcept (validateModulePaths [name])
-    let files ← discover entry deps root work standIns (requests.flatMap (·.modules))
+    let files ← discover entry deps root standIns (requests.flatMap (·.modules))
       absentKeys emptyMap guarantees.frameMap.isSome
     let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
-    return (graphOutput graph work, refused)
+    return (graphOutput graph, refused)
   let (prepare, refused) ← check
   record refused
   publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap
@@ -488,7 +473,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
+    (originalParse : Option NativeJs.ResolvedProgram)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
@@ -498,7 +483,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
-    let layout ← graphOutput state.checked work originalParse
+    let layout ← graphOutput state.checked originalParse
     let checked : Option (Σ d : WindowDeployment,
         DeploymentStartup state.promises ((CoreJS.HostPromise.premisesFor state.promises).specialize d.world)
           state.checked.program state.templates) ← (guarantees.referenceDeployment.filter (·.checkStartup)).mapM fun d => do
@@ -627,18 +612,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO CoreJS.Program := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let input := work / "input.mjs"
-  let text ← IO.FS.readFile path
-  IO.FS.writeFile input text
-  let native ← useNativeFrontend
-  let acornOriginal := if renameMembers && !native then
-      some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
-    else none
-  let parsed ← loadModule input work true (collectConstructorOffsets := guarantees.frameMap.isSome)
+  let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
     (identifierSpans := renameMembers)
-  let originalParse := match parsed.resolvedWithSpans with
-    | some resolved => some (text, Task.pure (.ok resolved))
-    | none => acornOriginal
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
@@ -649,7 +624,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
-  let files ← discover entry deps root work standIns boundSources
+  let files ← discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome
   let mut chunks : List Resolved.ChunkPlacement := []
   for chunk in sources do
@@ -682,7 +657,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
         throw (IO.userError failure.reason)
     chunks := chunks ++ [{ chunk, file, placement := resolved }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
-    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
+    maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest

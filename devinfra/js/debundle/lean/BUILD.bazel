@@ -4,18 +4,14 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
-load(":lean_cli_launcher.bzl", "lean_cli_binary")
 
 # Experiments under x/ build on the shared libraries here.
 package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 
-# Templates of the executable_test and lean_cli_binary macros.
-exports_files([
-    "checked_split_test.sh",
-    "launcher.sh",
-])
+exports_files(["checked_split_test.sh"])
 
 npm_link_all_packages(name = "node_modules")
 
@@ -1710,7 +1706,6 @@ lean_library(
     module_system = True,
     deps = [
         ":estree_decode",
-        ":estree_encode",
         ":estree_map",
         ":estree_output_check",
         ":estree_print",
@@ -2091,15 +2086,24 @@ alias(
     actual = ":operations_cli",
 )
 
-lean_cli_binary(
-    name = "operations_cli",
-    core = ":operations_core",
-    with_node = False,
+# Tests invoke this binary as a subprocess, so the runfile key must be
+# in the launcher itself rather than in Bazel's run-only args or env.
+genrule(
+    name = "operations_cli_launcher",
+    srcs = [
+        "launcher.sh",
+        ":operations_core",
+    ],
+    outs = ["operations_cli_launcher.sh"],
+    cmd = "sed 's|{CORE}|$(rlocationpath :operations_core)|' $(location launcher.sh) > $@",
+    executable = True,
 )
 
-lean_cli_binary(
-    name = "operations_with_node",
-    core = ":operations_core",
+sh_binary(
+    name = "operations_cli",
+    srcs = [":operations_cli_launcher"],
+    data = [":operations_core"],
+    use_bash_launcher = True,
 )
 
 lean_binary(
