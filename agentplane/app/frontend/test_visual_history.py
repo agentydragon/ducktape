@@ -587,10 +587,10 @@ async def test_recovery_quiet_open(view: VisualPage, app: AgentplaneFixture) -> 
 
 
 async def _debug_drawer(view: VisualPage, app: AgentplaneFixture, *, height: int) -> Locator:
-    # The drawer fills the viewport height. Keep the phone width and the desktop drawer's 620px width.
+    # The drawer fills the viewport height. Preserve the desktop and phone disclosure breakpoints.
     size = view.page.viewport_size
     assert size is not None
-    await view.page.set_viewport_size({"width": min(size["width"], 620), "height": height})
+    await view.page.set_viewport_size({**size, "height": height})
     await app.mount_debug_history()
     await view.page.get_by_role("button", name="Debug history").click()
     await view.page.mouse.move(0, 0)
@@ -1155,7 +1155,7 @@ async def test_debug_history_latest_session_pending_raw(view: VisualPage, app: A
 
 
 async def test_debug_history_stderr_disclosure(view: VisualPage, app: AgentplaneFixture) -> None:
-    drawer = await _debug_drawer(view, app, height=500)
+    drawer = await _debug_drawer(view, app, height=540)
     await _expand_observation(drawer, 31, "harness_stderr", "harnessStderr")
     await expect(drawer.get_by_text("warning: fixture stderr", exact=True)).to_be_visible()
     await _capture_debug_drawer(view, drawer)
