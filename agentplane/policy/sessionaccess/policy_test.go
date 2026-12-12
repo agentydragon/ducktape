@@ -1,0 +1,57 @@
+package sessionaccess
+
+import (
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func TestIdentityGrants(t *testing.T) {
+	caller := reader.Identity{Name: "parent", UID: "parent-uid"}
+	worker := reader.Identity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}
+	index := NewIndex()
+	index.PutIdentity(auth.Identity{Name: caller.Name, UID: string(caller.UID)})
+	check := func(want Permission) {
+		t.Helper()
+		scope := Resolve(index, caller)
+		if scope[caller] != Read|Control || scope[worker] != want ||
+			scope[reader.Identity{Name: worker.Name, UID: "replacement"}] != 0 {
+			t.Fatalf("scope = %v, want worker permissions %d and only implicit self access", scope, want)
+		}
+	}
+	bind := func(op string) {
+		meta := metav1.ObjectMeta{Name: op, Namespace: "test"}
+		index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: meta, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
+			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: worker.UID}},
+		}}})
+		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: meta, Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{op},
+		}})
+	}
+	check(0)
+	bind("create")
+	check(Create)
+	bind("control")
+	check(Create | Control | Read)
+	bind("read")
+	index.DeleteBinding("control")
+	check(Create | Read)
+	index.DeleteBinding("read")
+	check(Create)
+	index.DeleteIdentity(caller.Name)
+	check(0)
+}
+
+func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
+	for _, ops := range [][]string{nil, {"read", "other"}, {"create", "create"}} {
+		if _, err := ParseRule(policyapi.Rule{Type: RuleType, Operations: ops, TargetIdentity: &policyapi.SessionIdentity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}}); err == nil {
+			t.Errorf("accepted %v", ops)
+		}
+	}
+	if _, err := ParseRule(policyapi.Rule{Type: RuleType, Operations: []string{"control"}, TargetIdentity: &policyapi.SessionIdentity{Name: "worker"}}); err == nil {
+		t.Error("accepted a name-only target")
+	}
+}

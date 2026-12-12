@@ -38,6 +38,7 @@ _DEPS = [
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
     "//agentplane/policy/resolution",
+    "//agentplane/policy/sessionaccess",
     "//agentplane/policy/v1:policy_service_go_proto",
     "//agentplane/policy_controller/internal/identitystore",
     "//agentplane/proto:identity_go_proto",
