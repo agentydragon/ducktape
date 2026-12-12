@@ -8,6 +8,14 @@ public section
 open CoreJS
 
 private def world := HostPremises.ecmascript.specialize World.probe
+private def errorInspectionWorld : World :=
+  { world with
+    errorRealm := some .chromium,
+    hostRef := fun ref state =>
+      if ref == .binding "TypeError" then
+        some (.identity (NativeErrorKind.identity .type), state)
+      else
+        world.hostRef ref state }
 private def constructor := Expr.prim (.globalRef "Proxy") []
 
 private def expect (message : String) (actual expected : Expr) : Stmt :=
@@ -102,6 +110,40 @@ private def checkSetInvariants : IO Unit := do
   | .throw (.error .type "Proxy set violates target property invariants") _ => pure ()
   | _ => throw (IO.userError "Proxy set did not enforce a fixed target value")
 
+/-- A caught invariant error retains its internal kind and message, but is not yet an inspectable JS Error object. -/
+private def checkCaughtInvariantErrorInspection : IO Unit := do
+  let trap := Expr.func (.mk (.fixed "") .normal true ["target", "key", "value", "receiver"] [
+    .ret (.bool true)])
+  let define := Expr.callMethod (.prim (.globalRef "Object") []) (.str "defineProperty") [
+    .var "targetObject", .str "fixed", .obj [
+      .init (.str "value") (.num 1), .init (.str "writable") (.bool false),
+      .init (.str "configurable") (.bool false)]]
+  let setup : List Stmt := [
+    .decl .const "targetObject" (.obj [.init (.str "fixed") (.num 1)]),
+    .expr define,
+    .decl .const "handler" (.obj [.init (.str "set") trap]),
+    .decl .const "wrapper" (.new constructor [.var "targetObject", .var "handler"])]
+  let observations : List (String × Expr × String) := [
+    ("name", .get (.var "caught") (.str "name"), "a property of an engine error"),
+    ("instanceof", .prim .instanceOf [.var "caught", .prim (.globalRef "TypeError") []],
+      "instanceof on an unmodeled object")]
+  for (label, observation, expected) in observations do
+    let program := setup ++ [.tryCatch
+      (.expr (.assign (.member (.var "wrapper") (.str "fixed")) (.num 2)))
+      (some "caught") (.expr observation)]
+    match runProgram errorInspectionWorld [] 1000 (.single program) with
+    | .unknown (.model why) _ =>
+      unless why == expected do
+        throw (IO.userError s!"caught Proxy TypeError {label} stopped for an unexpected reason: {why}")
+    | .unknown why _ =>
+      throw (IO.userError s!"caught Proxy TypeError {label} stopped outside the model: {why}")
+    | .throw (.error kind message) _ =>
+      throw (IO.userError s!"caught Proxy TypeError {label} escaped as {reprStr kind}: {message}")
+    | .throw _ _ => throw (IO.userError s!"caught Proxy TypeError {label} escaped as a non-error value")
+    | .ok _ _ => throw (IO.userError s!"caught Proxy TypeError {label} completed instead of stopping as unknown")
+    | .fuel => throw (IO.userError s!"caught Proxy TypeError {label} exhausted evaluation fuel")
+    | .violated promise => throw (IO.userError s!"caught Proxy TypeError {label} violated {promise}")
+
 private def checkFalseTrapResult : IO Unit := do
   let trap := Expr.func (.mk (.fixed "") .normal true ["target", "key", "value", "receiver"] [
     .ret (.num 0)])
@@ -132,6 +174,7 @@ def main : IO Unit := do
   checkTargetPrototypeProxy
   checkInheritedHandlerSet
   checkSetInvariants
+  checkCaughtInvariantErrorInspection
   checkFalseTrapResult
   checkSetDispatchLimit
 
