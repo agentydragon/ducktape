@@ -287,6 +287,16 @@ func TestDownloadNamesLastResortKeepsEveryFile(t *testing.T) {
 	}
 }
 
+func TestAvailableLabelsCountTargetsOnceAcrossFiles(t *testing.T) {
+	var files []artifact
+	for _, label := range []string{"//a", "//b", "//c", "//d", "//e", "//f", "//g"} {
+		files = append(files, artifactForTest(label, "test.log"), artifactForTest(label, "test.xml"))
+	}
+	if got := availableLabels(files); !strings.Contains(got, "//e") || strings.Contains(got, "//f") || !strings.Contains(got, "2 more labels") {
+		t.Fatalf("expected five distinct suggestions and two remaining labels, got %q", got)
+	}
+}
+
 func TestNearArtifacts(t *testing.T) {
 	arts := []artifact{
 		artifactForTest("//v:visual", "test.outputs/session_recovery_tools_open-actual.png"),

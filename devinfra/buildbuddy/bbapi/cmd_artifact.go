@@ -288,36 +288,35 @@ func (a artifact) matchKey() string {
 	return a.label() + "/" + a.GetFile().GetName()
 }
 
+// One label can produce many files across shards and attempts.
+func availableLabels(artifacts []artifact) string {
+	const limit = 5
+	var hints strings.Builder
+	seen := map[string]bool{}
+	for _, a := range artifacts {
+		label := a.label()
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		if len(seen) <= limit {
+			fmt.Fprintf(&hints, "  %s\n", label)
+		}
+	}
+	if len(seen) > limit {
+		fmt.Fprintf(&hints, "  ... (%d more labels)\n", len(seen)-limit)
+	}
+	return hints.String()
+}
+
 // resolveArtifact finds a single artifact matching pattern (glob if it
 // contains '*', otherwise substring). Returns the first match.
 func resolveArtifact(artifacts []artifact, pattern string) (artifact, error) {
 	matches := filterArtifacts(artifacts, pattern)
 	if len(matches) == 0 {
-		seen := map[string]bool{}
-		count := 0
 		fmt.Fprintf(os.Stderr, "No artifacts matching %q\n", pattern)
 		if len(artifacts) > 0 {
-			fmt.Fprintf(os.Stderr, "\nAvailable labels (first 5):\n")
-			for _, a := range artifacts {
-				if !seen[a.label()] {
-					seen[a.label()] = true
-					fmt.Fprintf(os.Stderr, "  %s\n", a.label())
-					count++
-					if count >= 5 {
-						remaining := 0
-						for _, a2 := range artifacts {
-							if !seen[a2.label()] {
-								seen[a2.label()] = true
-								remaining++
-							}
-						}
-						if remaining > 0 {
-							fmt.Fprintf(os.Stderr, "  ... (%d more labels)\n", remaining)
-						}
-						break
-					}
-				}
-			}
+			fmt.Fprintf(os.Stderr, "\nAvailable labels (first 5):\n%s", availableLabels(artifacts))
 			fmt.Fprintf(os.Stderr, "\nHint: match is against \"label/name\" (e.g., \"test_handlers/test.log\")\n")
 			if near := nearArtifacts(artifacts, pattern, 5); len(near) > 0 {
 				fmt.Fprintf(os.Stderr, "Did you mean (treating '-' and '_' alike):\n")

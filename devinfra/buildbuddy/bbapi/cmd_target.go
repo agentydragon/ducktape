@@ -399,8 +399,7 @@ Examples:
 				if a.Kind != kindTest {
 					continue
 				}
-				combined := a.label() + "/" + a.GetFile().GetName()
-				if strings.Contains(combined, args[1]) && strings.Contains(a.GetFile().GetName(), artifactName) {
+				if strings.Contains(a.matchKey(), args[1]) && strings.Contains(a.GetFile().GetName(), artifactName) {
 					matches = append(matches, a)
 				}
 			}
@@ -413,7 +412,7 @@ Examples:
 				fmt.Fprintln(os.Stderr)
 				var targetMatches []artifact
 				for _, a := range artifacts {
-					if strings.Contains(a.label()+"/"+a.GetFile().GetName(), args[1]) {
+					if strings.Contains(a.matchKey(), args[1]) {
 						targetMatches = append(targetMatches, a)
 					}
 				}
@@ -423,21 +422,7 @@ Examples:
 						fmt.Fprintf(os.Stderr, "  %s  %s\n", a.label(), a.GetFile().GetName())
 					}
 				} else {
-					// Show a few available targets as hints
-					seen := map[string]bool{}
-					count := 0
-					fmt.Fprintf(os.Stderr, "No targets match %q. Available targets (first 5):\n", args[1])
-					for _, a := range artifacts {
-						if !seen[a.label()] {
-							seen[a.label()] = true
-							fmt.Fprintf(os.Stderr, "  %s\n", a.label())
-							count++
-							if count >= 5 {
-								fmt.Fprintf(os.Stderr, "  ... (%d more)\n", len(artifacts)-count)
-								break
-							}
-						}
-					}
+					fmt.Fprintf(os.Stderr, "No targets match %q. Available targets (first 5):\n%s", args[1], availableLabels(artifacts))
 				}
 				return fmt.Errorf("no matching artifacts found")
 			}
