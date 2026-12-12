@@ -536,6 +536,24 @@ The CLI tracks the execution over two parallel paths:
 The bespoke APIs exist because RE `WaitExecution` only provides `Operation`
 status updates, not live stdout or invocation-level metadata.
 
+### Lost remote runners
+
+`wait for run result: wait execution: rpc error: code = Internal desc = stream closed with task still claimed`
+is the scheduler's terminal verdict for the runner task, not a client stream timeout: `bbapi execution
+<outer invocation>` shows `COMPLETED`, status 13, with that message and no worker timestamps.
+
+- **Mechanism** (`enterprise/server/scheduling/scheduler_server/scheduler_server.go`, `LeaseTask` and
+  `reEnqueueTask`): the executor running the task lost its lease stream (stream error or lease expiry). A task
+  may wait for its executor to reconnect only if it is retryable or the scheduler itself is shutting down.
+  Remote Bazel always sends `DisableRetry: true` (`cli/remotebazel/remotebazel.go`; the CLI retries itself
+  unless `--disable_retry=true`, which we pass), so the scheduler deletes the task and fails the execution.
+- **Effect:** the runner's own and child Bazel invocations end `DISCONNECTED`; there is no verdict to
+  reattach to. Outer IDs `7846bcb0`, `fd8816bd`, `f0cb499a`, `ea1d448f` (2026-12-01) all show this.
+- **Handling:** `bb-remote` annotates the job (`BuildBuddy remote runner lost`) and
+  [`rerun-lost-ci-runner.yml`](../../../.github/workflows/rerun-lost-ci-runner.yml) reruns a first attempt
+  whose only failures carry that annotation. `bbr` users resubmit by hand. Executor loss itself is upstream;
+  BuildBuddy does not expose which executor died or why.
+
 ## Configuration sources and precedence
 
 ### CLI options: `.bbrc`
