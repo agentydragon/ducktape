@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -24,6 +25,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return r.applyInterrupt(ctx, owner, live, interrupts)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
+	observerCtx := samplermetrics.WithoutTurn(ctx)
 	type advanceResult struct {
 		result sessionstore.TurnResult
 		err    error
@@ -65,12 +67,12 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		case <-changed:
 		case <-foreground:
 		}
-		interrupts, err := r.store.PendingInterrupts(ctx, owner)
+		interrupts, err := r.store.PendingInterrupts(observerCtx, owner)
 		if err != nil {
 			return "", err
 		}
 		if len(interrupts) == 0 && foreground != nil && live.code.HasForeground() {
-			steering, err := r.store.HasSteeringInput(ctx, owner, sessionID)
+			steering, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
 			if err != nil {
 				return "", err
 			}
@@ -81,7 +83,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			}
 		}
 		if len(interrupts) > 0 {
-			conversation, readErr := r.store.Read(ctx, owner)
+			conversation, readErr := r.store.Read(observerCtx, owner)
 			if readErr != nil {
 				return "", readErr
 			}
@@ -94,14 +96,18 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 }
 
 func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
-	conversation, err := r.store.Read(ctx, owner)
+	state, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
 	if err != nil {
+		var providerRead *sessionstore.ProviderAdvanceReadError
+		if errors.As(err, &providerRead) {
+			return "", &deferredProviderError{cause: providerRead.Cause}
+		}
 		return "", err
 	}
-	if conversation.Stopped && conversation.Pending == nil {
+	if state.Stopped && state.Pending == nil {
 		return sessionstore.TurnInterrupted, nil
 	}
-	frontier, err := r.providerFrontier(ctx, owner, session)
+	frontier, err := r.providerFrontier(ctx, owner, session, state)
 	if err != nil {
 		return "", err
 	}
@@ -115,23 +121,36 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if !configured {
 		return "", &protocol.KnownFailureError{Message: "The selected model route is no longer configured. Choose an available model to continue."}
 	}
-	if conversation.API != config.API {
+	if state.API != config.API {
 		return "", protocol.ErrPrecondition
 	}
 
-	if conversation.Pending != nil {
+	if state.Pending != nil {
 		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
 	}
-	if conversation.Stopped {
+	if state.Stopped {
 		return sessionstore.TurnInterrupted, nil
 	}
-	if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
+	if err := state.CheckLiveCells(live != nil); err != nil {
 		return "", err
 	}
 	if live != nil {
 		if err := live.code.Err(); err != nil {
 			return "", err
 		}
+	}
+	conversation, err := r.store.Read(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	if conversation.API != config.API {
+		return "", protocol.ErrPrecondition
+	}
+	if conversation.Pending != nil {
+		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
+	}
+	if conversation.Stopped {
+		return sessionstore.TurnInterrupted, nil
 	}
 	calls, err := conversation.Transcript.PendingCalls()
 	if err != nil {
@@ -147,16 +166,12 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "unsupported model tool encoding", "call": call}}
 			}
 			content := []protocol.ContentPart{{Type: "input_text", Text: unsupportedToolCallMessage(*call)}}
-			notDispatched := false
-			intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call, Dispatched: &notDispatched}, nil, nil)
+			intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call, Dispatched: new(false)}, nil, nil)
 			if err != nil {
 				return "", err
 			}
-			result := map[string]any{
-				"call_id": call.CallID, "output": content,
-				"success": false, "dispatched": false,
-			}
-			if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
+			result := sessionstore.ToolResult{Output: content, Success: new(false), Dispatched: new(false)}
+			if err := r.store.FinishTool(ctx, owner, intentID, *call, result); err != nil {
 				return "", err
 			}
 			return sessionstore.TurnCell, nil
@@ -169,16 +184,16 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return "", err
 		}
 		content, err := live.code.Execute(ctx, *call)
-		result := map[string]any{"call_id": call.CallID}
+		result := sessionstore.ToolResult{Output: content}
 		if err != nil {
 			var preparation *execPreparationError
 			var hostError *codemode.ResponseError
 			switch {
 			case errors.As(err, &preparation):
-				content = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
+				result.Output = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
 			case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
-				content = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
-				result["code_mode_host_response"] = hostError.Evidence()
+				result.Output = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
+				result.CodeModeHostResponse = hostError.Evidence()
 			default:
 				var known *protocol.KnownFailureError
 				if errors.As(err, &known) {
@@ -188,10 +203,9 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 				}
 				return "", err
 			}
-			result["success"] = false
+			result.Success = new(false)
 		}
-		result["output"] = content
-		if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
+		if err := r.store.FinishTool(ctx, owner, intentID, *call, result); err != nil {
 			return "", err
 		}
 		return sessionstore.TurnCell, nil

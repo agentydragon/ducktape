@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
@@ -244,7 +243,9 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		sink := IdleClockPausedSink(store, hooks)
 		hooks.ResponseHeadRecorded()
 		written := make(chan error, 1)
-		go func() { written <- sink.Record(ctx, protocol.WireBytes{Bytes: []byte("delta")}, true) }()
+		go func() {
+			written <- protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte("delta")}, true)
+		}()
 		<-store.entered
 		// The write outlasts several idle budgets; neither the stream nor the write may be cancelled.
 		select {
@@ -269,7 +270,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		defer stop()
 		sink := IdleClockPausedSink(&blockingEvidenceSink{entered: make(chan struct{}, 1), release: closedChannel()}, hooks)
 		hooks.ResponseHeadRecorded()
-		if err := sink.Record(ctx, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
+		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -291,7 +292,7 @@ type blockingEvidenceSink struct {
 	ctxErr  error
 }
 
-func (s *blockingEvidenceSink) Record(ctx context.Context, _ protocol.ProviderEvidence, _ bool, _ ...*eventpb.Event) error {
+func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord) error {
 	s.entered <- struct{}{}
 	<-s.release
 	s.ctxErr = ctx.Err()

@@ -515,7 +515,7 @@ test_runner(
     name = "string_code_units_test_runner",
     src = "StringCodeUnitsTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_code_units"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls"],
 )
 
 js_test(

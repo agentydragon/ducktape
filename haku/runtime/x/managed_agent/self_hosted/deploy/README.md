@@ -21,7 +21,7 @@ plan:
    deleted. Confirm the environment key, clone credentials, and image-pull
    credentials are also valid. `deployment.yaml` still clones haku-state from Forgejo
    with one `.netrc` host. Point `HAKU_STATE_REPO_URL` at GitLab with
-   `haku-state-gitlab-runtime` and give the entrypoint a second `.netrc` entry.
+   `haku-gitlab` (`username`/`token`) and give the entrypoint a second `.netrc` entry.
 3. Restore the Flux Kustomization, artifact registration, and source sparse-checkout
    path. Verify the decryption key, dependencies, and selected image before allowing
    reconciliation.

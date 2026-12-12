@@ -136,9 +136,24 @@ func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result
 	})
 }
 
-func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, result map[string]any, call protocol.ToolInvocation, output []protocol.ContentPart) error {
-	return s.finish(ctx, owner, intentID, result, nil, nil, func(c *Conversation) error {
-		return c.appendToolResult(call, output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
+// ToolResult retains the cell boundary's optional flags. An absent success
+// means success, while dispatched is only recorded when the caller knows it.
+type ToolResult struct {
+	CodeModeHostResponse map[string]any         `json:"code_mode_host_response,omitempty"`
+	Dispatched           *bool                  `json:"dispatched,omitempty"`
+	Output               []protocol.ContentPart `json:"output"`
+	Success              *bool                  `json:"success,omitempty"`
+}
+
+type cellResult struct {
+	CallID string `json:"call_id"`
+	ToolResult
+}
+
+func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult) error {
+	evidence := cellResult{CallID: call.CallID, ToolResult: result}
+	return s.finish(ctx, owner, intentID, evidence, nil, nil, func(c *Conversation) error {
+		return c.appendToolResult(call, result.Output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
 	})
 }
 
@@ -147,7 +162,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, "sampler.finish", func(ctx context.Context, tx *sql.Tx) error {
+	var settled *Conversation
+	err = s.transaction(ctx, "sampler.finish", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -202,11 +218,20 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
+		settled = conversation
 		if intent.Kind == IntentSampling {
 			return deleteSamplingRecoveryProjection(ctx, tx, intentID)
 		}
 		return nil
 	})
+	// Without source writes, reloading from storage drops record origins.
+	// Keep that behavior during a rollback of the record format.
+	if err == nil && s.contextSourceWrites {
+		if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
+			checkpoint.Store(settled)
+		}
+	}
+	return err
 }
 
 func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failure *protocol.KnownFailureError) error {
@@ -446,7 +471,7 @@ func (s *Store) completeCompactionCommand(ctx context.Context, tx *sql.Tx, sessi
 	if payload.GetCompact() == nil {
 		return nil
 	}
-	if err := setCommandOutcome(ctx, tx, command.SessionID, command.ID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
+	if err := setCommandOutcome(ctx, tx, session.ID, command.ID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
 		return err
 	}
 	session.ActiveCommand = nil

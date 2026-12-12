@@ -76,9 +76,8 @@ differing only in that PATH bridge.
 **Flake output** (`profile` mode): `.#devtools`, or `DUCKTAPE_WEB_SETUP_OUTPUT`. Haku's
 setup script (<../../../haku/runtime/claude_web_env/README.md>) sets `agent-haku`, which
 adds fastmcp (`fastmcp call <url> --auth <bearer>`), himalaya, and tea; it is also
-the default when the hooks profile path contains `haku`. Haku's profile materializes
-tea config from `haku-forgejo-tea`; other sessions can fetch `claude-forgejo-tea`
-from `claude-sandbox`.
+the default when the hooks profile path contains `haku`. Sessions that need tea can
+fetch `claude-forgejo-tea` from `claude-sandbox`.
 
 **Secrets**: `web_setup.sh` decrypts nothing — `SOPS_AGE_KEY` reaches only the
 `claude` process. The hook daemon decrypts via `startup_env_script` (`web_env.sh`)

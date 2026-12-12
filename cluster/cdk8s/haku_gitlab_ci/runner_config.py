@@ -101,6 +101,9 @@ class Kubernetes(BaseModel):
 class Runner(BaseModel):
     executor: str
     clone_url: str
+    request_concurrency: int = Field(
+        description="Concurrent job requests to GitLab. At 1, one long poll blocks pickup of further queued jobs."
+    )
     environment: list[str] = Field(description="`NAME=value` entries set in every job.")
     output_limit: int = Field(description="Job log cap in KiB.")
     kubernetes: Kubernetes

@@ -26,7 +26,7 @@ srcDir = "native_js"
 
 [[lean_exe]]
 name = "operations"
-root = "Operations.Cli"
+root = "Operations.Main"
 srcDir = "operations"
 
 [[lean_exe]]

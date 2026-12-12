@@ -113,5 +113,5 @@ class Electric(Construct):
             ingress=[
                 IngressRule.from_endpoints(cilium.endpoint_labels(self.env.namespace, "app"), ports=[electric.pod_port])
             ],
-            egress=[cilium.dns_egress(), database.egress(self.env.namespace)],
+            egress=[cilium.dns_egress(), database.egress(self.env)],
         )

@@ -1,8 +1,19 @@
-# Code structure: remaining renames and moves
+# Code structure: remaining work
 
-From the 2026-12-05 structure review (#22250).
+Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_glossary.md). These follow-ups from #22250 can land independently of the schedule proofs.
 
-Each step is its own PR: pure `git mv` + import/namespace rewrites + `BUILD.bazel` + `lean_proof_test` `modules`/`required_theorems` lists, no logic change. A namespace rename rewrites those lists in the same PR; the reviewer checks they only rename (an omission would read as a dropped theorem). Time steps 1–2 into a quiet window: they conflict with anyone on `Operations/*` or the schedule checker (`lean-perf`).
+## Small changes first
+
+1. **Clarify the schedule entry points.** [Operations.Schedule](../operations/Operations/Schedule.lean) calls `checkLinkedSchedules` with existing links. [`checkStructuralSchedule`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) takes programs instead. Document which work each caller can reuse. Keep the [refusal codes](../EsmSplit/CoreJS/StructuralRefusal.lean) stable: [Operations](../operations/host_profile_test.mjs) and [Excalidraw](../integration/excalidraw/icon_exception_order_test.mjs) assert their strings.
+2. **Distinguish checks from certificates.** [`bindingCertificate`](../EsmSplit/CoreJS/BindingCertificate.lean) checks a statement’s footprint and returns a Boolean. Reserve “certificate” in new APIs for evidence supplied to a verifier. Rename existing helpers only alongside work on their callers.
+3. **Check reduction requirements before optimizing.** Trace the kernel comments in [Fast](../EsmSplit/Fast.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
+4. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Operations. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
+
+## Defer broad renames
+
+The remaining proposals from #22250 are grouped below for reference. Revisit broad moves only for a specific dependency or naming conflict.
+
+For a necessary move, change one module and its callers together. Update imports, Bazel labels, [Lake roots](../lakefile.toml) and links. Compare `lean_proof_test` modules and required theorems before and after the rename, then run the affected tests and axiom audits. Keep proof changes separate.
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
@@ -34,10 +45,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
-- **"Certificate" on checkers:** reserve _certificate_ for an untrusted input the checker verifies (README § Certificates for expensive transitions). `BindingCertificate`/`bindingCertificate` → `…Check`/`bindingSummaryOk`; same for `HeritageCertificate`, `StructuralCertificate`, `Declaration/Certificate`.
-- **"Structural"** (only path left): `checkStructuralSchedule` → `checkSchedule`, drop the `structural_` prefix from refusal codes (no Ducktape or gaffer reader).
-- **`World.probe`/`StateMatch.probe`** (the one concrete world the link check runs in) → `World.linkCheck`; fix the docstring that still cites the linked certificate.
-- **Kernel-era constraints** in docstrings (`Split.lean`, `ModulePath.lean`, `Bundle.lean`, `Fast.lean`, `LinkedBehavior.lean`): confirm no proof test reduces these definitions in the kernel, then delete the comments. They can block `lean-perf` optimizations.
+- Treat checker renames as internal cleanup. Keep public refusal codes stable.
 - **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
 - Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
@@ -50,19 +58,3 @@ Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/
 ## 5. Namespace = directory (last, only if the owner wants it)
 
 Files under `EsmSplit/` declare `CoreJS`, `ESTree`, `Effects`, `Lower`, `Translate`, not `EsmSplit`. Drop the `EsmSplit/` prefix for those trees. Touches every file and every `lean_proof_test` list; highest churn, lowest reader value.
-
-## Target layout
-
-```text
-lean/
-  README.md AGENTS.md SPEC.md TODO.md    # about the operations CLI and its checker
-  BUILD.bazel                            # :operations, shared lean_library targets
-  CoreJS/                                # semantics: Syntax Value Eval Frame* Scope Fuel Number JSString Iterator Request/ HostProfile StableIntrinsic*
-  CoreJS/Schedule/                       # post-link schedule equivalence
-  CoreJS/Construct/                      # program construction from placements (survivors of Indexed*/Checked*)
-  ESTree/  native_js/  frontend/         # typed ESTree, Lean parser, Node frontend
-  operations/                            # Lean CLI, docs, PLAN.md, plans/, JS tests, fixtures
-    Operations/                          # Main OperationLog Move Schedule Rename ResolverPlacement
-  model/  integration/  docs/  debug/
-  x/{translation_validation,effects,es_order,experiments}/
-```

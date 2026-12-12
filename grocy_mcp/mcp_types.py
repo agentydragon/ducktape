@@ -19,7 +19,6 @@ from mcp_infra.authentik_auth.config import AuthentikAuthConfig
 from mcp_infra.persistence import FilePersistence, PersistenceConfig
 from util.yaml_file_settings import YamlFileSettings
 
-MAX_BATCH_SIZE = 100
 CONFIG_FILE_ENV = "GROCY_MCP_CONFIG_FILE"
 
 
@@ -48,7 +47,7 @@ class ServerSettings(YamlFileSettings):
     )
 
     grocy_timeout: float = Field(default=30.0, description="Timeout (seconds) for Grocy API requests.")
-    max_batch_size: int = Field(default=MAX_BATCH_SIZE, description="Maximum items per batch tool call.")
+    max_batch_size: int = Field(default=100, ge=0, description="Maximum items per batch tool call.")
     max_concurrent_requests: int = Field(default=4, description="Maximum parallel Grocy API requests within a batch.")
     max_retries: int = Field(
         default=2, description="Additional retries for reads and mutating requests proven not to have been sent."

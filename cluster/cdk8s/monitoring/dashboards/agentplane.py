@@ -154,7 +154,7 @@ def build_dashboard() -> dashboard.Dashboard:
         8,
         "Tool dispatch and resampling · p95",
         "s",
-        "Within-turn intervals between committed journal boundaries. Ownership changes reset pairing. Five-minute windows.",
+        "From recording a result to recording the next opposite dispatch in the same turn. Includes the result commit and excludes the dispatch commit. See the phase breakdown below.",
         (_quantile("sampling_result_to_cell_dispatch"), "Model result → tool dispatch"),
         (_quantile("cell_result_to_sampling_dispatch"), "Tool result → model dispatch"),
     )
@@ -202,6 +202,32 @@ def build_dashboard() -> dashboard.Dashboard:
         "Container working set summed across replicas.",
         (f"sum by (container) (container_memory_working_set_bytes{{{_CONTAINERS}}})", "{{container}}"),
     )
+    for offset, (direction, label) in enumerate([("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model")]):
+        selector = f'{_JOB},direction="{direction}"'
+        count = f'sum(rate(sampler_handoff_phase_seconds_count{{{selector},phase="result_transaction_finish"}}[5m]))'
+        chart(
+            14 + offset,
+            f"{label} · mean time per handoff",
+            "s",
+            "Five-minute averages for handoffs across non-overlapping transactions. Panel 13 also includes gaps that cannot be split. "
+            "The four phases add up to the mean gap. Outside transactions includes application work and waiting.",
+            (
+                f"sum by (phase) (rate(sampler_handoff_phase_seconds_sum{{{selector}}}[5m])) / scalar({count})",
+                "{{phase}}",
+            ),
+        )
+        chart(
+            16 + offset,
+            f"{label} · intervening transactions",
+            "s",
+            "Mean seconds per measured handoff spent in each operation group over five minutes. "
+            "These groups break down the intervening_transactions phase above.",
+            (
+                f"sum by (operation_group) (rate(sampler_handoff_intervening_transaction_seconds_sum{{{selector}}}[5m]))"
+                f" / scalar({count})",
+                "{{operation_group}}",
+            ),
+        )
     built = result.build()
     built.schema_version = 39
     return built

@@ -188,7 +188,7 @@ class McpEdge(Construct):
             ],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
-                database.egress(namespace),
+                database.egress(self.env),
                 actions.service(namespace).egress(),
                 docs.http_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),

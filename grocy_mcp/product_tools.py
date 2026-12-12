@@ -1,17 +1,15 @@
 """Product create, edit and delete batch tools."""
 
-from __future__ import annotations
-
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.grocy_types import EntityType
-from grocy_mcp.mcp_types import MAX_BATCH_SIZE, CreateError, CreateOk, CreateProductItem, EditOk, EditProductItem
+from grocy_mcp.mcp_types import CreateError, CreateOk, CreateProductItem, EditOk, EditProductItem
 
 
 def register_product_tools(mcp: FastMCP, ctx: BatchContext) -> None:
@@ -32,9 +30,7 @@ def register_product_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def products_create(
-        items: Annotated[
-            list[CreateProductItem], Field(description=f"Products to create. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        items: Annotated[list[CreateProductItem], ctx.batch_field("Products to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create one or more products.
@@ -66,11 +62,11 @@ def register_product_tools(mcp: FastMCP, ctx: BatchContext) -> None:
             body.setdefault("qu_id_consume", body["qu_id_stock"])
             return await ctx.create_object(client, "/objects/products", body, describe=f"create product {item.name!r}")
 
-        return await ctx.ordered_batch(items, "items", _create, lambda _item, exc: CreateError(error=format_exc(exc)))
+        return await ordered_batch(items, _create, lambda _item, exc: CreateError(error=format_exc(exc)))
 
     @mcp.tool()
     async def products_edit(
-        items: Annotated[list[EditProductItem], Field(description=f"Product edits. Max {MAX_BATCH_SIZE} per call.")],
+        items: Annotated[list[EditProductItem], ctx.batch_field("Product edits.")],
         client: GrocyClient = client_dependency,
     ) -> list[EditOk | CreateError]:
         """Partial update of one or more products.
@@ -91,7 +87,7 @@ def register_product_tools(mcp: FastMCP, ctx: BatchContext) -> None:
             await ctx.write_no_content(client, "PUT", f"/objects/products/{product_id}", body=body)
             return EditOk(object_id=product_id)
 
-        return await ctx.ordered_batch(items, "items", _edit, lambda _item, exc: CreateError(error=format_exc(exc)))
+        return await ordered_batch(items, _edit, lambda _item, exc: CreateError(error=format_exc(exc)))
 
     @mcp.tool()
     async def product_delete(
