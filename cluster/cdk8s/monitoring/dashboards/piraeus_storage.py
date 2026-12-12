@@ -14,7 +14,23 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
 
 _POOL_COLORS = (("ssd", "#5794F2"), ("hdd", "#FF9830"))
 _POOL_SELECTION = 'node=~"$node", storage_pool=~"$storage_pool"'
+_COPY_LABELS = ("node", "storage_pool", "phase", "resource", "persistentvolume", "namespace", "persistentvolumeclaim")
+_COPY_GROUP = ", ".join(_COPY_LABELS)
 _BOUND_PVC_LIMIT = 'max by (namespace, persistentvolumeclaim) (disk_usage:volume_capacity_bytes{phase="Bound", storage_pool=~"$storage_pool"})'
+
+
+def _allocated_bytes(selector: str = _POOL_SELECTION) -> str:
+    return f"sum by ({_COPY_GROUP}) (disk_usage:volume_allocated_bytes{{{selector}}})"
+
+
+def _labelled_allocations(*, has_pvc: bool) -> str:
+    # Retained copies without a claim still have a LINSTOR resource name.
+    name = "persistentvolumeclaim" if has_pvc else "resource"
+    matcher = 'persistentvolumeclaim!=""' if has_pvc else 'persistentvolumeclaim=""'
+    allocated = _allocated_bytes(f"{_POOL_SELECTION}, {matcher}")
+    copy = f'label_join({allocated}, "copy", "/", "namespace", "{name}")'
+    location = f'label_join({copy}, "location", "/", "node", "storage_pool")'
+    return f'label_join({location}, "copy", " · ", "copy", "location", "phase")'
 
 
 def _pool_series_fields() -> dashboard.FieldConfigSource:
@@ -264,7 +280,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 id_val=36,
                 targets=[
                     mimir_table_query(
-                        f'topk(15, (label_join(label_join(label_join(sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}, persistentvolumeclaim!=""}}), "copy", "/", "namespace", "persistentvolumeclaim"), "location", "/", "node", "storage_pool"), "copy", " · ", "copy", "location", "phase")) or (label_join(label_join(label_join(sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}, persistentvolumeclaim=""}}), "copy", "/", "namespace", "resource"), "location", "/", "node", "storage_pool"), "copy", " · ", "copy", "location", "phase")))',
+                        f"topk(15, ({_labelled_allocations(has_pvc=True)}) or ({_labelled_allocations(has_pvc=False)}))",
                         legend="{{copy}}",
                     ).build()
                 ],
@@ -317,12 +333,9 @@ def build_dashboard() -> dashboard.Dashboard:
                 type_val="table",
                 id_val=37,
                 targets=[
+                    mimir_table_query(_allocated_bytes()).build(),
                     mimir_table_query(
-                        f"sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}}})"
-                    ).build(),
-                    mimir_table_query(
-                        f"max by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_capacity_bytes{{{_POOL_SELECTION}}})",
-                        ref_id="B",
+                        f"max by ({_COPY_GROUP}) (disk_usage:volume_capacity_bytes{{{_POOL_SELECTION}}})", ref_id="B"
                     ).build(),
                 ],
                 title="Diskful copy allocation estimates and PV limits",
@@ -330,18 +343,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=14, w=24, y=48),
                 transformations=[
-                    *_table_series(
-                        "AB",
-                        (
-                            "node",
-                            "storage_pool",
-                            "phase",
-                            "resource",
-                            "persistentvolume",
-                            "namespace",
-                            "persistentvolumeclaim",
-                        ),
-                    ),
+                    *_table_series("AB", _COPY_LABELS),
                     dashboard.DataTransformerConfig(id_val="merge", options={}),
                     dashboard.DataTransformerConfig(
                         id_val="organize",
