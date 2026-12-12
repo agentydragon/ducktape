@@ -1207,6 +1207,7 @@ lean_library(
         ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_split",
     ],
 )
 
@@ -1219,6 +1220,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.orderedPublication",
+        "EsmSplit.Approaches.Operations.GraphState.orderedClient",
     ],
     deps = [
         ":operations_graph",
