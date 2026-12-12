@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -44,8 +45,8 @@ type codeModeActionService struct {
 	profiles           []*pb.ExecutionProfile
 	profileMode        pb.ActionProfileMode
 	allowedProfileIDs  []string
-	profileCalls       int
-	catalogErr         error
+	catalogReady       chan struct{}
+	duplicate          bool
 	delegations        []*delegationpb.Delegation
 	loseSubmitResponse bool
 	terminalState      pb.ActionState
@@ -79,41 +80,53 @@ func (s *codeModeActionService) recordPeer(ctx context.Context) error {
 	return nil
 }
 
-func (s *codeModeActionService) ListActionGroups(ctx context.Context, _ *pb.ListActionGroupsRequest) (*pb.ListActionGroupsResponse, error) {
-	if err := s.recordPeer(ctx); err != nil {
-		return nil, err
-	}
-	if s.catalogErr != nil {
-		return nil, s.catalogErr
+func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[pb.WatchActionGroupsResponse]) error {
+	select {
+	case <-s.catalogReady:
+	case <-stream.Context().Done():
+		return stream.Context().Err()
 	}
 	schema, err := structpb.NewStruct(map[string]any{
 		"type":       "object",
 		"properties": map[string]any{"value": map[string]any{"type": "string"}},
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{{
+	snapshot := &pb.ActionGroupChunk{ActionGroups: []*pb.ActionGroup{{
 		Key: "fixture", ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_POD, Available: true,
 		Actions: []*pb.Action{{
 			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
 			ProfileMode: s.profileMode, AllowedProfileIds: append([]string(nil), s.allowedProfileIDs...),
 		}},
-	}}}, nil
+	}}}
+	if s.duplicate {
+		group := snapshot.ActionGroups[0]
+		group.Actions = append(group.Actions, group.Actions[0])
+	}
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Snapshot{Snapshot: snapshot}}); err != nil {
+		return err
+	}
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
 }
 
-func (s *codeModeActionService) ListExecutionProfiles(ctx context.Context, _ *pb.ListExecutionProfilesRequest) (*pb.ListExecutionProfilesResponse, error) {
-	if err := s.recordPeer(ctx); err != nil {
-		return nil, err
+func (s *codeModeActionService) WatchExecutionProfiles(_ *pb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[pb.WatchExecutionProfilesResponse]) error {
+	select {
+	case <-s.catalogReady:
+	case <-stream.Context().Done():
+		return stream.Context().Err()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.profileCalls++
-	profiles := make([]*pb.ExecutionProfile, 0, len(s.profiles))
-	for _, profile := range s.profiles {
-		profiles = append(profiles, proto.Clone(profile).(*pb.ExecutionProfile))
+	if err := stream.Send(&pb.WatchExecutionProfilesResponse{Frame: &pb.WatchExecutionProfilesResponse_Snapshot{
+		Snapshot: &pb.ListExecutionProfilesResponse{ExecutionProfiles: s.profiles},
+	}}); err != nil {
+		return err
 	}
-	return &pb.ListExecutionProfilesResponse{ExecutionProfiles: profiles}, nil
+	<-stream.Context().Done()
+	return stream.Context().Err()
 }
 
 func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request *pb.SubmitActionRequestRequest) (*pb.SubmitActionRequestResponse, error) {
@@ -224,7 +237,7 @@ func (s *codeModeActionService) WatchActionRequest(request *pb.WatchActionReques
 func newCodeModeActionService(t *testing.T, terminal pb.ActionState, loseSubmitResponse bool, waitForWatch bool) (*codeModeActionService, *actions.Client) {
 	t.Helper()
 	service := &codeModeActionService{
-		requests: make(map[string]*pb.ActionRequest), loseSubmitResponse: loseSubmitResponse,
+		catalogReady: make(chan struct{}), requests: make(map[string]*pb.ActionRequest), loseSubmitResponse: loseSubmitResponse,
 		terminalState: terminal, profileMode: pb.ActionProfileMode_ACTION_PROFILE_MODE_UNSPECIFIED,
 	}
 	if waitForWatch {
@@ -249,6 +262,18 @@ func newCodeModeActionService(t *testing.T, terminal pb.ActionState, loseSubmitR
 	return service, client
 }
 
+func (s *codeModeActionService) publish(t *testing.T, code *CodeMode) {
+	t.Helper()
+	close(s.catalogReady)
+	deadline := time.Now().Add(5 * time.Second)
+	for code.actions.Catalog().Groups == nil || code.actions.Catalog().Profiles == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("catalog snapshot did not arrive")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.T) {
 	for _, terminal := range []pb.ActionState{
 		pb.ActionState_ACTION_STATE_SUCCEEDED,
@@ -271,6 +296,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			if code.invokeTool != nil {
 				t.Fatal("Action-capable Code Mode unexpectedly has an attached environment executor")
 			}
+			service.publish(t, code)
 			peer := peers()[0]
 			if err := peer.Send(actionDelegateFrame(1, code.ID())); err != nil {
 				t.Fatal(err)
@@ -288,16 +314,12 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			if submissions != 1 {
 				t.Fatalf("Action submissions=%d, want one", submissions)
 			}
-			if peerCount < 3 {
-				t.Fatalf("authenticated Action RPCs=%d, want Catalog, Submit, and Watch", peerCount)
+			if peerCount < 2 {
+				t.Fatalf("authenticated Action RPCs=%d, want Submit and Watch", peerCount)
 			}
 			service.mu.Lock()
-			profileCalls := service.profileCalls
 			lastSubmission := proto.Clone(service.submissions[0]).(*pb.SubmitActionRequestRequest)
 			service.mu.Unlock()
-			if profileCalls != 0 {
-				t.Fatalf("legacy unprofiled catalog called ListExecutionProfiles %d times", profileCalls)
-			}
 			if lastSubmission.ExecutionProfileId != nil || lastSubmission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
 				t.Fatalf("legacy Action input changed during discovery/submission: %v", lastSubmission)
 			}
@@ -388,7 +410,8 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	definitions, err := code.hostTools(t.Context())
+	service.publish(t, code)
+	definitions, err := code.hostTools()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,9 +438,6 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 
 	service.mu.Lock()
 	defer service.mu.Unlock()
-	if service.profileCalls != 1 {
-		t.Fatalf("ListExecutionProfiles calls=%d, want one discovery call and none during invocation", service.profileCalls)
-	}
 	if len(service.submissions) != 1 {
 		t.Fatalf("Submit RPC count=%d, want one after uncertain response", len(service.submissions))
 	}
@@ -445,6 +465,7 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.publish(t, code)
 	peer := peers()[0]
 	if err := peer.Send(actionDelegateFrame(10, code.ID())); err != nil {
 		t.Fatal(err)
@@ -481,6 +502,7 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.publish(t, code)
 	if err := peers()[0].Send(actionDelegateFrame(20, code.ID())); err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +690,7 @@ func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionI
 	}
 }
 
-func TestCatalogOutageFinishesCellWithoutHostDispatch(t *testing.T) {
+func TestDuplicateToolFinishesCellWithoutHostDispatch(t *testing.T) {
 	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "catalog-outage", Input: `{"code":"text(1)"}`}
 	store, owner, runtime, live, code, _ := newCodeModeAdvanceFixture(t, call)
 	session, err := store.GetSessionForConversation(t.Context(), owner)
@@ -676,7 +698,7 @@ func TestCatalogOutageFinishesCellWithoutHostDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, false, false)
-	service.catalogErr = status.Error(codes.Unavailable, "PolicyBindings unavailable")
+	service.duplicate = true
 	identity, err := session.ExecutionIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -686,6 +708,11 @@ func TestCatalogOutageFinishesCellWithoutHostDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Before the first snapshot, native tools must remain available.
+	if tools, err := code.hostTools(); err != nil || len(tools) == 0 {
+		t.Fatalf("cold catalog tools=%v error=%v", tools, err)
+	}
+	service.publish(t, code)
 	// No fake host response. Preparation must finish the intent on its own.
 	result, err := runtime.advance(t.Context(), owner, live, session)
 	if err != nil || result != sessionstore.TurnCell {
@@ -702,7 +729,7 @@ func TestCatalogOutageFinishesCellWithoutHostDispatch(t *testing.T) {
 	}
 	output := items[len(items)-1]
 	if !output.IsToolOutput() || output.CallID != call.CallID || len(output.Output) != 1 ||
-		!strings.Contains(output.Output[0].Text, "not executed") || !strings.Contains(output.Output[0].Text, "PolicyBindings unavailable") {
+		!strings.Contains(output.Output[0].Text, "not executed") || !strings.Contains(output.Output[0].Text, "duplicate tool identifier") {
 		t.Fatalf("unexpected tool output: %+v", output)
 	}
 }

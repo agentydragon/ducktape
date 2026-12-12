@@ -221,15 +221,22 @@ through the bounded attempt chain described below.
 
 ### Action tools
 
-When `actions` is configured, the sampler exposes Action catalog entries as namespaced code-mode
+When `actions` is configured, each replica opens two watches shared across Session identities.
+This assumes common tool visibility. `WatchActionGroups` selects executor kind, availability
+and Actions across all groups. The sampler publishes a replacement only at `snapshot_complete`,
+then applies upserts by group key. `WatchExecutionProfiles` replaces the profile set on connect.
+The two watches reconnect independently and retain their last complete views across outages.
+A cell never waits for either stream. Before the group snapshot arrives, only native tools are
+available. Discovery and invocation withhold an Action while any referenced profile is missing.
+Submission always uses current server-side authorization.
+
+The sampler exposes Action catalog entries as namespaced code-mode
 `tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
-Action, the sampler reads the current execution-profile catalog and offers only profile IDs in that
-Action's live `allowed_profile_ids`. The nested tool takes `{arguments, execution_profile_id}`; the
+Action, the sampler offers only IDs in its advertised `allowed_profile_ids`.
+The nested tool takes `{arguments, execution_profile_id}`. The
 Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
 submission metadata. A sole allowed profile may be omitted by the model, but the sampler still
-submits its explicit ID. Unprofiled Actions keep their original raw input shape. Catalogs from the
-older pinned Action Service leave profile fields unspecified and have no profile-list RPC; the
-sampler treats an Action with no advertised profile IDs as unprofiled and does not call that RPC.
+submits its explicit ID. Unprofiled Actions keep their original raw input shape.
 
 Profile descriptions give the model the profile's ID, mode, and server-provided description. A
 `caller_identity` profile makes the Session's retained Identity incarnation the effective principal;

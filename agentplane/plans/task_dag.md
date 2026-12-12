@@ -1602,13 +1602,12 @@ or priority is assigned, and this follow-up does not gate ordinary Anthropic com
 
 ### `ACTION_CATALOG_WATCH` — keep the sampler's Action catalog current
 
-**Unscheduled; operator requested tracking, 2026-12-06 PST.** The sampler calls
-`ListActionGroups` before each new JavaScript cell, including cells that use no Actions. A slow
-catalog RPC blocked a cell on 2026-12-06. Replace the per-cell list with an initial snapshot and
-maintained watch, with bounded startup and reconnect behavior that lets Sessions recover across
-service rolls. The existing `WatchActionGroups` reports MCP groups only; account for built-in
-groups, Session delegation and Identity isolation when choosing the contract. Verify that updates,
-withdrawals and reconnects reach new cells and that dispatch still enforces current authorization.
+**Implemented, rollout verification pending.** Deploy Action Service with both `WatchActionGroups`
+and `WatchExecutionProfiles`
+before the sampler. Verify that built-in tools and profiles appear, MCP withdrawals reach new
+cells, and ordinary JavaScript still runs across a service roll. Each replica assumes all Sessions
+see the same definitions. Verify that submission still enforces the caller's current authorization.
+See the [sampler contract](../sampler/SPEC.md#action-tools).
 
 ### `MCP_CATALOG_RECHECK` — avoid redundant upstream discovery at execution
 

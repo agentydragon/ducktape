@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -36,14 +37,15 @@ type actionsService struct {
 	records        []callRecord
 	submissions    int
 	submitted      *action_servicepb.SubmitActionRequestRequest
-	profiles       []*action_servicepb.ExecutionProfile
+	streams        chan chan *action_servicepb.WatchActionGroupsResponse
+	profileStreams chan chan *action_servicepb.WatchExecutionProfilesResponse
 	listKeys       []string
 	watchCalls     int
 	watchRetry     bool
 	watchStarted   chan struct{}
 	releaseWatch   chan struct{}
-	catalogWait    <-chan struct{}
-	catalogEntered chan struct{}
+	recoverWait    <-chan struct{}
+	recoverEntered chan struct{}
 	// streamReleased, when set, keeps the watch open after the terminal receipt and is closed once the client releases it.
 	streamReleased chan struct{}
 }
@@ -71,37 +73,42 @@ func (s *actionsService) record(ctx context.Context) error {
 	return nil
 }
 
-func (s *actionsService) ListActionGroups(ctx context.Context, _ *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
-	if err := s.record(ctx); err != nil {
-		return nil, err
+func (s *actionsService) WatchActionGroups(request *action_servicepb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse]) error {
+	if len(request.GetFieldMask().GetPaths()) == 0 || len(request.ExecutorKinds) != 0 {
+		return status.Error(codes.InvalidArgument, "expected masked watch of all groups")
 	}
-	if s.catalogEntered != nil {
-		select {
-		case s.catalogEntered <- struct{}{}:
-		default:
-		}
-	}
-	if s.catalogWait != nil {
-		select {
-		case <-s.catalogWait:
-		case <-ctx.Done():
-			return nil, status.FromContextError(ctx.Err()).Err()
-		}
-	}
-	return &action_servicepb.ListActionGroupsResponse{ActionGroups: []*action_servicepb.ActionGroup{{Key: "test-group"}}}, nil
+	return serveCatalogFrames(stream, s.streams)
 }
 
-func (s *actionsService) ListExecutionProfiles(ctx context.Context, _ *action_servicepb.ListExecutionProfilesRequest) (*action_servicepb.ListExecutionProfilesResponse, error) {
-	if err := s.record(ctx); err != nil {
-		return nil, err
+func (s *actionsService) WatchExecutionProfiles(_ *action_servicepb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchExecutionProfilesResponse]) error {
+	return serveCatalogFrames(stream, s.profileStreams)
+}
+
+func serveCatalogFrames[T any](stream grpc.ServerStreamingServer[T], streams chan chan *T) error {
+	ctx := stream.Context()
+	md, _ := metadata.FromIncomingContext(ctx)
+	if len(md.Get(auth.DelegationMetadataKey))+len(md.Get("authorization")) != 0 {
+		return status.Error(codes.Unauthenticated, "unexpected Session metadata")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	profiles := make([]*action_servicepb.ExecutionProfile, 0, len(s.profiles))
-	for _, profile := range s.profiles {
-		profiles = append(profiles, proto.Clone(profile).(*action_servicepb.ExecutionProfile))
+	frames := make(chan *T)
+	select {
+	case streams <- frames:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return &action_servicepb.ListExecutionProfilesResponse{ExecutionProfiles: profiles}, nil
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case frame, ok := <-frames:
+			if !ok {
+				return status.Error(codes.Unavailable, "roll")
+			}
+			if err := stream.Send(frame); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 func (s *actionsService) SubmitActionRequest(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
@@ -121,6 +128,19 @@ func (s *actionsService) SubmitActionRequest(ctx context.Context, request *actio
 func (s *actionsService) ListActionRequests(ctx context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
 	if err := s.record(ctx); err != nil {
 		return nil, err
+	}
+	if s.recoverEntered != nil {
+		select {
+		case s.recoverEntered <- struct{}{}:
+		default:
+		}
+	}
+	if s.recoverWait != nil {
+		select {
+		case <-s.recoverWait:
+		case <-ctx.Done():
+			return nil, status.FromContextError(ctx.Err()).Err()
+		}
 	}
 	key := request.GetIdempotencyKey()
 	s.mu.Lock()
@@ -207,18 +227,10 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 	if _, err := session.Submit(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer forbidden"), submission); !errors.Is(err, ErrDelegationContext) {
 		t.Fatalf("Submit accepted caller authorization metadata: %v", err)
 	}
-	if _, err := session.Catalog(metadata.AppendToOutgoingContext(context.Background(), auth.DelegationMetadataKey, "forged")); !errors.Is(err, ErrDelegationContext) {
-		t.Fatalf("Catalog accepted caller delegation metadata: %v", err)
+	if _, err := session.Recover(metadata.AppendToOutgoingContext(context.Background(), auth.DelegationMetadataKey, "forged"), "key"); !errors.Is(err, ErrDelegationContext) {
+		t.Fatalf("Recover accepted caller delegation metadata: %v", err)
 	}
 
-	groups, err := session.Catalog(context.Background())
-	if err != nil || len(groups) != 1 || groups[0].GetKey() != "test-group" {
-		t.Fatalf("Catalog() = %v, %v", groups, err)
-	}
-	profiles, err := session.ExecutionProfiles(context.Background())
-	if err != nil || len(profiles) != 0 {
-		t.Fatalf("ExecutionProfiles() = %v, %v", profiles, err)
-	}
 	receipt, err := session.Submit(context.Background(), submission)
 	if err != nil {
 		t.Fatal(err)
@@ -244,8 +256,8 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 	if len(service.listKeys) != 1 || service.listKeys[0] != "fixed-key" {
 		t.Errorf("recovery lookup keys = %v, want exactly fixed-key", service.listKeys)
 	}
-	if len(service.records) != 4 {
-		t.Fatalf("authenticated Action RPC count = %d, want Catalog, Profiles, Submit and Recover", len(service.records))
+	if len(service.records) != 2 {
+		t.Fatalf("authenticated Action RPC count = %d, want Submit and Recover", len(service.records))
 	}
 	for i, record := range service.records {
 		if record.peer != peertls.CentralSamplerURI {
@@ -291,10 +303,10 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("watch did not reconnect after the transient failure")
 	}
-	// The stream remains open after rpcTimeout while unary Catalog calls still complete on the connection.
+	// The stream remains open after rpcTimeout while unary Recover calls still complete on the connection.
 	time.Sleep(2 * 150 * time.Millisecond)
-	if _, err := session.Catalog(context.Background()); err != nil {
-		t.Fatalf("Catalog during a pending watch: %v", err)
+	if _, err := session.Recover(context.Background(), "key"); err != nil {
+		t.Fatalf("Recover during a pending watch: %v", err)
 	}
 	close(service.releaseWatch)
 	select {
@@ -336,21 +348,21 @@ func TestAwaitReleasesWatchStreamAfterTerminalReceipt(t *testing.T) {
 func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
-	service := &actionsService{catalogWait: release, catalogEntered: entered}
+	service := &actionsService{recoverWait: release, recoverEntered: entered}
 	client := newTestClient(t, service, 100*time.Millisecond)
 	defer client.Close()
 	session, err := client.Bind(testSessionID, &identitypb.Identity{Name: "sampler-user", Uid: "identity-incarnation-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = session.Catalog(context.Background())
+	_, err = session.Recover(context.Background(), "key")
 	if status.Code(err) != codes.DeadlineExceeded {
-		t.Fatalf("Catalog error = %v, want DeadlineExceeded", err)
+		t.Fatalf("Recover error = %v, want DeadlineExceeded", err)
 	}
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
-		t.Fatal("Catalog did not reach the service")
+		t.Fatal("Recover did not reach the service")
 	}
 	close(release)
 }
@@ -381,4 +393,86 @@ func newTestClient(t *testing.T, service *actionsService, rpcTimeout time.Durati
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	return client
+}
+
+func nextStream[T any](t *testing.T, streams chan chan *T) chan *T {
+	t.Helper()
+	select {
+	case stream := <-streams:
+		return stream
+	case <-time.After(5 * time.Second):
+		t.Fatal("no catalog stream")
+	}
+	return nil
+}
+
+func publish[T any](t *testing.T, stream chan *T, frame *T) {
+	t.Helper()
+	select {
+	case stream <- frame:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch stopped reading")
+	}
+}
+
+func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) {
+	service := &actionsService{streams: make(chan chan *action_servicepb.WatchActionGroupsResponse), profileStreams: make(chan chan *action_servicepb.WatchExecutionProfilesResponse)}
+	client := newTestClient(t, service, 5*time.Second)
+	defer client.Close()
+	bind := func(id, name string) *Session {
+		t.Helper()
+		session, err := client.Bind(id, &identitypb.Identity{Name: name, Uid: name + "-uid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	first := bind(testSessionID, "one")
+	second := bind("018f4e32-6632-7e7f-83dd-7f90ccf84f70", "two")
+	wait := func(check func(Catalog) bool) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for !check(first.Catalog()) || !check(second.Catalog()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("Sessions did not observe expected catalog: %+v", first.Catalog())
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	stream := nextStream(t, service.streams)
+	profiles := nextStream(t, service.profileStreams)
+	if first.Catalog().Groups != nil {
+		t.Fatal("unexpected cold snapshot")
+	}
+	action := &action_servicepb.Action{Name: "tool", AllowedProfileIds: []string{"caller"}}
+	chunk := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{
+		ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin", Actions: []*action_servicepb.Action{action}}},
+	}}}
+	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+	publish(t, stream, chunk)
+	publish(t, stream, complete)
+	wait(func(c Catalog) bool {
+		return c.Groups["builtin"] != nil && !c.Ready(action) && c.Ready(&action_servicepb.Action{})
+	})
+	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{ExecutionProfiles: []*action_servicepb.ExecutionProfile{{Id: "caller"}}}}})
+	wait(func(c Catalog) bool { return c.Ready(action) })
+	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "builtin"}}})
+	wait(func(c Catalog) bool { return c.Groups["builtin"] != nil && len(c.Groups["builtin"].Actions) == 0 })
+	close(stream)
+	stream = nextStream(t, service.streams)
+	publish(t, stream, chunk)
+	close(stream)
+	stream = nextStream(t, service.streams)
+	if group := second.Catalog().Groups["builtin"]; group == nil || len(group.Actions) != 0 {
+		t.Fatal("incomplete snapshot replaced last complete catalog")
+	}
+	close(profiles)
+	profiles = nextStream(t, service.profileStreams)
+	if !first.Catalog().Ready(action) {
+		t.Fatal("profile lost during reconnect")
+	}
+	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{}}})
+	wait(func(c Catalog) bool { return !c.Ready(action) })
+	publish(t, stream, complete)
+	wait(func(c Catalog) bool { return c.Groups != nil && len(c.Groups) == 0 })
 }

@@ -38,6 +38,9 @@ type Client struct {
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
 
+	catalog   catalogCache
+	stopWatch context.CancelFunc
+	watches   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -78,11 +81,16 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service connection: %w", err)
 	}
-	return &Client{
+	watchCtx, stop := context.WithCancel(ctx)
+	client := &Client{
+		stopWatch:  stop,
 		connection: connection,
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
-	}, nil
+	}
+	client.watches.Go(func() { watchCatalog(watchCtx, "groups", rpcTimeout, client.followGroups) })
+	client.watches.Go(func() { watchCatalog(watchCtx, "profiles", rpcTimeout, client.followProfiles) })
+	return client, nil
 }
 
 // Close closes the gRPC connection and the opened SVID source. It is safe to call more than once.
@@ -91,6 +99,10 @@ func (c *Client) Close() error {
 		return nil
 	}
 	c.closeOnce.Do(func() {
+		if c.stopWatch != nil {
+			c.stopWatch()
+			c.watches.Wait()
+		}
 		if c.connection != nil {
 			c.closeErr = c.connection.Close()
 		}
@@ -131,33 +143,6 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 type Session struct {
 	client     *Client
 	delegation []byte
-}
-
-// Catalog reads the Action Groups available to this Session's Identity.
-func (s *Session) Catalog(ctx context.Context) ([]*action_servicepb.ActionGroup, error) {
-	callCtx, err := s.delegatedContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response, err := s.client.service.ListActionGroups(callCtx, &action_servicepb.ListActionGroupsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	return response.GetActionGroups(), nil
-}
-
-// ExecutionProfiles reads the caller-visible profile descriptions. Profiles contain no credentials; Actions
-// choose the subset each caller may select.
-func (s *Session) ExecutionProfiles(ctx context.Context) ([]*action_servicepb.ExecutionProfile, error) {
-	callCtx, err := s.delegatedContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response, err := s.client.service.ListExecutionProfiles(callCtx, &action_servicepb.ListExecutionProfilesRequest{})
-	if err != nil {
-		return nil, err
-	}
-	return response.GetExecutionProfiles(), nil
 }
 
 // Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.

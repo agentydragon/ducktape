@@ -102,3 +102,12 @@ without the saving. Revisit when each harness we intend to support implements MC
 in its pinned version, checking pinned binaries rather than release notes, and re-run the comparison
 the plan asks for
 ([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
+
+## Extend catalog watches if resource membership becomes dynamic
+
+`WatchActionGroups` now covers all executors with explicit filters, field selection and
+upserts. MCP connection health is part of the group view. `WatchExecutionProfiles` sends
+a complete snapshot because profile configuration is static per replica. Today a reconnect
+replaces each set on a roll. If groups or profiles become removable at runtime, add explicit
+removal frames and profile upserts. Test filtered membership changes and reconnects without
+exposing operator-only diagnostics or waking tool consumers for health-only changes.
