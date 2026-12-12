@@ -35,7 +35,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 ### Open design questions
 
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
-- After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
+- How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
@@ -276,8 +276,20 @@ retention and operating costs. Record which deployments need each dependency whe
 The operator, December 5: "i think we should maybe add a whole facet of the architecture review
 doc - deciding consistent policy / policies on how deletions should work with linked objects and
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
-kinds and proposes one rule per kind. None of it is decided. Traced on `devel` at ba306a4d from
-code.
+kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
+
+### Stuck Sessions and Sandboxes
+
+On 2026-12-11 the operator reported several stuck Sessions and Sandboxes in the app.
+The blocked operations and causes are still unknown. For each example, compare what the app
+offers with the state each service reports. Identify the requested transition, what prevents
+progress, who can retry it and what the operator can safely do if that owner never returns.
+
+Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
+combinations should be allowed, which can be temporary and which must have a recovery path.
+For example, today a Session can be open after its required Environment has been deleted.
+[Whether to refuse deletion, confirm it or stop dependent Sessions](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
+is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
 
 ### What each delete does today
 
@@ -288,7 +300,7 @@ code.
 | Identity                                       | A Sandbox, an open Session or a bound Connection                              | Delete refused through [claims](#when-is-a-distributed-identity-claim-worth-keeping). A closed Session still holds its claim.                                                                                                                           |
 | Identity                                       | History, Action requests, mailbox senders, Sessions whose Sandbox was deleted | Keep the UID; reads still work.                                                                                                                                                                                                                         |
 | Identity                                       | Its Crossplane declaration                                                    | The declaration's finalizer waits while the delete is refused.                                                                                                                                                                                          |
-| Sandbox                                        | Pod or VM, state PVC, WorkloadCredential and certificates                     | Removed before its finalizer clears, or by Kubernetes owner references.                                                                                                                                                                                 |
+| Sandbox                                        | Pod or VM, state PVC, WorkloadCredential and certificates                     | The controller waits for workload removal, deletes storage, revokes the credential and removes the Sandbox row.                                                                                                                                         |
 | Sandbox                                        | PolicySets and PolicyBindings it owns (launcher grants)                       | Removed by the Policy Controller's next owner sweep, after the Sandbox is gone.                                                                                                                                                                         |
 | Sandbox                                        | Its running workload                                                          | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                          |
 | Sandbox                                        | Sessions hosted on it                                                         | Allowed. Queued commands fail and claims are released, but admission stays open and entries wait unannounced ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)). |
@@ -299,7 +311,7 @@ code.
 | Connection                                     |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                 |
 | Session                                        |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                        |
 
-[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox finalizer](../environments/internal/controller/controller.go) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
+[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox deletion](../environments/SPEC.md#deletion) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
 
 ### Four kinds of link
 
@@ -536,6 +548,32 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+#### What must stop before an Environment can go away?
+
+**Open design question.** Why should deleting an Environment require one operation that
+coordinates compute shutdown, Session admission, journal sealing and delivery to History?
+For each dependency, name the guarantee that would fail without it. Compare the current
+[deletion protocol](../environments/SPEC.md#deletion) with a design where each owner can
+finish its own work after another owner goes offline.
+
+Consider whether hosting Sessions has a lifetime of its own alongside registration,
+credentials, runtime attachment and provisioning. Test the split against three cases.
+
+- **Unused Environment.** What durable evidence rules out local work and Session journals once
+  concurrent starts are fenced? Could deletion finish without starting a Runtime to seal them?
+- **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
+  with an Environment where a central Session runs commands while its harness lives elsewhere.
+  Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
+  What happens to the central Session when it loses this executor?
+- **Hosted a harness.** Which local state must survive compute shutdown? Could the host hand
+  off a sealed journal for independent delivery to History? What evidence would allow storage
+  reclamation if delivery stalls or a previous incarnation cannot return?
+
+An empty list of open Sessions cannot rule out a prior journal or an in-flight start.
+Distinguish stopping compute, detaching a host, deleting a registration and reclaiming
+storage. For each, identify what must complete synchronously, what can finish later and
+who can recover after a crash. This review leaves the object boundaries and protocol open.
+
 #### Sketch: two ways to start an Environment
 
 The rows illustrate responsibilities in two example workflows. They can share API objects,
@@ -605,6 +643,12 @@ receive input independently. Harness placement and process diagnostics remain op
 [Harness placement decision](task_dag.md#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy)
 
 #### Could an Action box be an execution-only Environment?
+
+**Operator direction, 2026-12-11.** Use one Environment model for Sandbox Pods created by
+Actions and for Environments that can host Sessions. An Action box should be able to run a
+command and be disposed of without acquiring a harness, a Session journal or a dependency
+on History. Keep approval and the Action outcome with Actions. The API, storage layout and
+migration are still open.
 
 Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
 `sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels

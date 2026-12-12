@@ -13,9 +13,9 @@ intra-Sandbox hardening reminder retained here at Rai's request.
 The operator listed these directions without ranking them.
 
 - [Recover wedged Sessions and Sandboxes](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement).
-  The observed staging deletion wedge cleared on 2026-11-30, and
-  [#18530](https://github.com/agentydragon/ducktape/pull/18530) removed its trigger. Deleting a
-  Sandbox whose Runtime cannot return to seal waits for the quiescence redesign.
+  The operator [reported stuck Sessions and Sandboxes](service_and_storage_boundaries.md#stuck-sessions-and-sandboxes)
+  in the app on 2026-12-11. Identify the blocked transitions before attributing them to deletion
+  or the earlier staging incident. Review allowed states and recovery alongside the Environment split.
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
   design decision.
 
@@ -2361,7 +2361,12 @@ Consider Sessions sharing an Environment and Sessions with zero attachments alon
 
 ### `SANDBOX_QUIESCENCE_DESIGN` — redesign Sandbox stopping and Session settlement
 
-**Decision; unscheduled.** Redesign the ownership and protocol for suspend, resume and deletion
+**Decision; unscheduled.** First [review why quiescence spans Sessions and History](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
+Identify what each owner can finish independently and which guarantees require coordination.
+Compare an execution-only Environment with one that hosts a harness, including a previous
+incarnation with unsealed work.
+
+Redesign the ownership and protocol for suspend, resume and deletion
 across the Sandbox Controller, Session Dispatcher, Gateway, Environment Runtime, Execution Service
 and History. Separate deciding the fate of Sessions and queued commands from stopping processes,
 sealing Runtime journals, delivering their final History cursors, and removing workloads and
@@ -4063,6 +4068,9 @@ through EnvironmentService — remains with the provider.
 the registration, credential binding, runtime attachment and optional provisioning intent, using
 the managed Pod and local process traces in the
 [Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).
+Also test the split against [shutdown and deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
+Use one model for [Action-created Pods and hosted Environments](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
+Decide whether Session hosting needs a separate lifetime and what depends on it.
 
 ### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
 
