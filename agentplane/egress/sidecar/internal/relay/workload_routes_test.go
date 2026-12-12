@@ -337,7 +337,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 type workloadRouteHealth struct {
 	healthpb.UnimplementedHealthServer
 	expectedURI string
-	seenToken   string
+	checked     atomic.Bool
 }
 
 func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
@@ -354,9 +354,10 @@ func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheck
 		return nil, fmt.Errorf("SVID=%q, want %q: %w", identity, h.expectedURI, err)
 	}
 	values, _ := metadata.FromIncomingContext(ctx)
-	if tokens := values.Get("authorization"); len(tokens) > 0 {
-		h.seenToken = tokens[0]
+	if tokens := values.Get("authorization"); len(tokens) != 1 || tokens[0] != "Bearer inert-placeholder" {
+		return nil, fmt.Errorf("native gRPC authorization = %q, want only inert CLI placeholder", tokens)
 	}
+	h.checked.Store(true)
 	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
 }
 
@@ -404,8 +405,8 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	if _, err := healthpb.NewHealthClient(connection).Check(callCtx, &healthpb.HealthCheckRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if probe.seenToken != "Bearer inert-placeholder" {
-		t.Fatalf("native gRPC metadata = %q, want inert CLI placeholder", probe.seenToken)
+	if !probe.checked.Load() {
+		t.Fatal("workload destination did not receive the health check")
 	}
 	select {
 	case hop := <-observed:

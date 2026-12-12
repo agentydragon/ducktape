@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -237,112 +238,80 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: deadAddress, Transport: plaintextRouteTransportConfig{}},
 	}, keepalive.ClientParameters{})
 
-	for _, test := range []struct {
-		service string
-		want    string
-	}{
-		{service: "alpha", want: "alpha:alpha-request"},
-		{service: "beta", want: "beta:beta-request"},
-	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer caller-token", "x-test-route", test.service)
-		got, err := invokeRouteUnary(ctx, client, "/route."+test.service+".Service/Unary", test.service+"-request")
-		cancel()
-		if err != nil {
-			t.Fatalf("%s unary call: %v", test.service, err)
-		}
-		if got != test.want {
-			t.Fatalf("%s unary response = %q, want %q", test.service, got, test.want)
-		}
-		observed := receiveRouteCall(t, map[string]*routeBackend{
-			"alpha": alpha, "beta": beta,
-		}[test.service])
-		wantToken := "Bearer " + test.service + "-token"
-		if len(observed.authorization) != 1 || observed.authorization[0] != wantToken {
-			t.Fatalf("%s upstream authorization = %v, want only %q", test.service, observed.authorization, wantToken)
-		}
-		if len(observed.routeMarker) != 1 || observed.routeMarker[0] != test.service {
-			t.Fatalf("%s forwarded route marker = %v", test.service, observed.routeMarker)
-		}
-	}
+	alpha.checkUnary(t, client, "alpha-request", "Bearer alpha-token")
+	beta.checkUnary(t, client, "beta-request", "Bearer beta-token")
+	telemetry.checkUnary(t, client, "event")
 
-	telemetryCtx, cancelTelemetry := context.WithTimeout(context.Background(), 3*time.Second)
-	telemetryCtx = metadata.AppendToOutgoingContext(telemetryCtx, "authorization", "Bearer caller-token")
-	if got, err := invokeRouteUnary(telemetryCtx, client, "/route.telemetry.Service/Unary", "event"); err != nil || got != "telemetry:event" {
-		cancelTelemetry()
-		t.Fatalf("telemetry unary = %q, %v", got, err)
-	}
-	cancelTelemetry()
-	if observed := receiveRouteCall(t, telemetry); len(observed.authorization) != 0 {
-		t.Fatalf("unauthenticated telemetry forwarded authorization %v", observed.authorization)
-	}
-
-	streamCtx, cancelStream := context.WithTimeout(context.Background(), 3*time.Second)
-	streamCtx = metadata.AppendToOutgoingContext(streamCtx, "authorization", "Bearer caller-token")
+	streamCtx, cancelStream := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelStream()
+	streamCtx = routeMetadata(streamCtx, "stream")
 	stream, err := client.NewStream(streamCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Exchange")
 	if err != nil {
-		cancelStream()
 		t.Fatal(err)
 	}
 	for _, message := range []string{"first", "second"} {
 		if err := stream.SendMsg([]byte(message)); err != nil {
-			cancelStream()
 			t.Fatalf("send bidi message %q: %v", message, err)
 		}
 	}
 	if err := stream.CloseSend(); err != nil {
-		cancelStream()
 		t.Fatalf("half-close bidi stream: %v", err)
 	}
 	for _, want := range []string{"alpha:first", "alpha:second"} {
 		var response []byte
 		if err := stream.RecvMsg(&response); err != nil || string(response) != want {
-			cancelStream()
 			t.Fatalf("bidi response = %q, %v; want %q", response, err, want)
 		}
 	}
 	var finalResponse []byte
-	if err := stream.RecvMsg(&finalResponse); err == nil {
-		cancelStream()
-		t.Fatalf("bidi stream had unexpected final response %q", finalResponse)
+	if err := stream.RecvMsg(&finalResponse); err != io.EOF {
+		t.Fatalf("bidi completion = %q, %v; want clean EOF", finalResponse, err)
 	}
-	cancelStream()
-	_ = receiveRouteCall(t, alpha)
+	alpha.checkCall(t, "/route.alpha.Service/Exchange", "stream", "Bearer alpha-token")
 
-	blockCtx, cancelBlock := context.WithCancel(context.Background())
+	blockCtx, cancelBlock := context.WithCancel(t.Context())
+	defer cancelBlock()
+	blockCtx = routeMetadata(blockCtx, "blocking")
 	blockStream, err := client.NewStream(blockCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Block")
 	if err != nil {
-		cancelBlock()
 		t.Fatal(err)
 	}
 	if err := blockStream.SendMsg([]byte("wait")); err != nil {
-		cancelBlock()
 		t.Fatalf("start cancellable call: %v", err)
 	}
-	_ = receiveRouteCall(t, alpha)
+	alpha.checkCall(t, "/route.alpha.Service/Block", "blocking", "Bearer alpha-token")
 	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler did not start")
 	cancelBlock()
 	waitRouteSignal(t, alpha.cancelObserved, "backend did not observe frontend cancellation")
 
-	unknownCtx, cancelUnknown := context.WithTimeout(context.Background(), 3*time.Second)
-	_, unknownErr := invokeRouteUnary(unknownCtx, client, "/route.unknown.Service/Unary", "ignored")
-	cancelUnknown()
-	if status.Code(unknownErr) != codes.Unimplemented {
-		t.Fatalf("unknown service status = %v, want Unimplemented", unknownErr)
+	if _, err := invokeRouteUnary(t, client, "unknown", "ignored"); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("unknown service status = %v, want Unimplemented", err)
 	}
+	if _, err := invokeRouteUnary(t, client, "unavailable", "ignored"); status.Code(err) != codes.Unavailable {
+		t.Fatalf("unavailable route status = %v, want Unavailable", err)
+	}
+	alpha.checkUnary(t, client, "after-failure", "Bearer alpha-token")
+}
 
-	failedCtx, cancelFailed := context.WithTimeout(context.Background(), 3*time.Second)
-	_, failedErr := invokeRouteUnary(failedCtx, client, "/route.unavailable.Service/Unary", "ignored")
-	cancelFailed()
-	if status.Code(failedErr) != codes.Unavailable {
-		t.Fatalf("unavailable route status = %v, want Unavailable", failedErr)
+func TestPlatformRouteReadsTokenForEachCall(t *testing.T) {
+	backend := startRouteBackend(t, "alpha")
+	path := writeRouteToken(t, "initial")
+	client := startPlatformClient(t, map[string]platformRouteConfig{
+		"alpha": {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: backend.address, Transport: plaintextRouteTransportConfig{TokenFile: path}},
+	}, keepalive.ClientParameters{})
+
+	backend.checkUnary(t, client, "first", "Bearer initial")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
-	healthyCtx, cancelHealthy := context.WithTimeout(context.Background(), 3*time.Second)
-	got, healthyErr := invokeRouteUnary(healthyCtx, client, "/route.alpha.Service/Unary", "after-failure")
-	cancelHealthy()
-	if healthyErr != nil || got != "alpha:after-failure" {
-		t.Fatalf("healthy route after isolated failure = %q, %v", got, healthyErr)
+	if _, err := invokeRouteUnary(t, client, "alpha", "missing"); status.Code(err) != codes.Unavailable {
+		t.Fatalf("missing token status = %v, want Unavailable", err)
 	}
+	if err := os.WriteFile(path, []byte("rotated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The next call observed upstream must be this one, never the refused call.
+	backend.checkUnary(t, client, "restored", "Bearer rotated")
 }
 
 type routeBackend struct {
@@ -354,9 +323,8 @@ type routeBackend struct {
 }
 
 type routeCall struct {
-	method        string
-	authorization []string
-	routeMarker   []string
+	method  string
+	headers metadata.MD
 }
 
 func startRouteBackend(t *testing.T, name string) *routeBackend {
@@ -380,11 +348,7 @@ func (backend *routeBackend) handle(_ any, stream grpc.ServerStream) error {
 	method, _ := grpc.MethodFromServerStream(stream)
 	incoming, _ := metadata.FromIncomingContext(stream.Context())
 	select {
-	case backend.observations <- routeCall{
-		method:        method,
-		authorization: append([]string(nil), incoming.Get("authorization")...),
-		routeMarker:   append([]string(nil), incoming.Get("x-test-route")...),
-	}:
+	case backend.observations <- routeCall{method: method, headers: incoming}:
 	case <-stream.Context().Done():
 		return stream.Context().Err()
 	}
@@ -423,20 +387,53 @@ func writeRouteToken(t *testing.T, contents string) string {
 	return path
 }
 
-func invokeRouteUnary(ctx context.Context, client *grpc.ClientConn, method, request string) (string, error) {
+func routeMetadata(ctx context.Context, marker string) context.Context {
+	return metadata.AppendToOutgoingContext(ctx,
+		"authorization", "Bearer caller-token",
+		"proxy-authorization", "Bearer caller-proxy-token",
+		"x-agentplane-workload-token", "caller-workload-token",
+		"x-test-route", marker,
+	)
+}
+
+func invokeRouteUnary(t *testing.T, client *grpc.ClientConn, service, request string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	var response []byte
-	err := client.Invoke(ctx, method, []byte(request), &response)
+	err := client.Invoke(routeMetadata(ctx, request), "/route."+service+".Service/Unary", []byte(request), &response)
 	return string(response), err
 }
 
-func receiveRouteCall(t *testing.T, backend *routeBackend) routeCall {
+func (backend *routeBackend) checkUnary(t *testing.T, client *grpc.ClientConn, request string, authorization ...string) {
+	t.Helper()
+	got, err := invokeRouteUnary(t, client, backend.name, request)
+	want := backend.name + ":" + request
+	if err != nil || got != want {
+		t.Fatalf("%s unary response = %q, %v; want %q", backend.name, got, err, want)
+	}
+	backend.checkCall(t, "/route."+backend.name+".Service/Unary", request, authorization...)
+}
+
+func (backend *routeBackend) checkCall(t *testing.T, method, marker string, authorization ...string) {
 	t.Helper()
 	select {
-	case observed := <-backend.observations:
-		return observed
+	case call := <-backend.observations:
+		if call.method != method {
+			t.Fatalf("upstream method = %q, want %q", call.method, method)
+		}
+		for key, want := range map[string][]string{
+			"authorization":               authorization,
+			"proxy-authorization":         nil,
+			"x-agentplane-workload-token": nil,
+			"x-test-route":                {marker},
+		} {
+			if got := call.headers.Get(key); !slices.Equal(got, want) {
+				t.Errorf("%s %s = %q, want %q", method, key, got, want)
+			}
+		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("backend did not receive the expected RPC")
-		return routeCall{}
+		t.Fatalf("backend did not receive %s", method)
 	}
 }
 
