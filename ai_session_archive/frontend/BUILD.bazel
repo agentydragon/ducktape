@@ -286,20 +286,22 @@ ts_library(
     ],
 )
 
+_VIEWER_TEST_DEPS = [
+    ":api",
+    ":session_fixture",
+    ":viewer_test_utils",
+    "//:node_modules/@types/react",
+    "//:node_modules/react",
+    "//:node_modules/vitest",
+]
+
 archive_vitest_test(
     name = "session_viewer_test",
     srcs = ["session-viewer.test.tsx"],
     isolated_typecheck = True,
-    deps = [
+    deps = _VIEWER_TEST_DEPS + [
         ":app",
-        ":session_fixture",
-        ":viewer_test_utils",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
         "//:node_modules/react-router",
-        "//:node_modules/vitest",
-        "//util/frontend:deferred_test_utils",
-        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -307,15 +309,10 @@ archive_vitest_test(
     name = "session_viewer_import_test",
     srcs = ["session-viewer-import.test.tsx"],
     isolated_typecheck = True,
-    deps = [
+    deps = _VIEWER_TEST_DEPS + [
         ":app",
-        ":session_fixture",
-        ":viewer_test_utils",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
+        ":openapi_schema",
         "//:node_modules/react-router",
-        "//:node_modules/vitest",
-        "//util/frontend:deferred_test_utils",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -324,33 +321,17 @@ archive_vitest_test(
     name = "session_viewer_parents_test",
     srcs = ["session-viewer-parents.test.tsx"],
     isolated_typecheck = True,
-    deps = [
-        ":app",
-        ":session_fixture",
-        ":viewer_test_utils",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//:node_modules/vitest",
-        "//util/frontend:deferred_test_utils",
-        "//util/frontend:react_test_utils",
-    ],
+    deps = _VIEWER_TEST_DEPS + [":openapi_schema"],
 )
 
 archive_vitest_test(
     name = "session_viewer_records_test",
     srcs = ["session-viewer-records.test.tsx"],
     isolated_typecheck = True,
-    deps = [
-        ":app",
-        ":session_fixture",
-        ":viewer_test_utils",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//:node_modules/vitest",
+    deps = _VIEWER_TEST_DEPS + [
+        ":openapi_schema",
+        ":schema",
         "//util/frontend:deferred_test_utils",
-        "//util/frontend:react_test_utils",
     ],
 )
 
