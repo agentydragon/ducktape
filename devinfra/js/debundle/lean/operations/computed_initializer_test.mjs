@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { dump } from "../frontend/parser.mjs";
+import { checkMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
@@ -30,18 +31,6 @@ test("move scale and its computed consumer into successive workers", () => {
   assert.deepEqual(original, { output: "[42]\n", exports: { result: 42 } });
   assert.deepEqual(observeModule(entry, host), original);
 });
-
-function checkMove(source, units, expectedExit) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-"));
-  const ast = path.join(tmp, "input.json");
-  const operation = path.join(tmp, "move.json");
-  writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [ast, operation], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
-}
 
 test("accept unary, logical and conditional initializers without a retained expression", () => {
   const source =
