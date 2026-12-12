@@ -9,6 +9,36 @@ public section
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+/-- Moving the last reader of first.mjs would put the second log first.
+The retry keeps a bare request and leaves the opaque provider untouched. -/
+private def retainedProvider : IO Unit := do
+  let entry := "entry.mjs"
+  let dep := "shared.mjs"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("import { unit } from './shared.mjs'; " ++
+     "const first = (console.log('first'), unit); const second = (console.log('second'), unit + 1); " ++
+     "const third = first + 2; console.log('entry', second, third); export { third };"))
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
+  let provider ← IO.ofExcept (NativeJs.resolveSource "export const unit = 1;")
+  let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
+  let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
+  let mut state ← IO.ofExcept (GraphState.init [] entry preview)
+  for (target, ordinal, source) in [("first.mjs", 1, dep), ("second.mjs", 2, dep), ("third.mjs", 3, "first.mjs")] do
+    let request : MoveOperation := ⟨entry, target, [ordinal], .exact [source]⟩
+    match accepted : state.apply (.move request) [] with
+    | .error refusal => throw (IO.userError refusal.reason)
+    | .ok next =>
+      have _rows := GraphState.apply_move_sources accepted
+      state := next
+  let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
+  let some first := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
+  unless first.names.isEmpty && state.layout.installed.evalOrder ==
+      [dep, "first.mjs", "second.mjs", "third.mjs", entry] do
+    throw (IO.userError "expected the retained request to restore effect order")
+  let .error refused := state.apply (.move ⟨dep, "bad.mjs", [0], .exact []⟩) []
+    | throw (IO.userError "moved from the summarized provider after the retry")
+  unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
+
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do
   let parsed ← NativeJs.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
@@ -42,5 +72,6 @@ def main : IO Unit := do
       let .unknown (.model reason) _ := callFn 32 fn .undef [] s
         | throw (IO.userError "unexpected outcome from the deferred function")
       unless reason.contains "unsupported literal" do throw (IO.userError reason)
+  retainedProvider
 
 end

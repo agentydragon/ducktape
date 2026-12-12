@@ -1152,6 +1152,88 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
+private def sourceRows (parts : Array GraphPart) :=
+  parts.toList.map fun p => (p.file.name, p.original, p.standIn)
+
+private theorem sourceRows_set {parts : Array GraphPart} {old part : GraphPart} {i : Nat}
+    (atIndex : parts[i]? = some old)
+    (same : (part.file.name, part.original, part.standIn) = (old.file.name, old.original, old.standIn)) :
+    sourceRows (parts.set! i part) = sourceRows parts := by
+  apply List.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+    simp [sourceRows, Array.set!, bound, same]
+  · simp [sourceRows, Array.set!, h]
+
+private theorem GraphState.validateMove_part {state : GraphState} {parts existing taken request row}
+    (valid : state.validateMove parts existing taken request = .ok row) :
+    parts[row.index]? = some row.part := by
+  simp only [GraphState.validateMove, bind, Except.bind, pure, Except.pure] at valid
+  repeat' first | contradiction | split at valid
+  cases valid
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at *
+  grind
+
+private theorem GraphState.plan_sources {state : GraphState} {parts existing request retain planned}
+    (done : state.plan parts existing request retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.plan, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  cases done
+  rename_i moved
+  have result := of_mapError_ok moved
+  simp only [GraphPart.move, bind, Except.bind, pure, Except.pure] at result
+  split at result <;> try contradiction
+  cases result
+  exact sourceRows_set (validateMove_part (by assumption)) rfl
+
+private theorem mapM_sources {f : GraphPart → Except Refused GraphPart} {parts output : Array GraphPart}
+    (done : parts.mapM f = .ok output)
+    (same : ∀ p q, f p = .ok q →
+      (q.file.name, q.original, q.standIn) = (p.file.name, p.original, p.standIn)) :
+    sourceRows output = sourceRows parts := by
+  have result : parts.toList.mapM f = .ok output.toList := by rw [← Array.toList_mapM, done]; rfl
+  unfold sourceRows
+  generalize parts.toList = xs, output.toList = ys at *
+  induction xs generalizing ys with
+  | nil => cases result; rfl
+  | cons x xs ih =>
+    cases h : f x with
+    | error => simp [List.mapM_cons, h, bind, Except.bind] at result
+    | ok y =>
+      cases rest : xs.mapM f <;> simp only [List.mapM_cons, h, rest, bind, Except.bind, pure, Except.pure] at result
+      · contradiction
+      · cases result
+        simp only [List.map_cons, same x y h, ih _ rest]
+
+private theorem GraphState.settle_sources {state : GraphState} {parts output}
+    (settled : state.settle parts = .ok output) : sourceRows output = sourceRows parts := by
+  unfold GraphState.settle at settled
+  refine mapM_sources settled ?_
+  intro p q h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' first | contradiction | split at h
+  all_goals cases h; rfl
+
+/-- Moving units may add modules and change imports. Both the first plan
+and the retained-request retry keep each source name, original module and
+stand-in marker in its source slot. -/
+theorem GraphState.apply_move_sources {state next : GraphState} {request existing}
+    (accepted : state.apply (.move request) existing = .ok next) :
+    next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  simp only [GraphState.apply, Except.mapError, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  all_goals
+    cases accepted
+    rename_i result
+    repeat' first | contradiction | split at result
+    cases result
+    rename_i planned _ _ settled _ _ _
+    exact (settle_sources (of_mapError_ok settled)).trans (plan_sources (of_mapError_ok planned))
+
 private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Nat} {p : GraphPart × Nat → Bool}
     (found : parts.toList.zipIdx.find? p = some (part, i)) (renames : Renames) :
     (parts.set! i { part with renames }).toList.flatMap (·.modules) = parts.toList.flatMap (·.modules) := by
