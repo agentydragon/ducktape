@@ -32,3 +32,13 @@ py_library(
         "//finance/plaid/spend:models",
     ],
 )
+
+py_library(
+    name = "portfolio_rows",
+    srcs = ["portfolio_rows.py"],
+    visibility = ["//finance/plaid/spend:__pkg__"],
+    deps = [
+        "//finance/plaid/db:models",
+        "@pypi//sqlalchemy",
+    ],
+)
