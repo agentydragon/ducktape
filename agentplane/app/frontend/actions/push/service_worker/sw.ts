@@ -4,7 +4,8 @@ import {
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
-import { actionIdentity, notificationDecision } from "../../presentation";
+import { actionIdentity } from "../../presentation";
+import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
 
