@@ -88,8 +88,9 @@ func newTestSource(t *testing.T, count int) (Source, ingressTestStore, []*eventl
 	return source, store, entries
 }
 
-func (s ingressTestStore) connect(t *testing.T, service ingresspb.SessionJournalIngressServer) *Client {
+func (s ingressTestStore) connect(t *testing.T) (*Client, *testIngress) {
 	t.Helper()
+	service := &testIngress{calls: make(chan *pushCall)}
 	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
 		ingresspb.RegisterSessionJournalIngressServer(server, service)
 	})
@@ -98,11 +99,17 @@ func (s ingressTestStore) connect(t *testing.T, service ingresspb.SessionJournal
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return NewClient(ingresspb.NewSessionJournalIngressClient(conn), s.Store)
+	return NewClient(ingresspb.NewSessionJournalIngressClient(conn), s.Store), service
 }
 
 func deliveryContext(t *testing.T, timeout time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(stream.Authenticated(t.Context(), "test-ingress-token"), timeout)
+}
+
+func deliverAsync(ctx context.Context, client *Client, source Source) <-chan error {
+	delivered := make(chan error, 1)
+	go func() { delivered <- client.Deliver(ctx, source) }()
+	return delivered
 }
 
 func pushOnceAsync(ctx context.Context, client *Client, source Source) <-chan error {
@@ -135,142 +142,6 @@ func (s ingressTestStore) waitForUnsealedCursor(t *testing.T, ctx context.Contex
 	}))
 	if err != nil {
 		t.Fatalf("wait for unsealed acknowledgement at cursor %d: %v", cursor, err)
-	}
-}
-
-type reconnectIngress struct {
-	ingresspb.UnimplementedSessionJournalIngressServer
-	calls      atomic.Int32
-	announced  chan uint64
-	entries    chan []*eventlogpb.EventEntry
-	authorized chan string
-	result     chan error
-}
-
-func (s *reconnectIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
-	defer func() { s.result <- resultErr }()
-	if values, ok := metadata.FromIncomingContext(stream.Context()); ok {
-		s.authorized <- first(values.Get("authorization"))
-	}
-	frame, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	announce := frame.GetAnnounce()
-	if announce == nil {
-		return errors.New("first ingress frame was not Announce")
-	}
-	s.announced <- announce.GetLastCursor()
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 1}); err != nil {
-		return err
-	}
-	index := s.calls.Add(1)
-	if index == 1 {
-		frame, err := stream.Recv()
-		if err != nil {
-			return err
-		}
-		if entry := frame.GetEntry(); entry == nil || entry.GetCursor() != 2 {
-			return errors.New("first attempt did not replay cursor 2")
-		}
-		return status.Error(codes.Unavailable, "history replica restarted")
-	}
-	var entries []*eventlogpb.EventEntry
-	for cursor := uint64(2); cursor <= 4; cursor++ {
-		frame, err = stream.Recv()
-		if err != nil {
-			return err
-		}
-		entry := frame.GetEntry()
-		if entry == nil || entry.GetCursor() != cursor {
-			return fmt.Errorf("reconnect cursor %d = %v", cursor, frame.GetFrame())
-		}
-		entries = append(entries, entry)
-	}
-	s.entries <- entries
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 4}); err != nil {
-		return err
-	}
-	<-stream.Context().Done()
-	return stream.Context().Err()
-}
-
-func first(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-	return values[0]
-}
-
-func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
-	source, store, want := newTestSource(t, 3)
-	service := &reconnectIngress{
-		announced:  make(chan uint64, 2),
-		entries:    make(chan []*eventlogpb.EventEntry, 1),
-		authorized: make(chan string, 2),
-		result:     make(chan error, 2),
-	}
-	client := store.connect(t, service)
-	ctx, cancel := deliveryContext(t, 8*time.Second)
-	defer cancel()
-
-	secondAnnounce := make(chan struct{})
-	continueAnnounce := make(chan struct{})
-	var announceCalls atomic.Int32
-	source.Announce = func() *sessionpb.Attached {
-		if announceCalls.Add(1) == 2 {
-			close(secondAnnounce)
-			<-continueAnnounce
-		}
-		return &sessionpb.Attached{SessionId: testSessionID, LastCursor: source.Journal.LastCursor()}
-	}
-
-	delivered := make(chan error, 1)
-	go func() { delivered <- client.Deliver(ctx, source) }()
-	if got := await(t, ctx, service.announced, "first announcement"); got != 3 {
-		t.Fatalf("first announcement last cursor = %d, want 3", got)
-	}
-	if got := await(t, ctx, service.authorized, "first authorization"); got != "Bearer test-ingress-token" {
-		t.Fatalf("first ingress authorization = %q", got)
-	}
-	store.waitForUnsealedCursor(t, ctx, source.ID, 1)
-	if err := await(t, ctx, service.result, "first failed stream"); status.Code(err) != codes.Unavailable {
-		t.Fatalf("first stream error = %v, want Unavailable", err)
-	}
-	await(t, ctx, secondAnnounce, "reconnect announcement callback")
-	newEntry, err := source.Journal.Append(ctx, &eventpb.Event{
-		Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("after reconnect")}},
-	}, journal.AppendOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	close(continueAnnounce)
-	if got := await(t, ctx, service.announced, "fresh reconnect announcement"); got != 4 {
-		t.Fatalf("reconnect announcement last cursor = %d, want 4", got)
-	}
-	if got := await(t, ctx, service.authorized, "reconnect authorization"); got != "Bearer test-ingress-token" {
-		t.Fatalf("reconnect ingress authorization = %q", got)
-	}
-	entries := await(t, ctx, service.entries, "replayed entries")
-	if len(entries) != 3 {
-		t.Fatalf("reconnect entries = %d, want cursors 2 through 4", len(entries))
-	}
-	wantReplay := append(append([]*eventlogpb.EventEntry(nil), want[1:]...), newEntry)
-	for index, entry := range entries {
-		wantEntry := wantReplay[index]
-		if !proto.Equal(entry, wantEntry) {
-			t.Fatalf("reconnect entry %d = %v, want %v", index, entry, wantEntry)
-		}
-	}
-	store.waitForUnsealedCursor(t, ctx, source.ID, 4)
-	cancel()
-	joinCtx, joinCancel := context.WithTimeout(context.Background(), time.Second)
-	defer joinCancel()
-	if err := await(t, joinCtx, delivered, "delivery cancellation"); err != nil {
-		t.Fatalf("delivery after cancellation = %v", err)
-	}
-	if err := await(t, joinCtx, service.result, "reconnected stream shutdown"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("reconnected server stream shutdown = %v", err)
 	}
 }
 
@@ -361,10 +232,62 @@ func (s ingressTestStore) checkAcknowledgement(t *testing.T, id string, cursor u
 	}
 }
 
+func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
+	source, store, entries := newTestSource(t, 3)
+	client, service := store.connect(t)
+	ctx, cancel := deliveryContext(t, 8*time.Second)
+	defer cancel()
+
+	// Append after the first RPC ends but before the retry takes its snapshot.
+	announce := source.Announce
+	secondAnnounce := make(chan struct{})
+	continueAnnounce := make(chan struct{})
+	var announceCalls atomic.Int32
+	source.Announce = func() *sessionpb.Attached {
+		if announceCalls.Add(1) == 2 {
+			close(secondAnnounce)
+			select {
+			case <-continueAnnounce:
+			case <-ctx.Done():
+			}
+		}
+		return announce()
+	}
+
+	delivered := deliverAsync(ctx, client, source)
+	first := service.accept(t, ctx, 3, 1)
+	checkEntry(t, first.receive(t), entries[1])
+	store.waitForUnsealedCursor(t, ctx, source.ID, 1)
+	first.finish <- status.Error(codes.Unavailable, "history replica restarted")
+	await(t, ctx, secondAnnounce, "reconnect announcement callback")
+	newEntry, err := source.Journal.Append(ctx, &eventpb.Event{
+		Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("after reconnect")}},
+	}, journal.AppendOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(continueAnnounce)
+	second := service.accept(t, ctx, 4, 1)
+	second.expectEntries(t, append(entries[1:], newEntry))
+	second.acknowledge(t, 4, false)
+	store.waitForUnsealedCursor(t, ctx, source.ID, 4)
+
+	cancel()
+	joinCtx, joinCancel := context.WithTimeout(context.Background(), time.Second)
+	defer joinCancel()
+	if err := await(t, joinCtx, delivered, "delivery cancellation"); err != nil {
+		t.Fatalf("delivery after cancellation = %v", err)
+	}
+	await(t, joinCtx, second.Context().Done(), "reconnected stream shutdown")
+	if err := second.Context().Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconnected server stream shutdown = %v", err)
+	}
+	second.finish <- second.Context().Err()
+}
+
 func TestIngressRejectsAcknowledgementBeyondSentCursor(t *testing.T) {
 	source, store, entries := newTestSource(t, inFlightLimit+6)
-	service := &testIngress{calls: make(chan *pushCall)}
-	client := store.connect(t, service)
+	client, service := store.connect(t)
 	ctx, cancel := deliveryContext(t, 8*time.Second)
 	defer cancel()
 	delivered := pushOnceAsync(ctx, client, source)
@@ -385,8 +308,7 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	if err != nil || sealCursor != tail {
 		t.Fatalf("journal seal = cursor %d, err %v", sealCursor, err)
 	}
-	service := &testIngress{calls: make(chan *pushCall)}
-	client := store.connect(t, service)
+	client, service := store.connect(t)
 	ctx, cancel := deliveryContext(t, 10*time.Second)
 	defer cancel()
 	delivered := pushOnceAsync(ctx, client, source)
@@ -437,8 +359,7 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			source, store, _ := newTestSource(t, 0)
-			service := &testIngress{calls: make(chan *pushCall)}
-			client := store.connect(t, service)
+			client, service := store.connect(t)
 			ctx, cancel := deliveryContext(t, 5*time.Second)
 			defer cancel()
 			delivered := pushOnceAsync(ctx, client, source)
@@ -472,16 +393,14 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 
 func TestJournalReadFailureStopsDelivery(t *testing.T) {
 	source, store, _ := newTestSource(t, 0)
-	service := &testIngress{calls: make(chan *pushCall)}
-	client := store.connect(t, service)
+	client, service := store.connect(t)
 	ctx, cancel := deliveryContext(t, 5*time.Second)
 	defer cancel()
 	// The handshake metadata is available after Close, but reading the journal is not.
 	if err := source.Journal.Close(); err != nil {
 		t.Fatal(err)
 	}
-	delivered := make(chan error, 1)
-	go func() { delivered <- client.Deliver(ctx, source) }()
+	delivered := deliverAsync(ctx, client, source)
 	call := service.accept(t, ctx, 0, 0)
 	err := await(t, ctx, delivered, "local journal failure")
 	var local *localError
