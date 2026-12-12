@@ -100,11 +100,11 @@ export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; li
         data-state={error === undefined ? "pending" : "error"}
         aria-label={lines.join(". ")}
         style={{
-          backgroundColor: error === undefined ? "var(--mantine-color-gray-5)" : "var(--mantine-color-red-4)",
+          color: error === undefined ? "var(--mantine-color-dimmed)" : "var(--mantine-color-red-6)",
           opacity: live ? undefined : 0.5,
         }}
       >
-        {pending === 0 ? "!" : pending}
+        {pending === 0 ? "!" : pending > 999 ? "999+" : pending}
       </IconBadge>
     </Tooltip>
   );

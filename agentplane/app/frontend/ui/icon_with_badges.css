@@ -1,37 +1,36 @@
 .agentplane-icon-with-badges {
+  /* Reserve the lower corners even with no attachments. The end fits two resource glyphs. */
+  position: relative;
   display: inline-flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  inline-size: 2.5rem;
+  padding-inline-start: 0.3rem;
+  flex: none;
 }
 
 .agentplane-icon-lower-start,
 .agentplane-icon-lower-end {
+  position: absolute;
+  inset-block-end: 0;
   display: inline-flex;
-  position: relative;
-  z-index: 1;
   transform: translateY(35%);
 }
 .agentplane-icon-lower-start {
-  margin-inline-end: -0.3rem;
+  inset-inline-start: 0;
 }
 .agentplane-icon-lower-end {
-  margin-inline-start: -0.3rem;
-}
-.agentplane-icon-lower-start:empty,
-.agentplane-icon-lower-end:empty {
-  display: none;
+  inset-inline-start: 1rem;
 }
 
 .agentplane-icon-badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 0.5875rem;
-  min-height: 0.5875rem;
-  padding: 1px;
-  border-radius: 1rem;
-  box-shadow: 0 0 0 1px var(--mantine-color-body);
-  color: var(--mantine-color-white);
-  font-size: 0.425rem;
-  font-weight: 700;
+  font-size: 0.65rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
+  -webkit-text-stroke: 2px var(--mantine-color-body);
+  paint-order: stroke fill;
 }

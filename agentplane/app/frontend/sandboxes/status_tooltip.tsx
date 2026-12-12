@@ -113,7 +113,7 @@ export function SandboxStatusTrigger({
           <IconWithBadges
             lowerEnd={
               icons.size > 0 && (
-                <IconBadge style={{ backgroundColor: "var(--mantine-color-red-8)" }}>
+                <IconBadge style={{ color: "var(--mantine-color-red-6)" }}>
                   {Array.from(icons, ([Icon, label]) => (
                     <Icon key={label} size={11} role="img" aria-label={label} />
                   ))}
