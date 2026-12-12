@@ -11,17 +11,14 @@ from gmail_api.messages import MessagePartHeader
 
 
 class GmailMessageMinimal(BaseModel):
-    """Gmail message from API response (format=minimal or format=raw).
+    """Metadata used by the archiver from messages fetched with format=raw.
 
-    This is the minimal metadata returned by format=minimal (no headers).
-    For headers, use GmailMessageWithHeaders instead.
+    For metadata-only messages with headers, use GmailMessageWithHeaders.
     """
 
     id: str
-    thread_id: str | None = Field(default=None, alias="threadId")
     label_ids: list[str] = Field(default_factory=list, alias="labelIds")
     internal_date: str = Field(alias="internalDate")  # milliseconds since epoch as string
-    snippet: str | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -31,8 +28,6 @@ class GmailMessagePayload(BaseModel):
 
     headers: list[MessagePartHeader] = Field(default_factory=list)
 
-    model_config = {"populate_by_name": True}
-
 
 class GmailMessageWithHeaders(GmailMessageMinimal):
     """Gmail message with headers from API response (format=metadata).
@@ -40,11 +35,7 @@ class GmailMessageWithHeaders(GmailMessageMinimal):
     Use this when you need Subject, From, Date, etc. headers but not the body.
     """
 
-    internal_date: str = Field(alias="internalDate")  # milliseconds since epoch as string
-    snippet: str | None = None
     payload: GmailMessagePayload = Field(default_factory=GmailMessagePayload)
-
-    model_config = {"populate_by_name": True}
 
     def get_header(self, name: str) -> str | None:
         """Get a header value by name (case-sensitive)."""

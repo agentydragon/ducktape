@@ -17,10 +17,8 @@ from gmail_archiver.models import Email
 def _email(message_id: str) -> Email:
     return Email(
         id=message_id,
-        thread_id=f"thread-{message_id}",
         label_ids=["INBOX"],
         internal_date=datetime(2026, 10, 28, tzinfo=UTC),
-        snippet="test message",
         raw_bytes=b"Subject: test\n\nbody",
     )
 
@@ -84,7 +82,6 @@ def test_metadata_fetch_uses_metadata_cache_for_all_message_ids() -> None:
             return [
                 GmailMessageWithHeaders(
                     id=message_id,
-                    thread_id=f"thread-{message_id}",
                     label_ids=["INBOX", f"label-{message_id}"],
                     internal_date="1793145600000",
                     payload=GmailMessagePayload(
