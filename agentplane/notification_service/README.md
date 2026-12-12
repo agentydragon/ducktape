@@ -222,6 +222,19 @@ not subscription-controlled destinations, and do not alter egress authorization.
 
 ## GitHub webhook troubleshooting
 
+The deployment sets `source_workers` (4), `database_max_open` (16) and `database_max_idle` (8)
+per replica. Workers, gRPC and webhook requests share the pool. Under `github`, `webhook_concurrency`
+(8) bounds buffered bodies through commit. Up to `webhook_queue_size` (16) additional requests wait
+up to `webhook_queue_wait_ms` (250) before a body read. The wait counts against `webhook_timeout_ms`
+(10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
+Older configuration files omit the queue and keep immediate rejection.
+
+Compare `agentplane_notifications_github_webhook_attempts_total` with `accepted_total` (outcomes
+`new`, `duplicate`, `ping`) and `failures_total` under the same prefix. The `active` and `waiting`
+series show occupancy. `ingress_busy` means queue overflow, `admission_timeout` means time ran out
+while waiting, and `admission_cancelled` means the caller disconnected while waiting. Check
+`body_timeout` and `ingest_timeout` separately for stalls after admission.
+
 Webhook failures log a bounded event header, a parsed delivery UUID when valid, HTTP status, and a fixed reason.
 The `agentplane_notifications_github_webhook_failures_total` counter has only the fixed `reason` attribute.
 Failures before signature validation (including `body_too_large`, `body_timeout`, and `ingress_busy`) can carry

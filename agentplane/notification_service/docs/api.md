@@ -148,7 +148,9 @@ An identical retained App/delivery-ID retry returns `duplicate: true`; conflicti
 the same retained ID returns 409. A signed ping returns 202 without creating an activity event.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
-oversized bodies return 413. Saturated ingress returns 503 with `Retry-After: 5`. Acceptance means
+oversized bodies return 413. A bounded queue may wait briefly for capacity before reading the body.
+Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting consumes part of the
+same deadline as reading and storing the delivery. Acceptance means
 the delivery is durably stored, not that it matched a subscription, reached a runner or was
 acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
 PR activity. Upstream signatures and installation tokens are never returned to agents.
