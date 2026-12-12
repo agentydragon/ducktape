@@ -49,7 +49,6 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     HAKU_GITLAB_POLICY,
     HAKU_MAILBOX_POLICY,
     HAKU_STATE_POLICY,
-    HAKU_STATE_RUNTIME_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
     PLAID_PGWEB_CREDENTIAL,
     QUEST_SCHEDULER_READ_POLICY,
@@ -848,14 +847,7 @@ def add_staging_action_policies(
         ),
         spec=git_owned_policy_binding_spec(
             subject=haku_ui.binding_subject(),
-            policy_sets=[
-                HOME_ASSISTANT_READS_SET,
-                GROCY_SF_READS_SET,
-                ANKIWEB_SYNC_POLICY,
-                HAKU_NOTEBOOK_FETCH_POLICY,
-                # haku-state Git fetch and push; the Pods hold only the placeholder.
-                HAKU_STATE_RUNTIME_POLICY,
-            ],
+            policy_sets=[HOME_ASSISTANT_READS_SET, GROCY_SF_READS_SET, ANKIWEB_SYNC_POLICY, HAKU_NOTEBOOK_FETCH_POLICY],
         ),
     )
 

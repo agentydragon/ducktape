@@ -66,9 +66,6 @@ if kubectl -n "$ns" get secret haku-forgejo-tea >/dev/null 2>&1; then
 else
   echo "haku warning: haku-forgejo-tea secret is absent; tea is installed but not logged in yet"
 fi
-# TODO: GitLab's counterpart of tea is glab, configured from haku-sandbox/haku-gitlab's
-# config.yml at ~/.config/glab-cli/config.yml (mode 600). Write it here once the web home
-# ships glab.
 
 # Canonical himalaya config recipe (haku-state's sources/mailbox.md points here),
 # for himalaya 2.x. The token is embedded as a `raw` secret and re-materialized
