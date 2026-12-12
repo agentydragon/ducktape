@@ -17,7 +17,7 @@
 
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
 - Exercise callbacks from a world that replays stand-ins faithfully. The [guarantee audit](../debug/guarantee_audit/README.md#d-remaining-work) tracks the remaining host operations.
-- Make the [success contract](../SPEC.md#what-success-must-mean) the publication default in both the CLI and the Bazel action. See [publication gates](#publication-gates).
+- [Publication gates](#publication-gates): separate evidence for the layout from observations of one deployment.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - The exact schedule checker can exchange a closure initializer with an alias
@@ -25,7 +25,7 @@
   differs from the alias input's region. The [startup tests](certified_startup_test.mjs)
   exercise both orders and the refusal to exchange an alias with its source initializer.
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
-- Extend [constructor-site replay](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
+- Extend [constructor-site differential tests](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
 - Implement [proven function facts](plans/proven_function_facts.md) over app and vendor code together, without adding a trusted promise.
 - Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
@@ -67,10 +67,13 @@ need before switching defaults.
 
 - [ ] **A supplied module replaces a promised method.** The [writable intrinsic reproduction](fixtures/writable_intrinsic/README.md) moves a method snapshot across a write: the linked checker now removes the contradicted property observation and refuses the snapshot before publication. The direct and snapshot cases run in ordinary CI. Track writable host bindings and descriptors through arbitrary code, including intervening calls, so the evaluator can continue after a replacement. Keep the existing Tana placement and Excalidraw startup certificate/browser gates at their present strength.
 
-1. Enforce each existing certificate at the point of publication. The Excalidraw browser smoke serves the placement preview; `operations_publication_test` checks the full spec against the declared Window deployment. Keep a positive run and an otherwise accepted split that reaches an unanswered host call; the latter must exit nonzero and leave no output tree. The [trace-only runner](../integration/excalidraw/EditorInit/Runner.lean) remains useful for diagnosing that call.
-2. The general CLI and materialization rule now require exact equivalence and normal synchronous startup by default. Check evidence against the original, the actual final layout, the declared world and checkpoint, then reread the emitted files before publishing. A missing certificate, unsupported path or incomplete run must fail closed. Keep `reference` as a diagnostic: neither a normal reference run nor a particular `Strength` label is a substitute. Add paired CLI/action tests for success and refusal, including keep-going and batch paths.
-3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
-4. The default now requires certified startup. Keep full authored specs available as explicit placement previews while their certificates catch up. An exploratory run may report the stop and the moves it checked, but must not report ordinary success or publish through the production action. Retire prefix-only publication; retain stop diagnostics for unsupported inputs.
+**Current behavior.** The [CLI](README.md#certified-startup) and [Bazel rule](materialize.bzl) default to certified startup: `all-outcomes` for the final layout and normal synchronous startup in the modeled world. An explicit placement preview (`--placement-only` or `placement_only = True`) can emit files with a weaker proof or incomplete startup. The [Excalidraw browser smoke](../integration/excalidraw/README.md#browser-deployment-replay) compares that preview with the original. Separately, `operations_publication_test` checks that the full spec's refusal under the declared Window deployment leaves no output tree.
+
+**Direction.** [Retire the startup witness as a publication requirement](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof). Keep recordings for differential tests and `reference` for diagnostics. Neither a completed run nor a proof strength label alone establishes the [success contract](../SPEC.md#what-success-must-mean).
+
+1. Check the original against the reread output under the declared host assumptions. Keep paired [CLI](certified_startup_test.mjs) and [action](materialize_publication_test.py) success and refusal tests. Cover batches and [keep-going](keep_going_test.mjs).
+2. Under the current default, an otherwise exact split that reaches an unanswered host call must fail without publishing files. The [trace-only runner](../integration/excalidraw/EditorInit/Runner.lean) can diagnose unanswered host calls.
+3. Treat current Excalidraw placements as proposals. Review each against the [pinned v0.18.1 source](../integration/excalidraw/README.md#certified-placement) to recover readable modules with the original members and imports. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
 
 The [ECMAScript startup realm](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean)
 owns standard operations and their call continuations. Array methods register
