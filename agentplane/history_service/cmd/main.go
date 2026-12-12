@@ -17,6 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -111,7 +115,25 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer stopIdentities()
-	return serve(ctx, c, rpcListener, policyClient, identities)
+	if c.PolicyNamespace == "" {
+		return serve(ctx, c, rpcListener, policyClient, identities, nil)
+	}
+	health := watchhealth.New()
+	watches := reader.NewWatches(health)
+	policy, err := reader.WatchPolicy(watches, policyClient, c.PolicyNamespace, identities)
+	if err != nil {
+		return err
+	}
+	rules := sessionaccess.NewIndex()
+	reader.WatchRules(policy, rules)
+	go watches.Run(ctx)
+	defer health.MarkDraining()
+	return serve(ctx, c, rpcListener, policyClient, identities, func(caller reader.Identity) sessionaccess.Scope {
+		if !health.Available() {
+			return sessionaccess.Resolve(nil, caller)
+		}
+		return sessionaccess.Resolve(rules, caller)
+	})
 }
 
 // identityView resolves Identity names for SVID resolution and delegation, and says when it first can.
@@ -122,7 +144,7 @@ type identityView interface {
 
 // serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
-func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView) error {
+func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView, resolve func(reader.Identity) sessionaccess.Scope) error {
 	svids, err := policyservice.SVIDResolver(policyClient, c.Ingress.WriterNamespaces)
 	if err != nil {
 		return err
@@ -156,6 +178,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// The read store never appends, so it settles nothing.
 	history := storage.NewStore(readDB, storage.Options{})
 	service := rpc.NewService(rpc.Options{
+		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: c.NativeFrameReadBatchSize},
 		Wakeups:        hub,
 		RequestTimeout: seconds(c.RequestTimeoutSeconds), WatchLease: seconds(c.WatchLeaseSeconds),

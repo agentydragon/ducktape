@@ -127,6 +127,7 @@ class HistoryService(Construct):
                 else set()
             ),
             service_delegation=service_delegation,
+            policy_namespace=env.namespace,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
