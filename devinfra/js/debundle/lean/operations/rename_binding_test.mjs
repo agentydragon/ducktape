@@ -7,8 +7,8 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
-function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+function operations(entry, ops, out, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return run;
 }
@@ -25,6 +25,63 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(original, { output: "3 6 12 11 bump\n", exports: {} });
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+});
+
+test("moving and renaming an initializer preserves the first throw in another deployment", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-reply-"));
+  const entry = path.join(root, "entry.mjs");
+  const early = path.join(root, "early.mjs");
+  const low = path.join(root, "low.mjs");
+  const high = path.join(root, "high.mjs");
+  const config = path.join(root, "deployment.json");
+  writeFileSync(low, "globalThis.devicePixelRatio = 1;");
+  writeFileSync(high, "globalThis.devicePixelRatio = 2;");
+  const deployment = (devicePixelRatio) => JSON.stringify({ version: 1, profile: "window", devicePixelRatio });
+  writeFileSync(config, deployment(1));
+  const flags = ["--deployment", config];
+  const log = path.join(root, "operations.json");
+  const read = "function read(name) { if (devicePixelRatio === 2) throw { name }; return name; }";
+  const first = 'const a = read("first");';
+  const second = 'const b = read("second");';
+  writeFileSync(entry, [read, first, second, "export { a, b };"].join("\n"));
+  writeFileSync(early, [read, second, first, "export { a, b };"].join("\n"));
+
+  const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] };
+  const rename = { op: "rename", module: "worker.mjs", binding: "b", to: "later" };
+  const out = path.join(root, "out");
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const run = operations(entry, log, out, flags);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.certificateStartup.world, "deployment");
+  assert.match(readFileSync(path.join(out, "worker.mjs"), "utf8"), /const later =/);
+  const normal = { output: "", exports: { a: "first", b: "second" } };
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file, low), normal);
+    assert.deepEqual(observeModule(file, high), { output: "", error: "first" });
+  }
+
+  // Moving just read and b would run the second call first. The deployment
+  // used to certify startup cannot distinguish that order by its results.
+  assert.deepEqual(observeModule(early, low), normal);
+  assert.deepEqual(observeModule(early, high), { output: "", error: "second" });
+  const refused = path.join(root, "refused");
+  writeFileSync(log, JSON.stringify([{ ...move, units: [0, 2] }, rename]));
+  const bad = operations(entry, log, refused, flags);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(JSON.parse(bad.stdout).reason, /throw ahead|source order/);
+  assert.equal(existsSync(refused), false);
+
+  // The other deployment is also executable in CoreJS, but its source
+  // throws, so even the order-preserving move must not publish a tree.
+  writeFileSync(config, deployment(2));
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const throwing = operations(entry, log, refused, flags);
+  assert.equal(throwing.status, 1, throwing.stdout + throwing.stderr);
+  assert.equal(JSON.parse(throwing.stdout).reference.end, "threw");
+  assert.equal(existsSync(refused), false);
 });
 
 test("graph renames can use the same temporary name in two modules", async () => {
