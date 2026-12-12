@@ -145,7 +145,7 @@ private structure Report where
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original w} (run : ReferenceRun ps original w) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+private def guaranteeReport {ps original w fuel} (run : ReferenceRun ps original w fuel) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
