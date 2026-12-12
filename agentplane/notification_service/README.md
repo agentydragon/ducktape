@@ -9,11 +9,6 @@ and message through the Dispatcher's Session mailbox, not through this service.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
-**Inbox names that stay on purpose:** the migrations and their tests, which describe the tables they changed;
-the Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
-Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`). Migration `00032`
-stops the old wake channel `agentplane_notification_inbox`; an image older than `00031` needs it back.
-
 ## Running and deployment
 
 `:service_image` contains `notification-service`, which applies
@@ -57,18 +52,11 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Rollback
 
-Migration 36 adds branch observations without changing existing tables, so an older service image can run with
-the migration still applied. If the migration is explicitly rolled down, it retains the observation version
-sequence: mailbox events can outlive the observation tables, and a later upgrade must not reuse their keys.
-Rolling down discards branch snapshots and checkpoints; a later upgrade emits fresh snapshots.
+[Baseline 36](migrations/notifications/00036_baseline.sql) creates a fresh database or adds branch
+observations and checkpoints to staging version 35. Roll back the service image with the schema
+in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
-[Migration 22](migrations/notifications/00022_session_inbox_key_contract.sql) drops the Sandbox key, destination and owner columns that
-images predating it read; it deletes no subscription, entry, acknowledgement or notice. An image rolled back alone
-would query columns that no longer exist: restore a database backup taken before migration 22 beside the paired
-prior API and CLI images (their send and subscribe requests differ by the destination field).
-
-For a partial pre-v13 schema, first finish migrating with the predecessor image. Rollback requires a
-native-schema-capable service image. Restore a backup only before admitting
+Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
 verification also includes a fresh Action subscription and a real GitHub webhook delivery;
