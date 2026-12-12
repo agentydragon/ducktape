@@ -54,18 +54,6 @@ results" (2.1.252). On 2.1.233 compaction also emits a non-replay text `user` fr
 By reading, `env/runtime/internal/harnesses/claude/adapter.go` derives nothing from a text-only non-replay frame, so the
 summary would reach only the `Native` log. Settle with the scripted compaction test above.
 
-## Notification ack id for driver-hosted MCP
-
-- `docs/driver_tools.md:38-41` and `native/claude/testing/mcp.py:21-23` (2.1.252, marked confirmed): a
-  notification needs an `mcp_response` with `"id": 0`; a bare `success` leaves the server `failed`.
-- `haku/cli_protocol/protocol.md:300-301` (2.1.220): "an empty JSON-RPC result is the convention".
-  Its probes actually sent `{"jsonrpc": "2.0", "id": null, "result": {}}` (echoing the absent id),
-  and the tool reached the model (capture, 2.1.233).
-
-Agentplane's claim is newer. The open part is whether `id: null` still works on 2.1.252 or `0` is
-required. Experiment: parametrize the ack id (`0`, `null`, omitted) in
-`native/claude/test_driver_tools.py` and assert the server connects and the tool is called.
-
 ## How long does an unanswered control request wait?
 
 - `haku/cli_protocol/protocol.md:91-94` (2.1.220): an unanswered `can_use_tool` produced no
