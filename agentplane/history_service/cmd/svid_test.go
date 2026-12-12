@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"net"
 	"testing"
-	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -18,6 +17,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -72,24 +72,9 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, rpcListener, policyClient, identities, nil) }()
-	var stopped bool
-	stop := func() error {
-		if stopped {
-			return nil
-		}
-		stopped = true
-		cancel()
-		select {
-		case err := <-served:
-			return err
-		case <-time.After(callDeadline):
-			return context.DeadlineExceeded
-		}
-	}
-	t.Cleanup(func() { _ = stop() })
+	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
+		return serve(ctx, c, rpcListener, policyClient, identities, nil)
+	})
 	address := rpcListener.Addr().String()
 	readerConnection := ca.Connect(t, address, peertls.AppURI, peertls.HistoryIngressURI)
 	ingressConnection := ca.Connect(t, address, workload.URI, peertls.HistoryIngressURI)
@@ -99,7 +84,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 		health:     healthpb.NewHealthClient(readerConnection),
 		ingress:    session_ingresspb.NewSessionJournalIngressClient(ingressConnection),
 		runner:     &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)},
-		stop:       stop,
+		stop:       server.Stop,
 	}
 }
 
