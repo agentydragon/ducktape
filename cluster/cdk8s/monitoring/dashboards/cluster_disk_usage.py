@@ -14,11 +14,26 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     storage_tier_variable,
 )
 
-_COMPONENT_BYTES = '(sum by (node, device, component) (disk_usage:component_used_bytes{node=~"$node"}) or label_replace(disk_usage:unattributed_bytes{node=~"$node"}, "component", "Unattributed", "", "") or label_replace(disk_usage:filesystem_free_bytes{node=~"$node"} - disk_usage:filesystem_avail_bytes{node=~"$node"}, "component", "Reserved (root only)", "", "") or label_replace(disk_usage:filesystem_avail_bytes{node=~"$node"}, "component", "Free", "", ""))'
 _MOUNT_MEDIA = '(topk by (node, device) (1, disk_usage:mount:info{node=~"$node"}) * on (node, device) group_left (media) disk_usage:filesystem:info{node=~"$node"})'
 _FILESYSTEM_SIZE = 'disk_usage:filesystem_size_bytes{node=~"$node"}'
 _FILESYSTEM_FREE = 'disk_usage:filesystem_free_bytes{node=~"$node"}'
 _FILESYSTEM_AVAILABLE = 'disk_usage:filesystem_avail_bytes{node=~"$node"}'
+_FILESYSTEM_USED = f"{_FILESYSTEM_SIZE} - on (node, device) {_FILESYSTEM_FREE}"
+_MOUNT_USED = f'({_FILESYSTEM_USED}) * on (node, device) group_right disk_usage:mount:info{{node=~"$node"}}'
+_UNATTRIBUTED = 'disk_usage:unattributed_bytes{node=~"$node"}'
+_COMPONENT_BYTES = (
+    '(sum by (node, device, component) (disk_usage:component_used_bytes{node=~"$node"})'
+    f' or label_replace({_UNATTRIBUTED}, "component", "Unattributed", "", "")'
+    f' or label_replace({_FILESYSTEM_FREE} - {_FILESYSTEM_AVAILABLE}, "component", "Reserved (root only)", "", "")'
+    f' or label_replace({_FILESYSTEM_AVAILABLE}, "component", "Free", "", ""))'
+)
+_WITH_MOUNT = f"* on (node, device) group_left (mountpoint, media) {_MOUNT_MEDIA}"
+_MOUNT_COMPONENTS = f"{_COMPONENT_BYTES} {_WITH_MOUNT}"
+_MOUNT_UNATTRIBUTED = f"{_UNATTRIBUTED} {_WITH_MOUNT}"
+
+
+def _disk_label(expr: str) -> str:
+    return f'label_join({expr}, "disk", " · ", "node", "device", "mountpoint", "media")'
 
 
 def _filesystem_bytes_fields() -> dashboard.FieldConfigSource:
@@ -60,9 +75,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="stat",
                 id_val=2,
-                targets=[
-                    mimir_query(f"sum({_FILESYSTEM_SIZE} - on (node, device) {_FILESYSTEM_FREE})").instant().build()
-                ],
+                targets=[mimir_query(f"sum({_FILESYSTEM_USED})").instant().build()],
                 title="Host filesystem used (ext4/XFS)",
                 description="Sum of ext4/XFS filesystem size minus free bytes, deduplicated by node and device. This excludes ext4 root-reserved blocks and is host-filesystem accounting, separate from Piraeus thin-pool use.",
                 datasource=mimir(),
@@ -93,9 +106,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                     .instant()
                     .build(),
-                    mimir_query('sum(disk_usage:unattributed_bytes{node=~"$node"})', legend="Unattributed", ref_id="B")
-                    .instant()
-                    .build(),
+                    mimir_query(f"sum({_UNATTRIBUTED})", legend="Unattributed", ref_id="B").instant().build(),
                     mimir_query(
                         f"sum({_FILESYSTEM_FREE} - on (node, device) {_FILESYSTEM_AVAILABLE})",
                         legend="Reserved (root only)",
@@ -127,9 +138,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 type_val="barchart",
                 id_val=19,
                 targets=[
-                    mimir_table_query(
-                        f'label_join({_COMPONENT_BYTES} * on (node, device) group_left (mountpoint, media) {_MOUNT_MEDIA}, "disk", " · ", "node", "device", "mountpoint", "media")'
-                    ).build(),
+                    mimir_table_query(_disk_label(_MOUNT_COMPONENTS)).build(),
                     mimir_table_query(f"max({_FILESYSTEM_SIZE})", ref_id="MaxDisk").build(),
                 ],
                 title="Host filesystem use by component",
@@ -190,12 +199,9 @@ def build_dashboard() -> dashboard.Dashboard:
                 type_val="table",
                 id_val=20,
                 targets=[
+                    mimir_table_query(f"sort_desc({_MOUNT_COMPONENTS})").build(),
                     mimir_table_query(
-                        f"sort_desc({_COMPONENT_BYTES} * on (node, device) group_left (mountpoint, media) {_MOUNT_MEDIA})"
-                    ).build(),
-                    mimir_table_query(
-                        f"{_COMPONENT_BYTES} * on (node, device) group_left (mountpoint, media) {_MOUNT_MEDIA} / on (node, device) group_left () {_FILESYSTEM_SIZE}",
-                        ref_id="B",
+                        f"{_MOUNT_COMPONENTS} / on (node, device) group_left () {_FILESYSTEM_SIZE}", ref_id="B"
                     ).build(),
                 ],
                 title="Host filesystem attribution by node and device",
@@ -238,12 +244,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 type_val="bargauge",
                 id_val=21,
                 targets=[
-                    mimir_query(
-                        f'sort_desc(label_join(disk_usage:unattributed_bytes{{node=~"$node"}} * on (node, device) group_left (mountpoint, media) {_MOUNT_MEDIA}, "disk", " · ", "node", "device", "mountpoint", "media"))',
-                        legend="{{disk}}",
-                    )
-                    .instant()
-                    .build()
+                    mimir_query(f"sort_desc({_disk_label(_MOUNT_UNATTRIBUTED)})", legend="{{disk}}").instant().build()
                 ],
                 title="Unattributed bytes per disk",
                 description="Filesystem used (size minus free) minus every attributed component. On system disks (/var, /) this is mostly container images, emptyDir volumes, logs and etcd, which no scraped metric breaks down; on data disks, see the PVC list beside it.",
@@ -267,10 +268,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 type_val="table",
                 id_val=4,
                 targets=[
-                    mimir_table_query(
-                        f'sort_desc(({_FILESYSTEM_SIZE} - on (node, device) {_FILESYSTEM_FREE}) * on (node, device) group_right disk_usage:mount:info{{node=~"$node"}})',
-                        legend="{{node}} {{device}} {{mountpoint}}",
-                    ).build()
+                    mimir_table_query(f"sort_desc({_MOUNT_USED})", legend="{{node}} {{device}} {{mountpoint}}").build()
                 ],
                 title="Current host filesystem use by mount",
                 description="Per-mount ext4/XFS data used from deduplicated per-device filesystem recordings. Repeated mounts, including bind mounts, are shown as detail rows; dashboard totals count each device once.",
@@ -282,12 +280,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=5,
-                targets=[
-                    mimir_query(
-                        f'topk(10, ({_FILESYSTEM_SIZE} - on (node, device) {_FILESYSTEM_FREE}) * on (node, device) group_right disk_usage:mount:info{{node=~"$node"}})',
-                        legend="{{node}} {{mountpoint}}",
-                    ).build()
-                ],
+                targets=[mimir_query(f"topk(10, {_MOUNT_USED})", legend="{{node}} {{mountpoint}}").build()],
                 title="Largest host filesystem mounts over time",
                 description="Top ten ext4/XFS mounts by data used, joined from deduplicated per-device filesystem recordings. Repeated mounts can show the same underlying device; they are detail series, not additive capacity.",
                 datasource=mimir(),
