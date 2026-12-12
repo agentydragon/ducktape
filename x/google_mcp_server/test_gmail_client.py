@@ -1,10 +1,7 @@
 """Tests for GmailToolsClient over a fake googleapiclient-shaped Gmail service.
 
-The client now holds only the hand-written **write** surface (draft/label/filter mutations,
-batch thread-label changes) plus the `labels_get` id->name helper the approval carve-out uses;
-the read tools moved to `google_discovery.py`. The service (the network seam) is faked; every
-resource it returns is a real `gmail_api` model dumped to the wire shape, so the client's
-`model_validate` round-trips genuine resources rather than hand-shaped dicts.
+The client handles writes. The service is faked, and the tests use real gmail_api models
+for its label and draft responses. Generated reads are exercised in test_gmail.py.
 """
 
 from __future__ import annotations
@@ -60,10 +57,6 @@ class _FakeLabels:
 
     def list(self, *, userId):  # noqa: N803 -- mirrors Gmail's kwarg casing; used by _user_labels()
         return _Executable({"labels": [_dump(label) for label in self._svc.labels]})
-
-    def get(self, *, userId, id):  # noqa: N803
-        self._svc.calls.append(("labels.get", {"id": id}))
-        return _Executable(self._svc.label_responses[id])
 
     def create(self, *, userId, body):  # noqa: N803
         self._svc.calls.append(("labels.create", body))
@@ -144,7 +137,6 @@ class _FakeUsers:
 @dataclass
 class _FakeGmailService:
     labels: list[GmailLabel] = field(default_factory=list)
-    label_responses: dict[str, dict[str, Any]] = field(default_factory=dict)
     draft_response: dict[str, Any] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     created_label_seq: int = 0
@@ -175,16 +167,6 @@ def _call(svc: _FakeGmailService, name: str) -> dict[str, Any]:
 
 def _draft(draft_id: str, message_id: str) -> Draft:
     return Draft(id=draft_id, message=Message(id=message_id, thread_id="t1"))
-
-
-def test_get_label_parses_counts(svc: _FakeGmailService, client: GmailToolsClient) -> None:
-    svc.label_responses["Label_1"] = _dump(
-        GmailLabel(id="Label_1", name="haku/x", type=LabelType.USER, threads_total=3)
-    )
-    label = client.labels_get("Label_1")
-    assert label.name == "haku/x"
-    assert label.threads_total == 3
-    assert _call(svc, "labels.get") == {"id": "Label_1"}
 
 
 def test_create_label_sends_body_and_parses(svc: _FakeGmailService, client: GmailToolsClient) -> None:
