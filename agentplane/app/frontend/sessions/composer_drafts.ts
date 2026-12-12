@@ -65,7 +65,7 @@ export class ComposerDrafts extends Listeners {
 
   constructor(
     private readonly threadId: string,
-    private readonly presence: ReturnType<typeof useDraftPresence>
+    private readonly presence: ReturnType<typeof useDraftPresence> = null
   ) {
     super();
     const account = presence?.verifiedAccount(threadId);
