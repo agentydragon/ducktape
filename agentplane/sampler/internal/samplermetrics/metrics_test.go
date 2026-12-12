@@ -1,14 +1,39 @@
 package samplermetrics
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdk "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+func TestJavaScriptSendJournal(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := t.Context()
+	for _, method := range []string{"session/execute", "session/wait", "unbounded-id"} {
+		frame := map[string]any{"type": "operation/request", "request": map[string]any{"method": method}}
+		JavaScriptSendJournal(ctx, frame, 250*time.Millisecond, nil)
+	}
+	JavaScriptSendJournal(ctx, nil, 250*time.Millisecond, context.Canceled)
+	got := collectMetrics(t, reader)["sampler_javascript_send_journal_seconds"].(metricdata.Histogram[float64])
+	want := map[string]bool{"execute/ok": true, "wait/ok": true, "other/ok": true, "other/error": true}
+	for _, point := range got.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		key := labels["operation"] + "/" + labels["outcome"]
+		if len(labels) != 2 || !want[key] || point.Count != 1 || point.Sum != 0.25 {
+			t.Fatal(point)
+		}
+		delete(want, key)
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}
 
 func TestStream(t *testing.T) {
 	ctx := t.Context()

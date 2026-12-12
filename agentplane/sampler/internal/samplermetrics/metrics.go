@@ -32,6 +32,7 @@ type instruments struct {
 	events                                                              metric.Int64Counter
 	mu                                                                  sync.Mutex
 	pending                                                             map[*Stream]int
+	sendJournal                                                         metric.Float64Histogram
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -39,7 +40,8 @@ func newInstruments(m metric.Meter) *instruments {
 		return must(m.Float64Histogram("sampler_"+name+"_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
 	}
 	i := &instruments{
-		generation: seconds("provider_generation"), lag: seconds("provider_completion_lag"),
+		sendJournal: seconds("javascript_send_journal"),
+		generation:  seconds("provider_generation"), lag: seconds("provider_completion_lag"),
 		projection: seconds("wire_to_projection"), transaction: seconds("evidence_transaction"),
 		phase:      seconds("evidence_phase"),
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
@@ -168,6 +170,27 @@ func (s *Stream) Persisted(projected bool) {
 	if projected {
 		i.projection.Record(s.ctx, time.Since(s.at).Seconds())
 	}
+}
+
+// JavaScriptSendJournal covers the store transaction through commit, excluding
+// the initial frame conversion, host write and remote execution.
+func JavaScriptSendJournal(ctx context.Context, frame map[string]any, elapsed time.Duration, err error) {
+	operation := "other"
+	if frame["type"] == "operation/request" {
+		request, _ := frame["request"].(map[string]any)
+		switch request["method"] {
+		case "session/execute":
+			operation = "execute"
+		case "session/wait":
+			operation = "wait"
+		}
+	}
+	outcome := "ok"
+	if err != nil {
+		outcome = "error"
+	}
+	defaultMetrics().sendJournal.Record(ctx, elapsed.Seconds(), metric.WithAttributes(
+		attribute.String("operation", operation), attribute.String("outcome", outcome)))
 }
 
 func Phase(ctx context.Context, name string, start time.Time) {
