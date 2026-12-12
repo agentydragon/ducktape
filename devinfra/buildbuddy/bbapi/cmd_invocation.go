@@ -121,10 +121,10 @@ func invocationListCmd() *cobra.Command {
 				return err
 			}
 			defer c.close()
-			if repo == "" && groupID == "" {
-				repo, err = detectRepoURL()
+			if groupID == "" {
+				repo, err = resolveRepoURL(repo)
 				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
+					return err
 				}
 			}
 			query := &invocationpb.InvocationQuery{
@@ -330,12 +330,9 @@ func invocationStatSubCmd() *cobra.Command {
 		Use:   "stat",
 		Short: "Show aggregated invocation statistics",
 		RunE: withClient(func(c *client, _ []string) error {
-			var err error
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			at, ok := aggTypeMap[aggType]
 			if !ok {

@@ -75,12 +75,9 @@ func targetHistorySubCmd() *cobra.Command {
 		Use:   "history",
 		Short: "Show pass/fail/flake history for targets",
 		RunE: withClient(func(c *client, _ []string) error {
-			var err error
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			groupID, err := c.resolveGroupID(repo)
 			if err != nil {
@@ -234,11 +231,9 @@ func targetStatsSubCmd() *cobra.Command {
 				return err
 			}
 			defer c.close()
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			groupID, err := c.resolveGroupID(repo)
 			if err != nil {
@@ -301,11 +296,9 @@ func targetFlakesSubCmd() *cobra.Command {
 				return err
 			}
 			defer c.close()
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			groupID, err := c.resolveGroupID(repo)
 			if err != nil {
