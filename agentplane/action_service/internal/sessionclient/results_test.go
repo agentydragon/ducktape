@@ -205,6 +205,39 @@ func TestReadTurnsPreservesToolOnlyUnfinishedTurn(t *testing.T) {
 	}
 }
 
+func TestReadTurnsSplitsOversizedPagesWithoutLosingTurnBoundaries(t *testing.T) {
+	entries := []*eventlogpb.EventEntry{
+		turnEntry(1, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "first"}}}),
+		turnEntry(2, completedTurn("first", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
+		turnEntry(3, completedTurn("second", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
+	}
+	history := &resultHistoryStub{read: func(request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+		if request.GetLimit() > 1 {
+			return nil, status.Error(codes.ResourceExhausted, "grpc: received message larger than max (5000000 vs. 4194304)")
+		}
+		after := request.GetAfterCursor()
+		return &historypb.ReadSessionEventsResponse{LastCursor: 3, Entries: entries[after : after+1]}, nil
+	}}
+	page, err := ReadTurns(context.Background(), history, ReadTurnsRequest{SessionID: resultSessionID, Count: 10})
+	if err != nil || page.Error != nil || page.ThroughCursor != "3" || len(page.Turns) != 2 ||
+		page.Turns[0].TurnID != "first" || page.Turns[0].Status == nil || page.Turns[1].TurnID != "second" {
+		t.Fatalf("read across oversized pages = %+v, %v", page, err)
+	}
+}
+
+func TestReadTurnsDoesNotRetryQuotaErrors(t *testing.T) {
+	history := &resultHistoryStub{read: func(request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+		if request.GetLimit() == 1 {
+			return &historypb.ReadSessionEventsResponse{LastCursor: 3}, nil
+		}
+		return nil, status.Error(codes.ResourceExhausted, "quota exhausted")
+	}}
+	page, err := ReadTurns(context.Background(), history, ReadTurnsRequest{SessionID: resultSessionID, Count: 10})
+	if err != nil || page.Error == nil || page.Error.Code != codes.ResourceExhausted.String() || len(history.readCalls) != 2 {
+		t.Fatalf("read with quota error = %+v, %v; calls = %d", page, err, len(history.readCalls))
+	}
+}
+
 func TestReadTurnsPreservesIncompleteFactsAndResumesAtTurnBoundaryOnSourceFailure(t *testing.T) {
 	const largeTurnEnd = turnEventPageSize + 3
 	entries := make([]*eventlogpb.EventEntry, 0, largeTurnEnd)
