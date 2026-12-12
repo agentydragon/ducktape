@@ -35,18 +35,23 @@ async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> 
     """Poll concurrently, preserving display order and each account's own last good reading."""
     prior = {(q.provider, q.account_id): q for q in previous.providers} if previous else {}
     outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
-    results = [
-        _assemble(
-            provider.name,
-            output,
-            prior.get((provider.name, provider.account_id)),
-            account_id=provider.account_id,
-            account_label=provider.account_label,
-            plan_type=provider.plan_type,
-            account_tier=provider.account_tier,
+    results = []
+    for provider, output in zip(providers, outputs, strict=True):
+        old = prior.get((provider.name, provider.account_id))
+        success = old.last_success if old else None
+        if isinstance(output.result, FetchSuccess) and is_substantive(output.result):
+            success = SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
+        results.append(
+            ProviderQuota(
+                provider=provider.name,
+                account_id=provider.account_id,
+                account_label=provider.account_label,
+                plan_type=provider.plan_type,
+                account_tier=provider.account_tier,
+                last_output=output,
+                last_success=success,
+            )
         )
-        for provider, output in zip(providers, outputs, strict=True)
-    ]
 
     # Discovery can fail before identifying one or more accounts. Keep missing
     # accounts visible with that error, without transferring a success to another ID.
@@ -231,28 +236,3 @@ class _UnavailableProvider(Provider):
 
     async def fetch(self) -> ProviderFetch:
         return ProviderFetch(fetched_at=datetime.now(UTC), result=FetchError(error=self.error))
-
-
-def _assemble(
-    name: str,
-    output: ProviderFetch,
-    prior: ProviderQuota | None,
-    *,
-    account_id: str | None = None,
-    account_label: str | None = None,
-    plan_type: str | None = None,
-    account_tier: str | None = None,
-) -> ProviderQuota:
-    """Wrap a provider fetch, retaining the last substantive quota snapshot."""
-    success: SuccessfulProviderFetch | None = None
-    if isinstance(output.result, FetchSuccess) and is_substantive(output.result):
-        success = SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
-    return ProviderQuota(
-        provider=name,
-        account_id=account_id,
-        account_label=account_label,
-        plan_type=plan_type,
-        account_tier=account_tier,
-        last_output=output,
-        last_success=success or (prior.last_success if prior else None),
-    )
