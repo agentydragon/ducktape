@@ -4,8 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -23,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/google/uuid"
 )
 
@@ -312,5 +319,95 @@ func TestCodeModeAcknowledgesNotificationOnlyAfterDurableQueue(t *testing.T) {
 	}
 	if code.Err() != nil {
 		t.Fatalf("notification failed the binding: %v", code.Err())
+	}
+}
+
+func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		atCompletion bool
+		notify       bool
+		first        sessionstore.TurnResult
+	}{
+		{"after_tool", false, true, sessionstore.TurnSample},
+		{"before_turn_end", true, true, sessionstore.TurnNotification},
+		{"steering_only_before_turn_end", true, false, sessionstore.TurnSteer},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			admitProviderCommand(t, store, owner, session.ID, "turn", false)
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, Name: "exec", CallID: "exec-call", Input: "text(1)"}
+			runtimetesting.AppendModelToolCall(t, store, owner, call)
+			cell, _, err := store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: &call}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishTool(ctx, owner, cell, call, sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "tool-finished"}}}); err != nil {
+				t.Fatal(err)
+			}
+
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := requests.Add(1)
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for marker, queued := range map[string]bool{"late-notify": tt.notify, "late-steering": true} {
+					want := 0
+					if n == 2 && queued {
+						want = 1
+					}
+					if got := strings.Count(string(body), marker); got != want {
+						t.Errorf("request %d has %d copies of %s, want %d", n, got, marker, want)
+					}
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, wiretest.SSEEventStream(fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","status":"completed","output":[{"type":"message","id":"msg_%d","role":"assistant","content":[{"type":"output_text","text":"done"}]}]}}`, n, n)))
+			}))
+			defer server.Close()
+			settings := fixtureSettings()
+			settings.Models[session.Model] = settings.Models["test-model"]
+			connection := settings.Connections["provider"]
+			connection.BaseURL = server.URL
+			settings.Connections["provider"] = connection
+			runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
+			advance := func(want sessionstore.TurnResult) {
+				t.Helper()
+				if got, err := advanceFixture(t, runtime, owner, nil, session); err != nil || got != want {
+					t.Fatalf("advance=%q err=%v, want %q", got, err, want)
+				}
+			}
+			if tt.atCompletion {
+				advance(sessionstore.TurnSample)
+			}
+			// Split the driver's read and advance to admit input at a deterministic boundary.
+			step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtimetesting.AdmitInput(t, store, session.ID, "steer", "late-steering")
+			if tt.notify {
+				if err := store.QueueNotification(ctx, owner, call.CallID, "cell", "late-notify"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := runtime.advance(ctx, owner, nil, session, step); err != nil || got != tt.first {
+				t.Fatalf("snapshot advance=%q err=%v, want %q", got, err, tt.first)
+			}
+			if tt.first == sessionstore.TurnSample {
+				advance(sessionstore.TurnNotification)
+			}
+			if tt.first != sessionstore.TurnSteer {
+				advance(sessionstore.TurnSteer)
+			}
+			advance(sessionstore.TurnSample)
+			advance(sessionstore.TurnDone)
+			if got := requests.Load(); got != 2 {
+				t.Fatalf("provider received %d requests, want 2", got)
+			}
+		})
 	}
 }
