@@ -2593,7 +2593,7 @@ routes.unshift(
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
       const identity = request.identityName
         ? identities.find(
-            (item) => item.identity?.name === request.identityName && item.identity.uid === request.identityUid
+            (item) => item.identity?.name === request.identityName && item.identity?.uid === request.identityUid
           )?.identity
         : undefined;
       if ((request.identityName && !identity) || (!request.identityName && request.identityUid))

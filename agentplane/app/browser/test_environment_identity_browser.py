@@ -84,7 +84,9 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             lambda request: request.method == "PATCH" and request.url.endswith(":identity")
         ) as patch:
             await panel.get_by_role("button", name="Change identity").click()
-        assert (await patch.value).post_data_json["identityUid"] == identity.identity.uid
+        payload = (await patch.value).post_data_json
+        assert isinstance(payload, dict)
+        assert payload["identityUid"] == identity.identity.uid
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
 
