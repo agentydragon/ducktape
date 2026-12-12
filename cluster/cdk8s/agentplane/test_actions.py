@@ -30,6 +30,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     history_service,
     mcp_edge,
+    mounted_settings,
     runner_gateway,
     staging,
     workload_tls,
@@ -37,7 +38,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
 # types-jsonschema imports referencing in its stubs.
@@ -180,7 +181,7 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
 
 @pytest.fixture(scope="module")
 def staging_settings(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    return config_map_yaml(staging_manifests, f"{actions.NAME}-settings", "settings.yaml")
+    return mounted_settings.actions(staging_manifests)
 
 
 def test_staging_sampler_delegation_and_credential_files(
@@ -266,7 +267,7 @@ def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> N
 def test_disabling_sampler_delegation_removes_its_caller_and_ingress_rule(
     actions_without_sampler: list[dict[str, Any]],
 ) -> None:
-    settings = config_map_yaml(actions_without_sampler, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(actions_without_sampler)
     assert not settings.get("session_delegation_service")
     policy = find_resource(actions_without_sampler, "CiliumNetworkPolicy", actions.NAME)
     sampler = central_sampler.service(policy["metadata"]["namespace"]).pods.cilium
@@ -393,7 +394,7 @@ def test_service_action_groups_scope_peers_and_egress(
         ),
     )
     docs = _render_actions(scratch_app, env)
-    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(docs)
     assert set(settings["action_groups"]) & {
         actions.ENVIRONMENTS_GROUP,
         actions.SESSIONS_GROUP,
@@ -430,7 +431,7 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
         ),
     )
     docs = _render_actions(scratch_app, env)
-    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(docs)
     assert "session_dispatcher" in settings
     assert "history_service" in settings
     assert "environment_service" in settings
@@ -467,7 +468,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     )
     env = replace(staging.ENV, actions=props)
     docs = _render_actions(scratch_app, env)
-    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(docs)
     group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
     assert "configured caller_identity profiles" in group["description"]
     assert "selected profile where offered" in group["executor"]["description"]
@@ -510,7 +511,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
         ),
     )
     docs = _render_actions(scratch_app, env)
-    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(docs)
     group = settings["action_groups"][actions.HISTORY_GROUP]
     assert "environment_service" not in settings
     assert group["executor"]["kind"] == "history"

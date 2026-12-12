@@ -18,6 +18,7 @@ from cluster.cdk8s.agentplane import (
     binding_delegation,
     egress,
     kubernetes_account_ref,
+    mounted_settings,
     policy_controller,
     staging,
 )
@@ -25,7 +26,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import COMMON_GITHUB_READ
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
 from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -50,8 +51,8 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(catalog_manifests:
             binding["metadata"]
         )
 
-    config = config_map_yaml(catalog_manifests, "app-config", "config.yaml")
-    environments = config_map_yaml(catalog_manifests, "environments-settings", "config.yaml")
+    config = mounted_settings.app(catalog_manifests)
+    environments = mounted_settings.environments(catalog_manifests)
     namespace = environments["environment_service"]["policy_namespace"]
     for preset, spec in config["sandbox_presets"].items():
         assert {(namespace, name) for name in spec["policy_sets"]} <= policy_sets, preset
@@ -169,7 +170,7 @@ def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
 
 def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
     """Every standing registration staging declares acts as an Identity the policy namespace renders."""
-    policy_namespace = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")["policy_namespace"]
+    policy_namespace = mounted_settings.actions(staging_manifests)["policy_namespace"]
     identities = _names(staging_manifests, "Identity")
     registrations = _of(staging_manifests, "StandingWorkloadRegistration")
     assert registrations
@@ -240,7 +241,7 @@ def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manife
             assert (account["namespace"], account["name"]) in accounts, name
             assert (name, rules) == (rule["credentialRef"]["name"], [rule])
             account_sets.add(name)
-    presets = config_map_yaml(docs, "app-config", "config.yaml")["sandbox_presets"]
+    presets = mounted_settings.app(docs)["sandbox_presets"]
     # Every preset grants the shared diagnostics account's use set.
     assert all(account_sets & set(spec["policy_sets"]) for spec in presets.values()), presets
 
