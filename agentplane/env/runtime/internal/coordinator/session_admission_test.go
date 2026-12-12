@@ -519,7 +519,7 @@ func (s *initialOperationFailureState) Modify(ctx context.Context, value resourc
 	}, opts...)
 }
 
-func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *initialOperationFailureState, string) {
+func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *initialOperationFailureState) {
 	t.Helper()
 	workspace := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "harness-launched")
@@ -565,63 +565,51 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 	case <-ctx.Done():
 		t.Fatal("initial operation publication failure was not reported")
 	}
-	return r, store, marker
+	t.Cleanup(func() {
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+		}
+	})
+	return r, store
 }
 
-func TestCloseSettlesAfterInitialOperationPublicationFailure(t *testing.T) {
-	r, store, marker := failedInitialOperationHost(t, false)
-
+func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
+	t.Helper()
+	// Bound the test independently of Close: the Runtime must settle without caller cancellation.
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancelClose()
 	select {
 	case err := <-closeDone:
-		if !errors.Is(err, store.initialFailure) {
-			t.Fatalf("Close after initial publication failure = %v, want original failure", err)
-		}
-	case <-closeCtx.Done():
+		return err
+	case <-time.After(2 * time.Second):
 		r.lifecycleCancel()
 		select {
 		case <-closeDone:
 		case <-time.After(time.Second):
 			t.Fatal("Close did not return after Host cancellation")
 		}
-		t.Fatal("Close hung after initial operation publication failure")
+		t.Fatal("Close hung after operation publication failure")
+		return nil
 	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+}
+
+func TestCloseSettlesAfterInitialOperationPublicationFailure(t *testing.T) {
+	r, store := failedInitialOperationHost(t, false)
+	if err := closeAfterPublicationFailure(t, r); !errors.Is(err, store.initialFailure) {
+		t.Fatalf("Close after initial publication failure = %v, want original failure", err)
 	}
 	requireOwnerReleased(t, r.config.StateDir, "settled cleanup retained the environment owner")
 }
 
 func TestCloseReportsTeardownOperationPublicationFailure(t *testing.T) {
-	r, store, marker := failedInitialOperationHost(t, true)
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancelClose()
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
-	select {
-	case err := <-closeDone:
-		if err == nil || !strings.Contains(err.Error(), "publish operation start") {
-			t.Fatalf("Close error after teardown publication failure = %v, want publication error", err)
-		}
-		select {
-		case <-store.teardownFailed:
-		default:
-			t.Fatal("Close returned before the teardown publication fault was injected")
-		}
-	case <-closeCtx.Done():
-		r.lifecycleCancel()
-		select {
-		case <-closeDone:
-		case <-time.After(time.Second):
-			t.Fatal("Close did not return after Host cancellation")
-		}
-		t.Fatal("Close hung after teardown operation publication failure")
+	r, store := failedInitialOperationHost(t, true)
+	if err := closeAfterPublicationFailure(t, r); err == nil || !strings.Contains(err.Error(), "publish operation start") {
+		t.Fatalf("Close error after teardown publication failure = %v, want publication error", err)
 	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+	select {
+	case <-store.teardownFailed:
+	default:
+		t.Fatal("Close returned before the teardown publication fault was injected")
 	}
 }
 
