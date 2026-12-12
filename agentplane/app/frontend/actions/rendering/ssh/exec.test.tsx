@@ -154,7 +154,7 @@ describe("ssh exec result", () => {
 describe("ssh exec command layout", () => {
   const oneLine = { ...ARGUMENTS, command: "set +e; uptime; dmesg | tail -3" };
 
-  it("lays the saved one-liner out and says the recorded command is what runs", async () => {
+  it("labels the laid-out one-liner as a formatted preview", async () => {
     answerApi(({ path }) =>
       path === TEST_SHELL_PREVIEW_PATH
         ? { preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true } }
@@ -162,7 +162,7 @@ describe("ssh exec command layout", () => {
     );
     const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
     await vi.waitFor(() => expect(shownCommand(container)).toEqual(["set +e", "uptime", "dmesg | tail -3", ""]));
-    expect(container.textContent).toContain("Formatted preview · execution uses the recorded command");
+    expect(container.textContent).toContain("Formatted preview");
     expect(container.textContent).not.toContain("runs as sh -c");
   });
 

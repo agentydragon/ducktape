@@ -83,13 +83,9 @@ export function ShellCommandView(
   const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true, redrawn } = props;
   const command = "command" in props ? props.command : undefined;
   const argv = "argv" in props ? props.argv : undefined;
-  const [showRecorded, setShowRecorded] = useState(false);
   const hasFormatting = redrawn !== undefined && (redrawn.changed || redrawn.program !== undefined);
-  const shown = showRecorded ? undefined : redrawn;
-  const exactArgv = hasFormatting && showRecorded && argv !== undefined;
-  const commandText =
-    shown?.text ?? command ?? (argv === undefined ? "" : exactArgv ? JSON.stringify(argv) : argvText(argv));
-  const commandLabel = command === undefined && shown === undefined ? "Arguments" : "Command";
+  const commandText = redrawn?.text ?? command ?? (argv === undefined ? "" : argvText(argv));
+  const commandLabel = command === undefined && redrawn === undefined ? "Arguments" : "Command";
   const content = (
     <Stack className="agentplane-command-call" gap={0}>
       {description && (
@@ -100,17 +96,14 @@ export function ShellCommandView(
       {hasFormatting && (
         <DisclosureBody>
           <Text size="xs" c="dimmed">
-            {showRecorded ? "Recorded command" : "Formatted preview · execution uses the recorded command"}
-            {shown?.program === undefined ? null : (
+            Formatted preview
+            {redrawn.program === undefined ? null : (
               <>
                 {" "}
-                · <InlineCode text={shown.program} lineBreaks="mark" />
+                · <InlineCode text={redrawn.program} lineBreaks="mark" />
               </>
             )}
           </Text>
-          <Button variant="subtle" size="compact-xs" onClick={() => setShowRecorded(!showRecorded)}>
-            {showRecorded ? "Show formatted preview" : "Show recorded command"}
-          </Button>
         </DisclosureBody>
       )}
       <ClampedBlock
@@ -127,12 +120,7 @@ export function ShellCommandView(
         expansion={expansion}
         stickyCollapse={stickyCollapse}
       >
-        <CodeBlock
-          text={commandText}
-          language={exactArgv ? "json" : "bash"}
-          surface="plain"
-          releaseWhenFar={releaseWhenFar}
-        />
+        <CodeBlock text={commandText} language="bash" surface="plain" releaseWhenFar={releaseWhenFar} />
       </ClampedBlock>
       {notes.length > 0 && (
         <DisclosureBody>

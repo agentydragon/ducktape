@@ -141,6 +141,29 @@ it("uses the operation heading once and keeps the caller's justification and sto
   expect(container.textContent).toContain('"namespace": "tofu-controller"');
 });
 
+it("shows the recorded pod argv through the existing Raw switch", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
+  row.presentationContract = "shell.pods_exec";
+  row.arguments = { name: "test-pod", namespace: "test", command: ["bash", "-c", "echo one; echo two"] };
+  answerApi(({ path }) => {
+    if (path === "/upstream/actions/v1/action-groups") return [];
+    if (path === "/upstream/actions/v1/action-requests/" + row.id) return row;
+    if (path === "/upstream/actions/v1/operator/action-requests/" + row.id + "/shell-command-preview") {
+      return { preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true } };
+    }
+  });
+  const container = await mount(<App initialPath={"/actions/" + row.id} />);
+  await vi.waitFor(() => expect(container.textContent).toContain("Formatted preview · bash -c"));
+
+  const raw = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!raw) throw new Error("missing the Raw switch");
+  await act(async () => raw.click());
+  expect(container.textContent).toContain("Exact arguments");
+  expect(container.textContent).toContain('"echo one; echo two"');
+  expect(container.textContent).not.toContain("Formatted preview");
+});
+
 it("keeps an Identity caller's pending detail reviewable with its UID", async () => {
   const row = clone(ActionRequestSchema, ROW);
   row.caller = undefined;

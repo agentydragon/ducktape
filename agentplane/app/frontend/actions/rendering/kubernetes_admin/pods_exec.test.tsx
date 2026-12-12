@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../../action_service/api/contracts/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../../call_tool_result";
-import { answerApi, button, mount, shownCommand, TEST_SHELL_PREVIEW_PATH, toolResult } from "../../testing/harness";
+import { answerApi, mount, shownCommand, TEST_SHELL_PREVIEW_PATH, toolResult } from "../../testing/harness";
 import { appActionRendering } from "../index";
 
 const PODS_EXEC = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
@@ -86,10 +85,7 @@ describe("Pod exec command layout", () => {
     );
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
-    expect(view.textContent).toContain("sh -c");
-    expect(view.textContent).toContain("Formatted preview · execution uses the recorded command");
-    await act(async () => button(view, "Show recorded command").click());
-    expect(shownCommand(view)).toEqual([JSON.stringify(wrapped.command)]);
+    expect(view.textContent).toContain("Formatted preview · sh -c");
   });
 
   it("keeps the script lines and interpreter visible on a collapsed card for an aliased action", async () => {
