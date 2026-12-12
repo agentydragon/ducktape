@@ -7,7 +7,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { durationLabel, timeAgo } from "../ui/format_time";
+import { durationLabel } from "../ui/format_time";
 import type { SandboxStatusKind } from "../ui/status_mark";
 
 type RawObject = Record<string, unknown>;
@@ -173,9 +173,9 @@ export function sandboxSummary(sandbox: EnvironmentDescriptor): { label: string;
   if (phase === "Suspending") return { label: withReason("Suspending"), kind: "pending" };
   if (phase === "Suspended") return { label: withReason("Suspended"), kind: "suspended" };
   // Neutral nouns: a VM Sandbox has no Pod of its own to name here. The tooltip carries the Pod's phase.
-  if (!pod) return { label: "Not started", kind: "pending" };
-  if (pod.deleting) return { label: "Shutting down", kind: "gone" };
+  if (pod?.deleting) return { label: "Shutting down", kind: "gone" };
   if (sandboxReady(sandbox)) return { label: "Ready", kind: "ready" };
+  if (!pod) return { label: "Not started", kind: "pending" };
   const currentPodPhase = podPhase(sandbox);
   if (currentPodPhase === "Failed") return { label: "Failed", kind: "failed" };
   if (currentPodPhase === "Succeeded") return { label: "Exited", kind: "gone" };
@@ -231,69 +231,20 @@ export function containerStatuses(status: RawObject | null | undefined): Contain
   });
 }
 
-type StatusRow = { text: string; value?: string; message?: string; age?: string; heading?: boolean };
-function conditionLines(conditions: RawCondition[]): StatusRow[] {
-  return conditions.map((condition) => {
-    const stamp = condition.lastTransitionTime;
-    const age = stamp && Number.isFinite(Date.parse(stamp)) ? timeAgo(stamp) : "";
-    return {
-      text: condition.type,
-      value: [condition.status, condition.status === "True" ? null : condition.reason].filter(Boolean).join(" · "),
-      message:
-        condition.status !== "True" && condition.message !== condition.reason
-          ? (condition.message ?? undefined)
-          : undefined,
-      age,
-    };
-  });
-}
-
-export function sandboxStatusRows(sandbox: EnvironmentDescriptor): StatusRow[] {
-  const lines: StatusRow[] = [{ text: `Sandbox: ${sandboxSummary(sandbox).label}`, heading: true }];
-  const reason = suspensionReason(sandbox);
-  const idleSuspendAfterSeconds = sandboxIdleSuspendAfterSeconds(sandbox);
-  const pod = sandbox.kubernetesDiagnostics?.pod;
-  if (reason !== null) {
-    lines.push({
-      text:
-        reason === "idle" && idleSuspendAfterSeconds
-          ? `Suspended because its runner was idle for ${durationLabel(idleSuspendAfterSeconds)}`
-          : `Suspended ${reason}`,
-    });
+/** One supporting line for the lifecycle headline. Raw condition tables belong in Status. */
+export function sandboxPreviewDetail(sandbox: EnvironmentDescriptor): string | null {
+  if (sandboxSuspended(sandbox) || sandboxPhase(sandbox) === "Suspending") {
+    const seconds = sandboxIdleSuspendAfterSeconds(sandbox);
+    return suspensionReason(sandbox) === "idle" && seconds ? `Idle for ${durationLabel(seconds)}` : null;
   }
-  lines.push(...conditionLines(rawConditions(rawObject(sandbox.kubernetesDiagnostics?.sandboxStatus))));
-  if (pod) {
-    const status = pod.status;
-    lines.push({
-      heading: true,
-      text: `Pod: ${podPhase(sandbox) ?? "phase unknown"}${pod.deleting ? " · deleting" : ""}`,
-    });
-    const controllers = pod.ownerReferences.filter((owner) => owner.controller);
-    if (controllers.length !== 1 || controllers[0]?.uid !== sandbox.target?.uid) {
-      lines.push({ text: "Pod controller identity does not match this Sandbox" });
-    }
-    lines.push(...conditionLines(rawConditions(status)));
-    lines.push(
-      ...containerStatuses(status).map((container) => ({
-        text: `${container.role} ${container.name}`,
-        value: [
-          container.state,
-          container.reason,
-          container.restartCount > 0 ? `${container.restartCount} restarts` : null,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        message: container.message !== container.reason ? (container.message ?? undefined) : undefined,
-      }))
-    );
+  if (sandboxPhase(sandbox) !== "Running" && sandboxPhase(sandbox) !== "Creating") return null;
+  if (!sandboxReady(sandbox)) {
+    const readiness = sandbox.observedState?.readiness;
+    return readiness?.detail || readiness?.reason || null;
   }
-  return lines;
-}
-
-export function sandboxStatusDetail(sandbox: EnvironmentDescriptor): string {
-  return sandboxStatusRows(sandbox)
-    .map(({ text, value, message, age }) =>
-      [value ? `${text}: ${value}` : text, message, age].filter(Boolean).join(" · ")
-    )
-    .join("\n");
+  const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status);
+  if (!containers.length) return null;
+  const running = containers.filter(({ state }) => state === "running").length;
+  const restarts = containers.reduce((sum, container) => sum + container.restartCount, 0);
+  return `${running} of ${containers.length} containers running · ${restarts || "no"} restart${restarts === 1 ? "" : "s"}`;
 }

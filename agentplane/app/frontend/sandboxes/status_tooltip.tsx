@@ -1,60 +1,11 @@
-import { Fragment, type JSX, useEffect, useRef, useState } from "react";
-import { Popover } from "@mantine/core";
-import { ResourcePercentages, ResourceWarningBadge, useResourceWarnings, warningPresentation } from "./resources";
+import { type JSX, useEffect, useRef, useState } from "react";
+import { Anchor, Popover, Stack, Text } from "@mantine/core";
+import { ResourcePreview, useResourceWarnings, warningPresentation } from "./resources";
 import { IconBadge, IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { sandboxStatusRows, sandboxSummary } from "./sandbox_status";
-
-/** The status glyph's hover card; condition ages share a column across both resources. */
-export function SandboxStatusTooltip({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  return (
-    <table
-      style={{
-        maxWidth: "min(38rem, 84vw)",
-        borderSpacing: "1em 0.2em",
-        margin: "-0.2em -1em",
-        whiteSpace: "normal",
-        textAlign: "left",
-      }}
-    >
-      <tbody>
-        {sandboxStatusRows(sandbox).map(({ text, value, message, age, heading }, index) =>
-          heading ? (
-            <tr key={index}>
-              <th colSpan={3} style={{ paddingTop: index ? "0.4em" : 0 }}>
-                {text}
-              </th>
-            </tr>
-          ) : (
-            <Fragment key={index}>
-              <tr>
-                <td colSpan={!value && !age ? 3 : 1} style={{ overflowWrap: "anywhere" }}>
-                  {text}
-                </td>
-                {(value || age) && <td style={{ overflowWrap: "anywhere" }}>{value}</td>}
-                {(value || age) && (
-                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                    {age}
-                  </td>
-                )}
-              </tr>
-              {message && (
-                <tr>
-                  <td />
-                  <td colSpan={2} style={{ opacity: 0.8, overflowWrap: "anywhere" }}>
-                    {message}
-                  </td>
-                </tr>
-              )}
-            </Fragment>
-          )
-        )}
-      </tbody>
-    </table>
-  );
-}
+import { sandboxPreviewDetail, sandboxSummary } from "./sandbox_status";
 
 /** Hover previews status; clicking keeps it open for selection and copying. */
 export function SandboxStatusTrigger({
@@ -68,6 +19,7 @@ export function SandboxStatusTrigger({
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const summary = sandboxSummary(sandbox);
+  const detail = sandboxPreviewDetail(sandbox);
   const warnings = useResourceWarnings().get(sandbox.target?.uid ?? "") ?? [];
   const presentations = warnings.map(({ reason }) => warningPresentation(reason));
   const reasons = [...new Set(presentations.map(({ text }) => text))];
@@ -81,7 +33,14 @@ export function SandboxStatusTrigger({
     setMode(null);
   };
   return (
-    <Popover opened={mode !== null} onDismiss={dismiss} position="bottom">
+    <Popover
+      opened={mode !== null}
+      onDismiss={dismiss}
+      position="bottom"
+      trapFocus={mode === "activated"}
+      returnFocus={mode === "activated"}
+      middlewares={{ flip: true, shift: { padding: 8 } }}
+    >
       <Popover.Target>
         <button
           type="button"
@@ -126,20 +85,40 @@ export function SandboxStatusTrigger({
         </button>
       </Popover.Target>
       <Popover.Dropdown
-        role="tooltip"
+        role="dialog"
+        aria-label="Sandbox status"
         onPointerEnter={() => window.clearTimeout(timer.current)}
         onPointerLeave={leave}
         style={{
           userSelect: "text",
+          width: "min(19rem, calc(100vw - 16px))",
+          maxHeight: "calc(100dvh - 16px)",
+          overflowY: "auto",
+          overflowWrap: "anywhere",
         }}
       >
-        {warnings.map((warning) => (
-          <div key={warning.resourceId}>
-            <ResourceWarningBadge warning={warning} scoped />
-          </div>
-        ))}
-        {mode !== null && sandbox.target && <ResourcePercentages target={sandbox.target} />}
-        <SandboxStatusTooltip sandbox={sandbox} />
+        <Stack gap={4}>
+          <Text fw={600} size="sm">
+            Sandbox: {summary.label}
+          </Text>
+          {detail && (
+            <Text size="xs" lineClamp={2}>
+              {detail}
+            </Text>
+          )}
+          {mode !== null && sandbox.target && (warnings.length > 0 || summary.kind === "ready") && (
+            <ResourcePreview target={sandbox.target} warnings={warnings} />
+          )}
+          {sandbox.target && (
+            <Anchor
+              size="xs"
+              href={`#/sandboxes/${encodeURIComponent(sandbox.target.name)}?tab=status`}
+              onClick={dismiss}
+            >
+              Open Status →
+            </Anchor>
+          )}
+        </Stack>
       </Popover.Dropdown>
     </Popover>
   );

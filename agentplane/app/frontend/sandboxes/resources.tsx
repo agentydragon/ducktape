@@ -198,45 +198,77 @@ function useSandboxResources(target: EnvironmentTarget, active: boolean) {
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 
-export function ResourcePercentages({ target }: { target: EnvironmentTarget }): JSX.Element | null {
+export function ResourcePreview({
+  target,
+  warnings,
+}: {
+  target: EnvironmentTarget;
+  warnings: EnvironmentResourceWarning[];
+}): JSX.Element | null {
   const resources = useSandboxResources(target, true);
-  const rows = resources?.readings.flatMap((reading) => {
-    const { resource } = reading;
-    const values = [{ id: reading.id, label: reading.label, fraction: resourceUsedFraction(reading) }];
-    if (
-      reading.warning?.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
-      (resource.case === "backingFilesystem" || resource.case === "guestFilesystem")
-    ) {
-      values.push({
-        id: reading.id + "/inodes",
-        label: reading.label + " (inodes)",
-        fraction: usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal),
-      });
-    }
-    return values.flatMap(({ id, label, fraction }) =>
-      fraction === null
-        ? []
-        : [
-            <Table.Tr key={id}>
-              <Table.Td>{label}</Table.Td>
-              <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {percent.format(fraction)}
-              </Table.Td>
-            </Table.Tr>,
-          ]
-    );
+  const readings = resources?.readings ?? [];
+  const current =
+    resources?.status === ResourceStatus.AVAILABLE
+      ? readings.flatMap(({ warning }) => (warning ? [warning] : []))
+      : warnings;
+  const sorted = [...current].sort((a, b) => Number(b.critical) - Number(a.critical));
+  const rows = sorted.slice(0, 2).map((warning) => {
+    const reading = readings.find(({ id }) => id === warning.resourceId);
+    const resource = reading?.resource;
+    const fraction =
+      warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
+      (resource?.case === "guestFilesystem" || resource?.case === "backingFilesystem")
+        ? usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal)
+        : reading
+          ? resourceUsedFraction(reading)
+          : null;
+    return {
+      id: warning.resourceId,
+      label: `${warningPresentation(warning.reason).text} · ${warning.label}`,
+      fraction,
+    };
   });
-  return rows?.length ? (
-    <Table aria-label="Resource usage" my="xs" fz="xs" verticalSpacing={1} horizontalSpacing="xs">
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Resource</Table.Th>
-          <Table.Th ta="right">Used</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>{rows}</Table.Tbody>
-    </Table>
-  ) : null;
+  if (!rows.length) {
+    const workspace =
+      readings.find(({ id }) => id === "guest/fs/state/workspaces") ??
+      readings.find(({ id }) => id === "volume/workspace");
+    const fraction = workspace ? resourceUsedFraction(workspace) : null;
+    if (workspace && fraction !== null) rows.push({ id: workspace.id, label: workspace.label, fraction });
+    else if (resources === null || resources?.status === ResourceStatus.UNAVAILABLE)
+      return (
+        <Text size="xs" c="dimmed">
+          Resource readings unavailable
+        </Text>
+      );
+    else return null;
+  }
+  return (
+    <>
+      <Table aria-label="Resource usage" fz="xs" verticalSpacing={1} horizontalSpacing={0}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Resource</Table.Th>
+            <Table.Th ta="right">Used</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.map(({ id, label, fraction }) => (
+            <Table.Tr key={id}>
+              <Table.Td>
+                <Text size="xs" lineClamp={2}>
+                  {label}
+                </Text>
+              </Table.Td>
+              <Table.Td ta="right" pl="xs" style={{ fontVariantNumeric: "tabular-nums" }}>
+                {fraction === null ? "—" : percent.format(fraction)}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+      {sorted.length > 2 && <Text size="xs">+{sorted.length - 2} more warnings</Text>}
+    </>
+  );
 }
 
 export function SandboxResources({ target, active }: { target: EnvironmentTarget; active: boolean }): JSX.Element {
