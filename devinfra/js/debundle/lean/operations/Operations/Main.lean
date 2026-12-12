@@ -316,7 +316,7 @@ private def graphOutput (graph : CheckedGraph)
   for part in graph.parts do
     let file := part.file
     let verbatim := match part.modules with
-      | [m] => m.imports == part.original.imports
+      | [m] => part.renames.isEmpty && m.imports == part.original.imports
       | _ => false
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
