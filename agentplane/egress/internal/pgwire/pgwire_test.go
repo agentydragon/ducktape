@@ -42,31 +42,17 @@ func testServeConn(t *testing.T, directTLS bool) {
 	t.Helper()
 	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
 	postgres := startFakePostgres(t, certificate)
-	upstreamPort := postgres.port
 
 	serveCtx := context.WithValue(context.Background(), testContextKey{}, "session-context")
 	var afterAuth int
 	var closed int
 	var cancelCleaned int
 	var mu sync.Mutex
-	target := &Upstream{
-		Host:           upstreamSNI,
-		Port:           upstreamPort,
-		PinnedIP:       net.ParseIP("127.0.0.1"),
-		Password:       actualPassword,
-		ClientPassword: clientPassword,
-		TLSConfig:      &tls.Config{RootCAs: roots},
-		RegisterCancel: func(_ context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
-			if pid != postgresBackendPID || secret != postgresBackendSecret {
-				return 0, 0, nil, errors.New("unexpected actual backend key")
-			}
-			return clientBackendPID, clientBackendSecret, func() {
-				mu.Lock()
-				cancelCleaned++
-				mu.Unlock()
-			}, nil
-		},
-	}
+	target := testUpstream(postgres.port, roots, func() {
+		mu.Lock()
+		cancelCleaned++
+		mu.Unlock()
+	})
 	target.AfterAuthentication = func(setupCtx, sessionCtx context.Context) (SessionLease, error) {
 		if _, ok := setupCtx.Deadline(); !ok {
 			return SessionLease{}, errors.New("admission setup context has no deadline")
@@ -166,17 +152,8 @@ func testServeConn(t *testing.T, directTLS bool) {
 func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	certificate, roots := testCertificate(t, proxySNI, upstreamSNI)
 	postgres := startFakePostgres(t, certificate)
-	target := &Upstream{
-		Host:           upstreamSNI,
-		Port:           postgres.port,
-		PinnedIP:       net.ParseIP("127.0.0.1"),
-		Password:       actualPassword,
-		ClientPassword: "wrong-placeholder",
-		TLSConfig:      &tls.Config{RootCAs: roots},
-		RegisterCancel: func(context.Context, uint32, uint32) (uint32, uint32, func(), error) {
-			return clientBackendPID, clientBackendSecret, func() {}, nil
-		},
-	}
+	target := testUpstream(postgres.port, roots, func() {})
+	target.ClientPassword = "wrong-placeholder"
 	var afterAuth int
 	var authFailures int
 	target.AfterAuthentication = func(context.Context, context.Context) (SessionLease, error) {
@@ -286,17 +263,10 @@ func TestStartupDeadlineIncludesReadyForQueryWrite(t *testing.T) {
 	defer client.Close()
 	done := make(chan error, 1)
 	unregistered := make(chan struct{})
+	target := testUpstream(upstream.port, roots, func() { close(unregistered) })
 	go func() {
 		done <- ServeConn(t.Context(), server, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &cert, nil },
-			func(context.Context, ClientIdentity) (*Upstream, error) {
-				return &Upstream{
-					Host: upstreamSNI, PinnedIP: net.IPv4(127, 0, 0, 1), Port: upstream.port,
-					ClientPassword: clientPassword, Password: actualPassword, TLSConfig: &tls.Config{RootCAs: roots},
-					RegisterCancel: func(context.Context, uint32, uint32) (uint32, uint32, func(), error) {
-						return clientBackendPID, clientBackendSecret, func() { close(unregistered) }, nil
-					},
-				}, nil
-			}, nil, Options{HandshakeTimeout: time.Second})
+			func(context.Context, ClientIdentity) (*Upstream, error) { return target, nil }, nil, Options{HandshakeTimeout: time.Second})
 	}()
 	secured := startTLS(t, client, roots, false)
 	frontend := sendStartup(t, secured, nil)
@@ -456,17 +426,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			} else {
 				port = pgtest.Start(t, certificate, test.script)
 			}
-			target := &Upstream{
-				Host:           upstreamSNI,
-				Port:           port,
-				PinnedIP:       net.ParseIP("127.0.0.1"),
-				Password:       actualPassword,
-				ClientPassword: clientPassword,
-				TLSConfig:      &tls.Config{RootCAs: test.upstreamRoots},
-				RegisterCancel: func(context.Context, uint32, uint32) (uint32, uint32, func(), error) {
-					return clientBackendPID, clientBackendSecret, func() {}, nil
-				},
-			}
+			target := testUpstream(port, test.upstreamRoots, func() {})
 			timeout := test.handshakeTimeout
 			if timeout == 0 {
 				timeout = 3 * time.Second
@@ -729,6 +689,23 @@ func readStartupComplete(t *testing.T, frontend *pgproto3.Frontend) (*pgproto3.B
 		default:
 			t.Fatalf("unexpected startup response %T", message)
 		}
+	}
+}
+
+func testUpstream(port uint16, roots *x509.CertPool, cleanup func()) *Upstream {
+	return &Upstream{
+		Host:           upstreamSNI,
+		Port:           port,
+		PinnedIP:       net.ParseIP("127.0.0.1"),
+		Password:       actualPassword,
+		ClientPassword: clientPassword,
+		TLSConfig:      &tls.Config{RootCAs: roots},
+		RegisterCancel: func(_ context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
+			if pid != postgresBackendPID || secret != postgresBackendSecret {
+				return 0, 0, nil, errors.New("unexpected actual backend key")
+			}
+			return clientBackendPID, clientBackendSecret, cleanup, nil
+		},
 	}
 }
 
