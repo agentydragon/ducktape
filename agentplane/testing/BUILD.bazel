@@ -93,6 +93,8 @@ py_library(
     name = "go_process",
     srcs = ["go_process.py"],
     deps = [
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
         "@pypi//grpcio",
         "@pypi//grpcio_health_checking",
         "@pypi//httpx",

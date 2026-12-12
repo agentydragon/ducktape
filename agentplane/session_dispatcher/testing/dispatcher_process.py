@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -26,14 +26,7 @@ from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
-from agentplane.testing.go_process import (
-    GoProcess,
-    GrpcHealth,
-    RestartGoProcess,
-    WhileStopped,
-    go_process,
-    restartable_go_process,
-)
+from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.db_url import render_postgresql_url
@@ -177,7 +170,6 @@ async def run_dispatcher(
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
 
-    log_path = undeclared_outputs_dir() / f"go-sessions-{uuid4().hex}.log"
     async with AsyncExitStack() as listeners:
         rpc_listener = listeners.enter_context(listen_tcp())
         with tempfile.TemporaryDirectory() as settings_dir:
@@ -223,18 +215,9 @@ async def run_dispatcher(
             }
             credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
 
-            def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
-                generation_log = log_path.with_name(f"{log_path.stem}-{generation}{log_path.suffix}")
-                return go_process(
-                    binary,
-                    env=environment,
-                    stderr=generation_log,
-                    readiness=GrpcHealth(port=rpc_listener.port, credentials=credentials),
-                    grace_s=10,
-                    pass_fds=(rpc_listener.socket.fileno(),),
-                )
-
-            async with restartable_go_process(process_context) as (started, restart_process):
+            async with restartable_grpc_service(
+                binary, env=environment, listener=rpc_listener, credentials=credentials, log_name="go-sessions"
+            ) as (started, restart_process):
                 gateway = DispatcherProcess(
                     process=started.process,
                     target=f"localhost:{rpc_listener.port}",

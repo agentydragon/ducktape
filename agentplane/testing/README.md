@@ -18,7 +18,8 @@ here or in the owning service's `testing/`.
 
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
   `TERM` and dumps goroutines with `SIGQUIT` on overrun. For outages use `paused()` to resume the same process,
-  `kill()` for an expected `SIGKILL`, or `restartable_go_process` to run a callback between processes.
+  `kill()` for an expected `SIGKILL`, or `restartable_grpc_service` to run a callback between processes
+  on one inherited listener. Each generation gets its own numbered log under the same service and run ID.
 - [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, no scheduler/kubelet).
   `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
   `kubernetes_apiserver()` a control plane of one test's own. `KubernetesApiServer.pod_token` mints Pod-bound SA
