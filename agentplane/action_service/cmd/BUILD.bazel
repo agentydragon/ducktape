@@ -137,6 +137,7 @@ go_test(
     embed = [":main_lib"],
     deps = [
         "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/sandbox",
