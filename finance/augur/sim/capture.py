@@ -1,6 +1,6 @@
 """A world's month-scoped outcomes copied as the caller steps it, and their columnar event frames."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import polars as pl
@@ -29,18 +29,18 @@ from finance.augur.sim.world import World
 class PropertyOutcomes:
     """The housing domain's outcomes, present exactly when the world declares housing."""
 
-    purchases: list[Purchase]
-    primary_residence_events: list[Residence]
-    rented_fraction_events: list[RentedFraction]
-    capital_improvements: list[CapitalImprovement]
-    sales: list[Sale]
-    mortgage_originations: list[Origination]
+    purchases: list[Purchase] = field(default_factory=list)
+    primary_residence_events: list[Residence] = field(default_factory=list)
+    rented_fraction_events: list[RentedFraction] = field(default_factory=list)
+    capital_improvements: list[CapitalImprovement] = field(default_factory=list)
+    sales: list[Sale] = field(default_factory=list)
+    mortgage_originations: list[Origination] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PrivateEquityOutcomes:
-    events: list[private_equity.ProtocolEvent]
-    opportunities: list[private_equity.Opportunity]
+    events: list[private_equity.ProtocolEvent] = field(default_factory=list)
+    opportunities: list[private_equity.Opportunity] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -93,16 +93,10 @@ class FinancialCapture:
         self.tax_settlements: list[TaxSettlementOutcome] = []
         self.mortgage_payments: list[MortgagePaymentOutcome] = []
         self.tlh_financial_effects: list[FinancialEffect] = []
-        self.private_equity_events: list[private_equity.ProtocolEvent] = []
-        self.private_equity_opportunities: list[private_equity.Opportunity] = []
+        self.private_equity = PrivateEquityOutcomes()
         self.bond_cashflows: list[BondCashflowOutcome] = []
         self.distributions: list[DistributionOutcome] = []
-        self.property_purchases: list[Purchase] = []
-        self.primary_residence_events: list[Residence] = []
-        self.property_rented_fraction_events: list[RentedFraction] = []
-        self.capital_improvements: list[CapitalImprovement] = []
-        self.property_sales: list[Sale] = []
-        self.mortgage_originations: list[Origination] = []
+        self.properties = PropertyOutcomes()
 
     def record(self) -> None:
         """Call after the world closes a month and before the next one opens."""
@@ -121,8 +115,8 @@ class FinancialCapture:
         if world.managed is not None:
             self.tlh_financial_effects.extend(world.managed.effects)
         if world.private_equity is not None:
-            self.private_equity_events.extend(world.private_equity.events)
-            self.private_equity_opportunities.extend(world.private_equity.opportunities)
+            self.private_equity.events.extend(world.private_equity.events)
+            self.private_equity.opportunities.extend(world.private_equity.opportunities)
         if world.bonds is not None:
             self.bond_cashflows.extend(world.bonds.cashflows)
         if world.distributions is not None:
@@ -131,12 +125,12 @@ class FinancialCapture:
             self.distributions.extend(world.managed.distributions)
         properties = world.properties
         if properties is not None:
-            self.property_purchases.extend(properties.purchases)
-            self.primary_residence_events.extend(properties.residences)
-            self.property_rented_fraction_events.extend(properties.rented_fractions)
-            self.capital_improvements.extend(properties.improvements)
-            self.property_sales.extend(properties.sales)
-            self.mortgage_originations.extend(properties.originations)
+            self.properties.purchases.extend(properties.purchases)
+            self.properties.primary_residence_events.extend(properties.residences)
+            self.properties.rented_fraction_events.extend(properties.rented_fractions)
+            self.properties.capital_improvements.extend(properties.improvements)
+            self.properties.sales.extend(properties.sales)
+            self.properties.mortgage_originations.extend(properties.originations)
 
     def financial(self) -> FinancialOutput:
         world = self.world
@@ -153,34 +147,16 @@ class FinancialCapture:
             mortgage_payments=self.mortgage_payments,
             failed_month=world.failed_month,
             tlh_financial_effects=None if world.managed is None else self.tlh_financial_effects,
-            private_equity=None
-            if world.private_equity is None
-            else PrivateEquityOutcomes(self.private_equity_events, self.private_equity_opportunities),
+            private_equity=None if world.private_equity is None else self.private_equity,
             bond_cashflows=None if world.bonds is None else self.bond_cashflows,
             distributions=None if world.distributions is None and world.managed is None else self.distributions,
-            properties=None
-            if world.properties is None
-            else PropertyOutcomes(
-                purchases=self.property_purchases,
-                primary_residence_events=self.primary_residence_events,
-                rented_fraction_events=self.property_rented_fraction_events,
-                capital_improvements=self.capital_improvements,
-                sales=self.property_sales,
-                mortgage_originations=self.mortgage_originations,
-            ),
+            properties=None if world.properties is None else self.properties,
         )
 
 
 def event_log(output: FinancialOutput) -> EventLog:
-    tlh_financial_effects = [] if output.tlh_financial_effects is None else output.tlh_financial_effects
-    private_equity_events = [] if output.private_equity is None else output.private_equity.events
-    private_equity_opportunities = [] if output.private_equity is None else output.private_equity.opportunities
-    property_purchases = [] if output.properties is None else output.properties.purchases
-    mortgage_originations = [] if output.properties is None else output.properties.mortgage_originations
-    primary_residence_events = [] if output.properties is None else output.properties.primary_residence_events
-    property_rented_fraction_events = [] if output.properties is None else output.properties.rented_fraction_events
-    capital_improvements = [] if output.properties is None else output.properties.capital_improvements
-    property_sales = [] if output.properties is None else output.properties.sales
+    properties = output.properties or PropertyOutcomes()
+    equity = output.private_equity or PrivateEquityOutcomes()
     frame_rows = (
         (
             EVENT_FRAMES.transfers,
@@ -238,7 +214,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "basis_change_quanta": row.basis_change,
                     "income_quanta": row.income,
                 }
-                for row in tlh_financial_effects
+                for row in output.tlh_financial_effects or []
             ],
         ),
         (
@@ -258,7 +234,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "liquidity_blocked": row.liquidity_blocked,
                     "forced_recovery_cashout_quanta": row.forced_recovery_cashout,
                 }
-                for row in private_equity_events
+                for row in equity.events
             ],
         ),
         (
@@ -285,7 +261,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "target_units": row.target_units / row.quantity_scale,
                     "proceeds_quanta": row.proceeds,
                 }
-                for row in private_equity_opportunities
+                for row in equity.opportunities
             ],
         ),
         (
@@ -358,7 +334,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "stake_contribution_quanta": row.stake_contribution,
                     "equity_ledger_quanta": row.equity_ledger,
                 }
-                for row in property_purchases
+                for row in properties.purchases
             ],
         ),
         (
@@ -379,7 +355,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "term_months": row.term_months,
                     "monthly_payment_quanta": row.monthly_payment,
                 }
-                for row in mortgage_originations
+                for row in properties.mortgage_originations
             ],
         ),
         (
@@ -412,7 +388,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "property_id": row.property_id,
                     "is_primary_residence": row.is_primary_residence,
                 }
-                for row in primary_residence_events
+                for row in properties.primary_residence_events
             ],
         ),
         (
@@ -424,7 +400,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "property_id": row.property_id,
                     "rented_fraction": row.rented_fraction_ppb / MONEY_FACTOR_SCALE,
                 }
-                for row in property_rented_fraction_events
+                for row in properties.rented_fraction_events
             ],
         ),
         (
@@ -437,7 +413,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "amount_quanta": row.amount,
                     "description": row.description,
                 }
-                for row in capital_improvements
+                for row in properties.capital_improvements
             ],
         ),
         (
@@ -458,7 +434,7 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "section_121_exclusion_quanta": row.section_121_exclusion,
                     "long_term_capital_gain_quanta": row.long_term_capital_gain,
                 }
-                for row in property_sales
+                for row in properties.sales
             ],
         ),
         (
