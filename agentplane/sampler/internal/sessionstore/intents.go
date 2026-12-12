@@ -91,7 +91,7 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		return nil, err
 	}
 	if policy != nil {
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, *policy, id, nil, 1, policy.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, *policy, nil); err != nil {
 			return nil, err
 		}
 	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,$5,$4::json)`,
@@ -335,7 +335,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, id, nil, 1, policy.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, nil); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

@@ -45,16 +45,22 @@ func (s *Store) validateProviderFailure(failure ProviderAttemptFailure) error {
 }
 
 func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, session *Session,
-	policy ProviderAttemptPolicy, stepID string, previousID *string, number, budget int,
+	policy ProviderAttemptPolicy, previous *ProviderAttempt,
 ) error {
-	if err := policy.validate(); err != nil || number <= 0 || budget < number || budget > math.MaxInt16 {
+	stepID, number := id, 1
+	var previousID *string
+	if previous != nil {
+		stepID, number = previous.StepID, previous.Number+1
+		previousID = &previous.IntentID
+	}
+	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(
 		id,conversation_id,generation,effect_kind,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
 		provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
 		VALUES($1,$2,$3,$11,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
-		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
+		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
 	return err
 }
 
@@ -511,8 +517,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		attemptNo := predecessor.Number + 1
-		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor.StepID, &previousIntentID, attemptNo, predecessor.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)
