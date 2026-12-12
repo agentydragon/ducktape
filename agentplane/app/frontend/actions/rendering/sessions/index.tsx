@@ -179,6 +179,40 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       dispatchResult
     ),
   ],
+  [
+    "change_model",
+    presentation(
+      "Change Session model",
+      definePreview(sessionCommand.strict().extend({ target: target.strict(), model: name }), ({ args }) => (
+        <Stack gap={4}>
+          <EnvironmentName value={args.target} />
+          <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+            Sandbox UID {args.target.uid}
+          </Text>
+          <SessionLink id={args.session_id} />
+          <Text size="sm">Use {args.model} for future turns</Text>
+        </Stack>
+      )),
+      dispatchResult
+    ),
+  ],
+  [
+    "change_reasoning_effort",
+    presentation(
+      "Change Session reasoning effort",
+      definePreview(sessionCommand.strict().extend({ target: target.strict(), effort: name }), ({ args }) => (
+        <Stack gap={4}>
+          <EnvironmentName value={args.target} />
+          <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+            Sandbox UID {args.target.uid}
+          </Text>
+          <SessionLink id={args.session_id} />
+          <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
+        </Stack>
+      )),
+      dispatchResult
+    ),
+  ],
 ]);
 
 export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];
