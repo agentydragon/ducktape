@@ -68,6 +68,7 @@ _TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
 ]
 
 _TEST262_STRING_CODE_POINT_AT_CASES = [
+    "@test262//:test/built-ins/String/prototype/codePointAt/return-single-code-unit.js",
     "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
 ]
 
