@@ -19,11 +19,11 @@ func TestADrainLetsTheExecutionInFlightFinishAndClaimsNothingNew(t *testing.T) {
 	r := run(t, f.Store, e, testTiming(), wakeups)
 	g.awaitStarted(t)
 
-	r.drain()
+	r.Stop()
 	after := f.allowed(t, "allowed-during-the-drain")
 	wakeups <- struct{}{}
 	select {
-	case <-r.done:
+	case <-r.Done:
 		t.Fatal("the worker stopped with an Execution in flight")
 	default:
 	}
@@ -45,7 +45,7 @@ func TestADrainFencesAClaimWaitingForItsRequest(t *testing.T) {
 	r := run(t, f.Store, e, testTiming(), nil)
 	f.awaitCount(t, 1, lockWaiters)
 
-	r.drain()
+	r.Stop()
 	release()
 	r.wait(t)
 	if got := f.Get(t, id); got.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED || len(e.ran()) != 0 {
@@ -61,7 +61,7 @@ func TestAnExecutionPastTheDrainIsStoppedUnknownAndNeverReplayed(t *testing.T) {
 	timing.Drain = 0
 	r := run(t, f.Store, &executor{step: g.step}, timing, nil)
 	g.awaitStarted(t)
-	r.drain()
+	r.Stop()
 	r.wait(t)
 	if got := f.Get(t, stopped); got.State != action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN || dispatchtest.ErrorKind(t, got) != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_COORDINATOR_STOPPED {
 		t.Errorf("the stopped request is %s: %s", got.State, got.Execution.Error)

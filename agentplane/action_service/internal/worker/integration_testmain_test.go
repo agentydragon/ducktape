@@ -135,10 +135,7 @@ func testTiming() Timing {
 // running is a worker a test started. The test's cleanup drains it and waits for it.
 type running struct {
 	worker *Worker
-	// drain starts the drain, as the end of Run's context does.
-	drain context.CancelFunc
-	// done is closed when Run returns.
-	done chan struct{}
+	dispatchtest.Running
 }
 
 func run(t *testing.T, s *store.Store, executors Executors, timing Timing, wakeups <-chan struct{}) running {
@@ -147,28 +144,14 @@ func run(t *testing.T, s *store.Store, executors Executors, timing Timing, wakeu
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, drain := context.WithCancel(context.Background())
-	r := running{worker: w, drain: drain, done: make(chan struct{})}
-	go func() {
-		defer close(r.done)
-		w.Run(ctx, wakeups)
-	}()
-	t.Cleanup(func() {
-		drain()
-		select {
-		case <-r.done:
-		case <-time.After(dispatchtest.AwaitBound):
-			t.Error("the worker did not stop")
-		}
-	})
-	return r
+	return running{worker: w, Running: dispatchtest.Start(t, "worker", func(ctx context.Context) { w.Run(ctx, wakeups) })}
 }
 
 // wait waits until Run returns.
 func (r running) wait(t *testing.T) {
 	t.Helper()
 	select {
-	case <-r.done:
+	case <-r.Done:
 	case <-time.After(dispatchtest.AwaitBound):
 		t.Fatal("the worker did not stop")
 	}

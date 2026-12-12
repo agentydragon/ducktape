@@ -320,8 +320,8 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 		t.Fatal(err)
 	}
 	drained := time.Now()
-	w.drain()
-	s.stop()
+	w.Stop()
+	s.Stop()
 
 	// The call outlives the lease it was claimed with, and the executor keeps proving itself alive.
 	eventually.Within(t, dispatchtest.AwaitBound, func() (bool, string) {
@@ -347,7 +347,7 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 		t.Errorf("health %v", health)
 	}
 	select {
-	case <-s.done:
+	case <-s.Done:
 		t.Fatal("the executor stopped under the call")
 	default:
 	}
@@ -359,7 +359,7 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 		t.Errorf("the tool was called %d times", len(echo.made()))
 	}
 	select {
-	case <-s.done:
+	case <-s.Done:
 	case <-time.After(dispatchtest.AwaitBound):
 		t.Fatal("the executor did not stop once the call ended")
 	}

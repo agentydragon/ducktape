@@ -3,7 +3,10 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "dispatchtest",
     testonly = True,
-    srcs = ["requests.go"],
+    srcs = [
+        "requests.go",
+        "run.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest",
     visibility = [
         "//agentplane/action_service/cmd:__pkg__",

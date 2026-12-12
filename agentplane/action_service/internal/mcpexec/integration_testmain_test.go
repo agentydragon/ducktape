@@ -130,10 +130,7 @@ func executorTiming() Timing {
 // supervised is an Executor whose Run a test started. The test's cleanup stops it and waits for it.
 type supervised struct {
 	*Executor
-	// stop ends Run's context, which drains the group.
-	stop context.CancelFunc
-	// done is closed when Run returns.
-	done chan struct{}
+	dispatchtest.Running
 }
 
 func supervise(t *testing.T, groups *catalog.Catalog, linkages Linkages, timing Timing) supervised {
@@ -143,21 +140,7 @@ func supervise(t *testing.T, groups *catalog.Catalog, linkages Linkages, timing 
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	s := supervised{Executor: executor, stop: stop, done: make(chan struct{})}
-	go func() {
-		defer close(s.done)
-		executor.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		stop()
-		select {
-		case <-s.done:
-		case <-time.After(dispatchtest.AwaitBound):
-			t.Error("the executor did not stop")
-		}
-	})
-	return s
+	return supervised{Executor: executor, Running: dispatchtest.Start(t, "executor", executor.Run)}
 }
 
 // fixture is a database of the test's own and the store over it.
@@ -205,34 +188,14 @@ func workerTiming() worker.Timing {
 	return timing
 }
 
-// working is a dispatch worker a test started. The test's cleanup drains it and waits for it.
-type working struct {
-	drain context.CancelFunc
-	done  chan struct{}
-}
-
 // work runs a dispatch worker that runs the test group's Executions on executor, woken by the store's dispatches.
-func (f fixture) work(t *testing.T, groups *catalog.Catalog, executor *Executor, timing worker.Timing) working {
+func (f fixture) work(t *testing.T, groups *catalog.Catalog, executor *Executor, timing worker.Timing) dispatchtest.Running {
 	t.Helper()
 	w, err := worker.New(f.Store, router{groups: groups, executor: executor}, timing)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, drain := context.WithCancel(context.Background())
-	r := working{drain: drain, done: make(chan struct{})}
-	go func() {
-		defer close(r.done)
-		w.Run(ctx, f.dispatches)
-	}()
-	t.Cleanup(func() {
-		drain()
-		select {
-		case <-r.done:
-		case <-time.After(dispatchtest.AwaitBound):
-			t.Error("the worker did not stop")
-		}
-	})
-	return r
+	return dispatchtest.Start(t, "worker", func(ctx context.Context) { w.Run(ctx, f.dispatches) })
 }
 
 // allowed is a request for the test group's Action an operator allowed, so its Execution awaits dispatch.
