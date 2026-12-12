@@ -1,16 +1,18 @@
 # KubeVirt VM Image Artifacts
 
 Current KubeVirt VM images are published as OCI `containerDisk` images in the
-Forgejo registry. The image contains a qcow2 disk; KubeVirt pulls the OCI image
-and uses the disk as the VM's ephemeral root. This is the pattern used by the
-CPAP gateway and Agentplane runner images:
+Forgejo registry. KubeVirt pulls the image and uses its qcow2 disk as the VM's ephemeral
+root. The [shared Nix recipe](../../nix/lib/kubevirt-container-disk.nix)
+packages the disk for the CPAP gateway, Agentplane and the BuildBuddy KVM worker.
 
-- Build recipes: <../../cpap/gateway/container-disk.nix> and
-  <../../agentplane/env/images/container-disk.nix>.
+- Guest selection and publication labels live with the [CPAP gateway](../../cpap/gateway/container-disk.nix),
+  [Agentplane VM](../../agentplane/env/images/container-disk.nix) and
+  [BuildBuddy worker](../../devinfra/buildbuddy/kvm/x/nixos_worker/container-disk.nix).
 - Publishing workflow: <../../.github/workflows/nix-images.yml>, from the roster in
   <../../devinfra/ci/nix_images.json>.
-- KubeVirt definitions: <../cdk8s/cpap_sync.py> and the Agentplane staging
-  VM `EnvironmentTemplate` in <../cdk8s/agentplane/staging.py>.
+- The [CPAP VM](../cdk8s/cpap_sync.py), [Agentplane VM template](../cdk8s/agentplane/environment_vm.py)
+  and [BuildBuddy worker pool](../k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml) select the images.
+  The [worker pool](../k8s/buildbuddy-kvm-worker/README.md) pins a qualified digest manually.
 
 The Agentplane VM attaches two: the guest root and a small read-only erofs disk with the
 Environment Runtime, Runtime, Execution service and `agentplane` command
