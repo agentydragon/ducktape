@@ -320,8 +320,7 @@ theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : S
           (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
     | .fuel | .violated _ => True := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
+  exact post.mapState fun _ framed => ⟨framed.live, framed.sealedProps⟩
 
 private theorem runUnits_preservesStores {n : Nat} {s t : State W} {units : List LinkedUnit}
     (run : runUnits n units s = .ok () t) :
@@ -360,8 +359,7 @@ theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : S
     | .ok _ t | .throw _ t | .unknown _ t => t.RootOwnAbsent key
     | .fuel | .violated _ => True := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
+  exact post.mapState fun t framed => framed.rootOwnAbsent active key promise offered absent
 
 end CoreJS
 

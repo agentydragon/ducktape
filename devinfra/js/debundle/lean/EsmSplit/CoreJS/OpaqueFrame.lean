@@ -93,6 +93,20 @@ theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {resul
     | exact h.trans h'
     | trivial
 
+/-- Project a state property from every stateful outcome recorded by `Res.Preserves`. -/
+theorem Res.Preserves.mapState {r : Nat} {R : Addr → Prop} {s : State W} {result : Res W α}
+    {P : State W → Prop} (preserves : result.Preserves r R s)
+    (property : ∀ t, CoreJS.Preserves r R s t → P t) :
+    match result with
+    | .ok _ t | .throw _ t | .unknown _ t => P t
+    | .fuel | .violated _ => True := by
+  cases result with
+  | ok _ t => exact property t preserves
+  | throw _ t => exact property t preserves
+  | unknown _ t => exact property t preserves
+  | fuel => trivial
+  | violated _ => trivial
+
 /-- A bind preserves `s` if its first result preserves from `s` and each successful continuation
 preserves from its result state. -/
 theorem Res.Preserves.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} {s : State W}
