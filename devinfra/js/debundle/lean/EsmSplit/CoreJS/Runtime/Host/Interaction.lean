@@ -180,7 +180,7 @@ unavailable reference cannot be accepted as a value. -/
 theorem readHostRef_success_has_reply {ref : HostRef} {s : State W} {value : Val} {next : State W}
     (accepted : readHostRef ref s = .ok value next) :
     ∃ answer state, W.RefReply ref s.world.state answer state := by
-  unfold readHostRef at accepted
+  unfold readHostRef worldAnswer at accepted
   cases observed : W.observeRef ref s.world.state with
   | none => simp [observed] at accepted
   | some answer =>
