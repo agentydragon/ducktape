@@ -85,6 +85,9 @@ FORGEJO_HAKU_POLICY = "forgejo-haku"
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_GITLAB_POLICY = "haku-gitlab"
+HAKU_STATE_POLICY = "haku-state-gitlab-agentplane"
+# Presented for Haku's standing workloads (haku-ui, haku-anki, haku-jupyter).
+HAKU_STATE_RUNTIME_POLICY = "haku-state-gitlab-runtime"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -140,7 +143,22 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _finance_git(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _gitlab_git(
+        construct,
+        reader=reader,
+        namespace=namespace,
+        credentials_namespace=credentials_namespace,
+        project="agentydragon/finance-agent",
+        credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
+    )
+    _gitlab_git(
+        construct,
+        reader=reader,
+        namespace=namespace,
+        credentials_namespace=credentials_namespace,
+        project="haku/haku-state",
+        credentials=(HAKU_STATE_POLICY, HAKU_STATE_RUNTIME_POLICY),
+    )
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -439,9 +457,19 @@ def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
     )
 
 
-def _finance_git(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    repo = "/agentydragon/finance-agent.git"
-    for credential in (FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY):
+def _gitlab_git(
+    scope: Construct,
+    *,
+    reader: ServiceAccount,
+    namespace: str,
+    credentials_namespace: str,
+    project: str,
+    credentials: Sequence[str],
+) -> None:
+    """One GitLab project token per credential, copied from its same-named Secret in `gitlab`
+    and presented only on that project's Git discovery, fetch and push endpoints."""
+    repo = f"/{project}.git"
+    for credential in credentials:
         source = _copy_secret(
             scope,
             credential,
@@ -457,7 +485,7 @@ def _finance_git(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
             namespace=namespace,
             credential=credential,
             description=(
-                f"GitLab project token {credential} for fetching and pushing agentydragon/finance-agent, "
+                f"GitLab project token {credential} for fetching and pushing {project}, "
                 "including direct pushes to main. Use HTTP Basic with username oauth2."
             ),
             source=source,

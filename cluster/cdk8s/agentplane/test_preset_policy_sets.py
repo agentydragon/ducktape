@@ -21,11 +21,17 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.mark.parametrize("identity_catalog", [False, True])
-def test_finance_git_writers_have_distinct_project_tokens(identity_catalog: bool) -> None:
+def test_gitlab_git_writers_have_distinct_project_tokens(identity_catalog: bool) -> None:
     app = staging.environment(identity_catalog=identity_catalog).app
     assert app is not None
-    for policy, owner in (("finance-agent-agentplane", "finance-agent"), ("finance-agent-haku", "haku")):
-        assert {name for name, preset in app.config.sandbox_presets.items() if policy in preset.policy_sets} == {owner}
+    for policy, owners in (
+        ("finance-agent-agentplane", {"finance-agent"}),
+        ("finance-agent-haku", {"haku"}),
+        ("haku-state-gitlab-agentplane", {"haku"}),
+        # Haku's standing workloads hold this one; no launched Sandbox does.
+        ("haku-state-gitlab-runtime", set()),
+    ):
+        assert {name for name, preset in app.config.sandbox_presets.items() if policy in preset.policy_sets} == owners
 
 
 @pytest.mark.parametrize("identity_catalog", [False, True])

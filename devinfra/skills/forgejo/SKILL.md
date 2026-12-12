@@ -319,8 +319,11 @@ generated Docker auth config, not at the registry being globally down.
 
 ## haku-state CI And UI Rollout
 
-For `haku/haku-state`, the useful read credential is `haku-forgejo-git` from
-`haku-sandbox`. Use it for API reads; do not use scratch tokens.
+`haku/haku-state` Git now lives at `gitlab.allegedly.works`; read it with
+`haku-sandbox/haku-state-gitlab-runtime` or `claude-sandbox/haku-state-gitlab-claude`
+(username `oauth2`). Those project tokens cannot call the GitLab API. The Forgejo API
+sections below describe its pre-cutover CI and the Forgejo registry, which still serves
+`git.allegedly.works/haku/ui`.
 
 `bazel-ci.yaml` publishes the failing job's Bazel output to the `ci-logs` branch
 (`tools/ci/publish_bazel_log.sh`), and only on failure, so a green run leaves no log there.
