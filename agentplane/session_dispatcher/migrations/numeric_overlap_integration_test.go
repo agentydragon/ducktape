@@ -102,8 +102,7 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	}
 	// A rollback image can still initialize and update rows created by a
 	// numeric-only replica. Its SQL never mentions the shadow columns.
-	legacySchema := schema
-	legacySchema.Files = migrationFilesThrough(t, 30)
+	legacySchema := migratetest.Through(t, schema, 30)
 	legacy, err := legacySchema.Provider(db)
 	if err != nil {
 		t.Fatal(err)

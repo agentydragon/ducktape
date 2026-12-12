@@ -209,7 +209,7 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 }
 
 func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
-	store, db := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	record := PolicyRecord{
 		Kind: Binding, Name: "test-binding", UID: uuid.New(),
@@ -225,7 +225,7 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 			t.Fatalf("read binding = %s, %v; want %s", got.Object, err, record.Object)
 		}
 		var matches bool
-		if err := db.QueryRowContext(ctx, `SELECT binding_expires_at IS NOT DISTINCT FROM
+		if err := store.db.QueryRowContext(ctx, `SELECT binding_expires_at IS NOT DISTINCT FROM
 			CASE WHEN $2::boolean THEN '2026-12-12T00:00:00Z'::timestamptz END FROM policy_object WHERE uid=$1`,
 			record.UID, wantExpiry).Scan(&matches); err != nil || !matches {
 			t.Fatalf("projected expiry matches = %t, %v; want present=%t", matches, err, wantExpiry)

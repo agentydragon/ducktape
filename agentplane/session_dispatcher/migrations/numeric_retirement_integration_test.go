@@ -122,8 +122,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	}
 
 	// The pre-cleanup numeric binary embeds migrations only through 33.
-	numericSchema := schema
-	numericSchema.Files = migrationFilesThrough(t, 33)
+	numericSchema := migratetest.Through(t, schema, 33)
 	if err := numericSchema.Up(t.Context(), db); err != nil {
 		t.Fatal("pre-cleanup numeric migration startup:", err)
 	}
