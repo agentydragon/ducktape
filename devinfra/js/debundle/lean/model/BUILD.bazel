@@ -582,7 +582,10 @@ test_runner(
     name = "global_env_test_runner",
     src = "GlobalEnvTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_global_resolution",
+    ],
 )
 
 js_test(

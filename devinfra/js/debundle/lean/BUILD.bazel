@@ -554,6 +554,9 @@ lean_proof_test(
         "CoreJS.GlobalResolution.absent",
         "CoreJS.GlobalResolution.definedUndefined",
         "CoreJS.GlobalResolution.declined",
+        "CoreJS.GlobalResolution.readBinding_unresolvable",
+        "CoreJS.GlobalResolution.readBinding_unanswered",
+        "CoreJS.GlobalResolution.readBinding_undefined",
     ],
     deps = [":corejs_global_resolution"],
 )
