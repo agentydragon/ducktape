@@ -5,7 +5,7 @@
 Evaluate sharing schema-position traversal and local-reference lookup across the
 [Claude hook comparison](../devinfra/claude/claude_api/json_schema.py),
 [OpenAI strict-mode repair](../openai_utils/json_schema.py), and
-[Loom submit schema](../x/loom/gym/baseline_llm.py). Keep the consumer projections
+[Loom submit schema](../x/loom/gym/answer_schema.py). Keep the consumer projections
 and their distinct policies:
 
 - Claude expands direct local definitions for comparison, raises on missing local

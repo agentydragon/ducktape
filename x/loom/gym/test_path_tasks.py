@@ -5,7 +5,8 @@ from datetime import date
 
 import pytest_bazel
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.path_tasks import path_tasks, tasks_for_path
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion
 
@@ -19,7 +20,7 @@ def _series(series_id: str, levels: Sequence[float | None]) -> MonthlySeries:
         description=f"test {series_id}",
         unit="units",
         provenance="synthetic",
-        values={add_months(ANCHOR, n): level for n, level in enumerate(levels) if level is not None},
+        values={offset_calendar_month(ANCHOR, n): level for n, level in enumerate(levels) if level is not None},
     )
 
 
@@ -91,7 +92,7 @@ def test_missing_target_month_skips_yoy() -> None:
 
 def test_path_tasks_iterates_anchor_grid() -> None:
     # Only the 2020-01 anchor has a full 12-month window within DIP's 14 months.
-    tasks = path_tasks([DIP], anchor_start=ANCHOR, anchor_step_months=3)
+    tasks = path_tasks([DIP], grid=AnchorGrid(ANCHOR, step_months=3))
     assert {task.task_id for task in tasks} == {"sp500-bundle-2020-01-drawdown", "sp500-bundle-2020-01-first-cross"}
 
 
