@@ -43,7 +43,7 @@ func version(t *testing.T, sandbox *sandboxapi.Sandbox) uint64 {
 }
 
 func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := testSandbox("test-box", firstUID, "test-template", "7")
 	sandbox.Generation = 5
@@ -71,7 +71,7 @@ func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
 }
 
 func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	stale := sandbox.DeepCopy()
@@ -104,7 +104,7 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 }
 
 func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
@@ -135,7 +135,7 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 }
 
 func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	sandbox := create(t, store, "test-box")
 	changed := sandbox.DeepCopy()
 	changed.Spec.Template = "test-template-other"
@@ -152,7 +152,7 @@ func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 }
 
 func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	if err := store.Remove(ctx, sandbox.DeepCopy()); !errors.Is(err, ErrNotDeleting) {
@@ -188,7 +188,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 }
 
 func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	put(t, store, testSandbox("test-box", firstUID, "test-template", "900000"))
 	sandbox := get(t, store, testSandbox("test-box", firstUID, "", ""))
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
@@ -203,7 +203,7 @@ func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
 func TestWritesNotifyTheirName(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
 	}

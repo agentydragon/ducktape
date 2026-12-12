@@ -52,5 +52,8 @@ go_test(
     srcs = ["pending_integration_test.go"],
     embed = [":migrations"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/testing/postgres",
+    ],
 )
