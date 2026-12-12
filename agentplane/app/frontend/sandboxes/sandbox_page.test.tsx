@@ -1547,7 +1547,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Sandbox LLM traces in Langfuse")
+      node.textContent?.includes("LLM traces in Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
