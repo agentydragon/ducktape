@@ -145,18 +145,7 @@ structure Construction (source : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Sp
         plan.find plan.entry = some entry ∧
           row.ordinal ∈ entry.stmts ∧ ∀ stmt, (row.ordinal, stmt) ∉ body
   sameExports : SameExports source program
-  allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel program
-  behavior : ScheduleEquivalent requested (fun _ => True) source program
-
-theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
-    ScheduleEquivalent requested (fun _ => True) source output := by
-  cases requested with
-  | allOutcomes => exact fun w _ display n => runs w display n
-  | normalCompletion =>
-    apply normalEquivalent_of_bounded
-    intro w _ display n final
-    rw [runs w display n]
+  allOutcomes : ScheduleEquivalent .allOutcomes (fun _ => True) source program
 
 /-- Construct from source facts and the actual authored plan. -/
 def construct (original : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
@@ -306,7 +295,7 @@ def construct (original : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
                                         schedule, ⟨owner, planEntry, glue⟩,
                                         splitProgramIndexed body B P, rfl, labels, rfl, placed,
                                         ownerProof, metadataSelectorsOnce, rowOwner, rowPlaced,
-                                        exports, runs, forRequest requested runs⟩
+                                        exports, fun w _ => runs w⟩
                                   else
                                     throw "entry needs unsupported glue exports"
                                 else
@@ -345,7 +334,7 @@ theorem construct_sound {source B S rows requested}
     Places built.assignment source built.program ∧
       SameExports source built.program ∧
       ScheduleEquivalent requested (fun _ => True) source built.program :=
-  ⟨built.placement, built.sameExports, built.behavior⟩
+  ⟨built.placement, built.sameExports, ScheduleEquivalent.of_allOutcomes requested built.allOutcomes⟩
 
 end CoreJS.IndexedCheckedSplit
 
