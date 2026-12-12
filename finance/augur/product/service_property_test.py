@@ -99,14 +99,6 @@ def _home(situation: Situation) -> Home:
     return situation.home
 
 
-def _cashflows(home: Home, schedule: type[Once | Recurring], cause_id: str) -> list[PropertyCashflow]:
-    return [
-        transfer
-        for transfer in home.cashflows
-        if isinstance(transfer.schedule, schedule) and transfer.cause_id == cause_id
-    ]
-
-
 def _with_fixed_cash(config: Config, cash: Decimal | int | str) -> Config:
     fixed = config.portfolio_sources.fixed
     snapshot = fixed.snapshot or FinanceSnapshot(as_of_date="1970-01-01")
@@ -267,6 +259,13 @@ def test_product_lowers_primary_residence_assignments_to_housing(
     ]
 
 
+def _rental_cents(flow: PropertyCashflow) -> int:
+    assert flow.property_id == LOCATION_A_PROPERTY
+    assert isinstance(flow.amount, IndexedAmount)
+    assert flow.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
+    return flow.amount.base_amount
+
+
 def test_product_full_property_rent_scales_by_fraction_vacancy_and_rent_denominated_fees(
     augur_config: Config, catalog: CatalogResponse
 ) -> None:
@@ -287,20 +286,11 @@ def test_product_full_property_rent_scales_by_fraction_vacancy_and_rent_denomina
     balances = dict(situation.accounts)
     payments = []
     for flow in home.cashflows:
-        assert flow.property_id == LOCATION_A_PROPERTY
-        assert isinstance(flow.amount, IndexedAmount)
-        assert flow.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
         for account in (flow.from_account, flow.to_account):
             if account.agent_id != owner:
                 assert balances[account] == 0
         payments.append(
-            (
-                flow.cause_id,
-                flow.schedule,
-                flow.from_account.agent_id,
-                flow.to_account.agent_id,
-                flow.amount.base_amount,
-            )
+            (flow.cause_id, flow.schedule, flow.from_account.agent_id, flow.to_account.agent_id, _rental_cents(flow))
         )
 
     # Half the property rents for $3000.01. After vacancy, $2700.009 rounds to $2700.01.
@@ -321,7 +311,7 @@ def test_product_rental_lifecycle_resizes_tenant_rent_and_management_fees(
             initial_rental=RentalIncomePlan(
                 full_property_monthly_rent=Decimal(6_000), fraction_rented=0.25, vacancy_pct=0.10
             ),
-            rental_management=RentalManagement(management_fee_pct=8.0, leasing_fee_months=1.0, avg_tenancy_months=24),
+            rental_management=RentalManagement(management_fee_pct=8.0, leasing_fee_months=1.0, avg_tenancy_months=3),
             lifecycle_events=(
                 SetRentedFractionEventWire(month=3, rented_fraction=0.75),
                 SetRentedFractionEventWire(month=6, rented_fraction=0.0),
@@ -332,55 +322,25 @@ def test_product_rental_lifecycle_resizes_tenant_rent_and_management_fees(
 
     home = _home(_situation(scenario, augur_config, catalog))
 
-    rent_transfers = _cashflows(home, Recurring, "rental_income:location_a_property")
-    assert {transfer.property_id for transfer in rent_transfers} == {"location_a_property"}
-    assert [transfer.schedule for transfer in rent_transfers] == [
-        Recurring(start_month=start, end_month=end) for start, end in ((0, 2), (3, 5), (8, 11))
-    ]
-    rent_amounts = []
-    for rent_transfer in rent_transfers:
-        assert isinstance(rent_transfer.amount, IndexedAmount)
-        rent_amounts.append(rent_transfer.amount.base_amount)
-        assert rent_transfer.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
-    assert rent_amounts == [
-        quanta_int(usd_quanta(amount))
-        for amount in (6_000.0 * 0.25 * 0.90, 6_000.0 * 0.75 * 0.90, 6_000.0 * 0.5 * 0.90)
-    ]
+    payments = [(flow.cause_id, flow.schedule, _rental_cents(flow)) for flow in home.cashflows]
 
-    management_fees = _cashflows(home, Recurring, "management_fee:location_a_property")
-    assert {transfer.property_id for transfer in management_fees} == {"location_a_property"}
-    assert [transfer.schedule for transfer in management_fees] == [
-        Recurring(start_month=start, end_month=end) for start, end in ((0, 2), (3, 5), (8, 11))
-    ]
-    fee_amounts = []
-    for management_fee in management_fees:
-        assert isinstance(management_fee.amount, IndexedAmount)
-        fee_amounts.append(management_fee.amount.base_amount)
-    assert fee_amounts == [
-        quanta_int(usd_quanta(amount))
-        for amount in (6_000.0 * 0.25 * 0.90 * 0.08, 6_000.0 * 0.75 * 0.90 * 0.08, 6_000.0 * 0.5 * 0.90 * 0.08)
-    ]
-
-    leasing_fees = [
-        transfer
-        for _, transfer in sorted(
-            (
-                (transfer.schedule.month, transfer)
-                for transfer in home.cashflows
-                if isinstance(transfer.schedule, Once)
-                and transfer.cause_id.startswith("leasing_fee:location_a_property:")
-            ),
-            key=lambda fee: fee[0],
-        )
-    ]
-    assert {transfer.property_id for transfer in leasing_fees} == {"location_a_property"}
-    assert [transfer.schedule for transfer in leasing_fees] == [Once(month=month) for month in (0, 3, 8)]
-    leasing_amounts = []
-    for leasing_fee in leasing_fees:
-        assert isinstance(leasing_fee.amount, IndexedAmount)
-        leasing_amounts.append(leasing_fee.amount.base_amount)
-    assert leasing_amounts == [
-        quanta_int(usd_quanta(amount)) for amount in (6_000.0 * 0.25, 6_000.0 * 0.75, 6_000.0 * 0.5)
+    # Months 6 and 7 are vacant. Only the last lease lasts long enough to renew.
+    rent = "rental_income:location_a_property"
+    management = "management_fee:location_a_property"
+    first = Recurring(start_month=0, end_month=2)
+    second = Recurring(start_month=3, end_month=5)
+    last = Recurring(start_month=8, end_month=11)
+    assert payments == [
+        ("leasing_fee:location_a_property:m0", Once(month=0), 150_000),
+        ("leasing_fee:location_a_property:m3", Once(month=3), 450_000),
+        ("leasing_fee:location_a_property:m8", Once(month=8), 300_000),
+        ("leasing_fee:location_a_property:m11", Once(month=11), 300_000),
+        (rent, first, 135_000),
+        (rent, second, 405_000),
+        (rent, last, 270_000),
+        (management, first, 10_800),
+        (management, second, 32_400),
+        (management, last, 21_600),
     ]
 
 
@@ -394,12 +354,10 @@ def test_future_rental_lifecycle_uses_property_rent_estimate_without_initial_ren
 
     home = _home(_situation(scenario, augur_config, catalog))
 
-    rent_transfer = one(_cashflows(home, Recurring, "rental_income:location_a_property"))
-    assert rent_transfer.property_id == "location_a_property"
+    rent_transfer = one(home.cashflows)
+    assert rent_transfer.cause_id == "rental_income:location_a_property"
     assert rent_transfer.schedule == Recurring(start_month=3, end_month=5)
-    assert isinstance(rent_transfer.amount, IndexedAmount)
-    assert rent_transfer.amount.base_amount == quanta_int(usd_quanta(4_200.0 * 0.5 * 0.95))
-    assert rent_transfer.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
+    assert _rental_cents(rent_transfer) == 199_500  # Half of $4200 at 5% vacancy.
 
 
 def test_future_rental_lifecycle_requires_rent_series_at_product_api(
