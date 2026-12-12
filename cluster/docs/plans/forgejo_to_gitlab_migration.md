@@ -1,18 +1,19 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Status: paused, 2026-12-04. Production GitLab is installed and Forgejo remains authoritative for the repositories
-below. Importing old Forgejo issues and pull requests is unnecessary. This is not an instruction to retire Forgejo;
-inventory non-Git data and consumers before considering any wider migration.
+The parked Augur canary moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Thrive and Ledger.
+Historical issues and pull requests are out of scope. Inventory non-Git data and consumers before retiring Forgejo.
 
 ## Repositories to migrate
 
-The operator selected these Forgejo repositories for an eventual move to GitLab. None has been cut over yet.
-
-- [ ] **augur-evidence** — preferred rehearsal. The operator considers its contents low-value enough that losing the
-      repository would be acceptable, so use it to rehearse the migration. First identify its owner, current use, writers
-      and dependencies. Do not assume that tolerance applies to other repositories.
-- [ ] **thrive-scrape** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and
-      verify it.
+- [x] **augur-evidence** — use the private [datasets/augur-evidence](https://gitlab.allegedly.works/datasets/augur-evidence)
+      project for future writes. Crossplane provisioned it in #23493 and #23515. After the SSH push, a fresh GitLab
+      clone passed `git fsck --full` and matched all 157,538 reachable object IDs and 1,405 commits. Both sides had
+      only `main` at `eb4bd7d6661c205a92640344a6c1b5d1eb3f116b`, with no tags or LFS objects.
+      Forgejo retains the rollback copy and existing reader access. It is not a synchronized mirror.
+      Before resuming the parked scraper, switch its URL and credentials and migrate readers to GitLab.
+      To roll back, compare both tips and reconcile any new writes before resuming on Forgejo.
+- [ ] **thrive-scrape** — target private `datasets/thrive-scrape`. Preserve Claude and Haku read access and verify
+      the weekly writer can update protected `main` before switching it.
 - [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
 
 For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
