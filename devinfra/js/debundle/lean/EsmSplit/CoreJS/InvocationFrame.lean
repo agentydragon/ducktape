@@ -178,6 +178,8 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons source rest => exact ha source (by simp)
+  split
+  · exact reachFrame_collectionCall r R cells A _ this args away ht ha
   simp only [getState, bind]
   let worldCall := hostWorldCall (W := W) (converse n) name this args
   have worldFrame := reachFrame_hostWorldCall (cells := cells) conversation name this args ht ha

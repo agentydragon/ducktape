@@ -355,6 +355,42 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     case all => exact reachFrame_typeError _
     all_goals exact array [] (by simp)
 
+theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
+    (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
+  cases op <;> unfold CollectionCall.run
+  · exact reachFrame_setAdd away this _ safeThis
+  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+    intro entries _
+    split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · unfold mapHas
+    apply (reachFrame_readMap away this safeThis).bind
+    intro entries _
+    split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+  · unfold mapGet
+    apply (reachFrame_readMap away this safeThis).bind
+    intro entries entriesSafe
+    split
+    · apply reachFrame_pure
+      split
+      · rename_i entry found
+        exact entriesSafe _ (List.mem_of_find?_eq_some found)
+      · simp [SafeVal, Val.nodes]
+    · exact reachFrame_unknown r R cells A _ _
+  · apply reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons first rest =>
+      cases rest with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons v tail => exact safe v (by simp)
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -405,43 +441,6 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     unfold hostCallRemaining
     split
     · exact reachFrame_integerViewGetter away _ this safeThis
-    split
-    · exact reachFrame_setAdd away this _ safeThis
-    split
-    · apply (reachFrame_readPrimitiveSet away this safeThis).bind
-      intro entries _
-      split
-      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
-        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    split
-    · unfold mapHas
-      apply (reachFrame_readMap away this safeThis).bind
-      intro entries _
-      split
-      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · unfold mapGet
-      apply (reachFrame_readMap away this safeThis).bind
-      intro entries entriesSafe
-      split
-      · apply reachFrame_pure
-        split
-        · rename_i entry found
-          exact entriesSafe _ (List.mem_of_find?_eq_some found)
-        · simp [SafeVal, Val.nodes]
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · apply reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
-      cases args with
-      | nil => simp [SafeVal, Val.nodes]
-      | cons first rest =>
-        cases rest with
-        | nil => simp [SafeVal, Val.nodes]
-        | cons v tail => exact safe v (by simp)
     split
     · unfold regexpWordReplaceCall at *
       cases args with
