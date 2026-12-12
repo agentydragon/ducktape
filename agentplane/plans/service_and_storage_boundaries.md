@@ -280,6 +280,8 @@ kinds and proposes one rule per kind. The rules remain open. The initial invento
 
 ### Stuck Sessions and Sandboxes
 
+[Staging evidence and prior incidents](staging_wedges.md)
+
 On 2026-12-11 the operator reported several stuck Sessions and Sandboxes in the app.
 The blocked operations and causes are still unknown. For each example, compare what the app
 offers with the state each service reports. Identify the requested transition, what prevents
