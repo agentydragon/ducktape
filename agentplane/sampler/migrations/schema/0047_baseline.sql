@@ -336,16 +336,6 @@ BEGIN
     END;
     $$;
 
-    CREATE FUNCTION sampler_effect_backfill_ready() RETURNS boolean
-        LANGUAGE sql STABLE
-        AS $$
-        SELECT EXISTS (
-            SELECT 1 FROM pg_constraint
-            WHERE conrelid = 'sampler_intent'::regclass
-              AND conname = 'sampler_intent_effect_input_check' AND convalidated
-        );
-    $$;
-
     CREATE FUNCTION sampler_event_block_set_metadata() RETURNS trigger
         LANGUAGE plpgsql
         AS $$
