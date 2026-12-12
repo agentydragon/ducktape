@@ -123,7 +123,8 @@ func (p *Proxy) authorizePostgres(ctx context.Context, client *connection, calle
 	}
 	authorized := func(known bool) bool {
 		next, reason := p.options.Policy.EvaluatePostgres(subject, request, known)
-		return reason == "" && next.Credential == admission.Credential && next.Password == admission.Password &&
+		return reason == "" && next.Credential == admission.Credential && next.CredentialUID == admission.CredentialUID &&
+			next.Password == admission.Password &&
 			next.Placeholder == admission.Placeholder && next.Port == admission.Port &&
 			p.options.Upstream.AllowsPin(pin, next.ClusterInternal)
 	}

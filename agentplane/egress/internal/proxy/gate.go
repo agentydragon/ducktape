@@ -117,7 +117,8 @@ func (p *Proxy) decide(
 			verdict = p.options.Policy.Evaluate(caller, request)
 		}
 		next, ok := verdict.(policy.Allowed)
-		return ok && admitted.Credential == next.Credential && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+		return ok && admitted.Credential == next.Credential && admitted.CredentialUID == next.CredentialUID &&
+			p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
 			reflect.DeepEqual(admitted.ProtocolRule, next.ProtocolRule) &&
 			reflect.DeepEqual(admitted.GitHubGraphQL, next.GitHubGraphQL) &&
 			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
