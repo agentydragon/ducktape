@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -20,13 +19,6 @@ import (
 )
 
 type bearerKey struct{}
-
-// callerIdentity is the OAuth grant and exact Identity incarnation an external MCP request is authorized to use.
-type callerIdentity struct {
-	identity     auth.Identity
-	connectionID string
-	grantID      string
-}
 
 // GrantResolver resolves a presented Connection bearer against the live grant and Identity binding.
 type GrantResolver func(context.Context, string) (*connections.ResolvedGrant, error)
@@ -67,53 +59,51 @@ type coreCaller struct {
 	logger        *slog.Logger
 }
 
-func (c *coreCaller) identity(ctx context.Context) (callerIdentity, error) {
+func (c *coreCaller) resolve(ctx context.Context) (connections.ResolvedGrant, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	bearer, _ := ctx.Value(bearerKey{}).(string)
 	if bearer == "" {
-		return callerIdentity{}, status.Error(codes.Unauthenticated, "invalid bearer")
+		return connections.ResolvedGrant{}, status.Error(codes.Unauthenticated, "invalid bearer")
 	}
 	grant, err := c.authority(ctx, bearer)
 	switch {
 	case errors.Is(err, mcpauth.ErrInvalidToken):
-		return callerIdentity{}, status.Error(codes.Unauthenticated, "invalid bearer")
+		return connections.ResolvedGrant{}, status.Error(codes.Unauthenticated, "invalid bearer")
 	case err != nil:
 		if c.logger != nil {
 			c.logger.WarnContext(ctx, "resolving MCP Connection authority failed", "error", err)
 		}
-		return callerIdentity{}, status.Error(codes.Unavailable, "Connection authority unavailable")
+		return connections.ResolvedGrant{}, status.Error(codes.Unavailable, "Connection authority unavailable")
 	}
 	if grant == nil || grant.ConnectionID == [16]byte{} || grant.GrantID == [16]byte{} || grant.Identity.Name == "" || grant.Identity.UID == "" {
-		return callerIdentity{}, status.Error(codes.Internal, "invalid Connection authority")
+		return connections.ResolvedGrant{}, status.Error(codes.Internal, "invalid Connection authority")
 	}
-	return callerIdentity{
-		identity: grant.Identity, connectionID: grant.ConnectionID.String(), grantID: grant.GrantID.String(),
-	}, nil
+	return *grant, nil
 }
 
-func (c *coreCaller) delegated(ctx context.Context) (context.Context, callerIdentity, error) {
-	identity, err := c.identity(ctx)
+func (c *coreCaller) delegated(ctx context.Context) (context.Context, connections.ResolvedGrant, error) {
+	grant, err := c.resolve(ctx)
 	if err != nil {
-		return nil, callerIdentity{}, err
+		return nil, connections.ResolvedGrant{}, err
 	}
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{
-			Name: identity.identity.Name, Uid: identity.identity.UID,
+			Name: grant.Identity.Name, Uid: grant.Identity.UID,
 		}},
 		Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{
-			ConnectionId: identity.connectionID, GrantId: identity.grantID,
+			ConnectionId: grant.ConnectionID.String(), GrantId: grant.GrantID.String(),
 		}},
 	}
 	delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 	if err != nil {
-		return nil, callerIdentity{}, status.Error(codes.Internal, "could not construct Connection delegation")
+		return nil, connections.ResolvedGrant{}, status.Error(codes.Internal, "could not construct Connection delegation")
 	}
-	return delegated, identity, nil
+	return delegated, grant, nil
 }
 
-func (c *coreCaller) recheck(ctx context.Context, original callerIdentity) error {
-	current, err := c.identity(ctx)
+func (c *coreCaller) recheck(ctx context.Context, original connections.ResolvedGrant) error {
+	current, err := c.resolve(ctx)
 	if err != nil {
 		return err
 	}
@@ -134,7 +124,7 @@ func (c *coreCaller) unary(ctx context.Context, method string, request, reply an
 }
 
 func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, connection *grpc.ClientConn, method string, start grpc.Streamer, options ...grpc.CallOption) (grpc.ClientStream, error) {
-	delegated, identity, err := c.delegated(ctx)
+	delegated, grant, err := c.delegated(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +134,7 @@ func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, c
 		cancel()
 		return nil, err
 	}
-	checked := &checkedStream{ClientStream: stream, caller: c, ctx: watchCtx, cancel: cancel, identity: identity}
+	checked := &checkedStream{ClientStream: stream, caller: c, ctx: watchCtx, cancel: cancel, grant: grant}
 	go checked.watch()
 	return checked, nil
 }
@@ -153,12 +143,12 @@ func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, c
 // replacement. Frames are not rechecked individually; the receiving Action service also checks the live Identity UID.
 type checkedStream struct {
 	grpc.ClientStream
-	caller   *coreCaller
-	ctx      context.Context
-	cancel   context.CancelFunc
-	identity callerIdentity
-	mu       sync.Mutex
-	err      error
+	caller *coreCaller
+	ctx    context.Context
+	cancel context.CancelFunc
+	grant  connections.ResolvedGrant
+	mu     sync.Mutex
+	err    error
 }
 
 func (s *checkedStream) watch() {
@@ -173,7 +163,7 @@ func (s *checkedStream) watch() {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.caller.recheck(s.ctx, s.identity); err != nil {
+			if err := s.caller.recheck(s.ctx, s.grant); err != nil {
 				s.mu.Lock()
 				s.err = err
 				s.mu.Unlock()
