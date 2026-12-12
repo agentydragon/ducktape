@@ -100,4 +100,26 @@ func (c *SessionDispatcherClient) ArchiveSession(ctx context.Context, request *d
 	return response, err
 }
 
+// ArchiveHistoricalThread preserves archive state for an ID without an executable Session.
+func (c *SessionDispatcherClient) ArchiveHistoricalThread(ctx context.Context, request *dispatcherpb.ArchiveHistoricalThreadRequest) (*dispatcherpb.ArchiveHistoricalThreadResponse, error) {
+	var response *dispatcherpb.ArchiveHistoricalThreadResponse
+	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
+		var err error
+		response, err = client.ArchiveHistoricalThread(ctx, request)
+		return err
+	})
+	return response, err
+}
+
+// ListHistoricalThreads reads a page of Dispatcher-owned historical records.
+func (c *SessionDispatcherClient) ListHistoricalThreads(ctx context.Context, request *dispatcherpb.ListHistoricalThreadsRequest) (*dispatcherpb.ListHistoricalThreadsResponse, error) {
+	var response *dispatcherpb.ListHistoricalThreadsResponse
+	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
+		var err error
+		response, err = client.ListHistoricalThreads(ctx, request)
+		return err
+	})
+	return response, err
+}
+
 var _ SessionDispatcher = (*SessionDispatcherClient)(nil)

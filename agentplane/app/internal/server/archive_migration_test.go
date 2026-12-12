@@ -21,9 +21,10 @@ func TestMain(m *testing.M) {
 }
 
 type migrationDispatcher struct {
-	sessions map[string]*dispatcherpb.Session
-	fail     string
-	calls    []string
+	sessions   map[string]*dispatcherpb.Session
+	historical map[string]*dispatcherpb.HistoricalThread
+	fail       string
+	calls      []string
 }
 
 func (f *migrationDispatcher) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
@@ -52,6 +53,31 @@ func (f *migrationDispatcher) ArchiveSession(_ context.Context, request *dispatc
 	return &dispatcherpb.ArchiveSessionResponse{Session: session}, nil
 }
 
+func (f *migrationDispatcher) ListHistoricalThreads(_ context.Context, _ *dispatcherpb.ListHistoricalThreadsRequest) (*dispatcherpb.ListHistoricalThreadsResponse, error) {
+	result := &dispatcherpb.ListHistoricalThreadsResponse{}
+	for _, thread := range f.historical {
+		result.Threads = append(result.Threads, thread)
+	}
+	return result, nil
+}
+
+func (f *migrationDispatcher) ArchiveHistoricalThread(_ context.Context, request *dispatcherpb.ArchiveHistoricalThreadRequest) (*dispatcherpb.ArchiveHistoricalThreadResponse, error) {
+	id := request.GetSessionId()
+	f.calls = append(f.calls, id)
+	if id == f.fail {
+		return nil, errors.New("injected failure")
+	}
+	if f.sessions[id] != nil {
+		return nil, status.Error(codes.AlreadyExists, "a Session exists")
+	}
+	if f.historical == nil {
+		f.historical = map[string]*dispatcherpb.HistoricalThread{}
+	}
+	thread := &dispatcherpb.HistoricalThread{SessionId: id, Archived: true}
+	f.historical[id] = thread
+	return &dispatcherpb.ArchiveHistoricalThreadResponse{Thread: thread}, nil
+}
+
 func migrationClosed(id string) *dispatcherpb.Session {
 	return &dispatcherpb.Session{SessionId: id, Status: &dispatcherpb.SessionStatus{
 		Admission: dispatcherpb.SessionStatus_ADMISSION_CLOSED,
@@ -71,11 +97,8 @@ func TestArchiveMigrationPlansThenRetriesPartialApply(t *testing.T) {
 	}
 	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{first: migrationClosed(first)}}
 	var output bytes.Buffer
-	if err := migrateArchivedSessions(ctx, db, fake, false, &output); err != nil || !bytes.Contains(output.Bytes(), []byte("Session not found")) || len(fake.calls) != 0 {
+	if err := migrateArchivedSessions(ctx, db, fake, false, &output); err != nil || !bytes.Contains(output.Bytes(), []byte(`"historical":true`)) || len(fake.calls) != 0 {
 		t.Fatalf("plan: output %s calls %v error %v", &output, fake.calls, err)
-	}
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || len(fake.calls) != 0 {
-		t.Fatalf("missing Session allowed partial writes: %v %v", fake.calls, err)
 	}
 	fake.sessions[second] = migrationClosed(second)
 	fake.fail = second
@@ -170,5 +193,59 @@ func TestCloseLegacyArchivedSessionsRetriesWithoutChangingMetadata(t *testing.T)
 	var archived int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM thread WHERE archived").Scan(&archived); err != nil || archived != 3 {
 		t.Fatalf("App archive metadata changed: %d %v", archived, err)
+	}
+}
+
+func TestArchiveMigrationPreservesHistoricalThreadsAndRetries(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, archiveDatabase.Clone(t))
+	const live = "10000000-0000-4000-8000-000000000001"
+	const historical = "10000000-0000-4000-8000-000000000002"
+	const historicalWithoutHistory = "10000000-0000-4000-8000-000000000003"
+	if _, err := db.ExecContext(ctx, "INSERT INTO thread (id, created_at, archived) VALUES ($1,now(),true),($2,now(),true),($3,now(),true)", live, historical, historicalWithoutHistory); err != nil {
+		t.Fatal(err)
+	}
+	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{live: migrationClosed(live)}, fail: historicalWithoutHistory}
+	var output bytes.Buffer
+	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil {
+		t.Fatal("expected partial historical import failure")
+	}
+	if !fake.sessions[live].GetStatus().GetArchived() || !fake.historical[historical].GetArchived() {
+		t.Fatal("earlier imports were not retained")
+	}
+	fake.fail = ""
+	output.Reset()
+	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err != nil {
+		t.Fatalf("retry historical import: %v", err)
+	}
+	if !fake.historical[historicalWithoutHistory].GetArchived() || fake.sessions[historical] != nil || fake.sessions[historicalWithoutHistory] != nil {
+		t.Fatalf("historical IDs not preserved as non-Sessions: %+v", fake)
+	}
+	var retained int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM thread WHERE archived").Scan(&retained); err != nil || retained != 3 {
+		t.Fatalf("App metadata changed: %d %v", retained, err)
+	}
+}
+
+func TestArchiveMigrationRejectsUnexpectedHistoricalArchives(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, archiveDatabase.Clone(t))
+	const id = "10000000-0000-4000-8000-000000000001"
+	const unexpected = "10000000-0000-4000-8000-000000000002"
+	if _, err := db.ExecContext(ctx, "INSERT INTO thread (id, created_at, archived) VALUES ($1,now(),true)", id); err != nil {
+		t.Fatal(err)
+	}
+	fake := &migrationDispatcher{
+		sessions: map[string]*dispatcherpb.Session{id: migrationClosed(id)},
+		historical: map[string]*dispatcherpb.HistoricalThread{
+			unexpected: {SessionId: unexpected, Archived: true},
+		},
+	}
+	var output bytes.Buffer
+	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("unexpected Dispatcher archive allowed writes: %v %v", fake.calls, err)
+	}
+	if !bytes.Contains(output.Bytes(), []byte("Dispatcher archive has no matching App archive flag")) {
+		t.Fatalf("unexpected archive was not reported: %s", &output)
 	}
 }
