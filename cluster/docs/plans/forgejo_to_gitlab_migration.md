@@ -1,6 +1,6 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Augur and Thrive moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Ledger.
+Augur, Thrive and Finance moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Ledger.
 Historical issues and pull requests are out of scope. Inventory non-Git data and consumers before retiring Forgejo.
 
 ## Repositories to migrate
@@ -17,6 +17,11 @@ Historical issues and pull requests are out of scope. Inventory non-Git data and
       writer to GitLab. Both reader tokens fetched the tip and received HTTP 403 on push. The writer passed
       a dry run. Verify a real scrape updates protected `main`, confirm the push rejection fix ships,
       and check Forgejo retirement before removing temporary controller permissions.
+- [x] **finance-agent** — [agentydragon/finance-agent](https://gitlab.allegedly.works/agentydragon/finance-agent)
+      contains all 14 original branch histories and all 4,264 reachable Forgejo objects, including objects from
+      six closed pull requests. No tags or LFS objects. Flux applied the newer GitLab revision after #23586 and
+      GitLab recorded a successful webhook delivery. Agentplane and Haku use separate project tokens (#23587).
+      Remove the old controller's Secret write grants after the Forgejo Workspace retires the repository and Secrets.
 - [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
 
 For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
@@ -103,7 +108,7 @@ The remaining per-consumer dispositions, off-cluster clients and final cutover r
 2. Inventory registry images by OCI repository, full tag set, manifest digest, platform/index, signatures/referrers
    where relevant, producers, deployed digest references, GitOps and rollback history, dormant configurations and
    external users. Record live Flux ImageRepositories, ImagePolicies, pull secrets, namespace secret stores, receivers,
-   and writers. Current snapshot: nine private repositories were discoverable with the Forgejo admin API, and all nine
+   and writers. Historical snapshot: nine private repositories were discoverable with the Forgejo admin API, and all nine
    advertised refs; 69 Flux ImageRepositories reference `git.allegedly.works`. Three private Flux GitRepository objects
    refer to Forgejo: `ducktape-flux/finance-agent`, `flux-system/haku-state` and `haku-sandbox/haku-state-write`.
 3. Map Terraform/Crossplane ownership, secret rotation and ESO copies, Authentik identities, egress proxy credential
