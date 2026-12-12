@@ -554,28 +554,7 @@ func oneActionDefinition(t *testing.T, definitions []protocol.CodeToolDefinition
 
 func assertActionReceiptProfile(t *testing.T, store *sessionstore.Store, sessionID, profileID string, mode pb.ExecutionProfileMode) {
 	t.Helper()
-	entries, err := store.Events(t.Context(), sessionID, 0, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		boundary := entry.GetEvent().GetBoundaryRecord()
-		if boundary == nil || boundary.GetBoundary() != "tool" || boundary.GetDirection() != "dispatch" {
-			continue
-		}
-		var evidence struct {
-			ActionReceipt json.RawMessage `json:"action_receipt"`
-		}
-		if err := json.Unmarshal(boundary.GetPayload(), &evidence); err != nil {
-			t.Fatal(err)
-		}
-		if len(evidence.ActionReceipt) == 0 {
-			continue
-		}
-		receipt := new(pb.ActionRequest)
-		if err := protojson.Unmarshal(evidence.ActionReceipt, receipt); err != nil {
-			t.Fatal(err)
-		}
+	for _, receipt := range actionReceipts(t, store, sessionID) {
 		if receipt.GetExecutionProfile().GetId() == profileID {
 			if receipt.GetExecutionProfile().GetMode() != mode {
 				t.Fatalf("durable receipt profile mode=%s, want %s", receipt.GetExecutionProfile().GetMode(), mode)
@@ -642,7 +621,7 @@ func assertActionAttribution(t *testing.T, service *codeModeActionService, sessi
 	}
 }
 
-func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionID string, terminal pb.ActionState) {
+func actionReceipts(t *testing.T, store *sessionstore.Store, sessionID string) []*pb.ActionRequest {
 	t.Helper()
 	entries, err := store.Events(t.Context(), sessionID, 0, 4096)
 	if err != nil {
@@ -669,6 +648,12 @@ func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionI
 		}
 		receipts = append(receipts, receipt)
 	}
+	return receipts
+}
+
+func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionID string, terminal pb.ActionState) {
+	t.Helper()
+	receipts := actionReceipts(t, store, sessionID)
 	if len(receipts) < 2 {
 		t.Fatalf("durable Action receipt evidence count=%d, want initial and terminal receipts", len(receipts))
 	}
