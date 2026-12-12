@@ -43,6 +43,7 @@ on:
       - "nix/attic-pubkeys.json"
       - "nix/flake/devtools.nix"
       - "nix/flake/packages.nix"
+      - "nix/lib/kubevirt-container-disk.nix"
       - "nix/lib/nix-ld-image.nix"
       - "nix/nixos/modules/base.nix"
       - "nix/nixos/modules/vm-hardware.nix"

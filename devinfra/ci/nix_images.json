@@ -44,6 +44,7 @@
         "nix/artifact-pins.json",
         "nix/attic-pubkeys.json",
         "nix/flake/devtools.nix",
+        "nix/lib/kubevirt-container-disk.nix",
         "nix/lib/nix-ld-image.nix",
         "nix/nixos/modules/base.nix",
         "nix/nixos/modules/vm-hardware.nix",
@@ -79,6 +80,7 @@
       "paths": [
         "devinfra/buildbuddy/kvm/worker/**",
         "devinfra/buildbuddy/kvm/x/nixos_worker/**",
+        "nix/lib/kubevirt-container-disk.nix",
         "nix/nixos/modules/base.nix",
         "nix/nixos/modules/vm-hardware.nix"
       ],
@@ -86,7 +88,12 @@
     },
     "cpap-gateway-container-disk": {
       "repository": "git.allegedly.works/ducktape-ci/cpap-gateway",
-      "paths": ["cpap/gateway/**", "nix/artifact-pins.json", "nix/nixos/modules/vm-hardware.nix"],
+      "paths": [
+        "cpap/gateway/**",
+        "nix/artifact-pins.json",
+        "nix/lib/kubevirt-container-disk.nix",
+        "nix/nixos/modules/vm-hardware.nix"
+      ],
       "smoke": null
     },
     "environment-tools-image": {
