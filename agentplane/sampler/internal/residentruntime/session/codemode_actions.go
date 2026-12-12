@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-func (r *CodeMode) hostTools(ctx context.Context) ([]protocol.CodeToolDefinition, error) {
+func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
 	if r.invokeTool != nil {
 		var err error
@@ -31,23 +31,12 @@ func (r *CodeMode) hostTools(ctx context.Context) ([]protocol.CodeToolDefinition
 		}
 	}
 	if r.actions != nil {
-		groups, err := r.actions.Catalog(ctx)
-		if err != nil {
-			return nil, err
-		}
+		snapshot := r.actions.Catalog()
 		profilesByID := map[string]*pb.ExecutionProfile{}
-		if catalogHasAllowedProfiles(groups) {
-			profiles, err := r.actions.ExecutionProfiles(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, profile := range profiles {
-				if profile != nil && profile.GetId() != "" {
-					profilesByID[profile.GetId()] = profile
-				}
-			}
+		for _, profile := range snapshot.GetExecutionProfiles() {
+			profilesByID[profile.GetId()] = profile
 		}
-		for _, group := range groups {
+		for _, group := range snapshot.GetActionGroups() {
 			for _, action := range group.GetActions() {
 				definition, err := hostActionDefinition(group.GetKey(), action, profilesByID)
 				if err != nil {
@@ -84,17 +73,6 @@ func hostActionDefinition(namespace string, action *pb.Action, profiles map[stri
 		return protocol.CodeToolDefinition{}, fmt.Errorf("Action %s/%s input schema: %w", namespace, action.GetName(), err)
 	}
 	return toolcontract.HostActionDefinition(namespace+"__"+action.GetName(), protocol.ToolName{Name: action.GetName(), Namespace: &namespace}, description, encodedSchema)
-}
-
-func catalogHasAllowedProfiles(groups []*pb.ActionGroup) bool {
-	for _, group := range groups {
-		for _, action := range group.GetActions() {
-			if len(action.GetAllowedProfileIds()) != 0 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []string) map[string]any {
@@ -201,13 +179,13 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if r.actions == nil {
 		return reject("Actions are not configured")
 	}
-	groups, err := r.actions.Catalog(ctx)
-	if err != nil {
-		return reject("Action discovery failed: " + err.Error())
+	snapshot := r.actions.Catalog()
+	if snapshot == nil {
+		return reject("Action catalog is not yet available")
 	}
 	kind := pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED
 	var action *pb.Action
-	for _, group := range groups {
+	for _, group := range snapshot.GetActionGroups() {
 		if group.GetKey() != *invocation.ToolName.Namespace {
 			continue
 		}

@@ -138,17 +138,21 @@ Optional `actions` settings contain `target` and a complete `tls` service-SVID s
 service identity and verifies the Action Service SVID. There is no token, insecure mode or auth
 fallback for this path. Omitted settings preserve the existing tool surface.
 
-Code-mode discovery reads the Action's current profile allowlist and resolves those IDs through the
-Action Service's live profile catalog. Profiled tools take `{arguments, execution_profile_id}`; the
+Each replica watches `WatchActionCatalog` once using its service SVID. Tool definitions are
+shared across Session identities. Revisit that assumption if discovery becomes caller-specific.
+Before the first snapshot, JavaScript and native tools work without Actions. During reconnects
+the sampler uses the last complete snapshot. Action Service checks each delegated submission
+against current policy and schemas.
+
+Code Mode resolves allowed profile IDs from the same snapshot as the Action. Profiled tools take `{arguments, execution_profile_id}`; the
 normal Action input remains nested in `arguments`, and the selected profile is submission metadata.
 Profile metadata contains its ID, mode and server-provided description. Approval follows policy
 matching, including an optional exact profile selector; a policy without that selector matches only
-unprofiled submissions. Unprofiled Actions keep their existing raw arguments. Older Action Service
-catalogs with no allowed profile IDs need no profile-list RPC and continue to work. See the
+unprofiled submissions. Unprofiled Actions keep their existing raw arguments. See the
 [Action tools contract](SPEC.md#action-tools) for principal and recovery behavior.
 
-Before configuring this client, deploy and pin the Action Service image that accepts sampler
-Session delegation, then enable its explicit sampler trust setting. Deploy the sampler image before
+Before configuring this client, deploy and pin the Action Service image that serves
+`WatchActionCatalog` and accepts sampler Session delegation, then enable its explicit sampler trust setting. Deploy the sampler image before
 adding `actions` to its strict settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 

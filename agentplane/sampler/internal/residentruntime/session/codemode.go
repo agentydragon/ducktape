@@ -96,7 +96,7 @@ func (r *CodeMode) prepareCall(ctx context.Context, call protocol.ToolInvocation
 	if err != nil {
 		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
 	}
-	return r.prepareExecute(ctx, call.CallID, source)
+	return r.prepareExecute(call.CallID, source)
 }
 
 // execPreparationError means session/execute was never sent to the host.
@@ -106,8 +106,8 @@ func (e *execPreparationError) Error() string {
 	return "Error: JavaScript was not executed because tool preparation failed: " + e.cause.Error()
 }
 
-func (r *CodeMode) prepareExecute(ctx context.Context, callID string, source toolcontract.ExecSource) (preparedCall, error) {
-	hostDefinitions, err := r.hostTools(ctx)
+func (r *CodeMode) prepareExecute(callID string, source toolcontract.ExecSource) (preparedCall, error) {
+	hostDefinitions, err := r.hostTools()
 	if err != nil {
 		return preparedCall{}, &execPreparationError{cause: err}
 	}
@@ -132,7 +132,7 @@ func (r *CodeMode) prepareJSONCall(ctx context.Context, call protocol.ToolInvoca
 	if parsed.Wait != nil {
 		return r.prepareWaitArguments(ctx, *parsed.Wait)
 	}
-	return r.prepareExecute(ctx, call.CallID, *parsed.Source)
+	return r.prepareExecute(call.CallID, *parsed.Source)
 }
 
 func (r *CodeMode) prepareWait(ctx context.Context, input string) (preparedCall, error) {

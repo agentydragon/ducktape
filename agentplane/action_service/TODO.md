@@ -102,3 +102,14 @@ without the saving. Revisit when each harness we intend to support implements MC
 in its pinned version, checking pinned binaries rather than release notes, and re-run the comparison
 the plan asks for
 ([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
+
+## Clarify the scope of Action group watches
+
+`ListActionGroups` returns all executor kinds, but `WatchActionGroups` silently filters to MCP
+despite its general name. The app's MCP servers tab already filters by executor kind in
+`mergeRows`. Consider a shared catalog watch with an initial snapshot followed by explicit
+upserts and removals for groups and profiles. Let consumers opt into status updates, including
+MCP server connection state and diagnostics, without rebuilding tool definitions on health-only
+changes. Preserve caller-specific redaction of operator details, profile consistency and snapshot
+replacement on reconnect. Make executor filters explicit. Check the app and other consumers
+before migrating the RPC, HTTP route, docs and contract tests together.

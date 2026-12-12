@@ -53,12 +53,7 @@ current context window to continue a conversation, could it discard superseded i
 successful compaction? If the sampler keeps the full conversation, could History read older
 items from it on demand, or could the two services share one retained copy?
 
-## Watch the Action catalog and consider notifying the agent about changes
-
-Consider replacing the catalog reads in Code Mode exec preparation and Action lookup with a
-watch. Keep MCP discovery and refresh cadence in Action Service. The current
-`WatchActionGroups` covers only MCP groups. The sampler also needs other groups and execution
-profiles. Keep authorization at submission time.
+## Consider notifying the agent when the Action catalog changes
 
 Decide whether to tell the agent when tools appear, disappear or change schema during a
 Session. Compare a concise delta on the next model request with an immediate notification.
