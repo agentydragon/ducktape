@@ -7,6 +7,12 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
 
+py_library(
+    name = "image_manifest",
+    srcs = ["image_manifest.py"],
+    visibility = ["//agentplane/system_tests:__subpackages__"],
+)
+
 image_manifest(
     name = "test_image_manifest_data",
     fixture = {
@@ -39,12 +45,13 @@ py_test(
     ],
     env = {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :retained_store_image_manifest)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :retained_store_image_manifest)",
     },
     exec_properties = K3S_EXEC_PROPERTIES | {"test.workload-isolation-type": "firecracker"},
     tags = K3S_TAGS + ["manual"],
     deps = [
         ":baseline",
+        ":image_manifest",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//devinfra/testing:undeclared_outputs",
@@ -57,8 +64,9 @@ py_test(
     name = "test_image_manifest",
     srcs = ["test_image_manifest.py"],
     data = [":test_image_manifest_data"],
-    env = {"IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :test_image_manifest_data)"},
+    env = {"K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :test_image_manifest_data)"},
     deps = [
+        ":image_manifest",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest_bazel",
