@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "envpolicy",
+    srcs = ["policy.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy",
+    deps = ["//agentplane/env/runtime/execution:executor_go_proto"],
+)
+
+go_test(
+    name = "envpolicy_test",
+    srcs = ["policy_test.go"],
+    embed = [":envpolicy"],
+)

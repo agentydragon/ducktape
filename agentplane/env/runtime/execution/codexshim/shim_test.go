@@ -68,7 +68,13 @@ func TestProcessNotifications(t *testing.T) {
 	defer cancel()
 	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
 	shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"})
-	if v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{"processId": "p", "argv": []string{"/bin/sh", "-c", "printf hello"}, "cwd": "file:///tmp", "env": map[string]string{}}); v["error"] != nil {
+	if v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{
+		"processId": "p", "cwd": "file:///tmp",
+		"envPolicy": map[string]any{"inherit": "none", "set": map[string]string{"MESSAGE": "hello"}},
+		"env":       map[string]string{"NODE_REPL_AUTH_TOKEN": "hidden"},
+		// Produce output only if the shim forwarded the policy and scrubbed the credential.
+		"argv": []string{"/bin/sh", "-c", `[ "$MESSAGE" = hello ] && [ -z "${NODE_REPL_AUTH_TOKEN+x}" ] && printf hello`},
+	}); v["error"] != nil {
 		t.Fatalf("request failed: %v", v)
 	}
 	seen := map[string]bool{}
