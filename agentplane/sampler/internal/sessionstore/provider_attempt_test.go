@@ -184,6 +184,78 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 	}
 }
 
+func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.API != protocol.APIStyleResponses || state.Stopped || state.Pending != nil ||
+		state.Current != nil || state.Frontier != nil || state.LiveCellsPresent || state.LiveCellGenerationMismatch {
+		t.Fatalf("empty advance state=%+v err=%v", state, err)
+	}
+
+	if err := store.CellResult(t.Context(), owner, "advance-live-cell", executionstate.CellLive); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || !state.LiveCellsPresent || state.CheckLiveCells(false) == nil {
+		t.Fatalf("unavailable live cell state=%+v err=%v", state, err)
+	}
+	if err := state.CheckLiveCells(true); err != nil {
+		t.Fatalf("available same-generation cell state=%+v err=%v", state, err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_cell SET generation=$3 WHERE id=$1 AND conversation_id=$2`,
+		"advance-live-cell", owner.ConversationID, owner.Generation+1); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || !state.LiveCellsPresent || !state.LiveCellGenerationMismatch || state.CheckLiveCells(true) == nil {
+		t.Fatalf("old-generation live cell state=%+v err=%v", state, err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `DELETE FROM sampler_cell WHERE id=$1 AND conversation_id=$2`, "advance-live-cell", owner.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+
+	admitProviderCommand(t, store, owner, session.ID, "advance-provider-attempt", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Pending == nil || state.Pending.ID != intentID || state.Current == nil ||
+		state.Current.IntentID != intentID || state.Frontier != nil {
+		t.Fatalf("current provider attempt state=%+v err=%v", state, err)
+	}
+	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "fixture retry frontier", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Pending != nil || state.Current != nil || state.Frontier == nil ||
+		state.Frontier.IntentID != intentID || !state.Frontier.Retryable || state.Frontier.Ready {
+		t.Fatalf("provider recovery frontier state=%+v err=%v", state, err)
+	}
+	setProviderRetryDueNow(t, store, intentID)
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Frontier == nil || !state.Frontier.Ready {
+		t.Fatalf("ready provider recovery frontier state=%+v err=%v", state, err)
+	}
+}
+
+func TestProviderAdvanceStateFencesStaleOwner(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	otherSession := openSessionForStore(t, store, "")
+	if _, err := store.ProviderAdvanceState(t.Context(), owner, otherSession.ID); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("foreign Session advance state error=%v, want precondition", err)
+	}
+	expireLease(t, store, session)
+	claim(t, store, session)
+	_, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("stale owner advance state error=%v, want lost ownership", err)
+	}
+}
+
 func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (deadline, now time.Time) {
 	t.Helper()
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_lease_until,clock_timestamp()
