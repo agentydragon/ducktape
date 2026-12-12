@@ -93,55 +93,10 @@ Wait until both critic and grader runs show `status = 'exited'` with
 
 ## Exporting Results
 
-Export run results (excluding ground truth and infrastructure tables) for
-another session to import:
-
-```bash
-pg_dump eval_results \
-  --data-only --no-owner --no-privileges \
-  --exclude-table=true_positives \
-  --exclude-table=true_positive_occurrences \
-  --exclude-table=false_positives \
-  --exclude-table=false_positive_occurrences \
-  --exclude-table=fp_occurrence_relevant_files \
-  --exclude-table=occurrence_ranges \
-  --exclude-table=critic_scopes_expected_to_recall \
-  --exclude-table=file_sets \
-  --exclude-table=file_set_members \
-  --exclude-table=snapshots \
-  --exclude-table=snapshot_files \
-  --exclude-table=model_metadata \
-  --exclude-table=agent_role_salt \
-  --exclude-table=alembic_version \
-  -f props/docs/openai_evaluation/results.sql \
-  && zstd --rm --ultra -22 props/docs/openai_evaluation/results.sql
-```
-
-Uses plain SQL format piped through zstd. The `llm_requests` table stores full
-conversation transcripts that grow O(N^2) across agent turns — zstd compresses
-the cross-row redundancy far better than pg_dump's per-row gzip (197 KB vs
-6 MB for the same data).
-
-Exports: `agent_definitions`, `agent_runs`, `reported_issues`,
-`reported_issue_occurrences`, `grading_edges`, `issue_clusters`,
-`issue_cluster_members`, `llm_requests`.
+Use the [shared export procedure](../evaluation_results.md#export) for completed runs.
 
 ## Importing Results
 
-To continue from an exported dump in a new session:
-
-1. Set up a running props stack (PostgreSQL infrastructure, schema, and specimens).
-   The schema is created by `db recreate` (or `auto_migrate = true` in the config).
-   Specimens must be synced before importing (via `auto_sync_specimens = true` in
-   the config with `/specimens` symlinked to `props/specimens`, or via
-   `bazel run //props/cli:cli -- db sync-specimen` per specimen). The dump excludes
-   specimen tables — they must be present in the DB for FK consistency.
-2. Import:
-
-```bash
-zstd -dc props/docs/openai_evaluation/results.sql.zst \
-  | psql --set ON_ERROR_STOP=on -d eval_results
-```
-
-The circular FKs (`agent_runs` <-> `agent_definitions`) are `DEFERRABLE
-INITIALLY DEFERRED`, so insert order doesn't matter.
+Use the [shared import procedure](../evaluation_results.md#import) for matching schemas.
+The [checked-in OpenAI archive](../evaluation_results.md#historical-archives) predates
+the removal of the container log columns.

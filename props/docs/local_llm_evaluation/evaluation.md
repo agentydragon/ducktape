@@ -170,30 +170,8 @@ Monitor and wait for grading as described in
 
 ## Exporting Results
 
-Same procedure as OpenAI evaluation — see
-<../openai_evaluation/evaluation.md> ("Exporting Results" section), adjusting
-the output path:
-
-```bash
-pg_dump eval_results \
-  --data-only --no-owner --no-privileges \
-  --exclude-table=true_positives \
-  --exclude-table=true_positive_occurrences \
-  --exclude-table=false_positives \
-  --exclude-table=false_positive_occurrences \
-  --exclude-table=fp_occurrence_relevant_files \
-  --exclude-table=occurrence_ranges \
-  --exclude-table=critic_scopes_expected_to_recall \
-  --exclude-table=file_sets \
-  --exclude-table=file_set_members \
-  --exclude-table=snapshots \
-  --exclude-table=snapshot_files \
-  --exclude-table=model_metadata \
-  --exclude-table=agent_role_salt \
-  --exclude-table=alembic_version \
-  -f props/docs/local_llm_evaluation/results.sql \
-  && zstd --rm --ultra -22 props/docs/local_llm_evaluation/results.sql
-```
+Follow [the shared transfer procedure](../evaluation_results.md) for local or remote
+models. The checked-in local LLM archive uses the historical schema.
 
 ## Troubleshooting
 

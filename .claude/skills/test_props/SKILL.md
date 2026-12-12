@@ -86,25 +86,9 @@ The `config.ollama.toml` in this skill directory enables both flags.
 
 ### Importing an existing dump
 
-To continue from a saved dump (e.g., from a previous session):
-
-1. Recreate schema (via `db recreate`).
-2. Sync specimens — start backend with `auto_sync_specimens = true` (and the `/specimens`
-   symlink in place), or run `bazel run //props/cli:cli -- db sync-specimen` per specimen.
-3. Import the dump:
-
-```bash
-# OpenAI evaluation results:
-zstd -dc props/docs/openai_evaluation/results.sql.zst \
-  | psql --set ON_ERROR_STOP=on -d eval_results
-
-# Local LLM (ollama) results:
-zstd -dc props/docs/local_llm_evaluation/results.sql.zst \
-  | psql --set ON_ERROR_STOP=on -d eval_results
-```
-
-The dump excludes ground-truth tables (snapshots, file_sets, true_positives, etc.)
-that come from specimens. Specimens must be in the DB before importing.
+Follow [Import](../../../props/docs/evaluation_results.md#import) in a fresh, isolated
+database with matching metadata and specimens. The two checked-in archives require
+a [historical schema](../../../props/docs/evaluation_results.md#historical-archives).
 
 ## Backend Startup
 
@@ -269,34 +253,8 @@ If graders don't appear after pushing the image, check:
 
 ## Exporting Results
 
-Export run results (excluding ground-truth and infrastructure tables) for import
-in a future session. The export excludes specimen data (snapshots, file_sets,
-true_positives, etc.) since those come from specimens on import.
-
-```bash
-# For ollama/local LLM evaluation:
-pg_dump eval_results \
-  --data-only --no-owner --no-privileges \
-  --exclude-table=true_positives \
-  --exclude-table=true_positive_occurrences \
-  --exclude-table=false_positives \
-  --exclude-table=false_positive_occurrences \
-  --exclude-table=fp_occurrence_relevant_files \
-  --exclude-table=occurrence_ranges \
-  --exclude-table=critic_scopes_expected_to_recall \
-  --exclude-table=file_sets \
-  --exclude-table=file_set_members \
-  --exclude-table=snapshots \
-  --exclude-table=snapshot_files \
-  --exclude-table=model_metadata \
-  --exclude-table=agent_role_salt \
-  --exclude-table=alembic_version \
-  -f props/docs/local_llm_evaluation/results.sql \
-  && zstd --rm --ultra -22 props/docs/local_llm_evaluation/results.sql
-```
-
-`llm_requests` stores full conversation transcripts (O(N²) growth across turns).
-zstd compresses cross-row redundancy far better than per-row gzip.
+Use the [shared export procedure](../../../props/docs/evaluation_results.md#export).
+Keep transcripts and the resulting archive outside the checkout.
 
 ## Troubleshooting
 
