@@ -15,10 +15,6 @@ srcDir = "operations"
 globs = ["Operations.+"]
 
 [[lean_lib]]
-name = "CoreJSResearch"
-srcDir = "x/corejs_research"
-
-[[lean_lib]]
 name = "NativeJs"
 srcDir = "native_js"
 globs = ["NativeJs.+"]
