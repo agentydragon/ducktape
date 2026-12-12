@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
 const [sourceArg] = process.argv.slice(2);
 const source = path.resolve(sourceArg);
 const dir = process.env.TEST_TMPDIR;
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
-const parse = (code) => parseModule(code, acorn.parse, eslintScope);
+function spreadSite(file, start, end) {
+  const sites = JSON.parse(execFileSync(process.env.NATIVE_JS, ["object-spread-sites", file], { encoding: "utf8" }));
+  const inside = sites.filter((site) => start <= site.object.start && site.object.end <= end);
+  assert.equal(inside.length, 1);
+  return inside[0];
+}
 const put = (name, content) => {
   const file = path.join(dir, name);
   writeFileSync(file, content);
@@ -20,11 +25,11 @@ const put = (name, content) => {
 const readJson = (file) => JSON.parse(readFileSync(file));
 const load = (file) => import(pathToFileURL(file).href);
 
-const code = readFileSync(source, "utf8");
+const full = parseModule(source);
+const code = full.sourceText;
 const { zod: pin } = readJson(new URL("./source_pins.json", import.meta.url));
 assert.equal(sha256(code), pin.sha256);
-const full = parse(code);
-const units = topLevelStatements(full.ast);
+const units = topLevelStatements(full);
 assert.equal(units.length, pin.units);
 const unit = units[52];
 assert.deepEqual([unit.start, unit.end, unit.node.id.name], [36686, 37168, "normalizeParams"]);
@@ -45,7 +50,9 @@ const zodSpread = unit.node.body.body.findLast(
     consequent.argument?.type === "ObjectExpression" &&
     consequent.argument.properties[0]?.type === "SpreadElement"
 ).consequent.argument;
-const spread = code.slice(zodSpread.start, zodSpread.end);
+assert.equal(zodSpread.properties.length, 2);
+const { object } = spreadSite(source, unit.start, unit.end);
+const spread = code.slice(object.start, object.end);
 assert.equal(spread, "{ ...params, error: () => params.error }");
 const control = projection(shape(spread));
 const controlSource = put("spread.mjs", control);
@@ -124,14 +131,21 @@ observe(exactProbe);
 observe(await load(controlSource));
 
 const entryText = control;
-const declaration = parse(entryText).ast.body.find(
+const declaration = parseModule(controlSource).body.find(
   ({ type, id }) => type === "FunctionDeclaration" && id.name === "normalizeParams"
 );
 const copy = declaration.body.body[0].consequent.argument;
 assert.equal(copy.type, "ObjectExpression");
-const [sourceField, override] = copy.properties;
-assert.equal(sourceField.type, "SpreadElement");
-assert.equal(override.type, "Property");
+assert.deepEqual(
+  copy.properties.map((member) => member.type),
+  ["SpreadElement", "Property"]
+);
+const { members } = spreadSite(controlSource, declaration.start, declaration.end);
+assert.deepEqual(
+  members.map(({ start, end }) => entryText.slice(start, end)),
+  ["...params", "error: () => params.error"]
+);
+const [sourceField, override] = members;
 const changedEntry = put(
   "reversed-copy.mjs",
   entryText.slice(0, sourceField.start) +
