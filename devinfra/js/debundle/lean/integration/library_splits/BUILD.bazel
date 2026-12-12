@@ -166,13 +166,13 @@ js_test(
     name = "acorn_consumer",
     size = "medium",
     args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
+        "acorn_bindings.mjs",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_consumer.mjs",
+    env = _NATIVE_PARSE_ENV,
     tags = ["manual"],
 )
 

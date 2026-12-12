@@ -1,34 +1,49 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
+import { moduleBindings, publicationFor } from "./acorn_bindings.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const original = parseModule(readFileSync(source, "utf8"), acorn.parse, eslintScope);
-const sourceSha256 = digest(original.code);
+const original = parseModule(source);
+const sourceSha256 = digest(original.sourceText);
 assert.equal(sourceSha256, "e2478dfecff35578381298798b067b66c0424057a99c4c6ddddc6f6b2fb45eee");
-const units = topLevelStatements(original.ast);
+const units = topLevelStatements(original);
 assert.equal(units.length, 447);
-const scope = original.scopes.scopes.find((s) => s.type === "module");
-const ordinal = ({ start, end }) => {
-  const i = units.findIndex((u) => u.start <= start && end <= u.end);
-  assert(i >= 0);
-  return i;
-};
+const bindings = moduleBindings(units);
 const deps = units.map(() => new Set());
-for (const v of scope.variables) {
-  // Preserve every declaration and write site of a binding read by a kept unit.
-  const definitions = new Set(v.identifiers.map(ordinal));
-  for (const ref of v.references) if (ref.isWrite()) definitions.add(ordinal(ref.identifier));
-  for (const ref of v.references) {
-    for (const origin of definitions) deps[ordinal(ref.identifier)].add(origin);
+for (const { declarations, reads, writes } of bindings.values()) {
+  const definitions = new Set([...declarations, ...writes]);
+  for (const unit of [...reads, ...writes]) {
+    for (const origin of definitions) deps[unit].add(origin);
   }
 }
+
+// Classify by enclosing variable scope, as in the original projection.
+// "call" describes the function body, even if a caller invokes it eagerly.
+function globalSites(projectedUnits, ordinals) {
+  const sites = [];
+  function visit(node, originalUnit, phase) {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "Identifier" && node.k === "G") sites.push({ name: node.name, originalUnit, phase });
+    const nested = ["FunctionExpression", "ArrowFunctionExpression", "FunctionDeclaration"].includes(node.type);
+    for (const child of Object.values(node)) visit(child, originalUnit, nested ? "call" : phase);
+  }
+  projectedUnits.forEach(({ node }, index) => visit(node, ordinals[index], "initialization"));
+  return sites;
+}
+
+const nearMiss = path.join(process.env.TEST_TMPDIR, "phases.mjs");
+writeFileSync(nearMiss, "const eager = String; const later = () => String; function local(String) { return String; }");
+assert.deepEqual(globalSites(topLevelStatements(parseModule(nearMiss)), [0, 1, 2]), [
+  { name: "String", originalUnit: 0, phase: "initialization" },
+  { name: "String", originalUnit: 1, phase: "call" },
+]);
+
 const entry = "m1.mjs";
 const full = await import(pathToFileURL(source).href);
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
@@ -40,7 +55,7 @@ async function trial(name, names, observe, expectedOrdinals) {
   assert.equal(metadata.declaration, null);
   const exports = metadata.specifiers.filter((sp) => names.includes(sp.exported.name));
   assert.deepEqual(exports.map((sp) => sp.exported.name).sort(), [...names].sort());
-  const wanted = new Set(exports.map((sp) => ordinal(scope.set.get(sp.local.name).identifiers[0])));
+  const wanted = new Set(exports.map((sp) => bindings.get(sp.local.name).declarations.values().next().value));
   for (const i of wanted) for (const dependency of deps[i]) wanted.add(dependency);
   const ordinals = [...wanted].sort((a, b) => a - b);
   if (expectedOrdinals) assert.deepEqual(ordinals, expectedOrdinals);
@@ -52,21 +67,16 @@ async function trial(name, names, observe, expectedOrdinals) {
     const { start, end, node } = units[i];
     assert.equal(node.start, start, "expected a whole source statement");
     assert.equal(node.end, end);
-    return original.code.slice(start, end);
+    return original.sourceText.slice(start, end);
   });
   // Retain the original export specifiers, in source order. Drop only the
   // unselected public names, so this entry exposes the original functions.
-  body.push("export { " + exports.map((sp) => original.code.slice(sp.start, sp.end)).join(", ") + " };");
-  const code = body.join("\n") + "\n";
-  const projected = parseModule(code, acorn.parse, eslintScope);
-  assert.equal(topLevelStatements(projected.ast).length, body.length);
-  const projectedUnits = topLevelStatements(projected.ast);
-  const globals = projected.scopes.globalScope.through.map(({ identifier, from }) => ({
-    name: identifier.name,
-    originalUnit:
-      ordinals[projectedUnits.findIndex(({ start, end }) => start <= identifier.start && identifier.end <= end)],
-    phase: from.variableScope.type === "module" ? "initialization" : "call",
-  }));
+  const code = body.join("\n") + "\n" + publicationFor(original, metadata, exports);
+  const input = path.join(artifacts, name + ".mjs");
+  writeFileSync(input, code);
+  const projectedUnits = topLevelStatements(parseModule(input));
+  assert.equal(projectedUnits.length, body.length + 1);
+  const globals = globalSites(projectedUnits, ordinals);
   const placement = {
     entry,
     modules: {
@@ -76,9 +86,7 @@ async function trial(name, names, observe, expectedOrdinals) {
     order: ["m0.mjs"],
     sequential: true,
   };
-  const input = path.join(artifacts, name + ".mjs");
   const spec = path.join(artifacts, name + "-spec.json");
-  writeFileSync(input, code);
   writeFileSync(spec, JSON.stringify(placement, null, 2));
   const values = observe(full);
   assert.deepEqual(observe(await import(pathToFileURL(input).href)), values);
@@ -111,14 +119,12 @@ const identifiers = await trial(
     ].map(([cp, astral]) => [cp, astral, isIdentifierStart(cp, astral), isIdentifierChar(cp, astral)]),
   [0, 1, 2, 3, 8, 9, 10, 11, 12]
 );
-assert.deepEqual(
-  [...new Set(identifiers.globals.filter(({ name }) => name === "RegExp").map(({ phase }) => phase))],
-  ["initialization"]
-);
-assert.deepEqual(
-  [...new Set(identifiers.globals.filter(({ name }) => name === "String").map(({ phase }) => phase))],
-  ["call"]
-);
+assert.deepEqual(identifiers.globals, [
+  { name: "RegExp", originalUnit: 8, phase: "initialization" },
+  { name: "RegExp", originalUnit: 9, phase: "initialization" },
+  { name: "String", originalUnit: 11, phase: "call" },
+  { name: "String", originalUnit: 12, phase: "call" },
+]);
 
 const lineBreak = await trial(
   "line-break-predicate",
