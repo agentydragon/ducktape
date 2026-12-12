@@ -124,7 +124,7 @@ from cluster.cdk8s.agentplane.environment import (
     McpEdgeProps,
     OrchestrationProps,
     ReplicaProfile,
-    SessionDelegationProps,
+    ServiceActionGroupProps,
     WebPushProps,
 )
 from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
@@ -1017,18 +1017,20 @@ def environment(*, identity_catalog: bool) -> Environment:
                     }
                 ),
             ),
-            session_delegation=SessionDelegationProps(
-                direct_tools_by_group={
-                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions", "history")
-                },
-                action_profiles_by_group={
-                    group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
-                    for group in ("environments", "sessions", "history")
-                },
-                direct_tool_profiles_by_group={
-                    group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
-                    for group in ("environments", "sessions", "history")
-                },
+            environments=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
+            ),
+            sessions=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+            ),
+            history=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["history"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _CALLER_IDENTITY_PROFILE),
             ),
         ),
         mcp_edge=McpEdgeProps(
