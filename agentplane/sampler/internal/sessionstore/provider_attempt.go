@@ -439,6 +439,20 @@ func lockProviderResumption(ctx context.Context, tx *sql.Tx, owner Owner, kind P
 	return conversation, nil
 }
 
+func requireResumableProviderCommand(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if session.ActiveCommand == nil || session.Blocked {
+		return protocol.ErrPrecondition
+	}
+	command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
+	if err != nil {
+		return err
+	}
+	if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		return protocol.ErrPrecondition
+	}
+	return nil
+}
+
 func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousIntentID string, original protocol.Context, kind PendingIntentKind,
 	policy ProviderAttemptPolicy,
 ) (string, []byte, error) {
@@ -456,15 +470,8 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		if session.ActiveCommand == nil || session.Blocked {
-			return protocol.ErrPrecondition
-		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
-		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
 		}
 		var predecessor *ProviderAttempt
 		predecessor, request, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`

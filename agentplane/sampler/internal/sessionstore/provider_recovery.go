@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -75,15 +74,11 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || session.Blocked {
+		if session.ConversationID != owner.ConversationID {
 			return protocol.ErrPrecondition
 		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
-		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
 		}
 		var previous *ProviderAttempt
 		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
