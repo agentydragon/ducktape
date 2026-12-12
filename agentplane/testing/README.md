@@ -78,6 +78,7 @@ here or in the owning service's `testing/`.
   another process cannot claim the port between setup and the dial.
 - [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. Use `StartService` for a
   component’s own server loop. `WaitServing` probes health over the test client connection.
+  `RegisterHealthProbe` and `HealthCalls` exercise unary Check and streaming Watch through real interceptors.
   `Wait` observes an independent exit and `Stop` requests cancellation first.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
   policy. `ServeTLS` issues client certs by URI. Use `AsCaller` for a fixed client or `Caller` to select
