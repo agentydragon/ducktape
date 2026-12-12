@@ -36,6 +36,7 @@ from agentplane.sampler.settings import Settings as CentralSamplerSettings
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
+from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from agentplane.system_tests.vm import guest_root, infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
@@ -193,8 +194,8 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     _resource(pod.objects, "Deployment", "app")
     _resource(pod.objects, "Deployment", "actions")
     _resource(pod.objects, "Deployment", "notifications")
-    _resource(pod.objects, "Deployment", "postgres")
-    bootstrap = _resource(pod.objects, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
+    _resource(pod.objects, "Deployment", POSTGRES_NAME)
+    bootstrap = _resource(pod.objects, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
     assert "CREATE ROLE app " in bootstrap
     assert "CREATE ROLE mcp_edge " not in bootstrap
     assert not any(
@@ -266,12 +267,12 @@ def test_disposable_postgres_bootstraps_the_database_in_each_service_uri(
 ) -> None:
     docs = mcp_fixture.objects
     assert not any(doc["kind"] in {"Cluster", "Database"} for doc in docs)
-    bootstrap = _resource(docs, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
+    bootstrap = _resource(docs, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
     # History migration 18 grants to this non-login replication role.
     assert "CREATE ROLE electric;" in bootstrap
 
-    postgres = _resource(docs, "Deployment", fixture_database.NAME)["spec"]["template"]["spec"]
-    container = one(container for container in postgres["containers"] if container["name"] == "postgres")
+    postgres = _resource(docs, "Deployment", POSTGRES_NAME)["spec"]["template"]["spec"]
+    container = one(container for container in postgres["containers"] if container["name"] == POSTGRES_NAME)
     secrets = {entry["name"]: entry["valueFrom"]["secretKeyRef"] for entry in container["env"] if "valueFrom" in entry}
     admin = secrets["POSTGRES_PASSWORD"]
     assert admin["key"] in _resource(docs, "Secret", admin["name"])["stringData"]
@@ -1007,7 +1008,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert "resolve_workloads_via_policy_service" not in history
     history_pod = _resource(docs, "Deployment", "history-service")["spec"]["template"]["spec"]
     assert history_pod["automountServiceAccountToken"] is False
-    bootstrap = _resource(docs, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
+    bootstrap = _resource(docs, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
     assert "CREATE ROLE app " not in bootstrap
 
 

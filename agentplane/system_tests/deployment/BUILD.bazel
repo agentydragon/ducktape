@@ -182,6 +182,7 @@ py_test(
         "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:configuration",
@@ -411,6 +412,7 @@ py_library(
     srcs = ["fixture_database.py"],
     data = ["postgres_entrypoint.sh"],
     deps = [
+        "//agentplane/system_tests/driver:fixture_database",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/agentplane:service_database",
         "@pypi//cdk8s",
