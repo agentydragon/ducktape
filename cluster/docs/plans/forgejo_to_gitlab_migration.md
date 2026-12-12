@@ -51,21 +51,28 @@ Crossplane reconciled it. Verified the private project, protected `main` with De
 pushes, and all five Secrets staged in the GitLab namespace. CI and merge requests remain disabled.
 No data or consumers moved during provisioning.
 
-1. Verify group ownership and test the staged runtime, Agentplane and Flux writer credentials
-   for write access and the Flux reader and Claude credentials for read-only access.
-2. Prepare an isolated in-cluster GitLab Runner. Keep private data off external CI and BuildBuddy. Port validation,
+On December 12 the staged credentials were tested over HTTPS with Git configuration isolated from local
+credential helpers. The runtime, Agentplane and Flux writer tokens created and deleted a branch. The Flux reader
+and Claude tokens were refused with HTTP 403 and anonymous access with 401. The runtime token's force push to
+`main` was rejected. A rehearsal seed then pushed all 110 branches and two tags over the owner's SSH key, without
+`--mirror`, with `main` first so it became the default branch. All 170 Forgejo `refs/pull/*` refs were pushed as
+`refs/forgejo-pull/*`; 51 of them hold 118 commits unreachable from any branch or tag. A fresh GitLab mirror clone
+matched every ref and all 45,777 reachable objects at `main` `ab69b7db` and passed `git fsck --full`. Forgejo
+remains authoritative, so the GitLab copy drifts until the final sync.
+
+1. Prepare an isolated in-cluster GitLab Runner. Keep private data off external CI and BuildBuddy. Port validation,
    image builds, link checks and lint from Haku's Forgejo workflows. Preserve the Ducktape mirror and Forgejo
    registry publishing and pull paths. Verify required checks before enabling merge requests.
-3. Refresh the source inventory before seeding and again under the write freeze. On December 12 there were
-   110 branches, two tags, 170 pull refs, four open PRs and no LFS objects. Resolve or recreate open work with
-   its authors. Historical review metadata is outside scope. Preserve pull-only commits per phase 4 and compare
-   refs and reachable objects from a fresh clone. Keep Forgejo authoritative during testing.
-4. Prepare both sides of the switch. In Ducktape, update Flux's read source and Git push webhook, Secret delivery,
+2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
+   `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
+   GitLab-owned refs. Resolve or recreate the four open PRs with their authors. Historical review metadata is
+   outside scope. Compare refs and reachable objects from a fresh clone again.
+3. Prepare both sides of the switch. In Ducktape, update Flux's read source and Git push webhook, Secret delivery,
    Agentplane thread setup, egress policies and credential injection. Preserve the registry package webhook.
    In Haku, update the Flux image automation write source, UI, Anki, Jupyter, scan jobs, scripts and repository
    links. Check existing clones and active sessions. Port `cli/ci_wait.py` and audit other Forgejo API callers.
    Git repository tokens alone cannot query pipeline status. Preserve existing access when mapping API permissions.
-5. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
+4. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
    defined in Haku itself so automation cannot write to the old origin. Verify an application write, CI,
    image publication, Flux image commit and deployment before considering source retirement.
 
