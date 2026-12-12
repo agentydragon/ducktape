@@ -1,8 +1,60 @@
-"""Capture an entire Grafana dashboard in kiosk mode."""
+"""Capture a Grafana dashboard in kiosk mode, with optional synthetic Prometheus data."""
 
-from playwright.async_api import expect
+import json
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 
+from playwright.async_api import Response, async_playwright, expect
+from python.runfiles import Runfiles
+
+from devinfra.testing.output_writer import BoundTestOutputs
+from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
 from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser_context
+
+
+@asynccontextmanager
+async def prometheus_dashboard(
+    tmp_path: Path, outputs: BoundTestOutputs, *, title: str, samples: str, start: int, end: int
+) -> AsyncIterator[tuple[VisualPage, str]]:
+    """Yield the overview and its kiosk URL. Check datasource responses after capture."""
+    dashboard = json.loads((Runfiles.CreateOrRaise().root() / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text())
+    with grafana_dashboard(dashboard, prometheus_samples=(tmp_path, samples)) as base_url:
+        async with (
+            async_playwright() as playwright,
+            deterministic_browser_context(
+                playwright, viewport={"width": 1440, "height": 900}, frozen_now_ms=FROZEN_NOW_MS, color_scheme="dark"
+            ) as context,
+        ):
+            page = await context.new_page()
+            with VisualPage(page, outputs=outputs, title=title) as view:
+                queries: list[Response] = []
+
+                def collect(response: Response) -> None:
+                    if "/api/ds/query" in response.url:
+                        queries.append(response)
+
+                page.on("response", collect)
+                record_stage(f"loading {title}")
+                url = (
+                    f"{base_url}/d/{dashboard['uid']}/dashboard?orgId=1&kiosk=1&render=1&fullPageImage=true"
+                    f"&from={start * 1000}&to={end * 1000}"
+                )
+                yield view, url
+                page.remove_listener("response", collect)
+                assert queries, "Grafana issued no datasource queries"
+                errors: list[str] = []
+                for response in queries:
+                    if response.status >= 400:
+                        errors.append(f"datasource HTTP {response.status}: {response.url}")
+                    else:
+                        body = await response.json()
+                        errors.extend(
+                            str(result["error"]) for result in body.get("results", {}).values() if result.get("error")
+                        )
+                assert not errors, errors
 
 
 async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") -> None:

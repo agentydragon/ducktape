@@ -2,22 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import math
-import os
 from pathlib import Path
 
 import pytest
 import pytest_bazel
-from playwright.async_api import Response, async_playwright, expect
-from python.runfiles import Runfiles
+from playwright.async_api import expect
 
 from devinfra.testing.output_writer import BoundTestOutputs
-from grafana.visual_tests.visual_browser import capture_dashboard
-from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
-from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser_context
+from grafana.visual_tests.visual_browser import capture_dashboard, prometheus_dashboard
+from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
@@ -108,46 +102,19 @@ def _samples() -> str:
 
 @pytest.mark.asyncio
 async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
-    with grafana_dashboard(
-        json.loads((Runfiles.CreateOrRaise().root() / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text()),
-        prometheus_samples=(tmp_path, _samples()),
-    ) as base_url:
-        async with (
-            async_playwright() as playwright,
-            deterministic_browser_context(
-                playwright, viewport={"width": 1440, "height": 900}, frozen_now_ms=FROZEN_NOW_MS, color_scheme="dark"
-            ) as context,
-        ):
-            page = await context.new_page()
-            with VisualPage(page, outputs=test_outputs, title="Agentplane Grafana dashboard") as view:
-                query_errors: list[str] = []
-                checks: list[asyncio.Task[None]] = []
-
-                async def check_query(response: Response) -> None:
-                    if "/api/ds/query" not in response.url:
-                        return
-                    if response.status >= 400:
-                        query_errors.append(f"datasource HTTP {response.status}: {response.url}")
-                        return
-                    body = await response.json()
-                    query_errors.extend(
-                        str(result["error"]) for result in body.get("results", {}).values() if result.get("error")
-                    )
-
-                page.on("response", lambda response: checks.append(asyncio.create_task(check_query(response))))
-                url = f"{base_url}/d/agentplane/agentplane?orgId=1&kiosk=1&render=1&fullPageImage=true&from={_START * 1000}&to={_END * 1000}"
-                record_stage("loading Agentplane")
-                await page.goto(url, wait_until="domcontentloaded")
-                await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
-                await capture_dashboard(view)
-                await asyncio.gather(*checks)
-                assert not query_errors, query_errors
-                await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
-                await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
-                for legend in ("shared p50", "shared p95", "paired_shared"):
-                    await expect(page.get_by_text(legend, exact=True)).to_be_visible()
-                for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
-                    await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
+    async with prometheus_dashboard(
+        tmp_path, test_outputs, title="Agentplane Grafana dashboard", samples=_samples(), start=_START, end=_END
+    ) as (view, url):
+        page = view.page
+        await page.goto(url, wait_until="domcontentloaded")
+        await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
+        await capture_dashboard(view)
+        await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
+        await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+        for legend in ("shared p50", "shared p95", "paired_shared"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
+            await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
 
 
 if __name__ == "__main__":
