@@ -296,7 +296,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
     assert len(starts) > 1
     assert max(starts) - min(starts) < 1
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=group.locator(".."))
 
 
 async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -329,7 +329,7 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
     await view.check(context="Pod Sandbox opened without the VM console")
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_role("tablist"))
 
 
 async def test_waiting_session_follows_live_projection_and_survives_return(
