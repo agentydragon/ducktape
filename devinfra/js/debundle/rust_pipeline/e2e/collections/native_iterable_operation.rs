@@ -1,7 +1,7 @@
 use analysis_model::DepKind;
 use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, GraphFixture, node_declaring, source_unit_for_binding,
+    FixtureGraphExt, GraphFixture, node_declaring, node_execution, source_unit_for_binding,
 };
 use debundle_e2e_support::*;
 
@@ -28,10 +28,7 @@ export {};
         )
         .unwrap();
     }
-    let execution = copied
-        .synchronous_execution
-        .as_ref()
-        .expect("copied Set execution");
+    let execution = node_execution(copied);
     assert!(execution.complete, "{copied:#?}");
     assert!(execution.precision_losses.is_empty(), "{copied:#?}");
     assert!(
@@ -66,10 +63,7 @@ console.log(copied.size);
 fn assert_incomplete_copy(fixture: &Fixture) {
     let graph = fixture.dependency_graph();
     let copied = node_declaring(&graph, "copied");
-    let execution = copied
-        .synchronous_execution
-        .as_ref()
-        .expect("copied Set execution");
+    let execution = node_execution(copied);
     assert!(!execution.complete, "{copied:#?}");
 }
 

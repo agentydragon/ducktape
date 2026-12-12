@@ -1,8 +1,8 @@
 //! Report-only effect translation validation: owner coverage for audited
 //! native constructors and RegExp literals.
 
-use debundle_e2e_graph_support::FixtureGraphExt;
 use debundle_e2e_graph_support::effect_validation::*;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 #[test]
@@ -200,15 +200,7 @@ console.log(sourceText, missingValue, lastIndexValue, customValue, marker, globa
 
     let graph = fixture.dependency_graph();
     let execution = |binding: &str| {
-        let node = graph
-            .nodes
-            .iter()
-            .find(|node| {
-                node.declared_bindings
-                    .iter()
-                    .any(|declared| declared.binding == binding)
-            })
-            .unwrap_or_else(|| panic!("missing {binding} source unit"));
+        let node = node_declaring(&graph, binding);
         execution_report(node)
     };
     let pattern_execution = execution("pattern");

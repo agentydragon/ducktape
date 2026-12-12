@@ -1,7 +1,7 @@
 //! Own-data and enum member reads stay complete while skipped mutations keep later reads conservative.
 
 use super::{assert_init_order_edge, assert_reason, execution, execution_from_graph};
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
 
 #[test]
@@ -284,8 +284,7 @@ console.log(observed, Object.keys(coerced)[0]);
         serde_json::json!({"code": "unsupported_operation", "operation": "member_read"}),
     );
     assert_init_order_edge(&graph, "observed", "state");
-    let coerced = source_unit_for_binding(&graph, "coerced");
-    let node = graph.nodes.iter().find(|node| node.id == coerced).unwrap();
+    let node = node_declaring(&graph, "coerced");
     assert_eq!(
         serde_json::to_value(node).unwrap()["purity"]["kind"],
         "not_pure"
@@ -323,20 +322,15 @@ console.log(preferences.ready);
     assert_preserved_entry_output(&fixture, "true\n");
 
     let graph = fixture.dependency_graph();
-    let preferences_unit = source_unit_for_binding(&graph, "preferences");
     let status_unit = source_unit_for_binding(&graph, "Status");
-    let preferences = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == preferences_unit)
-        .expect("preferences source unit");
+    let preferences = node_declaring(&graph, "preferences");
     assert_eq!(
         serde_json::to_value(preferences).expect("serialize node")["purity"]["kind"],
         "pure"
     );
     assert!(
         graph.edges.iter().any(|edge| {
-            edge.source == preferences_unit
+            edge.source == preferences.id
                 && edge.target == status_unit
                 && edge.binding.as_deref() == Some("Status")
                 && edge.edge_kind == analysis_model::DepKind::EagerUse
@@ -385,12 +379,7 @@ console.log(rebound.rebound, reboundCalls, looped.looped, loopedCalls, mutated.m
     for binding in [
         "rebound", "looped", "mutated", "dynamic", "accessor", "escaped",
     ] {
-        let unit = source_unit_for_binding(&graph, binding);
-        let node = graph
-            .nodes
-            .iter()
-            .find(|node| node.id == unit)
-            .expect("source unit");
+        let node = node_declaring(&graph, binding);
         let purity = serde_json::to_value(node).expect("serialize node")["purity"].clone();
         assert_eq!(purity["kind"], "not_pure", "{binding}: {purity}");
         assert!(
