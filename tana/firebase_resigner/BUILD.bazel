@@ -1,6 +1,5 @@
 """Tana Firebase session re-signer — keeps the in-pod Tana signed in via custom-token deliveries."""
 
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -42,11 +41,6 @@ py_binary(
 py_oci_image(
     name = "image",
     binary_name = "firebase_resigner_bin",
+    local_repo = "tana-firebase-resigner",
     module = "cli",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["tana-firebase-resigner:latest"],
 )

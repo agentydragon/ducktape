@@ -1,6 +1,5 @@
 """Matrix/Synapse OCI image for provisioning the admin and Public Coder Agent bot."""
 
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -24,11 +23,6 @@ py_test(
 
 py_oci_image(
     name = "image",
+    local_repo = "matrix-user-provisioner",
     module = "provision_matrix_users",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["matrix-user-provisioner:latest"],
 )

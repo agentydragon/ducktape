@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -276,14 +275,9 @@ py_test(
 py_oci_image(
     name = "server_image",
     layer_name = "server_layers",
+    local_repo = "grocy-mcp",
     module = "server",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["grocy-mcp:latest"],
 )
 
 py_library(

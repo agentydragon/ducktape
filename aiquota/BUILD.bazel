@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -205,14 +204,9 @@ py_oci_image(
     name = "api_image",
     binary_name = "server_bin",
     layer_name = "server_layers",
+    load_visibility = ["//visibility:public"],
+    local_repo = "aiquota-api",
     module = "server_main",
-    visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "api_load",
-    image = ":api_image",
-    repo_tags = ["aiquota-api:latest"],
     visibility = ["//visibility:public"],
 )
 

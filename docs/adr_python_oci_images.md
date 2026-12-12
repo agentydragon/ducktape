@@ -42,6 +42,10 @@ preserve an existing target and executable path. The entrypoint and venv
 path follow that name. `uid` sets the layer owner, group and runtime user.
 See [the GitHub rate exporter](../cluster/exporters/github_graphql_rate_limit/BUILD.bazel).
 
+Set `local_repo = "example"` to load `example:latest` locally with `bb run`.
+The target is `:load` for `:image`, or `:server_load` for `:server_image`.
+[CI publication](../cluster/docs/container-images.md) uses the image target directly.
+
 Keep the lower-level helpers for images that need extra layers, a different
 runtime user or custom environment settings.
 

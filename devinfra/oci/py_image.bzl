@@ -7,7 +7,7 @@ exec's the Python interpreter, so the base image must provide /bin/bash.
 """
 
 load("@aspect_rules_py//py:defs.bzl", "py_binary", "py_image_layer")
-load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:providers.bzl", "PackageSymlinkInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
@@ -63,6 +63,8 @@ def py_oci_image(
         layer_name = "layers",
         uid = "1000",
         title = None,
+        local_repo = None,
+        load_visibility = None,
         visibility = None):
     """Package one local Python module on Debian slim, running as its layer owner.
 
@@ -77,6 +79,9 @@ def py_oci_image(
         layer_name: Target name for the Python layers.
         uid: Numeric user and group ID as a string.
         title: Optional OCI title.
+        local_repo: When set, declare a local <repo>:latest loader. The target
+            replaces the image suffix with load (e.g. server_image -> server_load).
+        load_visibility: Visibility of the optional loader.
         visibility: Image visibility.
     """
     binary_name = binary_name or module + "_bin"
@@ -105,6 +110,13 @@ def py_oci_image(
         user = uid + ":" + uid,
         visibility = visibility,
     )
+    if local_repo:
+        oci_load(
+            name = name.removesuffix("image") + "load",
+            image = ":" + name,
+            repo_tags = [local_repo + ":latest"],
+            visibility = load_visibility,
+        )
 
 _PY_TOOLCHAIN_TYPE = "@bazel_tools//tools/python:toolchain_type"
 

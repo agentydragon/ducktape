@@ -1,7 +1,6 @@
 # gazelle:exclude migrations
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -408,14 +407,9 @@ py_oci_image(
     binary_name = "server_bin",
     data = ["//study_casino/frontend:bundle"],
     layer_name = "server_layers",
+    local_repo = "study-casino",
     module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["study-casino:latest"],
 )
 
 py_test(

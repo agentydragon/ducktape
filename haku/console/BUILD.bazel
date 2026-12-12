@@ -283,15 +283,10 @@ py_oci_image(
     name = "server_image",
     binary_name = "server_bin",
     layer_name = "server_layers",
+    local_repo = "haku-console",
     module = "app",
     title = "haku-console",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["haku-console:latest"],
 )
 
 oci_image(

@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -174,12 +173,7 @@ py_test(
 py_oci_image(
     name = "image",
     layer_name = "server_layers",
+    local_repo = "google-mcp",
     module = "server",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["google-mcp:latest"],
 )

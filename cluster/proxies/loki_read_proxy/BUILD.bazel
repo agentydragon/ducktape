@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -27,11 +26,6 @@ py_test(
 
 py_oci_image(
     name = "image",
+    local_repo = "loki-read-proxy",
     module = "main",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["loki-read-proxy:latest"],
 )

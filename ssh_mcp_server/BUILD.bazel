@@ -1,5 +1,4 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/js:json_schema_js_library.bzl", "json_schema_js_library")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -125,12 +124,7 @@ py_test(
 py_oci_image(
     name = "image",
     layer_name = "server_layers",
+    local_repo = "ssh-mcp",
     module = "server",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["ssh-mcp:latest"],
 )

@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
@@ -336,14 +335,9 @@ py_oci_image(
     binary_name = "server_bin",
     data = ["//finance/plaid/spend/ui:bundle"],
     layer_name = "server_layers",
+    local_repo = "plaid-spend",
     module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["plaid-spend:latest"],
 )
 
 py_library(

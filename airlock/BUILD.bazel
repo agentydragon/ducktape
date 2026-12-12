@@ -1,4 +1,3 @@
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -115,14 +114,9 @@ py_binary(
 py_oci_image(
     name = "image",
     binary_name = "server_bin",
+    load_visibility = ["//visibility:public"],
+    local_repo = "airlock",
     module = "app",
-    visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["airlock:latest"],
     visibility = ["//visibility:public"],
 )
 
