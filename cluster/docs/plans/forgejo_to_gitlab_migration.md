@@ -40,16 +40,17 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
 
 - **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
   Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.
-- **Thrive** — the push rejection handling (gaffer-private #1723) has not shipped. On December 12 the CronJob
-  still ran `thrive-scrape:main-20261204033718-5f270f8`, and gaffer-private's GitHub Actions cannot publish
-  images. A successful push only tested the success path.
+- **Thrive** — the image with the push rejection handling (gaffer-private #1723),
+  `thrive-scrape:main-20261212103010-15fdf43`, was built and pushed by hand on December 12 because
+  gaffer-private's GitHub Actions are blocked on billing. Flux rolled the CronJob onto it. Verify its first
+  scheduled Monday run.
 - **Personal Git access** — keep SSH on port 2223. Consider HTTPS with OAuth later.
 
 ## Resume haku/haku-state
 
 [Provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) merged. Flux applied the revision and
 Crossplane reconciled it. Verified the private project, protected `main` with Developer pushes and no force
-pushes, and all five Secrets staged in the GitLab namespace. Merge requests remain disabled.
+pushes, and all five Secrets staged in the GitLab namespace.
 No data or consumers moved during provisioning.
 
 On December 12 the staged credentials were tested over HTTPS with Git configuration isolated from local
@@ -65,7 +66,8 @@ remains authoritative, so the GitLab copy drifts until the final sync.
    ([README](../../cdk8s/haku_gitlab_ci/README.md)). Validate, image, linkcheck and lint must pass, including
    the Forgejo registry push from `main`. Exercise concurrent and long builds, cancellation, a manager
    rollout during a build and denied egress. Keep private data off external CI and BuildBuddy.
-   Verify required checks before enabling merge requests.
+   Open a merge request with Haku's push options as `haku-agent` and confirm auto-merge waits for and
+   needs a green pipeline (`only_allow_merge_if_pipeline_succeeds` in `tf/gitops/gitlab`).
 2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
    `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
    GitLab-owned refs. Pre-existing open haku-state PRs are not recreated (operator, 2026-12-12): their branches
@@ -76,7 +78,8 @@ remains authoritative, so the GitLab copy drifts until the final sync.
    links. Check existing clones and active sessions. Port `cli/ci_wait.py` and audit other Forgejo API callers.
    Git repository tokens alone cannot query pipeline status. Preserve existing access when mapping API permissions.
 4. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
-   defined in Haku itself so automation cannot write to the old origin. Verify an application write, CI,
+   defined in Haku itself so automation cannot write to the old origin. Set `HAKU_IMAGE_PUBLISH` to `"true"`
+   in `tf/gitops/gitlab` so GitLab becomes the image publisher. Verify an application write, CI,
    image publication, Flux image commit and deployment before considering source retirement.
 
 ## Backup status
