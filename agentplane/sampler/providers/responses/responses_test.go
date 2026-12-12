@@ -829,19 +829,15 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	functionOutput := []byte(`{"type":"function_call_output","call_id":"call-1","output":[]}`)
 	for _, test := range []struct {
 		name    string
-		records [][]byte
+		records []json.RawMessage
 	}{
-		{name: "duplicate call", records: [][]byte{call, call}},
-		{name: "orphan output", records: [][]byte{functionOutput}},
-		{name: "wrong output encoding", records: [][]byte{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
+		{name: "duplicate call", records: []json.RawMessage{call, call}},
+		{name: "orphan output", records: []json.RawMessage{functionOutput}},
+		{name: "wrong output encoding", records: []json.RawMessage{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := &Context{}
-			records := make([]json.RawMessage, len(test.records))
-			for index, record := range test.records {
-				records[index] = record
-			}
-			if err := state.AppendRecords(records); err == nil {
+			if err := state.AppendRecords(test.records); err == nil {
 				t.Fatalf("accepted invalid call/output pairing: %s", test.name)
 			}
 			if len(state.items) != 0 {
@@ -852,6 +848,12 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	state := &Context{}
 	if err := state.AppendRecords([]json.RawMessage{call}); err != nil {
 		t.Fatal(err)
+	}
+	if err := state.AppendRecords([]json.RawMessage{functionOutput, call}); err == nil {
+		t.Fatal("accepted a call ID already present in the previous batch")
+	}
+	if state.RecordCount() != 1 {
+		t.Fatal("rejected batch retained a partial tool output")
 	}
 	if err := state.CheckSettled(); err == nil {
 		t.Fatal("unanswered call was considered settled")

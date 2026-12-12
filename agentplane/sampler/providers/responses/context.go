@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -48,7 +47,7 @@ func (state *Context) UnmarshalJSON(data []byte) error {
 }
 
 func (state Context) MarshalJSON() ([]byte, error) {
-	if _, err := state.Records(); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return nil, err
 	}
 	type wire struct {
@@ -64,7 +63,7 @@ func (state *Context) Clone() protocol.Context {
 }
 
 func (state *Context) Records() ([]json.RawMessage, error) {
-	if err := validateItems(state.items); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return nil, err
 	}
 	return state.RecordsFrom(0)
@@ -80,7 +79,7 @@ func (state *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, slices.Clone(encoded))
+		records = append(records, encoded)
 	}
 	return records, nil
 }
@@ -97,7 +96,8 @@ func (state *Context) AppendRecords(records []json.RawMessage) error {
 }
 
 func (state *Context) AppendContextRecords(records []protocol.ContextRecord) error {
-	appended := make([]Item, 0, len(records))
+	candidate := make([]Item, len(state.items), len(state.items)+len(records))
+	copy(candidate, state.items)
 	for index, sourced := range records {
 		record := sourced.Native
 		if len(bytes.TrimSpace(record)) == 0 || !bytes.HasPrefix(bytes.TrimSpace(record), []byte("{")) {
@@ -111,12 +111,10 @@ func (state *Context) AppendContextRecords(records []protocol.ContextRecord) err
 			return fmt.Errorf("Responses record %d: %w", index+1, err)
 		}
 		item.origin = sourced.Origin
-		appended = append(appended, item)
+		candidate = append(candidate, item)
 	}
-	candidate := make([]Item, 0, len(state.items)+len(appended))
-	candidate = append(candidate, state.items...)
-	candidate = append(candidate, appended...)
-	if err := validateItems(candidate); err != nil {
+	// The existing records were validated on admission. Check links across the batch boundary.
+	if _, err := pendingCalls(candidate); err != nil {
 		return err
 	}
 	state.items = candidate
@@ -197,7 +195,7 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 // FindCall returns a call by ID even after its first output. Responses allows asynchronous
 // notifications to append further output records for the same call.
 func (state *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
-	if err := validateItems(state.items); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return protocol.ToolInvocation{}, err
 	}
 	for index, item := range state.items {
@@ -242,16 +240,6 @@ func (state *Context) TurnComplete() bool {
 	}
 	last := state.items[len(state.items)-1]
 	return last.Type == ItemMessage && last.Role == "assistant"
-}
-
-func validateItems(items []Item) error {
-	for index, item := range items {
-		if err := validateItem(item); err != nil {
-			return fmt.Errorf("Responses record %d: %w", index+1, err)
-		}
-	}
-	_, err := pendingCalls(items)
-	return err
 }
 
 func validateItem(item Item) error {
