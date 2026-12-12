@@ -39,9 +39,9 @@ def build_dashboard() -> dashboard.Dashboard:
             ("Available sampler replicas", f"max({_AVAILABLE})", "short", "Kubernetes deployment availability."),
             (
                 "Sampler exporters",
-                f"count({_PENDING}) or vector(0)",
+                f"count(group by (instance) (target_info{{{_JOB}}})) or vector(0)",
                 "short",
-                "Instances reporting the pending gauge. Zero means no sampler telemetry. Old instances can linger after rollouts.",
+                "Distinct sampler instances reporting telemetry, including idle replicas. Old instances can linger after rollouts.",
             ),
             (
                 "Events awaiting commit",
