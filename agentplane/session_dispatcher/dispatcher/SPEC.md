@@ -268,7 +268,6 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   another command's wake authority. Requested and uncertain wake outcomes, and an unexpired rate limit,
   block other downstream wake attempts while the opening remains queued, including after cancellation or
   process restart. A wake call's uncertainty is persisted before calling lifecycle; cancellation retains it.
-  A later observed generation permits reassessing an uncertain wake under the existing generation rule.
 - `Dispatch` and `Session` keep materialization state separate from wake state. `Session.status.materialization`
   maps queued, delivering, admitted, failed and unknown outcomes to
   `SESSION_MATERIALIZATION_WAITING`, `SESSION_MATERIALIZATION_IN_PROGRESS`,
@@ -278,8 +277,8 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
   its observation time, observed generation, optional retry time and structured status details. The shared lifecycle
-  budget charges caller namespace/name/UID plus Sandbox UID and generation. An uncertain patch result is not retried
-  during the same observed generation; a later generation triggers a fresh assessment.
+  budget charges caller namespace/name/UID plus Sandbox UID and generation. After an uncertain patch result,
+  only a strictly newer observed generation permits retrying that wake.
 - Both placements use one HarnessHost client for creation and the four commands. Central delivery
   selects the configured sampler target; hosted delivery selects Environments and sends the exact
   Sandbox routing metadata. Both present the Sessions service SVID.

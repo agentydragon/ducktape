@@ -1096,9 +1096,15 @@ func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
 		unknown.WakeAssessment.GetError().GetCode() != int32(codes.Unavailable) {
 		t.Fatalf("unknown wake outcome was not retained as a structured queued observation: %+v", unknown)
 	}
-	prepare(fixture.sandbox)
-	if len(wake.callers) != 1 {
-		t.Fatalf("unknown wake was repeated in the same generation: %d calls", len(wake.callers))
+	// Another replica can read the committed assessment before its Sandbox
+	// inventory catches up. Neither a stale snapshot nor catching up permits a retry.
+	for _, generation := range []int64{fixture.sandbox.WakeGeneration - 1, fixture.sandbox.WakeGeneration} {
+		observed := fixture.sandbox
+		observed.WakeGeneration = generation
+		row := prepare(observed)
+		if len(wake.callers) != 1 || !proto.Equal(row.WakeAssessment, unknown.WakeAssessment) {
+			t.Fatalf("generation %d replayed or replaced uncertain wake: calls=%d assessment=%v", generation, len(wake.callers), row.WakeAssessment)
+		}
 	}
 	changedGeneration := fixture.sandbox
 	changedGeneration.WakeGeneration++
