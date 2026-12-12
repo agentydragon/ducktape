@@ -279,13 +279,8 @@ func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
 		return execution, nil
 	}
 	r := newLifecycleRuntime(t, config)
-	defer func() {
-		select {
-		case <-execution.release:
-		default:
-			close(execution.release)
-		}
-	}()
+	releaseFence := sync.OnceFunc(func() { close(execution.release) })
+	defer releaseFence()
 	if _, err := r.Quiesce(context.Background(), &sessionpb.QuiesceRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +302,7 @@ func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
 		t.Fatalf("Close returned before fence completed: %v", err)
 	default:
 	}
-	close(execution.release)
+	releaseFence()
 	select {
 	case err := <-closeDone:
 		if err != nil {
@@ -430,13 +425,8 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 	r := newLifecycleRuntime(t, config)
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	defer func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	}()
+	releaseCleanup := sync.OnceFunc(func() { close(release) })
+	defer releaseCleanup()
 	var once sync.Once
 	r.deps.stopSessions = func(ctx context.Context) error {
 		once.Do(func() {
@@ -467,7 +457,7 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 	requireOwnerRetained(t, config.StateDir, "Runtime released owner during native cleanup")
 	second := make(chan error, 1)
 	go func() { second <- r.Close(ctx) }()
-	close(release)
+	releaseCleanup()
 	select {
 	case err := <-second:
 		if err != nil {
@@ -612,8 +602,8 @@ func TestCloseCancelsBlockedAdoptionWithoutStartingSuccessor(t *testing.T) {
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	defer once.Do(func() { close(release) })
+	releaseFence := sync.OnceFunc(func() { close(release) })
+	defer releaseFence()
 	var mu sync.Mutex
 	var starts []string
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
@@ -643,7 +633,7 @@ func TestCloseCancelsBlockedAdoptionWithoutStartingSuccessor(t *testing.T) {
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
 	waitRuntime(t, r, r.isClosing, "Close admission gate")
-	once.Do(func() { close(release) })
+	releaseFence()
 	if err := waitClose(t, adoptionDone); status.Code(err) != codes.Canceled {
 		t.Fatalf("canceled adoption = %v, want context cancellation", err)
 	}
@@ -674,8 +664,8 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 			start := config.deps.startExecution
 			entered := make(chan struct{})
 			release := make(chan struct{})
-			var releaseOnce sync.Once
-			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+			releaseStartup := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(releaseStartup)
 			orphan := newControllerExecutionHandle(nil)
 			config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
 				if uid == "successor" {
@@ -704,7 +694,7 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 			if err := waitClose(t, closed); err == nil {
 				t.Fatal("Close succeeded with unsettled Execution startup")
 			}
-			releaseOnce.Do(func() { close(release) })
+			releaseStartup()
 			waitSignal(t, r.lifecycleDone, "Runtime lifecycle engine did not join its transition worker")
 			workersDone := make(chan struct{})
 			go func() { r.lifecycleWorkers.Wait(); close(workersDone) }()
