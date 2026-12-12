@@ -134,7 +134,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	process := startNotificationProcess(t, driverConfigPath)
-	connection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(clientTLS))
+	connection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(clientTLS))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,14 +162,13 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		}
 	}
 	if lastErr != nil {
-		process.stop()
 		t.Fatalf("ListSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
 	}
 	if len(listed.Subscriptions) != 1 {
 		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row: %+v", len(listed.Subscriptions), listed.Subscriptions)
 	}
 	actual := listed.Subscriptions[0]
-	created := process.subscription
+	created := process.ready.Subscription
 	if actual.GetId() != created.ID || actual.GetIdempotencyKey() != created.IdempotencyKey || actual.GetSource().GetActions().GetRequestId() != created.RequestID {
 		t.Fatalf("ListSubscriptions returned row %s (%q, %q), want owned row %s (%q, %q)",
 			actual.GetId(), actual.GetIdempotencyKey(), actual.GetSource().GetActions().GetRequestId(),
@@ -180,7 +179,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknownConnection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(unknownTLS))
+	unknownConnection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(unknownTLS))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +200,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotatedConnection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(rotatedTLS))
+	rotatedConnection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(rotatedTLS))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,22 +281,14 @@ func TestNotificationProcessDriver(t *testing.T) {
 		_ = grpcListener.Close()
 		t.Fatal(err)
 	}
-	ctx, stop := signalContext()
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
+	// Announce the bound listener. The caller's first ListSubscriptions establishes service readiness.
 	if err := json.NewEncoder(os.Stdout).Encode(processReady{Address: grpcListener.Addr().String(), Subscription: seeded}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-served:
-		if err != nil && !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
+	if err := serve(ctx, c, grpcListener, httpListener); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
@@ -348,13 +339,13 @@ func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Pe
 }
 
 type childProcess struct {
-	command      *exec.Cmd
-	done         chan struct{}
-	waitErr      error
-	stderrPath   string
-	address      string
-	subscription seededSubscription
-	test         *testing.T
+	command    *exec.Cmd
+	stdout     io.ReadCloser
+	done       chan struct{}
+	waitErr    error
+	stderrPath string
+	ready      processReady
+	test       *testing.T
 }
 
 func startNotificationProcess(t *testing.T, configPath string) *childProcess {
@@ -365,10 +356,6 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 		"KUBECONFIG="+filepath.Join(t.TempDir(), "missing-kubeconfig"),
 		"KUBERNETES_SERVICE_HOST=", "KUBERNETES_SERVICE_PORT=",
 	)
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
 	outputsDir := os.Getenv("TEST_UNDECLARED_OUTPUTS_DIR")
 	if outputsDir == "" {
 		outputsDir = t.TempDir()
@@ -378,93 +365,62 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = stderr.Close() })
 	command.Stderr = stderr
-	if err := command.Start(); err != nil {
-		_ = stderr.Close()
+
+	stdout, err := command.StdoutPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	process := &childProcess{command: command, done: done, stderrPath: stderrPath, test: t}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process := &childProcess{command: command, stdout: stdout, done: make(chan struct{}), stderrPath: stderrPath, test: t}
 	t.Cleanup(process.stop)
+	ready := make(chan error, 1)
 	go func() {
-		process.waitErr = command.Wait()
-		_ = stderr.Close()
-		close(done)
-	}()
-	line := make(chan struct {
-		address      string
-		subscription seededSubscription
-		err          error
-	}, 1)
-	go func() {
-		contents, err := bufio.NewReader(stdout).ReadString('\n')
+		// Wait closes StdoutPipe. Read the announcement and drain any test output before reaping the child.
+		reader := bufio.NewReader(stdout)
+		line, err := reader.ReadBytes('\n')
+		if err == nil {
+			err = json.Unmarshal(line, &process.ready)
+		}
 		if err != nil {
-			line <- struct {
-				address      string
-				subscription seededSubscription
-				err          error
-			}{err: err}
-			return
+			_, _ = stderr.Write(line)
 		}
-		var ready processReady
-		err = json.Unmarshal([]byte(contents), &ready)
-		if err == nil && ready.Address == "" {
-			err = errors.New("Notification Service driver returned an empty gRPC address")
-		}
-		line <- struct {
-			address      string
-			subscription seededSubscription
-			err          error
-		}{address: ready.Address, subscription: ready.Subscription, err: err}
+		ready <- err
+		_, _ = io.Copy(stderr, reader)
+		process.waitErr = command.Wait()
+		close(process.done)
 	}()
 	select {
-	case ready := <-line:
-		if ready.err != nil {
-			select {
-			case <-done:
-				t.Fatalf("Notification Service driver exited before readiness (%v): %v; stderr artifact: %s", ready.err, process.waitErr, process.stderrPath)
-			default:
-				t.Fatalf("read Notification Service driver readiness: %v", ready.err)
-			}
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("read Notification Service readiness: %v; stderr artifact: %s", err, stderrPath)
 		}
-		process.address = ready.address
-		process.subscription = ready.subscription
-	case <-done:
-		t.Fatalf("Notification Service driver exited before readiness: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
+		if process.ready.Address == "" || process.ready.Subscription.ID == "" {
+			t.Fatalf("missing Notification Service address or subscription ID; stderr artifact: %s", stderrPath)
+		}
 	case <-time.After(15 * time.Second):
-		t.Fatal("Notification Service driver did not report its listener")
+		t.Fatalf("Notification Service driver did not report its listener; stderr artifact: %s", stderrPath)
 	}
 	return process
 }
 
 func (p *childProcess) stop() {
-	select {
-	case <-p.done:
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
-		return
-	default:
-	}
 	if err := p.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		p.test.Errorf("signal Notification Service child to stop: %v", err)
 		_ = p.command.Process.Kill()
 	}
 	select {
 	case <-p.done:
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
 	case <-time.After(10 * time.Second):
 		_ = p.command.Process.Kill()
+		_ = p.stdout.Close() // A descendant could still hold the write end.
 		<-p.done
-		p.test.Error("Notification Service child did not stop after SIGTERM")
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited after kill: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
+		p.test.Errorf("Notification Service child did not stop after SIGTERM; stderr artifact: %s", p.stderrPath)
 	}
-}
-
-func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if p.waitErr != nil {
+		p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
+	}
 }
