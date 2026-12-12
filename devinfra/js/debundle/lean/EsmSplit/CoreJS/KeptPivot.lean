@@ -4,7 +4,7 @@ public import EsmSplit.CoreJS.HiddenRegion
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.ThrowEquivalent
 
-@[expose] public section
+public section
 
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in
@@ -24,7 +24,7 @@ theorem Access.linkState {w cells A} {s : State World.probe} (access : Access ce
   | cell hc hn => exact .cell (by simpa [CoreJS.LinkedBehavior.linkState, State.cellAt] using hc) hn
 
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
-def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
+@[expose] def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
   ∀ a : Addr, a.region = g → A (.obj a) ∧ A (.cell a)
 
 /-- The window (`pre`, `crossed`) runs inside a closed envelope `A` that
@@ -207,28 +207,28 @@ def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : 
   none
 
 /-- The records a node points to in `ready`. -/
-def edgesOf {w} (ready : State w) : HeapNode → List HeapNode
+private def edgesOf {w} (ready : State w) : HeapNode → List HeapNode
   | .obj a => ((ready.objAt a).map Obj.nodes).getD []
   | .cell a => ((ready.cellAt a).map Binding.nodes).getD []
 
-def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
+private def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
   ((ready.heap[q]?).getD #[]).mapIdx (fun i _ => HeapNode.obj ⟨q, i⟩) ++
     ((ready.cells[q]?).getD #[]).mapIdx (fun i _ => HeapNode.cell ⟨q, i⟩)
 
-structure EnvelopeVisit where
+private structure EnvelopeVisit where
   root : RegionPathRoot
   node : HeapNode
   stepsRev : List HeapNode := []
 
-def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
+private def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
   { root, node := root.node }
 
-def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
+private def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
   { visit with node, stepsRev := node :: visit.stepsRev }
 
 /-- Depth-first closure. An edge into region `r` stops it with the path from
 the window's root. The pending visits share previously traversed path tails. -/
-partial def closeFrom {w} (ready : State w) (r : Nat) (safeRegion : Nat → Bool) (stack : Array EnvelopeVisit)
+private partial def closeFrom {w} (ready : State w) (r : Nat) (safeRegion : Nat → Bool) (stack : Array EnvelopeVisit)
     (seen : Std.HashSet HeapNode) : Except EnvelopeVisit (Std.HashSet HeapNode) :=
   match stack.back? with
   | none => .ok seen
@@ -273,7 +273,7 @@ def keptEnvelope {w} (ready : State w) (pre crossed : List PreparedUnit) (r : Na
   let N ← (closeFrom ready r safeRegion stack {}).mapError path
   return (K, N)
 
-partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
+private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
     (stack : List Nat) (seen : Std.HashSet Nat) : Std.HashSet Nat :=
   match stack with
   | [] => seen
@@ -289,7 +289,7 @@ def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Na
 /-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
 The coarser region graph is tried first; the record-level envelope can still
 succeed when the region check loses precision. -/
-def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
+private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) (blocked : Std.HashSet Nat) :
     Option (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
   let allowed (node : HeapNode) := !blocked.contains node.addr.region

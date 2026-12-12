@@ -10,7 +10,7 @@ public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
 
-@[expose] public section
+public section
 
 /-! A checked intrinsic initializer allocates in its running region. Its
 ambient reads are stable and effect-free under the given host promises. -/
@@ -19,7 +19,7 @@ namespace CoreJS
 
 namespace CollectionKind
 
-def newExpr (k : CollectionKind) : Expr :=
+@[expose] def newExpr (k : CollectionKind) : Expr :=
   .new (.prim (.globalRef k.global) []) []
 
 private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
@@ -58,7 +58,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
 
 /-- The same linked declaration with the constructor lookup discharged at its
 entry state. Keep the region, lexical binding, and declaration kind. -/
-def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
+@[expose] def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
   inRegion id do
     let value ← (alloc (collectionObject k) >>= fun a => pure (.obj a))
     if kind == .var then writeVar env name value else initVar env name value
@@ -75,7 +75,7 @@ theorem runDeclAt (k : CollectionKind) (s : State w)
 /-- Replay a direct empty collection declaration as a local allocation only if
 the caller can establish the read at this site. Other units run normally.
 A recognized constructor with no witness is an error, not a generic fallback. -/
-def replayStep {w : World} (n : Nat)
+@[expose] def replayStep {w : World} (n : Nat)
     (native? : (k : CollectionKind) → (t : w.σ) → Option
       (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
     (u : LinkedUnit) (s : State w) : Except String
@@ -123,7 +123,7 @@ end HostPromise
 
 namespace AllocatingInitializer
 
-theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
+private theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
     (short : ∀ (w : World) fuel env, fuel < 3 →
       evalExpr (W := w) fuel env e = outOfFuel)
     (run : ∀ w, HostPromise.Worlds promises w → ∀ n env,
@@ -146,10 +146,10 @@ theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
       rfl
     · exact (alloc_ok allocated).2
 
-def symbolExpr (text : JSString) : Expr :=
+private def symbolExpr (text : JSString) : Expr :=
   .call (.prim (.globalRef "Symbol") []) [.str text]
 
-theorem evalSymbol {w : World}
+private theorem evalSymbol {w : World}
     (h : w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)) (n : Nat) (env : Env) :
     evalExpr (W := w) (n + 3) env (symbolExpr text) = allocSymbol := by
   change
@@ -158,7 +158,7 @@ theorem evalSymbol {w : World}
   rw [h.readObservedRef_eq_pure (by decide), pure_bind]
   rfl
 
-def checkCollection (promises : List HostPromise) (e : Expr) :
+private def checkCollection (promises : List HostPromise) (e : Expr) :
     Option (PLift (AllocatingInitializer promises e)) := do
   let ⟨k, eq, mem⟩ ← HostPromise.newCollection? promises e
   return ⟨eq ▸ ofAllocation (collectionObject k) Val.obj
@@ -167,7 +167,7 @@ def checkCollection (promises : List HostPromise) (e : Expr) :
       all_goals rfl)
     (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)⟩
 
-def checkDataValue (promises : List HostPromise) (e : Expr) :
+private def checkDataValue (promises : List HostPromise) (e : Expr) :
     Option (PLift (AllocatingInitializer promises e)) :=
   if h : e.literalValue?.isSome then
     some ⟨by

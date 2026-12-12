@@ -15,6 +15,10 @@ namespace SparseMetadataExamples
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 
+-- The linker sorts one or two statements and log prints one argument.
+-- Use the public equations for those cases.
+attribute [local cbv_eval] List.mergeSort_singleton List.mergeSort_pair String.intercalate_singleton
+
 private def declaration : Nat × Stmt :=
   (0, .decl .var "x" (.bool true))
 
@@ -88,7 +92,7 @@ theorem sparse_placement : Places [(0, "chunk.mjs"), (2, "main.mjs")] source ord
     · conv =>
         lhs; cbv
 
-private def output (r : Res World.probe Unit) : Array String :=
+def output (r : Res World.probe Unit) : Array String :=
   match r with
   | .ok _ state => state.out
   | _ => #[]
@@ -113,7 +117,7 @@ theorem terminal_exports (w : World) :
       exports w terminalPadded = some [("x", ⟨1, 0⟩)] := by
   constructor <;> cbv
 
-private def terminalState (regions : Nat) : State World.probe :=
+def terminalState (regions : Nat) : State World.probe :=
   { initialState World.probe regions [] with
     cells :=
       if regions == 1 then #[#[], #[⟨some .undef, true⟩]] else #[#[], #[⟨some .undef, true⟩], #[]] }
@@ -161,12 +165,12 @@ theorem terminal_fuel_counterexample :
       runProgram World.probe [] 1 terminalPadded = .fuel := by
   constructor <;> cbv
 
-private def hoisted (padded : Bool) : Program :=
+def hoisted (padded : Bool) : Program :=
   let f := Stmt.funDecl (.mk (.fixed "f") .arrow false [] [.ret (.var "f")])
   ⟨"main.mjs",
     [⟨"main.mjs", [], if padded then [(0, f), (1, .block [])] else [(0, f)], [("f", "f")]⟩]⟩
 
-private def hoistedShape (r : Res World.probe Unit) : Option (Nat × Nat × Nat × Option Addr) := do
+def hoistedShape (r : Res World.probe Unit) : Option (Nat × Nat × Nat × Option Addr) := do
   let .ok () s := r | none
   let some (.obj address) := (s.cellAt ⟨1, 0⟩).bind (·.value) | none
   let some (.closure _ closed _) := (s.objAt address).bind (·.code) | none
@@ -179,25 +183,25 @@ theorem hoisted_region_counterexample :
       hoistedShape (runProgram World.probe [] 8 (hoisted true)) = some (3, 1, 0, some ⟨1, 0⟩) := by
   constructor <;> cbv
 
-private def opaqueProgram (padded : Bool) : Program :=
+def opaqueProgram (padded : Bool) : Program :=
   ⟨"main.mjs",
     [⟨"main.mjs", [],
         if padded then [(0, .opaque 0 [] [] [] .world), (1, .block [])]
         else [(0, .opaque 0 [] [] [] .world)],
         []⟩]⟩
 
-private def throwingWorld : World where
+def throwingWorld : World where
   σ := Nat
   init := 0
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun _ state => (.throw (.prim (.str "stop")), state + 1)
 
-private def unknownShape (r : Res World.probe Unit) : Option (Nat × Nat) :=
+def unknownShape (r : Res World.probe Unit) : Option (Nat × Nat) :=
   match r with
   | .unknown _ s => some (s.heap.size, s.region)
   | _ => none
 
-private def throwShape (r : Res throwingWorld Unit) : Option (Nat × Nat × Nat) :=
+def throwShape (r : Res throwingWorld Unit) : Option (Nat × Nat × Nat) :=
   match r with
   | .throw (.str "stop") s => some (s.heap.size, s.region, s.world.state)
   | _ => none

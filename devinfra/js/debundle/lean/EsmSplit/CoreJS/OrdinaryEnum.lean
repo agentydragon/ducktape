@@ -5,7 +5,7 @@ public import EsmSplit.CoreJS.GuardedPropertyWrite
 public import EsmSplit.CoreJS.PropertyReadFootprint
 public import EsmSplit.CoreJS.ReadyCompletion
 
-@[expose] public section
+public section
 
 namespace CoreJS.OrdinaryEnum
 
@@ -17,33 +17,33 @@ inductive Body where
   | numeric (key : String) (value : Float)
   | seq (left right : Body)
 
-def Body.expr (param : Name) : Body → Expr
+@[expose] def Body.expr (param : Name) : Body → Expr
   | .receiver => .var param
   | .field key value => .assign (.member (.var param) (.str (.text key))) (.str value)
   | .numeric key value => .assign (.member (.var param)
       (.assign (.member (.var param) (.str (.text key))) (.num value))) (.str (.text key))
   | .seq left right => .seq (left.expr param) (right.expr param)
 
-def Body.keys : Body → List String
+@[expose] def Body.keys : Body → List String
   | .receiver => []
   | .field key _ => [key]
   | .numeric key value => [key, Num.toString value]
   | .seq left right => left.keys ++ right.keys
 
-def Body.depth : Body → Nat
+@[expose] def Body.depth : Body → Nat
   | .receiver => 1
   | .field .. => 3
   | .numeric .. => 5
   | .seq left right => max left.depth right.depth + 1
 
-def Body.result (a : Addr) : Body → Val
+@[expose] def Body.result (a : Addr) : Body → Val
   | .receiver => .obj a
   | .field _ value => .str value
   | .numeric key _ => .str (.text key)
   | .seq _ right => right.result a
 
 /-- The exact writes in source order, including CoreJS's enumeration revision. -/
-def Body.update (a : Addr) : Body → State w → State w
+@[expose] def Body.update (a : Addr) : Body → State w → State w
   | .receiver, s => s
   | .field key value, s => s.withOwnData a key (.str value)
   | .numeric key value, s => (s.withOwnData a key (.num value)).withOwnData a (Num.toString value) (.str key)
@@ -209,7 +209,7 @@ def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr para
     return ⟨.seq l r, by rw [le, re]; rfl⟩
   | _ => none
 
-def Body.returnsReceiver : Body → Bool
+@[expose] def Body.returnsReceiver : Body → Bool
   | .receiver => true
   | .field .. | .numeric .. => false
   | .seq _ right => right.returnsReceiver
@@ -221,14 +221,14 @@ theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : A
   | field | numeric => cases h
   | seq _ _ _ ih => exact ih h
 
-def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
+@[expose] def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
   .mk display .arrow false [param] [.ret (b.expr param)]
 
-def closure (env : Env) (f : Func) : Obj :=
+private def closure (env : Env) (f : Func) : Obj :=
   { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
     props := [("length", .data (.num (Float.ofNat f.length)) false false true), ("name", f.display.property)] }
 
-def ordinary : Obj := { proto := some objectProto, props := [] }
+private def ordinary : Obj := { proto := some objectProto, props := [] }
 
 /-- Allocate the original closure, fallback object and parameter cell in the
 evaluator's order. Only the comma tree's writes update the fresh object. -/

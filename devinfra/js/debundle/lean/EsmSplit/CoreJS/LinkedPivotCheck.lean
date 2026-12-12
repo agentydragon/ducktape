@@ -11,7 +11,7 @@ public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.SyntaxMatch
 public import Std.Data.HashSet
 
-@[expose] public section
+public section
 
 /-! Compare linked units and check the frame conditions
 for moving one allocating unit earlier. The evaluator supplies the generic
@@ -19,7 +19,7 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
-def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
+@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
   (env.vars.lookup name).all fun a => a.region == region
 
 theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
@@ -29,7 +29,7 @@ theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
 closure declaration has the same property when its written cells are local. -/
-def localPivotOk (pivot : LinkedUnit) : Bool :=
+@[expose] def localPivotOk (pivot : LinkedUnit) : Bool :=
   let owns := inRegion (pivot.id + 1) pivot.env
   match pivot.stmt with
   | .decl _ name e => e.allocOnly && owns name && e.readsNow.all owns
@@ -61,7 +61,7 @@ theorem localPivotOk_sound {W : World} {pivot : LinkedUnit} (ok : localPivotOk p
 abbrev Outside (q : Nat) :=
   Unprotected q (fun _ => False)
 
-def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
+@[expose] def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
   u.id + 1 ≠ q ∧ ∀ node ∈ (u.env.capture u.stmt.free).nodes, Outside q node
 
 abbrev PivotLocal (w : World) (n : Nat) (u : LinkedUnit) :=
@@ -153,7 +153,7 @@ def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
   | _ =>
     none
 
-def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
+@[expose] def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
   node.addr.region != r
 
 theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
@@ -168,10 +168,10 @@ structure PreparedUnit where
   nodes : Thunk (List HeapNode)
   exactNodes : ∀ n, n ∈ nodes.get ↔ n ∈ (unit.env.capture unit.stmt.free).nodes
 
-def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
+@[expose] def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
   ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), fun _ => Iff.rfl⟩
 
-def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
+@[expose] def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)
 
 theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
@@ -190,17 +190,17 @@ theorem accessOk_outsideRegion {r : Nat} {W : World} {s : State W}
     funext fun n => propext (outsideRegion_iff r n)
   exact allowed ▸ accessOk_iff.mp ok
 
-def isModuleReceiver : Val → Bool
+private def isModuleReceiver : Val → Bool
   | .undef => true
   | _ => false
 
-theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : v = .undef := by
+private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : v = .undef := by
   cases v <;>
     first
     | rfl
     | contradiction
 
-theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
+private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
     (free : List Name) (n : HeapNode) :
     n ∈ (free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
         (env.home.toList.map HeapNode.obj ++ env.this.nodes) ↔
@@ -236,7 +236,7 @@ theorem PreparedUnit.ofUnits_units (us : List LinkedUnit) :
   | nil => intro; rfl
   | cons u us ih => intro prev; simp [PreparedUnit.ofUnits.go, ih]
 
-def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars)
+private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars)
     (hv : iv.vars = v.env.vars) : Option (PLift (SameUnit u v)) := do
   let tag ←
     if h : u.id = v.id then
@@ -265,7 +265,7 @@ def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars
 
 /-- Identify the first reason two linked unit lists fail `sameUnits?`. The
 check is diagnostic only; `sameUnits?` remains the proof-producing authority. -/
-def firstLinkedScheduleDifferenceFrom (position : Nat)
+private def firstLinkedScheduleDifferenceFrom (position : Nat)
     (cu cv : Option ScopeIndex) : List LinkedUnit → List LinkedUnit → Option LinkedScheduleDifference
   | [], [] => none
   | source :: sources, candidate :: candidates => Id.run do
@@ -289,7 +289,7 @@ def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
     Option LinkedScheduleDifference :=
   firstLinkedScheduleDifferenceFrom 0 none none source candidate
 
-def sameUnitsFrom (cu cv : Option ScopeIndex) :
+private def sameUnitsFrom (cu cv : Option ScopeIndex) :
     (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
   | [], [] => some ⟨.nil⟩
   | x :: xs, y :: ys => do
@@ -346,7 +346,7 @@ theorem pivotFrameOk_sound {w : World} {ready : State w} {pre crossed : List Pre
 
 /-- A record outside region `r` in a region the index lists as entering `r`,
 which `s` confirms points into `r`. -/
-def exposedThrough {w} (s : State w) (index : IncomingRegions s) (r : Nat) : Bool :=
+private def exposedThrough {w} (s : State w) (index : IncomingRegions s) (r : Nat) : Bool :=
   let into (n : HeapNode) := n.addr.region == r
   (index.incoming.getD r {}).toList.any fun q =>
     q != r && (((s.heap[q]?).getD #[]).any (·.nodes.any into) ||
@@ -385,7 +385,7 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Inco
       none
 
 /-- Match the actual captured node to a binding, receiver, or home object. -/
-def envCaptureOf? (env : Env) (node : HeapNode) : Option RegionCapture :=
+private def envCaptureOf? (env : Env) (node : HeapNode) : Option RegionCapture :=
   match node with
   | .cell addr =>
     (env.vars.find? (·.2 == addr)).map fun (name, _) => .binding ⟨name, addr⟩
@@ -511,7 +511,7 @@ def observerRegions {w} (ready : State w) (r : Nat) : List Nat :=
 
 /-- Index foreign incoming regions once, including both closure captures in objects
 and object values in binding cells. Multiple references from one row give one predecessor. -/
-def addIncoming {α} (rows : Array (Array α)) (edges : α → List HeapNode)
+private def addIncoming {α} (rows : Array (Array α)) (edges : α → List HeapNode)
     (incoming : Std.HashMap Nat (List Nat)) : Std.HashMap Nat (List Nat) :=
   Id.run do
     let mut incoming := incoming
