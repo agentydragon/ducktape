@@ -437,18 +437,10 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	assertActionAttribution(t, service, turn.session)
 	assertActionReceiptProfile(t, turn.store, turn.session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
 
-	service.mu.Lock()
-	defer service.mu.Unlock()
-	if len(service.submissions) != 1 {
-		t.Fatalf("Submit RPC count=%d, want one after uncertain response", len(service.submissions))
-	}
-	submission := service.submissions[0]
+	submission := service.recoveredSubmission(t)
 	if submission.ExecutionProfileId == nil || *submission.ExecutionProfileId != "service" ||
 		submission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
 		t.Fatalf("profiled Submit changed selection or Action arguments: %v", submission)
-	}
-	if len(service.recoveryKeys) != 1 || service.recoveryKeys[0] != submission.GetIdempotencyKey() {
-		t.Fatalf("recovery keys=%q, want the original submission key %q", service.recoveryKeys, submission.GetIdempotencyKey())
 	}
 }
 
@@ -484,19 +476,25 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	}
 	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
-	service.mu.Lock()
-	defer service.mu.Unlock()
-	if len(service.submissions) != 1 {
-		t.Fatalf("Submit RPC count=%d, want one after uncertain response", len(service.submissions))
+	service.recoveredSubmission(t)
+	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+}
+
+func (s *codeModeActionService) recoveredSubmission(t *testing.T) *pb.SubmitActionRequestRequest {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.submissions) != 1 {
+		t.Fatalf("Submit RPC count=%d, want one after uncertain response", len(s.submissions))
 	}
-	submitKey := service.submissions[0].GetIdempotencyKey()
-	if len(service.recoveryKeys) != 1 || service.recoveryKeys[0] != submitKey {
-		t.Fatalf("recovery keys=%q, want exactly Submit key %q", service.recoveryKeys, submitKey)
+	submitKey := s.submissions[0].GetIdempotencyKey()
+	if len(s.recoveryKeys) != 1 || s.recoveryKeys[0] != submitKey {
+		t.Fatalf("recovery keys=%q, want exactly Submit key %q", s.recoveryKeys, submitKey)
 	}
 	if submitKey == "" {
 		t.Fatal("uncertain Submit used an empty idempotency key")
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+	return proto.CloneOf(s.submissions[0])
 }
 
 func actionDelegateFrame(id int64, sessionID string) codemode.Frame {
