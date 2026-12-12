@@ -111,6 +111,7 @@ py_library(
     name = "synthetic",
     srcs = ["synthetic.py"],
     deps = [
+        "//finance/augur:synthetic_months",
         "//finance/augur/model:historical_windows",
         "@pypi//numpy",
     ],

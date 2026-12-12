@@ -104,6 +104,7 @@ py_test(
         ":metrics",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur:synthetic_months",
         "//finance/augur/model:series",
         "//finance/augur/model/path_models:scenarios",
         "@pypi//jax",

@@ -37,6 +37,7 @@ from finance.augur.model.series import (
     SecurityKey,
     SecuritySymbol,
 )
+from finance.augur.synthetic_months import month_sequence
 from finance.calendar_months import is_next_calendar_month
 from finance.evidence import loading, sources
 
@@ -44,10 +45,6 @@ BOND = SecuritySymbol("BOND")
 CASH = SecuritySymbol("CASH")
 EQUITY = SecuritySymbol("EQ")
 MONTHS = 600
-
-
-def _month_seq(count: int, start_year: int = 1900) -> list[date]:
-    return [date(start_year + index // 12, index % 12 + 1, 1) for index in range(count)]
 
 
 _HISTORY_START_YEAR = 1970
@@ -62,7 +59,7 @@ def _history(months: int = MONTHS) -> MacroHistory:
     # is shape-invariant under rebasing, so every window would replay identically and the tests
     # that distinguish windows would pass against a sampler that always returned window zero.
     return MacroHistory(
-        months=tuple(_month_seq(months, _HISTORY_START_YEAR)),
+        months=tuple(month_sequence(months, _HISTORY_START_YEAR)),
         short_rate=0.01 + index * 0.0001,
         term_spread=0.005 + index * 0.00001,
         # Corporate curves sit above the government one and are distinguishable from it and
@@ -233,7 +230,7 @@ def test_the_aligned_record_is_the_intersection_of_all_selected_series() -> None
     Aligning on anything less than all four would put a rate from one month beside an equity
     level from another — invisible in the levels, wrong in every correlation."""
 
-    months = _month_seq(100, 2000)
+    months = month_sequence(100, 2000)
     history = macro_history_from_frames(
         {
             "short_rate_percent": pl.DataFrame({"month": months, "value": [4.0] * 100}),
@@ -251,7 +248,7 @@ def test_the_aligned_record_is_the_intersection_of_all_selected_series() -> None
 
 
 def test_disjoint_series_are_rejected() -> None:
-    months = _month_seq(10, 2000)
+    months = month_sequence(10, 2000)
     with pytest.raises(ValueError, match="no shared months"):
         macro_history_from_frames(
             {
@@ -259,7 +256,7 @@ def test_disjoint_series_are_rejected() -> None:
                 "long_rate_percent": pl.DataFrame({"month": months, "value": [5.0] * 10}),
                 "corporate_aaa_percent": pl.DataFrame({"month": months, "value": [6.0] * 10}),
                 "corporate_baa_percent": pl.DataFrame({"month": months, "value": [7.0] * 10}),
-                "equity_level": pl.DataFrame({"month": _month_seq(10, 2005), "value": [100.0] * 10}),
+                "equity_level": pl.DataFrame({"month": month_sequence(10, 2005), "value": [100.0] * 10}),
                 "cpi_level": pl.DataFrame({"month": months, "value": [100.0] * 10}),
             }
         )
@@ -268,7 +265,7 @@ def test_disjoint_series_are_rejected() -> None:
 def test_mismatched_history_lengths_are_rejected() -> None:
     with pytest.raises(ValueError, match="different lengths"):
         MacroHistory(
-            months=tuple(_month_seq(10)),
+            months=tuple(month_sequence(10)),
             short_rate=np.zeros(10),
             term_spread=np.zeros(10),
             corporate_aaa_yield=np.zeros(10),
@@ -291,7 +288,7 @@ def test_the_provenance_says_the_rollouts_are_not_independent() -> None:
 
 
 def _level_frame(start_year: int, values: list[float]) -> pl.DataFrame:
-    return pl.DataFrame({"month": _month_seq(len(values), start_year), "value": values})
+    return pl.DataFrame({"month": month_sequence(len(values), start_year), "value": values})
 
 
 def test_the_splice_shifts_the_early_series_to_meet_the_late_one() -> None:
@@ -314,8 +311,8 @@ def test_the_splice_shifts_the_early_series_to_meet_the_late_one() -> None:
 
 
 def test_splice_keeps_zero_and_negative_fred_rate_observations() -> None:
-    early_months = _month_seq(420, 1900)
-    late_months = _month_seq(300, 1910)
+    early_months = month_sequence(420, 1900)
+    late_months = month_sequence(300, 1910)
 
     def read_monthly(source: sources.EvidenceSource, months: list[date], value: float) -> pl.DataFrame:
         rows = "\n".join(f"{month.isoformat()},{value}" for month in months)
@@ -367,7 +364,7 @@ def test_too_little_overlap_to_anchor_is_rejected() -> None:
 def _write_evidence(directory: Path) -> None:
     """A miniature evidence checkout: four files in the real formats, 400 months from 1970."""
 
-    months = _month_seq(400, 1970)
+    months = month_sequence(400, 1970)
 
     body = ["This file was created using a test.", "", ",Mkt-RF,SMB,HML,RF"]
     body.extend(f"{m.year}{m.month:02d},   1.00,   0.00,   0.00,   0.30" for m in months)
@@ -433,7 +430,7 @@ def test_each_source_is_loaded_once_and_the_shared_french_frame_supplies_both_se
 
 
 def test_joint_macro_history_keeps_a_gap_in_a_required_series() -> None:
-    months = _month_seq(4, 1970)
+    months = month_sequence(4, 1970)
 
     history = macro_history_from_frames(
         {
@@ -609,7 +606,7 @@ def test_a_spread_still_adjusts_the_named_curve() -> None:
 def _ex_us_levels(start: date, end: date) -> pl.DataFrame:
     """A strictly increasing ex-US index, so each value names its month, as `_history` does."""
 
-    months = [month for month in _month_seq(2400, 1900) if start <= month <= end]
+    months = [month for month in month_sequence(2400, 1900) if start <= month <= end]
     return pl.DataFrame({"month": months, "value": [50.0 + index for index in range(len(months))]})
 
 
@@ -660,7 +657,9 @@ def test_an_ex_us_series_outside_the_record_is_rejected() -> None:
 
 def _write_ex_us_evidence(directory: Path, *, start_year: int, months: int, percent: float) -> None:
     title = "     Value-Weight Dollar Returns      All 4 Data Items Not Reqd\r\n          Mkt   High    Low\r\n"
-    rows = "".join(f"{m.year}{m.month:02d}  {percent:5.2f}   0.00   0.00\r\n" for m in _month_seq(months, start_year))
+    rows = "".join(
+        f"{m.year}{m.month:02d}  {percent:5.2f}   0.00   0.00\r\n" for m in month_sequence(months, start_year)
+    )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("Ind_all.Dat", f"\r\n{title}{rows}\r\n")
