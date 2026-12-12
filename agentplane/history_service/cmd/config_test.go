@@ -13,31 +13,6 @@ import (
 
 const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-print-this@test-database/history"
 
-// requiredFile is a deployment's settings file with every setting that has no default.
-const requiredFile = requiredHead + policyServiceFile + requiredTail
-
-const requiredHead = `rpc:
-  listen_address: 0.0.0.0:8080
-  tls: {cert_file: /test/history.crt, key_file: /test/history.key}
-  auth:
-    - mode: spiffe
-      ca_file: /test/workload-ca.crt
-`
-
-const policyServiceFile = `policy_service:
-  target: test-policy-controller:8443
-  tls:
-    ca_file: /test/workload-ca.crt
-    server_uri: spiffe://agentplane/policy-controller
-    cert_file: /test/history.crt
-    key_file: /test/history.key
-    client_uri: spiffe://agentplane/history-ingress
-`
-
-const requiredTail = `ingress:
-  writer_namespaces: [test-agentplane]
-`
-
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
 func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) {
