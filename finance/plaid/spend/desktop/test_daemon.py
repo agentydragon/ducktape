@@ -8,11 +8,13 @@ import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from typing import cast
-from unittest.mock import Mock, call
+from unittest.mock import AsyncMock, Mock, call
 
+import httpx
 import pytest
 import pytest_bazel
 import respx
+from httpx_sse import SSEError
 
 from finance.plaid.spend.desktop import daemon as daemon_module
 from finance.plaid.spend.desktop.credentials import EphemeralTokenStore, SecretServiceTokenStore
@@ -38,7 +40,7 @@ def api(daemon: PlaidSpendDaemon) -> Iterator[respx.Router]:
 
 
 def _event(view: Mapping[str, object]) -> str:
-    return f"event: view\ndata: {json.dumps(view)}\n\n"
+    return f"event: view\ndata: {json.dumps(view, ensure_ascii=False)}\n\n"
 
 
 async def test_ephemeral_credentials_are_session_local() -> None:
@@ -65,11 +67,12 @@ async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: Plaid
     first = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
     second = {
         "generated_at": "2026-10-18T12:01:00Z",
-        "cards": [{"label": "Updated card"}],
+        "cards": [{"label": "Updated\u2028card"}],
         "spending": {"status": "unconfigured"},
     }
     events = api.get("/api/v2/events").respond(
-        headers={"content-type": "text/event-stream"}, text=_event(first) + _event(second)
+        headers={"content-type": "text/event-stream; charset=utf-8"},
+        text=_event(first) + ": keepalive\n\nevent: ignored\ndata: unknown\n\n" + _event(second),
     )
     daemon._retry_delay = 60.0
     bus_interface = Mock()
@@ -82,6 +85,49 @@ async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: Plaid
     assert [json.loads(call.args[0]) for call in bus_interface.view_changed.call_args_list] == [first, second]
     assert daemon.view == second
     assert daemon._retry_delay == 2.0
+
+
+async def test_successful_html_response_is_not_a_view_stream(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
+    api.get("/api/v2/events").respond(headers={"content-type": "text/html"}, text="<html>Sign in</html>")
+    with pytest.raises(SSEError, match="text/event-stream"):
+        await daemon._consume_events()
+
+
+async def test_invalid_update_keeps_last_valid_view(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
+    view = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
+    api.get("/api/v2/events").respond(
+        headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(view)}\n\n" + _event({"cards": []})
+    )
+    with pytest.raises(RuntimeError, match="invalid view"):
+        await daemon._consume_events()
+    assert daemon.view == view
+
+
+async def test_unauthorized_event_stream_forces_token_refresh(
+    daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = AsyncMock(return_value="test-token")
+    monkeypatch.setattr(daemon.auth, "access_token_for_api", token)
+    api.get("/api/v2/events").respond(401)
+    assert await daemon._consume_events() is True
+    assert token.await_args_list == [call(), call(force_refresh=True)]
+
+
+async def test_keepalives_do_not_extend_token_lifetime(
+    daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def keepalives() -> AsyncIterator[bytes]:
+        while True:
+            yield b": keepalive\n\n"
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(daemon.auth, "access_token_for_api", AsyncMock(return_value="short-lived"))
+    daemon.auth.access_token_expires_at = time.monotonic() + 31
+    api.get("/api/v2/events").mock(
+        return_value=httpx.Response(200, headers={"content-type": "text/event-stream"}, content=keepalives())
+    )
+    async with asyncio.timeout(4):
+        assert await daemon._consume_events() is True
 
 
 async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path) -> None:
