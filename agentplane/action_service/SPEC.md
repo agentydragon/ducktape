@@ -47,17 +47,13 @@ The service applies Goose migrations before opening listeners or starting worker
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Version 10 creates the typed schema for a fresh database or adopts a completed version 9
-schema without rewriting data. Older and incomplete schemas are rejected; existing Goose history
-remains intact. A database created at version 10 requires a version-10-aware rollback image or a
-coordinated restore.
+roll. The version 23 baseline creates the schema on an empty database. Staging already records
+version 23, so Goose leaves its receipts and history untouched. Complete older installations
+with the previous image before upgrading.
 
-Version 12 adds nullable delegated actor snapshots and typed Session or Connection/grant UUID
-columns. It does not backfill or refuse existing receipts. Absence denotes a direct call or an
-admitting writer that predates attribution recording, including older replicas writing NULL during a
-roll; readers never infer missing proof. The migration runs at ordinary service startup. Rollback
-uses the prior image against the additive schema and preserves the new columns and receipts; older
-writers continue inserting NULL. No schema downgrade or data deletion is needed.
+Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
+attribution. Absence denotes a direct call or an admitting writer that predates attribution
+recording. Readers never infer missing proof.
 
 ## Built-in input contracts
 
