@@ -8,9 +8,8 @@ from typing import get_args
 
 from pydantic import TypeAdapter
 
-from study_casino.actions import BlackjackHandStateResult, BlackjackSettlement
 from study_casino.events import BlackjackSettlementOutcome, Card, RouletteOutcome, SlotsOutcome
-from study_casino.models import BlackjackOutcomeKind, HandStatus, RouletteBetType, SlotsPayoutKind
+from study_casino.models import BlackjackOutcomeKind, RouletteBetType, SlotsPayoutKind
 from study_casino.rng import AuditedRandom
 
 RNG_VERSION = "server-hmac-sha256-v1"
@@ -124,10 +123,6 @@ def make_shoe(rng: AuditedRandom, decks: int = BLACKJACK_DECKS) -> list[Card]:
     return cards
 
 
-def draw_cards(shoe: list[Card], count: int) -> tuple[list[Card], list[Card]]:
-    return shoe[-count:], shoe[:-count]
-
-
 def hand_value(cards: list[Card]) -> int:
     total = 0
     aces = 0
@@ -147,13 +142,6 @@ def hand_value(cards: list[Card]) -> int:
 
 def is_blackjack(cards: list[Card]) -> bool:
     return len(cards) == 2 and hand_value(cards) == 21
-
-
-def dealer_play(dealer: list[Card], shoe: list[Card]) -> tuple[list[Card], list[Card]]:
-    while hand_value(dealer) < 17:
-        drawn, shoe = draw_cards(shoe, 1)
-        dealer = [*dealer, *drawn]
-    return dealer, shoe
 
 
 def settle_blackjack(
@@ -209,30 +197,6 @@ def settle_blackjack(
             player_blackjack=p_bj,
             dealer_blackjack=d_bj,
         ),
-    )
-
-
-def public_blackjack_state(
-    *,
-    hand_id: str,
-    status: HandStatus,
-    player: list[Card],
-    dealer: list[Card],
-    current_wager: int,
-    settlement: GameSettlement[BlackjackSettlementOutcome] | None = None,
-) -> BlackjackHandStateResult:
-    done = status == "done"
-    return BlackjackHandStateResult(
-        hand_id=hand_id,
-        phase=status,
-        current_wager=current_wager,
-        player_cards=player,
-        dealer_cards=dealer if done else dealer[:1],
-        player_value=hand_value(player),
-        dealer_value=hand_value(dealer) if done else hand_value(dealer[:1]),
-        settlement=BlackjackSettlement(**settlement.outcome.model_dump(), payout_tokens=settlement.payout_tokens)
-        if settlement
-        else None,
     )
 
 
