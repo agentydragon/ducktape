@@ -135,7 +135,7 @@ class Notifications(Construct):
                 app_id=github.app_id,
                 webhook_concurrency=8,
                 webhook_queue_size=16,
-                webhook_queue_wait_ms=250,
+                webhook_queue_wait_ms=500,
                 webhook_timeout_ms=10000,
             )
             if github is not None

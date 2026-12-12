@@ -225,7 +225,7 @@ not subscription-controlled destinations, and do not alter egress authorization.
 The deployment sets `source_workers` (4), `database_max_open` (16) and `database_max_idle` (8)
 per replica. Workers, gRPC and webhook requests share the pool. Under `github`, `webhook_concurrency`
 (8) bounds buffered bodies through commit. Up to `webhook_queue_size` (16) additional requests wait
-up to `webhook_queue_wait_ms` (250) before a body read. The wait counts against `webhook_timeout_ms`
+up to `webhook_queue_wait_ms` (500) before a body read. The wait counts against `webhook_timeout_ms`
 (10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
 Older configuration files omit the queue and keep immediate rejection.
 
