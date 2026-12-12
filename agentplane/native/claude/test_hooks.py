@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 import pytest_bazel
 
-from agentplane.native.claude import scenarios
+from agentplane.native.claude import scenarios, wire
 from agentplane.native.claude.testing import anthropic_sse, frames
 from agentplane.native.claude.testing.harness import ClaudeLauncher
 from agentplane.native.claude.testing.messages import AnthropicMessages
@@ -49,12 +49,21 @@ async def test_pretooluse_decision_gates_the_tool(
     captured = run.native_frames()
     frames.assert_success(captured, final_text)
 
-    pretooluse = frames.pretooluse_callbacks(captured)
-    assert len(pretooluse) == 1
-    assert pretooluse[0].input.get("tool_name") == "Bash"
-    # A PreToolUse hook's explicit decision (allow or deny) supersedes the permission prompt
-    # entirely in this pinned build: no `can_use_tool` ever follows it, either way.
-    assert frames.permission_prompts(captured) == []
+    parsed = frames.parse(captured)
+    requests = [frame.request for frame in parsed if isinstance(frame, wire.ControlRequestFrame)]
+    (pretooluse,) = [
+        request
+        for request in requests
+        if isinstance(request, wire.HookCallback) and request.input.get("hook_event_name") == "PreToolUse"
+    ]
+    assert pretooluse.input["tool_name"] == "Bash"
+    # The decision supersedes the permission prompt, for both allow and deny.
+    assert not any(isinstance(request, wire.CanUseTool) for request in requests)
+    # Even with --include-hook-events a driver callback produces no command-hook notices.
+    assert not any(
+        isinstance(frame, wire.SystemFrame) and frame.subtype in {"hook_started", "hook_progress", "hook_response"}
+        for frame in parsed
+    )
 
 
 if __name__ == "__main__":

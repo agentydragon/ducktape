@@ -61,8 +61,8 @@ def command(
 
     `replay_user_messages` requests `isReplay` input echoes. Lifecycle receipts depend on the input UUID.
 
-    `hooks` keeps hooks enabled, so the ones a client registers at initialize fire, and has the harness
-    report each firing as `hook_started`/`hook_response` system frames.
+    `hooks` enables driver callbacks registered at initialize. Only command hooks emitted
+    system notices under `--include-hook-events` on the pinned build.
     """
     if resume_id and session_id:
         raise ValueError("a resumed session keeps its id; pass resume_id or session_id, not both")
