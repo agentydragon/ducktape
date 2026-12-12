@@ -142,16 +142,14 @@ let
             };
         uncalled-for = callPackage ./uncalled-for.nix { };
         idna = callPackage ./idna.nix { };
-        httpcore2 = callPackage ./httpcore2.nix { };
-        httpx2 = callPackage ./httpx2.nix { };
+        inherit (callPackage ./httpx2.nix { }) httpx2 httpcore2;
         openapi-pydantic = callPackage ./openapi-pydantic.nix { };
-        mcp-types = callPackage ./mcp-types.nix { };
-        mcp = callPackage ./mcp.nix { };
+        inherit (callPackage ./mcp.nix { }) mcp mcp-types;
         authlib = pkgs.callPackage ./authlib.nix {
           python3Packages = pyfinal;
         };
         inherit (callPackage ./fastmcp.nix { }) fastmcp fastmcp-slim;
-        inherit (pkgs.callPackage ./opentelemetry.nix { python314Packages = pyfinal; })
+        inherit (callPackage ./opentelemetry.nix { })
           opentelemetry-api
           opentelemetry-sdk
           opentelemetry-semantic-conventions
