@@ -1994,6 +1994,7 @@ flowchart TD
     STATE_VOLUME_BLOCK[Deferred: block storage for Pod and VM state and workspace]
     NODE_LOCAL_BLOCK_STORAGE[Unscheduled: node-local block volumes on every node]
     VOLUME_LAYOUT_CONVERSION[Unscheduled: explicit offline volume conversion, much later]
+    ENVIRONMENT_SPEC_OVERRIDES[Low priority: edit per-Environment Pod settings in the app]
     SANDBOX_SPEC_EDIT[Unscheduled: edit a suspended Sandbox's template or kind]
     WORKSPACE_NODE_PORTABILITY[Unscheduled: move a workspace between nodes]
     SANDBOX_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Sandboxes]
@@ -2076,6 +2077,19 @@ rejected. When scheduled, design a stopped-Sandbox operation with an explicit de
 verified data/metadata preservation, crash-safe binding switch and separately authorized source
 cleanup. See [storage layouts](../docs/sandbox_storage.md#formatting-and-conversion). Do not build
 a generic conversion framework now.
+
+### `ENVIRONMENT_SPEC_OVERRIDES` — edit settings for one Environment in the app
+
+**Low priority, operator request 2026-12-11.** Let the operator adjust individual Pod spec
+fields for an existing Environment. Start with choosing which node it should run on and
+clearing that choice to restore normal scheduling. Keep the edit local to that Environment
+and show when it takes effect. Decide which fields to expose and when an edit requires
+suspension or workload replacement.
+
+**Exit:** the app shows the requested placement and the node the Pod actually runs on.
+Changing one Environment leaves others using the same template untouched. Explain conflicts
+with volume affinity or other scheduling constraints. Moving node-local workspace data is
+[separate work](#workspace_node_portability--move-a-workspace-between-nodes).
 
 ### `SANDBOX_SPEC_EDIT` — edit a suspended Sandbox's template or kind
 
