@@ -19,8 +19,8 @@ despite queued work.
 
 ## Comparison with March
 
-[Atlas hosts wyrm2 as a Proxmox VM](../../../../cluster/docs/piraeus.md).
-The [March stalls](../../../../debug/kernel_6_18_amd_kvm_stall.md) affected
+[Atlas hosts wyrm2 as a Proxmox VM](../../cluster/docs/piraeus.md).
+The [March stalls](2026_03_atlas_guests.md) affected
 direct guests of Atlas. Here, wyrm2 itself hosted the affected KubeVirt guest.
 On December 12 both hosts had been up since December 5.
 

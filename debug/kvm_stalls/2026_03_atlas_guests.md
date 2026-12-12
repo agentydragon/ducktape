@@ -2,7 +2,7 @@
 
 Atlas masked AMD Idle HLT Intercept with `clearcpuid=510` and disabled KVM halt
 polling with `halt_poll_ns=0` on 2026-03-31. Both settings are managed in
-[the Atlas playbook](../ansible/atlas.yaml).
+[the Atlas playbook](../../ansible/atlas.yaml).
 
 ## Failure signature and mitigation
 
@@ -25,7 +25,7 @@ in place. The details of virtual NMI delivery remain a hypothesis.
 On 2026-11-17, Atlas was running `7.0.14-17-pve` with `clearcpuid=510` on
 the effective command line and `halt_poll_ns=0` in sysfs. Its current boot
 started on 2026-11-09. The host reported zero kernel oopses and warnings
-through these boot counters when checked. Earlier on 2026-11-09, [Wyrm2 wedged](atlas/2026_11_09_wyrm2_wedge.md)
+through these boot counters when checked. Earlier on 2026-11-09, [Wyrm2 wedged](../atlas/2026_11_09_wyrm2_wedge.md)
 and recovered after Atlas rebooted. The collected evidence could not establish
 the cause of that guest wedge.
 
@@ -42,5 +42,5 @@ for the feature's upstream context.
 and [the original Talos incident timeline](https://github.com/agentydragon/ducktape/blob/251982469cd3c323d589dcd5f9396a0069c9b141/cluster/debug/pve-cp0-notready-2026-03-23/README.md)
 are available at the recorded revision.
 
-[December 2026 BuildBuddy worker stall](../devinfra/buildbuddy/debug/kvm_pool_rollout/2026_12_12_worker_0_rcu_stall.md)
+[December 2026 BuildBuddy worker stall](2026_12_12_worker_0_rcu_stall.md)
 records a similar RCU warning one virtualization layer deeper, in a KubeVirt guest on wyrm2.
