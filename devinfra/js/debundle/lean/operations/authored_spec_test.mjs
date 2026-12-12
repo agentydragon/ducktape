@@ -119,6 +119,27 @@ test("a Window startup property cannot be both a string and undefined", () => {
   assert.equal(existsSync(out), false);
 });
 
+test("Window profile and feature values cannot silently mask startup data", () => {
+  const deployment = path.join(tmp, "masked.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  const check = (name, startup) => {
+    const features = { outsideEvent: true };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  for (const [result, reason] of [
+    [check("identity", { windowUndefined: ["document"] }), /startup\.windowUndefined: document conflicts/],
+    [check("masked", { windowStrings: { event: "click" } }), /startup\.windowStrings: event conflicts/],
+  ]) {
+    assert.equal(result.status, 1);
+    assert.match(result.verdict.reason, reason);
+    assert.equal(existsSync(result.out), false);
+  }
+  const consistent = check("same", { windowUndefined: ["event"] });
+  assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+});
+
 test("typeof-only startup evidence cannot override a known global binding", () => {
   const deployment = path.join(tmp, "binding.json");
   const entry = path.join(tmp, "main.js");

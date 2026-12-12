@@ -281,6 +281,19 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let startup ← optionalField "deployment" json "startup" (parseStartup dom)
   let (config, replay) := startup.getD ({dom}, {})
   let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
+  -- Check the composed world: profile, feature and DOM answers can mask
+  -- startup data even when the two startup maps are disjoint.
+  let w := deployment.world
+  for (ref, expected) in config.readOnlyRefs do
+    let .property _ key := ref | throw "expected a Window property"
+    unless (w.hostRef ref w.init).map Prod.fst == some expected do
+      throw s!"startup.windowUndefined: {key} conflicts with the deployed Window value"
+  for ((owner, key), expected) in config.readOnlyValues do
+    let observed := w.observeRef (.property owner key) w.init
+    unless observed.any (fun
+        | (.inr (.prim actual), _) => actual == expected
+        | _ => false) do
+      throw s!"startup.windowStrings: {key} conflicts with the deployed Window value"
   -- A typeof-only observation need not supply a direct read. But it cannot
   -- contradict a value already available in the initial Window world.
   let initial := initialState deployment.world 1 []
