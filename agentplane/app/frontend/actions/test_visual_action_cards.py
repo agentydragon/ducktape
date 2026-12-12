@@ -170,7 +170,9 @@ async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str)
     await expect(block.locator('[data-clamped="true"]')).to_have_count(0)
     await _focus(page, block)
     last_line = (
-        f"Long manifest content {line_count - 1}" if kind == "manifest" else f"Long action content line {line_count}"
+        f"line{line_count - 1}: Long manifest content"
+        if kind == "manifest"
+        else f"Long action content line {line_count}"
     )
     await expect(block.locator(".cm-line").filter(has_text=last_line)).to_be_in_viewport()
     await view.capture("expanded", target=block)
