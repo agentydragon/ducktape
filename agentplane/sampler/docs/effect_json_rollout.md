@@ -146,7 +146,7 @@ opaque JSON and retained binary records respectively.
   and compares selected fields in SQL. Body retention, fact fanout and normalized state have
   separate persistence and readback paths. The [staging inventory](../../debug/2026_11_25_staging_storage.md)
   measured approximately 4 GiB of webhook TOAST data in November.
-- [Action request and decision envelopes](../../action_service/migrations/actions/00010_baseline.sql)
+- [Action request and decision envelopes](../../action_service/migrations/actions/00023_baseline.sql)
   store length-checked title, description, notes and idempotency keys as text. This is a separate
   write path from profile snapshots and effect payloads.
 - [Policy create receipts](../../policy_controller/internal/identitystore/policies.go)
