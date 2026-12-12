@@ -115,7 +115,10 @@ async def vm_sandbox_turn(
     assert "SESSIONS_GRPC_OK" in platform_output, platform_turn.transcript
     assert "ENVIRONMENTS_GRPC_OK" in platform_output, platform_turn.transcript
     await runner_identity.assert_vm_runner_identity_unchanged(cluster, view.kubernetes_diagnostics.pod.name, identity)
-    return view.target.uid
+    uid = view.target.uid
+    assert isinstance(uid, str)
+    assert uid
+    return uid
 
 
 # gazelle:include_dep @pypi//protobuf
