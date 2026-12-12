@@ -85,6 +85,8 @@ js_test(
         "fixtures/callback_registration/counter.mjs",
         "fixtures/callback_registration/entry.mjs",
         "fixtures/callback_registration/host.mjs",
+        "fixtures/callback_registration/interleaved.mjs",
+        "fixtures/callback_registration/pair.mjs",
         "fixtures/callback_registration/tdz.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],

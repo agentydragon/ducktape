@@ -1,4 +1,8 @@
-export const host = { mode: "later" };
+export const host = { mode: "later", saved: [] };
+
+export function save(callback) {
+  host.saved.push(callback);
+}
 
 export function register(callback) {
   host.retained = callback;

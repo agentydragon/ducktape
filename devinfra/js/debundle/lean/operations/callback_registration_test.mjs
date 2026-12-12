@@ -127,3 +127,85 @@ test("reentry before let initialization throws through the same retained reader"
     }
   }
 });
+
+test("two retained slots expose the middle write even when every callback returns the same value", async () => {
+  const imports = ["host.mjs", "pair.mjs"];
+  const moves = ["save-first.mjs", "save-second.mjs"].map((target, i) => ({
+    source: "interleaved.mjs",
+    target,
+    units: [i + 2],
+    importOrder: imports,
+  }));
+  function build(name, order, status) {
+    const batch = { op: "batch", moves, imports: { "interleaved.mjs": [...imports, ...order] } };
+    return transform(name, "interleaved.mjs", [batch], status);
+  }
+  const { out, verdict } = build("interleaved", ["save-first.mjs", "save-second.mjs"], 0);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  const reversed = ["save-second.mjs", "save-first.mjs"];
+  const refused = build("reversed", reversed, 1);
+  const { movedUnits, crossedUnits } = refused.verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    movedUnits.map((unit) => unit.candidate.module),
+    ["save-second.mjs"]
+  );
+  assert.deepEqual(
+    crossedUnits.map((unit) => unit.candidate.module),
+    ["save-first.mjs"]
+  );
+
+  async function start(tree, order) {
+    const { dir, host } = await fresh(tree, "slots");
+    const entry = path.join(dir, "interleaved.mjs");
+    if (order) writeFileSync(entry, [...imports, ...order].map((file) => `import "./${file}";\n`).join(""));
+    await import(pathToFileURL(entry));
+    const pair = await import(pathToFileURL(path.join(dir, "pair.mjs")));
+    assert.equal(host.saved.length, 2);
+    assert.equal(pair.live, false);
+    return { pair, saved: host.saved };
+  }
+
+  function history(pair, [a, b]) {
+    return [a, b, a].map((callback) => [callback(), pair.live]);
+  }
+  for (const tree of [fixture, out]) {
+    const { pair, saved } = await start(tree);
+    const [a, b] = saved;
+    assert.equal(a, pair.first);
+    assert.equal(b, pair.second);
+    assert.deepEqual(history(pair, saved), [
+      ["written", true],
+      ["written", false],
+      ["written", true],
+    ]);
+    assert.throws(
+      () => b(true),
+      (error) => error === pair.failure
+    );
+    assert.equal(pair.live, false);
+    assert.equal(a(), "written");
+    assert.equal(pair.live, true);
+  }
+  // Save the first callback twice in the emitted code. Startup, all three
+  // return values and the final cell agree. Only the middle write differs.
+  const alias = path.join(tmp, "alias");
+  cpSync(out, alias, { recursive: true });
+  const worker = path.join(alias, "save-second.mjs");
+  const code = readFileSync(worker, "utf8");
+  assert.match(code, /save\(second\)/);
+  writeFileSync(worker, code.replace(/\bsecond\b/g, "first"));
+  const wrong = await start(alias);
+  assert.equal(wrong.saved[0], wrong.saved[1]);
+  assert.deepEqual(history(wrong.pair, wrong.saved), [
+    ["written", true],
+    ["written", true],
+    ["written", true],
+  ]);
+
+  const mutant = await start(out, reversed);
+  assert.deepEqual(history(mutant.pair, mutant.saved), [
+    ["written", false],
+    ["written", true],
+    ["written", false],
+  ]);
+});
