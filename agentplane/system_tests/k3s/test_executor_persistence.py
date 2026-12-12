@@ -283,7 +283,8 @@ def test_retain_running_baseline_rejects_unknown_value(monkeypatch: pytest.Monke
         baseline.retain_running_baseline()
 
 
-def _action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+@pytest.fixture
+def action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     workspace = tmp_path / "action-workspace"
     test_tmpdir = workspace / "_tmp/test"
     outputs_dir = workspace / "bazel-out/k8-fastbuild/testlogs/example/test.outputs"
@@ -294,97 +295,68 @@ def _action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     test_setup.touch()
     monkeypatch.setenv("TEST_TMPDIR", str(test_tmpdir))
     monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(outputs_dir))
+    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
     return workspace
 
 
 def test_executor_workspace_requires_permission_and_declared_test_input(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, action_workspace: Path
 ) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-
-    assert baseline._executor_action_workspace_root() == workspace
+    assert baseline._executor_action_workspace_root() == action_workspace
 
     monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "0")
     assert baseline._executor_action_workspace_root() is None
 
     monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    (workspace / "external/bazel_tools/tools/test/test-setup.sh").unlink()
+    (action_workspace / "external/bazel_tools/tools/test/test-setup.sh").unlink()
     assert baseline._executor_action_workspace_root() is None
 
 
-def test_snapshot_invalidation_marker_uses_action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
+def test_snapshot_invalidation_marker_uses_action_workspace(action_workspace: Path) -> None:
     baseline.discard_executor_runner()
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
+    assert (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
 
 
-def test_persistent_stack_error_invalidates_snapshot_and_preserves_original_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    lifecycle_error = RuntimeError("baseline cleanup failed")
-
-    with pytest.raises(RuntimeError) as caught, baseline.invalidate_snapshot_on_action_error(enabled=True):
-        raise lifecycle_error
-
-    assert caught.value is lifecycle_error
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
-
-
-def test_persistent_stack_success_does_not_invalidate_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
+def test_persistent_stack_success_does_not_invalidate_snapshot(action_workspace: Path) -> None:
     with baseline.invalidate_snapshot_on_action_error(enabled=True):
         pass
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
+    assert not (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
 
 
-def test_nonpersistent_stack_error_does_not_invalidate_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("persistent", "permission", "error_type", "invalidate"),
+    [
+        pytest.param(True, True, RuntimeError, True, id="persistent"),
+        pytest.param(True, True, KeyboardInterrupt, True, id="interrupted"),
+        pytest.param(False, True, RuntimeError, False, id="ordinary"),
+        pytest.param(True, False, RuntimeError, False, id="no-executor-permission"),
+    ],
+)
+def test_stack_failure_preserves_error_and_invalidates_only_authorized_persistent_snapshots(
+    action_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    persistent: bool,
+    permission: bool,
+    error_type: type[BaseException],
+    invalidate: bool,
 ) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    with (
-        pytest.raises(RuntimeError, match="ordinary stack failed"),
-        baseline.invalidate_snapshot_on_action_error(enabled=False),
-    ):
-        raise RuntimeError("ordinary stack failed")
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
+    if not permission:
+        monkeypatch.delenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE")
+    original = error_type("stack failed")
+    with pytest.raises(error_type) as caught, baseline.invalidate_snapshot_on_action_error(enabled=persistent):
+        raise original
 
-
-def test_persistent_stack_error_without_executor_permission_does_not_invalidate_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.delenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", raising=False)
-    with (
-        pytest.raises(RuntimeError, match="persistent stack failed"),
-        baseline.invalidate_snapshot_on_action_error(enabled=True),
-    ):
-        raise RuntimeError("persistent stack failed")
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
-
-
-def test_base_exception_invalidates_persistent_executor_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    abort = KeyboardInterrupt("interrupted stack setup")
-    with pytest.raises(KeyboardInterrupt) as caught, baseline.invalidate_snapshot_on_action_error(enabled=True):
-        raise abort
-    assert caught.value is abort
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
+    assert caught.value is original
+    marker = action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER
+    if invalidate:
+        assert marker.is_file()
+    else:
+        assert not marker.exists()
 
 
 def test_marker_write_failure_keeps_original_error_and_adds_note(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, action_workspace: Path
 ) -> None:
-    _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
     lifecycle_error = RuntimeError("baseline teardown failed")
 
     def fail_marker_write() -> None:
@@ -395,6 +367,7 @@ def test_marker_write_failure_keeps_original_error_and_adds_note(
         raise lifecycle_error
 
     assert caught.value is lifecycle_error
+    assert not (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
     assert any("workspace marker is read-only" in note for note in lifecycle_error.__notes__)
 
 
