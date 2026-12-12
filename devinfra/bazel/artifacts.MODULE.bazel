@@ -1038,6 +1038,16 @@ http_archive(
     urls = ["https://registry.npmjs.org/d3-path/-/d3-path-1.0.9.tgz"],
 )
 
+# ECMAScript conformance cases used by the Lean CoreJS tests.
+http_archive(
+    name = "test262",
+    build_file_content = 'exports_files(glob(["test/**/*.js", "harness/*.js"]), visibility = ["//visibility:public"])',
+    sha256 = "fee9b564c9079619cef71b69363201c89f10c2d555f0c8b250ab7a9462c6c3ba",
+    strip_prefix = "test262-a0d14da652463c0e3f2c8503d0f164a39ba6787d",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/tc39/test262/tar.gz/a0d14da652463c0e3f2c8503d0f164a39ba6787d"],
+)
+
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.
 http_archive(
     name = "visual_fallback_fonts",

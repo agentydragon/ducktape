@@ -43,6 +43,29 @@ _DIFFERENTIAL_ENV = {
     "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
 }
 
+_TEST262_PROXY_GET_CASES = [
+    "@test262//:test/built-ins/Proxy/get/call-parameters.js",
+    "@test262//:test/built-ins/Proxy/get/return-is-abrupt.js",
+    "@test262//:test/built-ins/Proxy/get/return-trap-result.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-no-property.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-receiver.js",
+]
+
+js_test(
+    name = "test262_proxy_get_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_PROXY_GET_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_PROXY_GET_CASES + [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/native_js",
+    ],
+    entry_point = "test262_proxy_get_test.mjs",
+    env = {
+        "TEST262_PROXY_GET_COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        "TEST262_PROXY_GET_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    },
+)
+
 js_test(
     name = "error_allocation_host_test",
     entry_point = "error_allocation_host_test.mjs",
