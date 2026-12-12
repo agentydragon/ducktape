@@ -2,9 +2,6 @@
 
 import pytest
 
-from agentplane.app.testing.runtime_fixtures import runner
-from agentplane.env.e2e.testing.failure_journal import pytest_runtest_makereport
-from agentplane.env.e2e.testing.fixtures import config, endpoint, harness, model, runner_gateway, spec, workspace
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_service,
@@ -21,6 +18,17 @@ from agentplane.testing.native_gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
     runtime_client as sandbox_control,
+)
+from agentplane.testing.runtime_fixtures import (
+    config,
+    endpoint,
+    harness,
+    model,
+    pytest_runtest_makereport,
+    runner,
+    runner_gateway,
+    spec,
+    workspace,
 )
 from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres_fixtures import (
