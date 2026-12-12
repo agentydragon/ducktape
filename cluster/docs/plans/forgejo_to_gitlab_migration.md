@@ -1,6 +1,6 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Augur, Thrive and Finance moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Ledger.
+Augur, Thrive and Finance moved to GitLab on 2026-12-12 UTC. Ledger and CPAP were copied on the same date.
 Historical issues and pull requests are out of scope. Inventory non-Git data and consumers before retiring Forgejo.
 
 ## Repositories to migrate
@@ -22,7 +22,12 @@ Historical issues and pull requests are out of scope. Inventory non-Git data and
       six closed pull requests. No tags or LFS objects. Flux applied the newer GitLab revision after #23586 and
       GitLab recorded a successful webhook delivery. Agentplane and Haku use separate project tokens (#23587).
       Remove the old controller's Secret write grants after the Forgejo Workspace retires the repository and Secrets.
-- [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
+- [x] **ledger** — [agentydragon/ledger](https://gitlab.allegedly.works/agentydragon/ledger)
+      matched all 198 objects and 66 commits at `53bd5bc7`. Keep Claude and Haku readers. The exporter and Fava
+      are parked. Update their Git configuration before any restart.
+- [ ] **cpap-data** — [datasets/cpap-data](https://gitlab.allegedly.works/datasets/cpap-data)
+      matched all 2,428 objects and 58 commits at `e8ee789c`. Verify the daily writer and analysis reader
+      after cutover. Recheck both repositories for new Forgejo commits before retiring the originals.
 
 For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
 compare the copied refs and data; switch readers and writers with a single authoritative destination; and verify the
