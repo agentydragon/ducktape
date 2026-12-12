@@ -1,4 +1,4 @@
-import { Badge, Group, Paper, Progress, Stack, Text, Title } from "@mantine/core";
+import { Badge, Group, Paper, Progress, Stack, Table, Text, Title } from "@mantine/core";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { createContext, type JSX, type ReactNode, useContext, useCallback, useEffect, useState } from "react";
@@ -111,20 +111,23 @@ function formatBytes(bytes: bigint): string {
   return mib < 1024 ? `${mib.toFixed(0)} MiB` : `${(mib / 1024).toFixed(1)} GiB`;
 }
 
-function usageShare({ resource }: ResourceReading) {
-  function share(amount: bigint | undefined, total: bigint | undefined, basis: "of limit used" | "available" | "free") {
-    return amount !== undefined && total !== undefined && total > 0n
-      ? { fraction: Number(amount) / Number(total), basis }
-      : null;
-  }
+function usedFraction(used: bigint | undefined, total: bigint | undefined): number | null {
+  return used !== undefined && total !== undefined && total > 0n ? Number(used) / Number(total) : null;
+}
+
+function usedFractionFromFree(free: bigint | undefined, total: bigint | undefined): number | null {
+  return free !== undefined && total !== undefined ? usedFraction(total - free, total) : null;
+}
+
+function resourceUsedFraction({ resource }: ResourceReading): number | null {
   switch (resource.case) {
     case "containerMemory":
-      return share(resource.value.workingSetBytes, resource.value.limitBytes, "of limit used");
+      return usedFraction(resource.value.workingSetBytes, resource.value.limitBytes);
     case "guestMemory":
-      return share(resource.value.availableBytes, resource.value.totalBytes, "available");
+      return usedFractionFromFree(resource.value.availableBytes, resource.value.totalBytes);
     case "backingFilesystem":
     case "guestFilesystem":
-      return share(resource.value.availableBytes, resource.value.capacityBytes, "free");
+      return usedFractionFromFree(resource.value.availableBytes, resource.value.capacityBytes);
     default:
       return null;
   }
@@ -138,8 +141,7 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
       : resource.case === "backingFilesystem" || resource.case === "guestFilesystem"
         ? IconHardDrive
         : null;
-  const share = usageShare(reading);
-  const fraction = share === null ? null : share.basis === "of limit used" ? share.fraction : 1 - share.fraction;
+  const fraction = resourceUsedFraction(reading);
   let value = "No fresh reading";
   if (resource.case === "containerMemory") {
     const { workingSetBytes, limitBytes } = resource.value;
@@ -199,29 +201,41 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 export function ResourcePercentages({ target }: { target: EnvironmentTarget }): JSX.Element | null {
   const resources = useSandboxResources(target, true);
   const rows = resources?.readings.flatMap((reading) => {
-    const share = usageShare(reading);
-    const parts = share ? [`${percent.format(share.fraction)} ${share.basis}`] : [];
     const { resource } = reading;
+    const values = [{ id: reading.id, label: reading.label, fraction: resourceUsedFraction(reading) }];
     if (
       reading.warning?.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
       (resource.case === "backingFilesystem" || resource.case === "guestFilesystem")
     ) {
-      const { inodesFree, inodesTotal } = resource.value;
-      if (inodesFree !== undefined && inodesTotal)
-        parts.push(`${percent.format(Number(inodesFree) / Number(inodesTotal))} inodes free`);
+      values.push({
+        id: reading.id + "/inodes",
+        label: reading.label + " (inodes)",
+        fraction: usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal),
+      });
     }
-    return parts.length
-      ? [
-          <Text key={reading.id} size="xs">
-            {reading.label}: {parts.join(" · ")}
-          </Text>,
-        ]
-      : [];
+    return values.flatMap(({ id, label, fraction }) =>
+      fraction === null
+        ? []
+        : [
+            <Table.Tr key={id}>
+              <Table.Td>{label}</Table.Td>
+              <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                {percent.format(fraction)}
+              </Table.Td>
+            </Table.Tr>,
+          ]
+    );
   });
   return rows?.length ? (
-    <Stack gap={0} mb="xs">
-      {rows}
-    </Stack>
+    <Table aria-label="Resource usage" my="xs" fz="xs" verticalSpacing={1} horizontalSpacing="xs">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Resource</Table.Th>
+          <Table.Th ta="right">Used</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>{rows}</Table.Tbody>
+    </Table>
   ) : null;
 }
 

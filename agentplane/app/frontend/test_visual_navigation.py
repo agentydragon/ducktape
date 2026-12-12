@@ -170,6 +170,7 @@ async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture
     mark = view.page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
     await expect(mark).to_have_attribute("aria-label", "Session closed · Turn running")
     await expect(mark.locator(".agentplane-thread-closed-mark")).to_be_visible()
+    await expect(mark.locator(".agentplane-thread-list-row-notices")).to_have_text("5")
     await view.check(context="closed Session with running turn")
     await view.capture(name="closed-session-indicator")
     await view.page.get_by_role("button", name="More", exact=True).click()

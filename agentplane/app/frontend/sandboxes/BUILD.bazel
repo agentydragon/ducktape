@@ -407,6 +407,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/ui:format_time",
+        "//agentplane/app/frontend/ui:icon_with_badges",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",

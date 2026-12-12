@@ -19,21 +19,7 @@
   height: 0.6875rem;
 }
 
-/* Mantine Indicator positions the badge; these values keep its count legible at glyph size. */
-.agentplane-thread-list-row-notices {
-  height: 0.5875rem;
-  min-width: 0.5875rem;
-  padding: 0 0.1rem;
-  font-size: 0.425rem;
-  line-height: 0.5375rem;
-  letter-spacing: 0;
-  box-shadow: 0 0 0 1px var(--mantine-color-body);
-}
-
 .agentplane-thread-closed-mark {
-  position: absolute;
-  left: -0.25rem;
-  bottom: -0.25rem;
   width: 0.65rem;
   height: 0.65rem;
   fill: var(--mantine-color-body);

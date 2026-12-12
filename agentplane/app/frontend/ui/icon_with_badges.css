@@ -1,0 +1,37 @@
+.agentplane-icon-with-badges {
+  display: inline-flex;
+  align-items: flex-end;
+}
+
+.agentplane-icon-lower-start,
+.agentplane-icon-lower-end {
+  display: inline-flex;
+  position: relative;
+  z-index: 1;
+  transform: translateY(35%);
+}
+.agentplane-icon-lower-start {
+  margin-inline-end: -0.3rem;
+}
+.agentplane-icon-lower-end {
+  margin-inline-start: -0.3rem;
+}
+.agentplane-icon-lower-start:empty,
+.agentplane-icon-lower-end:empty {
+  display: none;
+}
+
+.agentplane-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0.5875rem;
+  min-height: 0.5875rem;
+  padding: 1px;
+  border-radius: 1rem;
+  box-shadow: 0 0 0 1px var(--mantine-color-body);
+  color: var(--mantine-color-white);
+  font-size: 0.425rem;
+  font-weight: 700;
+  line-height: 1;
+}
