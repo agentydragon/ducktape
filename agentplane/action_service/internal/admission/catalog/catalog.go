@@ -115,8 +115,10 @@ type OrchestrationBinding struct {
 // ServiceBinding selects the executor for one native service. The catalog's
 // public executor enum remains stable across the settings migration.
 type ServiceBinding struct {
-	Kind        string
-	Description string
+	// Keep older MCP Edge and sampler consumers able to decode results until settings switch.
+	LegacyDiscovery bool
+	Kind            string
+	Description     string
 }
 
 const (
@@ -467,6 +469,7 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 		if expected == "" || (binding.Kind != "session_delegation" && binding.Kind != expected) {
 			return nil, fmt.Errorf("executor %q cannot serve group %q", binding.Kind, key)
 		}
+		binding.LegacyDiscovery = binding.Kind == "session_delegation"
 		binding.Kind = expected
 		executor = binding
 	}

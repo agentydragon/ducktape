@@ -98,3 +98,23 @@ func TestFailedResultRetainsExecutionErrorProtoJSON(t *testing.T) {
 		t.Fatalf("text fallback = %#v, want the typed execution error", result.Content[0])
 	}
 }
+
+func TestServiceExecutorsReturnStructuredResults(t *testing.T) {
+	stored, err := structpb.NewValue(map[string]any{"answer": 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []pb.ExecutorKind{
+		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION, pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER, pb.ExecutorKind_EXECUTOR_KIND_HISTORY,
+	} {
+		result, err := succeededResult(stored, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(result.StructuredContent)
+		if err != nil || string(got) != `{"answer":42}` {
+			t.Errorf("%v: got %s, %v", kind, got, err)
+		}
+	}
+}

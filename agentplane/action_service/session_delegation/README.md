@@ -19,7 +19,9 @@ For caller delegation, History uses `session_delegation_history`. Dispatcher Act
 `session_delegation_dispatcher`. Environment RPCs use `environment_service` when configured and
 otherwise share the delegated Dispatcher endpoint. Orchestration with a caller profile still needs both delegated peers.
 During rollout the reader accepts `session_delegation` for the three known groups and resolves it
-to the corresponding executor. The public catalog keeps its existing executor enum.
+to the corresponding executor. Discovery reports `SESSION_DELEGATION` for those settings. Native
+settings report `ENVIRONMENTS`, `SESSION_DISPATCHER` and `HISTORY` respectively. Both forms use
+the same structured results. Update MCP Edge and the sampler before switching settings.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its

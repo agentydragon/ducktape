@@ -797,8 +797,12 @@ enum ExecutorKind {
   EXECUTOR_KIND_POD = 2;
   // This service, launching Session Sandboxes and driving their Sessions on each request's Decision.
   EXECUTOR_KIND_ORCHESTRATION_V1 = 3;
-  // This service, forwarding the authenticated caller's identity to same-principal Session APIs.
+  // Legacy discovery for service Actions on deployments with the shared executor setting.
   EXECUTOR_KIND_SESSION_DELEGATION = 4;
+  // Each service Action uses the authority selected by its execution profile.
+  EXECUTOR_KIND_ENVIRONMENTS = 5;
+  EXECUTOR_KIND_SESSION_DISPATCHER = 6;
+  EXECUTOR_KIND_HISTORY = 7;
 }
 
 // Replica-local diagnostics of an MCP group's connection.
