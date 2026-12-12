@@ -373,7 +373,7 @@ Identities deleted since PolicyService's database became the store have one. Not
 rows back: `GetIdentity` looks up live names, `WatchIdentities` lists live records and reports a
 deletion only for UIDs the reader holds, and the web UI lists live Identities.
 
-[Identity table](../policy_controller/internal/identitystore/migrations/00001_identity_store.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
+[Identity table](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
 
 Showing deactivated Identities would take:
 

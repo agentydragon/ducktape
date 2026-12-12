@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -124,61 +123,22 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23505")
 }
 
-func TestRetireEgressReadyMigration(t *testing.T) {
-	const (
-		legacy = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"ActionsReady","status":"True"},{"type":"EgressReady","status":"False"},{"type":"KubernetesReady","status":"False"}]}}`
-		clean  = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"ActionsReady","status":"True"},{"type":"KubernetesReady","status":"False"}]}}`
-	)
-	checkConditionRetirement(t, 6, legacy, clean, `{"status":{"conditions":[{"type":"ActionsReady","status":"False"}]}}`)
-}
-
-func TestRetireActionsReadyMigration(t *testing.T) {
-	const (
-		legacy = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"ActionsReady","status":"True"},{"type":"EnvironmentReady","status":"False"},{"type":"KubernetesReady","status":"False"}]}}`
-		clean  = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"EnvironmentReady","status":"False"},{"type":"KubernetesReady","status":"False"}]}}`
-	)
-	checkConditionRetirement(t, 9, legacy, clean, `{"status":{"conditions":[{"type":"EnvironmentReady","status":"True"}]}}`)
-}
-
-func checkConditionRetirement(t *testing.T, version int64, legacy, clean, validUpdate string) {
-	t.Helper()
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider := migratetest.UpTo(t, db, schema, version-1)
-	const noConditions = `{"status":{"conditions":null}}`
-	insert := func(kind, name, uid, object string) {
-		t.Helper()
-		postgres.Exec(t, db, `INSERT INTO policy_object (kind, name, uid, revision, object) VALUES ($1, $2, $3, 7, $4)`,
-			kind, name, uid, object)
-	}
-	postgres.Exec(t, db, `UPDATE policy_revision SET revision = 7`)
-	insert("PolicyBinding", "mixed", firstUID, legacy)
-	insert("PolicyBinding", "untouched", secondUID, noConditions)
-	insert("PolicySet", "mixed", "00000000-0000-0000-0000-000000000003", legacy)
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatal(err)
-	}
-	check := func(kind, name, object string, revision int) {
-		t.Helper()
-		var equal bool
-		var got int
-		err := db.QueryRowContext(t.Context(), `SELECT object = $3::jsonb, revision FROM policy_object WHERE kind=$1 AND name=$2`, kind, name, object).Scan(&equal, &got)
-		if err != nil || !equal || got != revision {
-			t.Fatalf("%s %s: object matched=%t, revision=%d, error=%v", kind, name, equal, got, err)
-		}
-	}
-	check("PolicyBinding", "mixed", clean, 8)
-	check("PolicyBinding", "untouched", noConditions, 7)
-	check("PolicySet", "mixed", legacy, 7)
-
-	const update = `UPDATE policy_object SET object=$1 WHERE kind='PolicyBinding' AND name='mixed'`
-	constraintViolation(t, exec(t, db, update, legacy), "23514")
-	// The remaining conditions must still be writable after the cutover.
-	postgres.Exec(t, db, update, validUpdate)
-}
-
 func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	migratetest.UpTo(t, db, schema, 12)
+	db := openMigrated(t).db
+	// Restore the v18 columns and checks so the upgrade runs with both kinds of document present.
+	postgres.Exec(t, db, `ALTER TABLE policy_object
+		DROP COLUMN binding_projection_supplied,
+		ADD CONSTRAINT policy_binding_actions_ready_retired CHECK (
+			CASE WHEN kind = 'PolicyBinding' THEN NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "ActionsReady")') ELSE TRUE END),
+		ADD CONSTRAINT policy_binding_egress_ready_retired CHECK (
+			CASE WHEN kind = 'PolicyBinding' THEN NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "EgressReady")') ELSE TRUE END)`)
+	postgres.Exec(t, db, `CREATE OR REPLACE FUNCTION policy_binding_project_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+		NEW.binding_expires_at := CASE WHEN NEW.kind = 'PolicyBinding' THEN (NEW.object #>> '{spec,expiresAt}')::timestamptz END;
+		RETURN NEW;
+	END;
+	$$`)
+	postgres.Exec(t, db, `UPDATE policy_controller_goose_version SET version_id = 18 WHERE version_id = 19`)
 	const set = `{ "spec" : {"argumentSchema":{"enum":["before\u0000after","before\ud800after"]}} }`
 	postgres.Exec(t, db, `INSERT INTO policy_object (kind, name, uid, revision, object)
 		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set)
