@@ -3,10 +3,8 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -76,18 +74,14 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || session.Blocked {
+		if session.ConversationID != owner.ConversationID {
 			return protocol.ErrPrecondition
 		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
 		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
-		}
 		var previous *ProviderAttempt
-		previous, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind=$3
 				AND i.provider_result_status='abandoned' AND i.provider_retry_suppression='host_loss'
 				AND i.provider_command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
@@ -115,22 +109,11 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 				return protocol.ErrPrecondition
 			}
 		}
-		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
 		if err != nil {
 			return err
 		}
-		request.ProviderRequest = &prepared
-		request.ProviderRequest.SourceNativeContextID = conversation.nativeContextID()
-		request.ProviderRequest.SourceControl, err = conversation.contextControl(conversation.Context())
-		if err != nil {
-			return err
-		}
-		requestWire, err := json.Marshal(request)
-		if err != nil {
-			return err
-		}
-		previousID := previous.IntentID
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, previous); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)
