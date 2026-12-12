@@ -13,6 +13,7 @@ import (
 // Settings is the effective GitHub configuration. Static fields decode from the `github` YAML block; credentials are
 // populated from their explicit Secret-backed environment inputs after decoding.
 type Settings struct {
+	WakeMode string `mapstructure:"wake_mode"`
 	// APIURL is the trusted GitHub REST API base URL; it receives App JWTs and installation tokens. A path prefix
 	// (GitHub Enterprise's /api/v3) is allowed.
 	APIURL                string  `mapstructure:"api_url"`
@@ -44,6 +45,7 @@ type Settings struct {
 // WebhookSecret, which Validate requires.
 func DefaultSettings() Settings {
 	return Settings{
+		WakeMode:              "app",
 		APIURL:                "https://api.github.com",
 		RequestTimeoutSeconds: 5,
 		APIVersion:            "2022-11-28",
@@ -59,6 +61,11 @@ func DefaultSettings() Settings {
 
 // Validate reports the first setting out of range. Its errors name the setting, never its value.
 func (s Settings) Validate() error {
+	switch s.WakeMode {
+	case "app", "shadow", "targeted":
+	default:
+		return errors.New("github.wake_mode must be app, shadow or targeted")
+	}
 	if err := validateAPIURL(s.APIURL); err != nil {
 		return err
 	}

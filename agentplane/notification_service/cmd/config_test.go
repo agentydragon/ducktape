@@ -88,6 +88,7 @@ github:
   pr_api_requests_per_hour: 2400
   pr_api_request_burst: 24
   max_body_bytes: 1048576
+  wake_mode: shadow
   webhook_concurrency: 8
   webhook_queue_size: 16
   webhook_queue_wait_ms: 175
@@ -128,7 +129,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		t.Errorf("settings for periodic PR repair = %v, %d/hour, burst %d", c.GitHub.PRRepairInterval(),
 			c.GitHub.PRAPIRequestsPerHour, c.GitHub.PRAPIRequestBurst)
 	}
-	if !c.githubEnabled() || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
+	if !c.githubEnabled() || c.GitHub.WakeMode != "shadow" || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %+v", c.GitHub)
 	}
 	if c.Actions.TLS == nil || c.Actions.TLS.ServerURI != "spiffe://agentplane/actions" ||

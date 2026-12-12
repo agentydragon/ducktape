@@ -136,7 +136,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
+	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
+	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
@@ -146,11 +147,16 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
+		if publisher.Mode == "app" {
+			if err := githubFanout.CatchUp(ctx, c.GitHub.AppID); err != nil {
+				return fmt.Errorf("schedule GitHub catch-up: %w", err)
+			}
+		}
 		githubClient, err := githubclient.New(c.GitHub.Settings)
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publication.Adapter{})
+		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publisher)
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
 		if err != nil {
 			return err

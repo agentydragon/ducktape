@@ -19,7 +19,7 @@ var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 
 
 // observePullRequest runs under the subject lease and access fences checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, fences []AccessFence, observation githubmodel.PullRequestObservation, at time.Time) error {
+func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, fences []AccessFence, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
 	if subject.Kind != "pull_request" || len(fences) == 0 {
 		return errors.New("a pull request observation needs its subject and repository access fence")
 	}
@@ -140,11 +140,7 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 	if err != nil {
 		return err
 	}
-	if lifecycleChanged {
-		if err := s.publication.Publish(ctx, tx, access.AppID); err != nil {
-			return err
-		}
-	}
+	*changed = *changed || lifecycleChanged
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
@@ -173,9 +169,7 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 		access.AppID, access.InstallationID, subject.RepositoryID, number, string(payload)); err != nil {
 		return err
 	}
-	if err := s.publication.Publish(ctx, tx, access.AppID); err != nil {
-		return err
-	}
+	*changed = true
 	return nil
 }
 
@@ -219,10 +213,19 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 				WHERE repository_id = $1 AND kind = 'branch' AND subject_key = $2`, subject.RepositoryID, subject.Key); err != nil {
 				return err
 			}
-			// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
-			// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
-			// A claim must always be fenced, including the first read and a retarget in progress.
-			result, err := tx.ExecContext(ctx, `WITH affected AS (
+			if err := invalidateBasePullRequests(ctx, tx, subject); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func invalidateBasePullRequests(ctx context.Context, tx transaction.Tx, subject SubjectKey) error {
+	// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
+	// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
+	// A claim must always be fenced, including the first read and a retarget in progress.
+	result, err := tx.ExecContext(ctx, `WITH affected AS (
 				SELECT s.subject_key FROM github_subject s
 				LEFT JOIN github_pull_request p ON p.repository_id = s.repository_id AND p.number::text = s.subject_key
 				WHERE s.repository_id = $1 AND s.kind = 'pull_request'
@@ -233,16 +236,11 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 				SET generation = generation + 1, last_success_at = NULL,
 					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
 				FROM affected WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND s.subject_key = affected.subject_key`,
-				subject.RepositoryID, subject.Key)
-			if err != nil {
-				return err
-			}
-			if err := addPRInvalidationRows(tx, result); err != nil {
-				return err
-			}
-		}
+		subject.RepositoryID, subject.Key)
+	if err != nil {
+		return err
 	}
-	return nil
+	return addPRInvalidationRows(tx, result)
 }
 
 func addPRInvalidationRows(tx transaction.Tx, result sql.Result) error {

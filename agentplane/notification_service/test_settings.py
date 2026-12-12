@@ -161,12 +161,13 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
     assert not hasattr(settings, "database_url")
 
 
-def github_settings() -> dict[str, int]:
+def github_settings() -> dict[str, int | str]:
     return {
         "app_id": 42,
         "pr_repair_interval_seconds": 600,
         "pr_api_requests_per_hour": 3600,
         "pr_api_request_burst": 32,
+        "wake_mode": "shadow",
         "webhook_concurrency": 8,
         "webhook_queue_size": 16,
         "webhook_queue_wait_ms": 250,

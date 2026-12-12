@@ -61,6 +61,7 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	}
 	assertApplied(t, db, 36)
 	assertApplied(t, db, 38)
+	assertApplied(t, db, 39)
 	if err := migratetest.Through(t, schema, 36).Up(t.Context(), db); err != nil {
 		t.Fatal("startup of older binary:", err)
 	}

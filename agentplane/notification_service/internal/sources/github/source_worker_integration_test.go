@@ -16,6 +16,11 @@ func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("bootstrap = %v, %v; want one processed source job", worked, err)
 	}
+	// The first revision association may reveal older CI facts. Drain that generation once.
+	beforeDrain := h.fake.Total()
+	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked || h.fake.Total() != beforeDrain {
+		t.Fatalf("drain of initial revision = %v, %v, want a cached pass", worked, err)
+	}
 	if next := h.subscription(subscription.ID).NextSourceCheckAt; next == nil || !next.After(time.Now()) {
 		t.Fatalf("next repair = %v; want a durably scheduled future deadline", next)
 	}

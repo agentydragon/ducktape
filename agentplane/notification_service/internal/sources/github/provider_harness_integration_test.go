@@ -175,9 +175,9 @@ func (h *harness) restart() {
 	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
-	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
+	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{Mode: settings.WakeMode})
 	var err error
-	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
+	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox, publication.Adapter{Mode: settings.WakeMode}), sharedState, settings)
 	if err != nil {
 		h.t.Fatal(err)
 	}

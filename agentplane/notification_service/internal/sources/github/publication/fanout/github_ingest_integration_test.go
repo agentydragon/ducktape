@@ -481,6 +481,7 @@ func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
 
 func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	g := newGitHubFixture(t)
+	g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}), "follow")
 	check := observeFanoutWakeups(t, g)
 	delivery := g.delivery("issues", onIssue(7))
 	check("a new delivery", true, func() { g.ingest(t, delivery) })

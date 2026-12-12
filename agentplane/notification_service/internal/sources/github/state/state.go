@@ -231,21 +231,28 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 }
 
 // AddRevisionsTx records the revisions as seen for the subject, with the repositories holding them.
-func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) error {
+func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
+	changed := false
 	for _, revision := range revisions {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
 			revision.Repository.ID, revision.Repository.Name); err != nil {
-			return err
+			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `
+		result, err := tx.ExecContext(ctx, `
 			INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
 			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA); err != nil {
-			return err
+			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA)
+		if err != nil {
+			return false, err
 		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		changed = changed || n > 0
 	}
-	return nil
+	return changed, nil
 }
 
 // State is the refresh state shared by every subscription that reads the same repository access or

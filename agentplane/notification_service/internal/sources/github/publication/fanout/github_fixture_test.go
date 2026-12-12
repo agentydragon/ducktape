@@ -62,7 +62,7 @@ func newGitHubFixtureWithStoreFixture(t *testing.T, f fixture) githubFixture {
 	return githubFixture{
 		fixture: f, app: base, mailbox: mailbox, installation: base + 1, repository: base + 2,
 		state:       githubstate.New(f.db, f.runner, testFreshness, publication.Adapter{}),
-		coordinator: New(f.db, f.runner, f.Store, mailbox),
+		coordinator: New(f.db, f.runner, f.Store, mailbox, publication.Adapter{}),
 	}
 }
 
@@ -73,7 +73,7 @@ func utc(at time.Time) *time.Time {
 
 func (g *githubFixture) setQuotas(quotas subscriptionstore.Quotas) {
 	g.Store = subscriptionstore.New(g.db, g.runner, quotas)
-	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox, publication.Adapter{})
 }
 
 // access is the installation's grant on the fixture's repository.
@@ -271,7 +271,10 @@ func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectK
 // addRevisions records commits the subject is known at, as its refresh does.
 func (g githubFixture) addRevisions(t *testing.T, subject githubstate.SubjectKey, revisions ...githubmodel.HeadRevision) {
 	t.Helper()
-	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error { return githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions) })
+	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+		_, err := githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
