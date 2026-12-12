@@ -5,35 +5,42 @@ ingress delivery. The Sandbox state volume is durable user data and remains at i
 
 ## Native continuation evidence
 
-`journal/recovery.go` reconstructs observed item content from the journal's indexed turn boundaries.
-The adapters compare it with native continuation evidence and emit `ConversationReconciled`;
-the app only folds that neutral report.
+[Journal recovery](../journal/recovery.go) reconstructs observed item content from indexed turn boundaries.
+The adapters compare it with native continuation evidence and emit `ConversationReconciled`.
+The app only folds that neutral report.
 
-- `claude/history.go` walks the persisted main parent chain, correlates split assistant blocks,
-  and removes what Claude's resume loader removes: messages with an unresolved tool call, then a
-  message holding only thinking once no other entry of its message id is left, so thinking
-  before a tool that never answered is not replayed even though the transcript holds it. Ordinary
-  interrupts use the native terminal item observations, and the same rule for thinking from the
-  turn's journaled assistant frames: a completed thinking block is retained only if another block
+- The [Claude reader](../internal/harnesses/claude/history.go) walks the persisted main parent
+  chain and correlates split assistant blocks. Like Claude's resume loader, it drops messages with
+  unresolved tool calls, then thinking-only messages with no remaining sibling under the same
+  message ID. This excludes thinking before an unanswered tool even if it survives on disk.
+  Ordinary interrupts use the native terminal item observations, and the same rule for thinking from the
+  turn's journaled assistant frames. A completed thinking block is retained only if another block
   of its message was written, and thinking that would otherwise be absent is unknown when a native
   line of the turn could not be parsed. Compacted or missing history and unfinished live tool outcomes
   remain unknown. The reader is tested against Claude Code 2.1.252.
-- `codex/history.go` verifies paginated history and reads `thread/items/list` through the shared
-  app-server connection. It fetches only selected recovery turns and the original owning turns of
+- The [Codex reader](../internal/harnesses/codex/history.go) uses paginated `thread/items/list`
+  over the shared app-server connection. For [item reconciliation](../internal/harnesses/codex/history_test.go)
+  it fetches only selected recovery turns and the original owning turns of
   items that finish later, follows opaque cursors with limit 100, and shares one snapshot across
-  a resume. A turn without observations can still carry a compaction barrier for an earlier item;
-  an entirely empty recovery window needs no RPCs. Assistant text, visible reasoning summaries and
+  a resume. A turn without observations can still carry a compaction barrier for an earlier item.
+  An entirely empty recovery window needs no RPCs. Assistant text, visible reasoning summaries and
   fully observed completed command output are compared by native item ID. Legacy/unsupported
   history, incomplete page sequences, compaction barriers and uncertain tool context stay unknown.
   There is no private Codex file/database reader or synthetic tool-output reconstruction. The
   [protocol characterization](../../../debug/codex_app_server_history_apis.md) records what the pinned
   0.157.0 API exposes and the real Runtime/model tests that support the comparison.
 
-Unreadable, malformed, or unsupported native evidence produces an explicit unknown report.
-These adapters depend on the pinned native protocols and must be checked with the app-level recovery
-matrix when upgrading a harness. The matrix covers interrupt, graceful shutdown/resume, and
-process-group kill/resume at three gates: streaming text, tool execution, and streaming after a
-completed tool. The mock reads tool results throughout each request, including older user messages.
+Codex also reads history to [recover a lost input reply](../internal/harnesses/codex/adapter_test.go).
+`RecoverInputs` scans the whole thread for pending submissions. It requires a unique matching client
+ID and matching content. Identical text alone cannot identify the submission. Incomplete pages or a
+compaction barrier prevent confirmation from that scan. Recovery never resubmits the input.
+
+Unreadable, malformed, or unsupported native evidence produces an explicit unknown reconciliation report.
+These adapters depend on the pinned native protocols and must be checked with the
+[app recovery matrix](../../../app/test_bridge.py) (`//agentplane/app:test_bridge`) when upgrading a
+harness. It covers interrupt, graceful shutdown/resume and process-group kill/resume during text
+streaming, during tool execution and while streaming after a completed tool.
+The mock reads tool results throughout each request, including older user messages.
 Both harnesses retain the tested completed results.
 
 ## SQLite storage
