@@ -19,7 +19,69 @@ private def run (raises : Bool) (p : Program) :=
   attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
     (initialState World.probe p.regions [])
 
+private def readPublic (lookup : Name → Option Addr) (name : Name) : M World.probe Val := do
+  let some addr := lookup name | unknown s!"missing export {name}"
+  readCell addr
+
+/-- Hold the callback across a throw. The next call must return the very
+object thrown by the first call. Read the mutable binding by its alias. -/
+private def twice (lookup : Name → Option Addr) : M World.probe (List Val) := do
+  let bump ← readPublic lookup "bump"
+  let .error token ← attempt (callFn 64 bump .undef [.bool true]) | unknown "expected a throw"
+  let first ← readPublic lookup "now"
+  let again ← callFn 64 bump .undef [.bool false]
+  unless token == again && (token matches .obj _) do unknown "lost token identity"
+  return [first, ← readPublic lookup "now"]
+
+private def repeatedCalls : IO Unit := do
+  let entry := "entry.mjs"
+  let provider := "counter.mjs"
+  let parse := fun (input : GraphInput) name source => do
+    let parsed ← NativeJs.resolveSource source
+    input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (parse {} entry
+    "import { bump, live, stable } from './counter.mjs'; export { bump, live as now, stable };")
+  let input ← IO.ofExcept (parse input provider
+    ("const token = {}; export let live = 0; export const stable = 0; " ++
+     "export function bump(fail) { live += 1; if (fail) throw token; return token; }"))
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let move := Operation.move ⟨provider, "token.mjs", [0], .exact []⟩
+  let state ← IO.ofExcept ((initial.apply move []).mapError (·.reason))
+  let .isTrue ordered := (inferInstance : Decidable ((state.layout.proof matches .ordered _) = true))
+    | throw (IO.userError "expected an ordered client graph")
+  let before ← IO.ofExcept (checkLink state.installed)
+  match found : state.before.modules.find? (·.name == entry) with
+  | none => throw (IO.userError "missing public entry")
+  | some m =>
+    match resolved : EntryExports.resolve m.name before.linked with
+    | .error why => throw (IO.userError why)
+    | .ok names =>
+      let .isTrue unique := (inferInstance : Decidable (names.map Prod.fst).Nodup)
+        | throw (IO.userError "ambiguous public names")
+      have transfer := GraphState.orderedClient ordered (before := before)
+        (List.mem_of_find?_eq_some found) resolved unique callFn 64 twice
+      let run := fun p => runPublicClient p m.name [] callFn 64 twice
+      match done : run state.installed with
+      | .ok outcome final =>
+        have _candidate := (transfer outcome final).mp done
+        unless outcome matches .ok [.num 1, .num 2] do throw (IO.userError "wrong client reads")
+      | _ => throw (IO.userError "client stopped")
+      let .ok (.ok [.num 1, .num 2]) _ := run state.layout.installed
+        | throw (IO.userError "client lost a live binding or object identity")
+      -- Both copies of the malformed namespace have the same rows. Which
+      -- cell answers to "now" depends on whether the duplicate comes first.
+      let ambiguous := fun (first : Bool) => { state.layout.installed with modules := state.layout.installed.modules.map fun mod =>
+        if mod.name != entry then mod else
+          let extra := [("now", "stable")]
+          { mod with exports := if first then extra ++ mod.exports else mod.exports ++ extra } }
+      let some a := exports World.probe (ambiguous true) | throw (IO.userError "missing first table")
+      let some b := exports World.probe (ambiguous false) | throw (IO.userError "missing second table")
+      unless decide (a.Perm b) && !decide (a.map Prod.fst).Nodup do throw (IO.userError "wrong control")
+      let .ok (.ok [.num 0, .num 0]) _ := run (ambiguous true) | throw (IO.userError "expected stale reads")
+      let .ok (.ok [.num 1, .num 2]) _ := run (ambiguous false) | throw (IO.userError "expected live reads")
+
 def main : IO Unit := do
+  repeatedCalls
   let entry := "entry.mjs"
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("const seed = 3; export let live = seed; function start() { live += 1; return live; } " ++
