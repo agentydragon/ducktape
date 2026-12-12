@@ -59,9 +59,9 @@ func (c bearerCredential) GetRequestMetadata(context.Context, ...string) (map[st
 
 func (bearerCredential) RequireTransportSecurity() bool { return false }
 
-// Managed endpoints go through the credential-holding sidecar. With HTTPS_PROXY configured,
-// grpc-go can use CONNECT even for an HTTP origin.
-func (a *Invocation) connectGRPC(group string) (*grpc.ClientConn, error) {
+// ConnectGRPC opens a connection to the configured service. The caller closes it. Managed endpoints
+// go through the credential-holding sidecar. With HTTPS_PROXY, grpc-go can use CONNECT for an HTTP origin.
+func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
 	urlVariable, credentialVariable := "AGENTPLANE_"+group+"_URL", "AGENTPLANE_"+group+"_CREDENTIAL"
 	base, credential := a.getenv(urlVariable), a.getenv(credentialVariable)
 	if base == "" {
