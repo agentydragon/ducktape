@@ -4,4 +4,4 @@ images:
   - name: git.allegedly.works/ducktape-ci/ai-session-archive-importer
     newTag: devel-20261203150422-4fa2149 # {"$imagepolicy": "flux-system:ai-session-archive-importer:tag"}
   - name: git.allegedly.works/ducktape-ci/ai-session-archive-web
-    newTag: devel-20261212035732-3f9770a # {"$imagepolicy": "flux-system:ai-session-archive-web:tag"}
+    newTag: devel-20261212121338-fede376 # {"$imagepolicy": "flux-system:ai-session-archive-web:tag"}
