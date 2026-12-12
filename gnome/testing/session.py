@@ -70,6 +70,10 @@ class GnomeSession:
         )
 
     def start(self, *, environment: Mapping[str, str]) -> None:
+        # Read final menu geometry after paint, even when toggling submenus.
+        self.gsettings("set", "org.gnome.desktop.interface", "enable-animations", "false")
+        # The privileged-session notification can cover the preferences window.
+        self.gsettings("set", "org.gnome.desktop.notifications", "show-banners", "false")
         exports = " ".join(f"{key}={shlex.quote(value)}" for key, value in environment.items())
         self.exec(
             "gsettings set org.gnome.shell disable-user-extensions false; "
@@ -155,6 +159,19 @@ class GnomeSession:
     def open_menu(self) -> tuple[int, int, int, int]:
         self.call("OpenMenu")
         self.wait_for_paint()
+        # Opening a submenu can queue another layout during the first paint.
+        previous = self._menu_geometry()
+        deadline = time.monotonic() + 15
+        while True:
+            self.wait_for_paint()
+            current = self._menu_geometry()
+            if current == previous:
+                return current
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Menu geometry did not settle across paints: {previous} -> {current}")
+            previous = current
+
+    def _menu_geometry(self) -> tuple[int, int, int, int]:
         output = self.call("GetMenuGeometry")
         match = re.search(rb"\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)", output)
         if match is None:
