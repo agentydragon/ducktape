@@ -40,7 +40,7 @@ def identifier (id : Identifier) : Json :=
     | some .nested => [("k", "L")]
     | some .global => [("k", "G")]
     | some .imported => [("k", "V")]
-  node "Identifier"
+  withSpan id.span <| node "Identifier"
     ([("name", .str id.name)] ++ resolution ++ (id.binder.toList.map fun b => ("b", .num b)) ++
       (if id.declares then [("d", .num 1)] else []))
 
