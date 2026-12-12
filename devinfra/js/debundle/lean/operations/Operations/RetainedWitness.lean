@@ -21,44 +21,52 @@ variable {source candidate : Program} {id n k : Nat} {a result : Addr} {env : En
 def site (id : Nat) (a result : Addr) : TerminalCall :=
   ⟨id, .host "register", .obj a, result⟩
 
-/-- A host literal needs no binding lookup. Resolve the imported argument
-and initializer target from the actual captured unit. -/
-theorem reached (linked : CheckedLink source host [])
+/-- Resolve both bindings after the actual prefix. The captured suffix
+stays attached to the reached registration, including on reentry. -/
+theorem reached (linked : CheckedLink source host []) {pre rest : List LinkedUnit} {before : State host}
     (root : linked.ready.region = 0)
-    (units : executableUnits linked =
-      [(id, .decl .const "result" (.call (.host "register") [.var "callback"]), env)])
-    (argument : linkedValue linked.ready env "callback" = some (.obj a))
-    (target : env.vars.lookup "result" = some result) (n : Nat) :
-    Reaches source [] callFn (n + 2) id ((site id a result).withRest callFn n [])
-      { linked.ready with region := id + 1 } := by
-  refine ⟨linked, [], env, "result", .host "register", [.var "callback"], [], root, units, ?_⟩
-  have input := read_linked (s := { linked.ready with region := id + 1 }) (env := env)
+    (units : executableUnits linked = pre ++
+      (id, .decl .const "result" (.call (.host "register") [.var "callback"]), env) :: rest)
+    (prefixRun : runUnits (n + 4) pre linked.ready = .ok () before)
+    (argument : linkedValue before env "callback" = some (.obj a))
+    (target : env.vars.lookup "result" = some result) :
+    Reaches source [] callFn (n + 2) id ((site id a result).withRest callFn n rest)
+      { before with region := id + 1 } := by
+  refine ⟨linked, pre, env, "result", .host "register", [.var "callback"], rest, root, units, ?_⟩
+  have input := read_linked (s := { before with region := id + 1 }) (env := env)
     (x := "callback") (v := .obj a) argument
   have pure_apply {α : Type} (v : α) (s : State host) : (pure v : M host α) s = .ok v s := rfl
-  simp only [suspend, DirectCallSchedule.run, List.foldr_nil, M.bind_apply, pure_apply, modifyState,
+  rw [← DirectCallSchedule.run_callFn] at prefixRun
+  simp only [suspend, prefixRun, M.bind_apply, pure_apply, modifyState,
     evalExpr, evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte, input, initVar, target]
-  rfl
+  simp only [site, TerminalCall.withRest, TerminalCall.pending, bind_assoc, List.append_nil]
 
 /-- Use the real schedule check, handoff and single callback execution.
-An abrupt callback keeps its effects and leaves the initializer pending. -/
-theorem runs {s handed next : State host} {o : Obj} {p : Primitive} {raised : Bool}
+A callback throw preserves its successor and skips the suffix. A normal
+reply starts the suffix in the updated state. Only a completion or throw
+of that suffix discharges the corresponding whole-program claim. -/
+theorem runs {rest : List LinkedUnit} {s handed next : State host} {o : Obj} {p : Primitive} {raised : Bool}
     (accepted : (checkMoveSchedule [] source candidate).isOk = true)
-    (hit : Reaches source [] callFn (n + 3) id ((site id a result).withRest callFn (n + 1) []) s)
+    (hit : Reaches source [] callFn (n + 3) id ((site id a result).withRest callFn (n + 1) rest) s)
     (route : hostFallback s "register" a) (allocated : s.objAt a = some o)
     (sent : toW (.obj a) s = .ok (.handle k) handed)
     (called : invoke (n + 1) k (withHostState handed (some k)) =
       if raised then .throw p.val next else .ok (.value (.prim p)) next) :
-    let outcome : Res host Unit := if raised then .throw p.val next
-      else .ok () { next.assign result p.val with region := 0 }
-    runProgram host [] (n + 5) source = outcome ∧ runProgram host [] (n + 5) candidate = outcome := by
+    let both := fun outcome => runProgram host [] (n + 5) source = outcome ∧
+      runProgram host [] (n + 5) candidate = outcome
+    if raised then both (.throw p.val next)
+    else
+      let tail := runUnits (n + 5) rest { next.assign result p.val with region := 0 }
+      (∀ t, tail = .ok () t → both (.ok () t)) ∧
+      (∀ e t, tail = .throw e t → both (.throw e t)) := by
   have links := checkMoveSchedule_ordered [] source candidate accepted
   obtain ⟨_, _, actual, _, normal, abrupt⟩ :=
-    links.retainedReplies (site := site id a result) (rest := []) (n := n + 1) hit rfl rfl route allocated
+    links.retainedReplies (site := site id a result) (rest := rest) (n := n + 1) hit rfl rfl route allocated
   rw [sent] at actual
   cases actual
   unfold invoke at called
   cases raised
-  · apply (normal p.val next ?_).2.2.2.1 _ rfl
+  · refine (normal p.val next ?_).2.2.2
     refine .call (entered := withHostState handed (some k)) (receiver := .prim .undef)
       (args := []) (next := next) (result := .ok (.value (.prim p))) rfl ?_ rfl (.done rfl rfl)
     simp only [attempt, called, Bool.false_eq_true, ↓reduceIte]
