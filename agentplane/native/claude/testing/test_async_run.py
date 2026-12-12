@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ from agentplane.native.testing.async_process import NativeProcessEofError
 @pytest.mark.parametrize("outcome", ["success", "error", "eof"])
 async def test_initialize_requires_its_control_reply(runfiles: Runfiles, tmp_path: Path, outcome: str) -> None:
     peer = runfiles.root() / "ducktape/agentplane/native/claude/testing/control_reply_peer.py"
-    async with ClaudeRun(
+    async with ClaudeRun.start(
         tmp_path, [sys.executable, str(peer), outcome], cwd=tmp_path, environment=os.environ, initialize=False
     ) as run:
         observed = run.frames()
@@ -38,6 +39,16 @@ async def test_initialize_requires_its_control_reply(runfiles: Runfiles, tmp_pat
         assert result["origin"] == {"kind": "task-notification"}
         assert (await observed.next())["is_error"] is True
         assert (await observed.next())["response"]["request_id"] == "another-request"
+
+
+async def test_rejected_handshake_reaps_a_peer_that_ignores_eof(runfiles: Runfiles, tmp_path: Path) -> None:
+    peer = runfiles.root() / "ducktape/agentplane/native/claude/testing/control_reply_peer.py"
+    async with asyncio.timeout(5):
+        with pytest.raises(RuntimeError, match="Claude initialization rejected: probe rejection"):
+            async with ClaudeRun.start(
+                tmp_path, [sys.executable, str(peer), "error", "--hang"], cwd=tmp_path, environment=os.environ
+            ):
+                pytest.fail("rejected initialization yielded a session")
 
 
 if __name__ == "__main__":

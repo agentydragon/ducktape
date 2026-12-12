@@ -191,7 +191,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	if err != nil {
 		return nil, fmt.Errorf("starting external MCP authorization: %w", err)
 	}
-	client, err := actionclient.New(actionclient.Config{
+	client := actionclient.Config{
 		ResolveGrant: func(ctx context.Context, bearer string) (*connections.ResolvedGrant, error) {
 			info, err := authority.VerifyConnectionBearer(ctx, bearer)
 			if err != nil {
@@ -199,11 +199,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 			}
 			return &info.Grant, nil
 		},
-		RecheckPeriod: 5 * time.Second,
-		Logger:        slog.Default(),
-	})
-	if err != nil {
-		return nil, err
+		Logger: slog.Default(),
 	}
 	connection, err := client.Dial(c.ActionsTarget, c.ActionsTokenFile, 30*time.Second, c.ActionsTLS)
 	if err != nil {

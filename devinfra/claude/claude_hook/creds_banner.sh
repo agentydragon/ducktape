@@ -34,4 +34,5 @@ In-cluster URL: `http://forgejo-http.forgejo:3000`. The account can read `cpap-d
 
 ## GitLab (gitlab.allegedly.works)
 For weekly Thrive Market scrapes, use `datasets/thrive-scrape`. The read-only Secret `claude-sandbox/thrive-scrape-gitlab-claude` provides `repo_url`, `username` and `password` for Git over HTTPS. Fetch on demand and keep credentials out of logs and remote URLs.
+Haku's state repository is `haku/haku-state`; read it with `claude-sandbox/haku-state-gitlab-claude` the same way.
 EOF

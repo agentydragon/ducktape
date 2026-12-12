@@ -5,11 +5,10 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
 import grpc
 from python.runfiles import Runfiles
@@ -31,17 +30,9 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.testing.go_process import (
-    GoProcess,
-    GrpcHealth,
-    RestartGoProcess,
-    WhileStopped,
-    go_process,
-    restartable_go_process,
-)
+from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.db_url import render_postgresql_url
 
 
 @dataclass
@@ -187,9 +178,7 @@ async def run_environment_service(
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
-            "ENVIRONMENTS_TEST_DATABASE_URL": render_postgresql_url(
-                database_url, "postgresql", query={"sslmode": "disable"}
-            ),
+            "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url),
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
@@ -215,18 +204,9 @@ async def run_environment_service(
                 "ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS": ",".join(runtime_proxy_executor_callers),
             }
 
-        def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
-            log_path = undeclared_outputs_dir() / f"environments-{uuid4().hex}-{generation}.log"
-            return go_process(
-                Path(binary),
-                env=environment,
-                stderr=log_path,
-                readiness=GrpcHealth(port=listener.port, credentials=credentials),
-                pass_fds=(listener.socket.fileno(),),
-                grace_s=10,
-            )
-
-        async with restartable_go_process(process_context) as (started, restart):
+        async with restartable_grpc_service(
+            Path(binary), env=environment, listener=listener, credentials=credentials, log_name="environments"
+        ) as (started, restart):
             yield EnvironmentServiceProcess(
                 target=f"localhost:{listener.port}",
                 client_uri=caller_uri,
