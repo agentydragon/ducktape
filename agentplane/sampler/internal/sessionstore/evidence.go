@@ -56,7 +56,7 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 	operationID string, kind eventpb.ExecutionProgress_Kind, phase eventpb.ExecutionProgress_Phase, payload any,
 ) ([]uint64, error) {
 	if (kind == eventpb.ExecutionProgress_KIND_CELL || kind == eventpb.ExecutionProgress_KIND_SAMPLING) && (phase == eventpb.ExecutionProgress_PHASE_DISPATCH || phase == eventpb.ExecutionProgress_PHASE_RESULT) {
-		samplermetrics.Boundary(ctx, kind == eventpb.ExecutionProgress_KIND_SAMPLING, phase == eventpb.ExecutionProgress_PHASE_RESULT)
+		samplermetrics.Boundary(ctx, operationID, kind == eventpb.ExecutionProgress_KIND_SAMPLING, phase == eventpb.ExecutionProgress_PHASE_RESULT)
 	}
 	parent := ""
 	payloadMap, isMap := payload.(map[string]any)

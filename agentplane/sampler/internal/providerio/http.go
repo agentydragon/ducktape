@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -12,6 +13,7 @@ import (
 // body bytes. The caller owns status handling and closes the returned body.
 func Do(client *http.Client, request *http.Request, requestIDHeader string, sink protocol.EvidenceSink, hooks protocol.ProviderHooks) (*http.Response, error) {
 	ctx := request.Context()
+	samplermetrics.RequestStart(ctx)
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, ProviderTransportError(ctx, err)

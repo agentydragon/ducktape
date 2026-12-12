@@ -515,6 +515,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					continue
 				}
 				if release, releaseErr := r.drainReleases(turnCtx, sessionID, owner, activeCommand, &drainContinued); releaseErr != nil || release {
+					samplermetrics.EndTurn(turnCtx, true)
 					cancel()
 					return activeCommand, releaseErr
 				}
@@ -562,6 +563,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 			}
 		}
+		samplermetrics.EndTurn(turnCtx, result == sessionstore.TurnInterrupted)
 		if errors.Is(err, errProviderCommandFailed) {
 			cancel()
 			activeCommand = nil
