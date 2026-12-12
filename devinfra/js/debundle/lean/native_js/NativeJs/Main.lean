@@ -9,10 +9,15 @@ public section
 open Lean
 
 private def run (mode path : String) : IO Json := do
+  if mode == "object-spread-sites" then
+    let sites ← IO.ofExcept (NativeJs.objectSpreadSites (← IO.FS.readFile path))
+    let range := fun (s : ESTree.Span) => Json.mkObj [("start", toJson s.start), ("end", toJson s.stop)]
+    return .arr (sites.map fun site =>
+      Json.mkObj [("object", range site.objectSpan), ("members", .arr (site.members.map range))])
   if mode == "constructor-sites" then
     return toJson (← IO.ofExcept (NativeJs.constructorSites (← IO.FS.readFile path)))
   unless mode == "parse" || mode == "parse-with-import-writes" do
-    throw (IO.userError "expected parse, parse-with-import-writes or constructor-sites")
+    throw (IO.userError "expected parse, parse-with-import-writes, object-spread-sites or constructor-sites")
   let result ← NativeJs.readModule path
   let program := ESTree.Encode.program result.program
   return if mode == "parse" then program else
@@ -27,7 +32,7 @@ def main : List String → IO UInt32
       IO.eprintln s!"native-js: {error}"
       return 1
   | _ => do
-    IO.eprintln "usage: native-js (parse | parse-with-import-writes | constructor-sites) <module.mjs>"
+    IO.eprintln "usage: native-js (parse | parse-with-import-writes | object-spread-sites | constructor-sites) <module.mjs>"
     return 2
 
 end
