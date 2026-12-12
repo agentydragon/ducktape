@@ -1165,6 +1165,21 @@ async def test_debug_history_stderr_disclosure(view: VisualPage, app: Agentplane
     await _capture_debug_drawer(view, drawer)
 
 
+async def test_lifecycle_group_expands_in_order(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.LIFECYCLE_GROUP)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    group = page.locator(".ui-disclosure-summary").filter(has_text="Turn started, Harness started, Turn completed")
+    await group.click()
+    await expect(group).to_have_attribute("aria-expanded", "true")
+    labels = page.locator('[data-thread-anchor="10"] .transcript-inspection-owner').get_by_text(
+        re.compile(r"^(Turn started|Harness started|Turn completed)$")
+    )
+    await expect(labels).to_have_text(["Turn started", "Harness started", "Turn completed"])
+    await expect(page.get_by_text("Harness lost", exact=True)).to_be_visible()
+    await view.capture()
+
+
 async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.THREAD_SETUP_RUNNING)
     await app.name_thread(IDLE_THREAD, "Setting up thread")
