@@ -75,6 +75,48 @@ def test : IO Unit := do
       runProgram w display fuel moved.layout.installed := links.equalRuns
   pure ()
 
+/-- The same two providers can keep executable order, exchange independent
+initializers, or supply the wrong cell to an unchanged statement. -/
+private def scheduleTest : IO Unit := do
+  let flag : Nat × CoreJS.Stmt := (0, .varDecl "flag")
+  let a : Nat × CoreJS.Stmt := (1, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (2, .decl .const "b" (.num 7))
+  let result : Nat × CoreJS.Stmt := (3, .decl .const "result" (.var "a"))
+  let names := [("result", "result")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], [flag, a, b, result], names⟩]⟩
+  let split (imports : List CoreJS.Import) : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", imports, [flag, result], names⟩,
+    ⟨"first", [], [a], [("a", "a")]⟩,
+    ⟨"second", [], [b], [("b", "b")]⟩]⟩
+  let first : CoreJS.Import := ⟨"first", [("a", "a")]⟩
+  let second : CoreJS.Import := ⟨"second", []⟩
+  -- Unit 0 moves behind both initializers, but only runs at link time.
+  for swaps in [false, true] do
+    unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
+      throw (IO.userError "an inert declaration obscured preserved executable order")
+  let exchanged := split [second, first]
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
+    | throw (IO.userError "expected an exact exchange of the independent initializers")
+  unless proof.strength == .runs do throw (IO.userError "the exchange lost equal runs")
+  let refuse (candidate : CoreJS.Program) (expected : LinkedScheduleDifference) : IO Unit := do
+    let .error refusal := checkMoveSchedule [] source candidate
+      | throw (IO.userError "accepted a changed executable schedule without exchanges")
+    unless refusal.scheduleFailure.bind (·.scheduleDifference) == some expected &&
+        refusal.reason.contains expected.reason do
+      throw (IO.userError s!"expected {repr expected}, got {refusal.reason}")
+  refuse exchanged (.unitOrder 0 1 2)
+  -- The result still reads 7. Only its capture has changed, at executable
+  -- position 2 (position 3 in the unfiltered schedule).
+  let retargeted := split [⟨"first", []⟩, ⟨"second", [("b", "a")]⟩]
+  for p in [source, retargeted] do
+    let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
+    let .ok () final := runProgram World.probe [] 16 p | throw (IO.userError "expected normal completion")
+    unless (final.cellAt cell).bind Binding.value == some (.num 7) do
+      throw (IO.userError "the capture edit should preserve the observed value")
+  refuse retargeted (.scopeBinding 2 3 "a")
+  if (checkMoveSchedule [] source retargeted true).isOk then
+    throw (IO.userError "allowing exchanges admitted a changed capture")
+
 private def publicationTest : IO Unit := do
   let name := "main.js"
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
@@ -114,5 +156,6 @@ end EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
+  EsmSplit.Approaches.Operations.scheduleTest
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
