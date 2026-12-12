@@ -26,6 +26,10 @@ DEFAULT_START = datetime(2026, 8, 30, tzinfo=UTC)
 DEFAULT_END = datetime(2026, 11, 1, tzinfo=UTC)
 DEFAULT_OUTPUT = HERE / "evidence"
 DEFAULT_CHECKPOINT = Path("/tmp/ai-usage-investigation/langfuse-chunks")
+MAX_MEMORY_BYTES = 512 * 1024**2
+MAX_BLOCK_SIZE = 64
+PREFERRED_BLOCK_BYTES = 1024**2
+PREFERRED_MAX_COLUMN_BYTES = 8 * 1024**2
 CLICKHOUSE_COMMAND = [
     "kubectl",
     "exec",
@@ -38,13 +42,13 @@ CLICKHOUSE_COMMAND = [
     "--readonly",
     "2",
     "--max_memory_usage",
-    "536870912",
+    str(MAX_MEMORY_BYTES),
     "--max_block_size",
-    "64",
+    str(MAX_BLOCK_SIZE),
     "--preferred_block_size_bytes",
-    "1048576",
+    str(PREFERRED_BLOCK_BYTES),
     "--preferred_max_column_in_block_size_bytes",
-    "8388608",
+    str(PREFERRED_MAX_COLUMN_BYTES),
 ]
 DIMENSIONS = (
     "source",
@@ -686,10 +690,10 @@ def main() -> None:
         "query_windows": window_index,
         "query_seconds_rounded_sum": query_seconds,
         "max_execution_seconds_per_query": args.max_execution_seconds,
-        "max_memory_usage_bytes_per_query": 536870912,
-        "max_block_size_per_query": 64,
-        "preferred_block_size_bytes_per_query": 1048576,
-        "preferred_max_column_in_block_size_bytes_per_query": 8388608,
+        "max_memory_usage_bytes_per_query": MAX_MEMORY_BYTES,
+        "max_block_size_per_query": MAX_BLOCK_SIZE,
+        "preferred_block_size_bytes_per_query": PREFERRED_BLOCK_BYTES,
+        "preferred_max_column_in_block_size_bytes_per_query": PREFERRED_MAX_COLUMN_BYTES,
         "request_count_basis": "GENERATION model-call spans after events_full FINAL, collapsed inside each bounded query window by project plus provider response ID, otherwise LiteLLM call ID, otherwise span ID; one representative span contributes usage per identity. Aggregate identifier audit checks whether IDs repeat across query-window boundaries.",
         "request_dedup_scope": {
             "bounded_query_windows": window_index,
