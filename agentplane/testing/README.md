@@ -80,7 +80,9 @@ here or in the owning service's `testing/`.
   component’s own server loop. `WaitServing` probes health over the test client connection.
   `Wait` observes an independent exit and `Stop` requests cancellation first.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
-  policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
+  policy. `ServeTLS` issues client certs by URI. Use `AsCaller` for a fixed client or `Caller` to select
+  per call. `Connections` routes by the same selector for custom servers, with `""` for anonymous TLS.
+  `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
