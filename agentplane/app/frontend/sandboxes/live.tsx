@@ -1,3 +1,4 @@
+import { ResourceWarningsProvider } from "./resources";
 import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useMemo, useState } from "react";
 import { type EnvironmentTarget } from "../../../proto/identity_pb";
@@ -85,7 +86,13 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
     health: snapshot === null ? null : { healthy: true, failing: {} },
     stream,
   };
-  return <SandboxesLiveContext.Provider value={live}>{children}</SandboxesLiveContext.Provider>;
+  return (
+    <SandboxesLiveContext.Provider value={live}>
+      <ResourceWarningsProvider targets={snapshot?.flatMap(({ target }) => (target ? [target] : [])) ?? []}>
+        {children}
+      </ResourceWarningsProvider>
+    </SandboxesLiveContext.Provider>
+  );
 }
 
 /** Whether the inventory stream is current and the server's watch behind it healthy, so its Sandboxes are live. */
