@@ -9,9 +9,6 @@
     </method>
     <method name="OpenMenu"/>
     <method name="OpenPreferences"/>
-    <method name="SetClockVisible">
-      <arg name="visible" type="b" direction="in"/>
-    </method>
     <method name="HideOverview"/>
     <method name="GetOverviewVisible">
       <arg name="visible" type="b" direction="out"/>

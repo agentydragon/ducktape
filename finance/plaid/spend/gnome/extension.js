@@ -742,9 +742,6 @@ const PlaidSpendIndicator = GObject.registerClass(
         },
         OpenMenu: () => this.menu.open(false),
         OpenPreferences: () => this._openPreferences(),
-        SetClockVisible: (visible) => {
-          Main.panel.statusArea.dateMenu.visible = visible;
-        },
         HideOverview: () => Main.overview.hide(),
         GetOverviewVisible: () => Main.overview.visible,
         CloseMenu: () => this.menu.close(false),
