@@ -1152,14 +1152,24 @@ lean_library(
     testonly = False,
     srcs = ["Operations/GraphTrace.lean"],
     deps = [
-        ":operations_deployment",
         ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:lower_module",
+    ],
+)
+
+lean_library(
+    name = "operations_deployment_startup",
+    testonly = False,
+    srcs = ["Operations/DeploymentStartup.lean"],
+    deps = [
+        ":operations_deployment",
+        ":operations_graph_trace",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-        "//devinfra/js/debundle/lean:lower_module",
     ],
 )
 
@@ -1260,10 +1270,10 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     deps = [
         ":operations_deployment",
+        ":operations_deployment_startup",
         ":operations_discover",
         ":operations_frame_map",
         ":operations_graph",
-        ":operations_graph_trace",
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
@@ -1306,6 +1316,7 @@ executable_test(
     src = "Operations/GraphTraceTest.lean",
     deps = [
         ":operations_deployment",
+        ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
