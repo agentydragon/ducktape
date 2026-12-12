@@ -181,6 +181,39 @@ test("startup phases infer both binding imports and effect-only predecessors", (
   assert.equal(existsSync(reversed.out), false);
 });
 
+test("registration phases preserve the order of writes to a shared registry", () => {
+  writeFileSync(
+    path.join(tmp, "registry.mjs"),
+    'export let order = ""; export function register(name) { order += name; return name; }'
+  );
+  const source = "actions.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    `import { register, order } from "./registry.mjs";
+    const first = register("A");
+    const left = register("B");
+    const right = register("C");
+    const last = register("D");
+    export { order };`
+  );
+  const phases = [
+    { target: "first.mjs", units: [1] },
+    { target: "middle.mjs", units: [2, 3] },
+    { target: "last.mjs", units: [4] },
+  ];
+  const run = (name, steps) => split(name, [{ op: "phases", source, phases: steps }], input, ["--lower-all"]);
+  const ordered = run("ordered-actions", phases);
+  assert.equal(ordered.status, 0, JSON.stringify(ordered.verdict));
+  assert.deepEqual(JSON.parse(observe(input)), { order: "ABCD" });
+  assert.equal(observe(path.join(ordered.out, source)), observe(input));
+
+  const early = run("early-actions", [phases[1]]);
+  assert.equal(early.status, 1, JSON.stringify(early.verdict));
+  assert.match(early.verdict.reason, /startup order/);
+  assert.equal(existsSync(early.out), false);
+});
+
 test("extracting a reader before its provider leaves the reader's phase missing an import", () => {
   const source = "pipeline.mjs";
   const input = path.join(tmp, source);
