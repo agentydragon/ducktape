@@ -262,10 +262,15 @@ func orchestrationExecutors(
 	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, caller serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutorWithProfiles(
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
 			key, binding, policy, environment, dispatcher, history,
 			caller.Environment, caller.Dispatcher, caller.History, directWait, patternBudget,
 		)
+		if err != nil {
+			return nil, err
+		}
+		group, _ := groups.Group(key)
+		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
 	})
 }
 

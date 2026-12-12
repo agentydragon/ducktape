@@ -5,6 +5,8 @@ For new Identity launches, request `session_read`, `session_control` (includes r
 for every Session of the launched Identity, pinned by UID. Creation also grants `bind_session` on
 the exact launched Environment. Use the caller Identity profile with `sessions` and `history`.
 Inbox delivery remains a separate `send_message` grant. No past launcher approvals are converted.
+Hiding a broker Action also removes it from `launcher_grants` for new launch requests.
+Already-admitted launches retain their original grant vocabulary for execution and recovery.
 
 **A stopgap, not the long-term design.** It fills the immediate need for an agent to start and
 drive other agents, and it has to work, but its authority model is the one to replace: the Action

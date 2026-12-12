@@ -166,16 +166,36 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.ListSessions, err = catalog.NewServiceInput[ListSessionsArgs](patternBudget, ActionListSessions, fmt.Sprintf("Retained History Session summaries for this Sandbox UID that the selected execution profile can read, newest first. A Session is listed once its runner has written it; %s shows one still queued. The result is bounded by History retention and caller authorization. %s", ActionGetSession, sandboxNote), "List Sessions", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	inputs.LaunchSandbox, err = catalog.NewInput[LaunchArgs](catalog.InputOptions{
-		PatternBudget: patternBudget, Name: ActionLaunchSandbox, Title: new("Launch Session Sandbox"),
-		Description: fmt.Sprintf("Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; %s queues until it is. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.", ActionCreateSession),
-		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
-		Configure:   configureLauncherGrants(inputs.SandboxActions()),
-	})
+	inputs.LaunchSandbox, err = launchInput(patternBudget, inputs.SandboxActions())
 	if err != nil {
 		return Inputs{}, fmt.Errorf("%s input: %w", ActionLaunchSandbox, err)
 	}
 	return inputs, nil
+}
+
+// LaunchForAdmission omits hidden broker operations from new requests. Execution still
+// decodes launches admitted against the earlier, complete grant vocabulary.
+func (inputs Inputs) LaunchForAdmission(patternBudget time.Duration, hidden map[string]struct{}) (catalog.Input[LaunchArgs], error) {
+	grants := inputs.SandboxActions()
+	visible := grants[:0]
+	for _, grant := range grants {
+		if _, ok := hidden[grant]; !ok {
+			visible = append(visible, grant)
+		}
+	}
+	if len(visible) == len(grants) {
+		return inputs.LaunchSandbox, nil
+	}
+	return launchInput(patternBudget, visible)
+}
+
+func launchInput(patternBudget time.Duration, grants []string) (catalog.Input[LaunchArgs], error) {
+	return catalog.NewInput[LaunchArgs](catalog.InputOptions{
+		PatternBudget: patternBudget, Name: ActionLaunchSandbox, Title: new("Launch Session Sandbox"),
+		Description: "Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; Use sessions/create to open a Session. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.",
+		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
+		Configure:   configureLauncherGrants(grants),
+	})
 }
 
 func configureLauncherGrants(grants []string) func(*jsonschema.Schema) error {
