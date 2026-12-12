@@ -75,6 +75,27 @@ checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
 
+### Policy reference UID backfill
+
+Migration 20 fills missing UID pins in PolicyBindings, ServiceAccountGrants and
+credential-bearing PolicySet rules. It snapshots the policy catalog under the normal
+policy writer lock. It uses the binding's stored Identity foreign key for Identity
+subjects. An absent target receives the zero UUID, so later creation under that name
+does not confer authority. Existing nonempty pins stay attached to their original record.
+The migration updates the catalog revision and wakes policy watches when it changes rows.
+
+Roll out and verify the UID-aware readers and writers **before** deploying a binary that
+contains migration 20. Keep referenced policy and credential deletions and reuse paused
+through the backfill. An older writer could erase pins on a later update, and an older
+reader could follow the reused name. The migration only knows the catalog current at
+cutover. It cannot reconstruct an older incarnation from a name-only record.
+
+Check that the Goose history contains version 20 and that the current PolicyService
+snapshots carry the expected pins, including the zero UID for intentionally unresolved
+references, before resuming those operations. Roll back the serving image to the
+UID-aware writer release if necessary and keep migration 20 applied. Returning to a
+name-following release requires a reviewed cutover that accounts for any reused names.
+
 ### Running the catalog without Kubernetes
 
 Set `kubernetes_enabled: false` in the settings above and omit `subject_namespaces`,

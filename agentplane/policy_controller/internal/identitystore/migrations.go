@@ -6,6 +6,7 @@ import (
 	"embed"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/pressly/goose/v3"
 )
 
 //go:embed migrations/*.sql
@@ -14,6 +15,7 @@ var scripts embed.FS
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
 	Files: scripts, Dir: "migrations", Table: "policy_controller_goose_version", LockID: 0x5043_4944,
+	GoMigrations: []*goose.Migration{goose.NewGoMigration(20, &goose.GoFunc{RunTx: backfillPolicyReferenceUIDs}, nil)},
 }
 
 // Up applies the Policy Controller database's pending migrations. It is the up function migrate.Run takes.
