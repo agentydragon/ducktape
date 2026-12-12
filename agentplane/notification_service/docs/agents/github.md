@@ -40,8 +40,8 @@ selector is available only for pull requests. Use real repository identifiers.
 
 Pull-request defaults continue to report completed `check_run` facts and all `status` facts. Webhooks,
 subscription creation/renewal and specific pending/failed jobs trigger source work; successful subscriptions
-go idle. `github.freshness_seconds` bounds cached observations reused by pending work and does not schedule
-periodic reads. Missed webhooks need explicit redelivery or a later source trigger. An explicitly unfiltered
+go idle. For PRs, `github.freshness_seconds` bounds cached observations reused by pending work and does not schedule
+periodic reads. Missed PR webhooks need explicit redelivery or a later source trigger. An explicitly unfiltered
 `--event check_run` follows all observed check-run states.
 Explicit check-run action filters such as `--event check_run:created` select actual webhook actions only; repair
 does not invent or replay actions. A check run whose current state is completed may produce a completed fact for the default
@@ -49,6 +49,16 @@ subscription even when its `created` webhook was missed, without claiming that t
 The existing subscribe command and default filters stay the same. This reads current facts GitHub exposes for the
 followed PR head, not complete event or action history; facts no longer represented by GitHub cannot be recovered.
 Branch and fixed-commit CI notifications continue to use receipt-backed webhook facts.
+
+Branch subscriptions selecting `push`, `create`, or `delete` also periodically reconcile the current branch
+head. They receive a distinct `branch_head_observation` snapshot on the first read and after an observed change,
+including an absent head when GitHub reports the branch deleted. The observation source key starts with
+`observation:` rather than `webhook:`; it is not a synthetic push. A snapshot's nullable `webhookSeen` says
+whether a matching push was already received since the preceding successful poll. It can be false for a webhook
+that arrives later. A real webhook and a snapshot may both be delivered. Reconciliation converges to current
+state after recovery while the subscription is active; it cannot reconstruct every intermediate push, especially
+changes reversed between polls. `github.freshness_seconds` is the branch poll interval (default 600 seconds), not
+a delivery deadline during errors or backoff.
 
 **Subscribe first, then read the PR's existing feedback on GitHub.** Confirm creation, then check
 the current PR state, conversation comments, inline review comments, and submitted reviews.

@@ -116,7 +116,7 @@ func storeDelivery(ctx context.Context, tx transaction.Tx, ingest Ingest, at tim
 			return err
 		}
 	}
-	if err := invalidateMergeability(ctx, tx, ingest); err != nil {
+	if err := invalidateChangedSubjects(ctx, tx, ingest); err != nil {
 		return err
 	}
 	commitNormalized := false

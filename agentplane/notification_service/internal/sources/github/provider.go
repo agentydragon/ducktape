@@ -30,11 +30,12 @@ var _ sources.Provider = (*Provider)(nil)
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
 // answer, GitHub is asked once.
 type Provider struct {
-	client  *client.Client
-	fanout  *fanout.Coordinator
-	state   *githubstate.State
-	appID   int64
-	metrics *reconciliationMetrics
+	client                *client.Client
+	fanout                *fanout.Coordinator
+	state                 *githubstate.State
+	appID                 int64
+	metrics               *reconciliationMetrics
+	branchRefreshInterval time.Duration
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
@@ -44,7 +45,8 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
-		metrics: metrics,
+		metrics:               metrics,
+		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
 	}, nil
 }
 
@@ -131,6 +133,12 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return err
 	}
 	retryAt = earlierRetryAt(retryAt, state.RetryAt)
+	if source.BranchHeadObservationsSelected() {
+		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
+		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
+		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
+		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
+	}
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool

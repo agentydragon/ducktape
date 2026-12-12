@@ -69,6 +69,7 @@ go_test(
     name = "provider_integration_test",
     size = "medium",
     srcs = [
+        "branch_reconciliation_integration_test.go",
         "client_fixture_test.go",
         "commit_resources_provider_integration_test.go",
         "maintenance_integration_test.go",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -20,12 +21,13 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 	if err != nil {
 		return p.refreshFailed(ctx, *lease, err)
 	}
-	return p.state.CompleteSubject(ctx, *lease, []githubstate.AccessFence{base}, githubstate.SubjectObservation{Revisions: observation.revisions, PullRequest: observation.pullRequest})
+	return p.state.CompleteSubject(ctx, *lease, []githubstate.AccessFence{base}, githubstate.SubjectObservation{Revisions: observation.revisions, PullRequest: observation.pullRequest, Branch: observation.branch})
 }
 
 type subjectObservation struct {
 	revisions   []githubmodel.HeadRevision
 	pullRequest *githubmodel.PullRequestObservation
+	branch      *githubstate.BranchObservation
 }
 
 func (p *Provider) readSubject(ctx context.Context, source githubmodel.Source, subject githubstate.SubjectKey, installation int64) (subjectObservation, error) {
@@ -60,10 +62,25 @@ func (p *Provider) readSubject(ctx context.Context, source githubmodel.Source, s
 		return subjectObservation{}, p.client.CheckIssue(ctx, name, int(s.Number), installation)
 	case githubmodel.BranchSubject:
 		sha, found, err := p.client.Branch(ctx, name, s.Name, installation)
-		if err != nil || !found {
+		if err != nil {
 			return subjectObservation{}, err
 		}
-		return subjectObservation{revisions: []githubmodel.HeadRevision{{Repository: here, SHA: sha}}}, nil
+		if !found {
+			// A ref 404 can also mean that the installation lost access. Confirm the same repository and
+			// installation are still readable before publishing a deletion observation.
+			currentName, err := p.readAccess(ctx, githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: subject.RepositoryID})
+			if err != nil {
+				return subjectObservation{}, err
+			}
+			if currentName != name {
+				return subjectObservation{}, &client.SourceChangedError{Reason: "repository name changed while checking branch"}
+			}
+		}
+		observation := subjectObservation{branch: &githubstate.BranchObservation{Found: found, SHA: sha}}
+		if found {
+			observation.revisions = []githubmodel.HeadRevision{{Repository: here, SHA: sha}}
+		}
+		return observation, nil
 	case githubmodel.CommitSubject:
 		if err := p.client.CheckCommit(ctx, name, s.SHA, installation); err != nil {
 			return subjectObservation{}, err

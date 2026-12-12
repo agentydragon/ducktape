@@ -210,6 +210,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
+	if c.githubEnabled() {
+		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
+	}
 	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.

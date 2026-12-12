@@ -625,7 +625,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 }
 
 func TestBranchActivityAndAFixedCommit(t *testing.T) {
-	for kind, want := range map[string]int{"branch": 3, "commit": 1} {
+	for kind, want := range map[string]int{"branch": 4, "commit": 1} {
 		t.Run(kind, func(t *testing.T) {
 			h := newHarness(t)
 			var subject githubmodel.Subject = githubmodel.BranchSubject{Name: "devel"}
