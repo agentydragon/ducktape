@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -336,43 +335,15 @@ func TestRuntimeProxyPeerAcceptsEachCutoverReceiver(t *testing.T) {
 }
 
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *testing.T) {
-	policyService := requiredFile[strings.Index(requiredFile, "policy_service:"):]
-	base := strings.Replace(requiredFile, policyService, "", 1)
-	block := func(target, clientURI, serverURI string) string {
-		return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /test/workload-ca
-    server_uri: %s
-    cert_file: /test/sessions-client-cert
-    key_file: /test/sessions-client-key
-    client_uri: %s
-`, target, serverURI, clientURI)
-	}
-	sessions, policy := peertls.SessionsURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("policy-controller.test:8443", sessions, policy), true},
-		{"missing", "", false},
-		{"no target", block("", sessions, policy), false},
-		{"another caller identity", block("policy-controller.test:8443", peertls.SessionDispatcherURI, policy), false},
-		{"another server", block("policy-controller.test:8443", sessions, peertls.ActionsURI), false},
-		{"no client SVID", "policy_service:\n  target: policy-controller.test:8443\n  tls:\n    ca_file: /test/workload-ca\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, base+tc.settings)
-			c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-			if tc.valid && (err != nil || c.PolicyService == nil || c.PolicyService.Target != "policy-controller.test:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted a missing or incomplete policy_service")
-			}
-		})
-	}
+	base, _, _ := strings.Cut(requiredFile, "policy_service:")
+	configtest.CheckPolicyService(t, peertls.SessionsURI, peertls.SessionDispatcherURI, func(t *testing.T, block string) (string, error) {
+		path := configtest.WriteSettings(t, base+block)
+		c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+		if c.PolicyService == nil {
+			return "", err
+		}
+		return c.PolicyService.Target, err
+	})
 }
 
 func TestSettingsIgnoreAdditions(t *testing.T) {

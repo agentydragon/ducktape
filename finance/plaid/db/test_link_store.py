@@ -393,6 +393,32 @@ async def test_apply_holdings_rolls_back_if_a_snapshot_row_is_invalid(
         ).scalar_one() == 0
 
 
+async def test_deletion_preview_shows_the_listed_account_and_counts_all_balance_records(
+    storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]
+) -> None:
+    item_id = "brokerage"
+    await add_link(item_id)
+    captured_at = datetime(2026, 6, 1, tzinfo=UTC)
+    account = {"account_id": "old", "name": "Brokerage", "type": "investment", "mask": "1234"}
+    for current in ("10.25", "11.50"):
+        await storage.apply_accounts(
+            item_id=item_id,
+            accounts=[{**account, "balances": {"current": current, "iso_currency_code": "USD"}}],
+            captured_at=captured_at,
+        )
+    detached_at = captured_at + timedelta(days=1)
+    await storage.apply_accounts(item_id=item_id, accounts=[], captured_at=detached_at)
+
+    (item,) = await storage.list_account_inventory()
+    (listed,) = item.accounts
+    assert listed.balance_current == Decimal("11.50")
+    assert listed.balance_captured_at == listed.last_seen_at == captured_at
+    assert listed.detached_at == detached_at
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    assert preview.account == listed
+    assert preview.balance_snapshot_records == 2
+
+
 async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_provenance(
     storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]], engine: AsyncEngine
 ) -> None:

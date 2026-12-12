@@ -37,7 +37,7 @@ from devinfra.pr_visuals.github_comment import (
     no_visual_comment_body,
     success_comment_body,
 )
-from devinfra.pr_visuals.metadata import REVIEW_PREFIX, ReviewBundleMetadata, ReviewTest
+from devinfra.pr_visuals.metadata import ReviewTest
 from devinfra.pr_visuals.pull_request import find_reviewable_pull_request
 from devinfra.pr_visuals.render_common import classification_totals
 from devinfra.pr_visuals.targets import list_ci_failures
@@ -323,17 +323,8 @@ def _publish(
         resolved_baselines=resolved_baselines,
         image_materialization=image_materialization,
     )
-    review_key = f"{REVIEW_PREFIX}/{config.sha}"
-    upload_bundle(
-        bundle,
-        staged_image_root=config.work_dir / "site",
-        bucket=config.bucket,
-        key=review_key,
-        client=client,
-        candidates=tests,
-        run=run,
-    )
-    review_tests = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests
+    upload_bundle(bundle, bucket=config.bucket, client=client, run=run)
+    review_tests = bundle.metadata.tests
     if not base_sha:
         # Devel push: advance the mutable per-target fallback pointers now
         # that this commit's immutable bundle is fully uploaded and the
@@ -341,7 +332,7 @@ def _publish(
         slugs = [test.slug for test in review_tests if test.baseline_eligible]
         logger.info("Updating %d baseline pointers", len(slugs))
         write_baseline_pointers(slugs, commit_sha=config.sha, bucket=config.bucket, client=client)
-    public_url = f"{config.public_base_url.rstrip('/')}/{review_key}/"
+    public_url = f"{config.public_base_url.rstrip('/')}/{bundle.key}/"
     if base_sha:
         totals = classification_totals(review_tests)
         result.summary = (

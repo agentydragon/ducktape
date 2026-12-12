@@ -18,9 +18,8 @@ py_library(
         "//agentplane/proto:identity_pb2",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
-        "//devinfra/testing:undeclared_outputs",
-        "//util:db_url",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs

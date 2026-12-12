@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -117,20 +118,8 @@ func (n *Notifier) Run(ctx context.Context, changes <-chan struct{}) {
 
 // reconcile runs one pass over every subscription.
 func (n *Notifier) reconcile(ctx context.Context) error {
-	rows, err := n.db.QueryContext(ctx, `SELECT endpoint FROM action_push_subscription ORDER BY endpoint`)
+	endpoints, err := postgres.QueryColumn[string](ctx, n.db, `SELECT endpoint FROM action_push_subscription ORDER BY endpoint`)
 	if err != nil {
-		return err
-	}
-	var endpoints []string
-	for rows.Next() {
-		var endpoint string
-		if err := rows.Scan(&endpoint); err != nil {
-			rows.Close()
-			return err
-		}
-		endpoints = append(endpoints, endpoint)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
 	for _, endpoint := range endpoints {

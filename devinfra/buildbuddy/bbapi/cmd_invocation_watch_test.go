@@ -148,8 +148,17 @@ func newInvocationWatchTestClient(
 	}
 }
 
-func readInvocationWatchResult(t *testing.T, path string) invocationWatchResult {
+const watchTestID = "invocation-test"
+
+func runInvocationWatch(t *testing.T, c *client, failFast bool) (invocationWatchResult, string, error) {
 	t.Helper()
+	path := filepath.Join(t.TempDir(), "result.json")
+	// A failed lookup must replace the previous run's success before callers read the file.
+	if err := recordInvocationWatchOutcome(path, c, "previous", "success", "completed", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	watchErr := watchInvocation(c, watchTestID, &logs, time.Millisecond, failFast, path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read result file: %v", err)
@@ -158,7 +167,10 @@ func readInvocationWatchResult(t *testing.T, path string) invocationWatchResult 
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatalf("decode result file: %v\n%s", err, data)
 	}
-	return result
+	if result.Version != 1 || result.InvocationID != watchTestID || result.URL != c.baseURL+"/invocation/"+watchTestID {
+		t.Errorf("result identity fields = %+v", result)
+	}
+	return result, logs.String(), watchErr
 }
 
 func TestFailedTestFindsTimedOutTarget(t *testing.T) {
@@ -182,19 +194,11 @@ func TestFailedTestFindsTimedOutTarget(t *testing.T) {
 }
 
 func TestWatchInvocationWritesEarlyTestFailureResult(t *testing.T) {
-	const invocationID = "invocation-test"
 	const failedTest = "//pkg:failed_test"
 	client, requestCounts := newInvocationWatchTestClient(t, invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS, false, failedTest)
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	err := watchInvocation(client, invocationID, &logs, time.Millisecond, true, resultPath)
+	result, _, err := runInvocationWatch(t, client, true)
 	if err == nil || err.Error() != "first non-passing test result: //pkg:failed_test" {
 		t.Fatalf("watchInvocation error = %v, want first failed target", err)
-	}
-	result := readInvocationWatchResult(t, resultPath)
-	if result.Version != 1 || result.InvocationID != invocationID || result.URL != client.baseURL+"/invocation/"+invocationID {
-		t.Errorf("result identity fields = %+v", result)
 	}
 	if result.State != "failure" || result.Reason != "test_failure" || result.InvocationComplete || result.FailedTest != failedTest {
 		t.Errorf("early failure result = %+v", result)
@@ -203,21 +207,23 @@ func TestWatchInvocationWritesEarlyTestFailureResult(t *testing.T) {
 	if invocations != 2 || targets != 1 {
 		t.Errorf("API call counts = GetInvocation %d, GetTarget %d; want 2 and 1", invocations, targets)
 	}
-	if request.GetInvocationId() != invocationID || request.GetRequestContext().GetGroupId() != "test-group" || request.GetStatus().String() != "FAILED" {
+	if request.GetInvocationId() != watchTestID || request.GetRequestContext().GetGroupId() != "test-group" || request.GetStatus().String() != "FAILED" {
 		t.Errorf("GetTarget request = %+v", request)
 	}
 }
 
-func TestWatchInvocationWritesTerminalResult(t *testing.T) {
-	tests := []struct {
-		name         string
-		status       invocationstatuspb.InvocationStatus
-		success      bool
-		wantState    string
-		wantReason   string
-		wantComplete bool
-		wantError    bool
-	}{
+type watchCase struct {
+	name         string
+	status       invocationstatuspb.InvocationStatus
+	success      bool
+	wantState    string
+	wantReason   string
+	wantComplete bool
+	wantError    bool
+}
+
+func terminalWatchCases() []watchCase {
+	return []watchCase{
 		{
 			name:         "success",
 			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
@@ -241,63 +247,35 @@ func TestWatchInvocationWritesTerminalResult(t *testing.T) {
 			wantError:  true,
 		},
 	}
+}
 
-	for _, test := range tests {
+func (test watchCase) checkResult(t *testing.T, result invocationWatchResult) {
+	t.Helper()
+	if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
+		t.Errorf("result = %+v, want state %q, reason %q, complete %t", result, test.wantState, test.wantReason, test.wantComplete)
+	}
+}
+
+func TestWatchInvocationWritesTerminalResult(t *testing.T) {
+	for _, test := range terminalWatchCases() {
 		t.Run(test.name, func(t *testing.T) {
 			client, _ := newInvocationWatchTestClient(t, test.status, test.success, "")
-			resultPath := filepath.Join(t.TempDir(), "result.json")
-			var logs bytes.Buffer
-
-			err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, false, resultPath)
+			result, _, err := runInvocationWatch(t, client, false)
 			if (err != nil) != test.wantError {
 				t.Fatalf("watchInvocation error = %v, wantError %v", err, test.wantError)
 			}
-			result := readInvocationWatchResult(t, resultPath)
-			if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
-				t.Errorf("terminal result = %+v", result)
-			}
+			test.checkResult(t, result)
 		})
 	}
 }
 
 func TestWatchInvocationResultWhenProtocolLogReadFails(t *testing.T) {
-	tests := []struct {
-		name         string
-		status       invocationstatuspb.InvocationStatus
-		success      bool
-		wantState    string
-		wantReason   string
-		wantComplete bool
-	}{
-		{
-			name:         "success",
-			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
-			success:      true,
-			wantState:    "success",
-			wantReason:   "completed",
-			wantComplete: true,
-		},
-		{
-			name:         "failure",
-			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
-			wantState:    "failure",
-			wantReason:   "completed",
-			wantComplete: true,
-		},
-		{
-			name:       "disconnected",
-			status:     invocationstatuspb.InvocationStatus_DISCONNECTED_INVOCATION_STATUS,
-			wantState:  "error",
-			wantReason: "disconnected",
-		},
-		{
-			name:       "still-running",
-			status:     invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS,
-			wantState:  "pending",
-			wantReason: "watching",
-		},
-	}
-
+	tests := append(terminalWatchCases(), watchCase{
+		name:       "still-running",
+		status:     invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS,
+		wantState:  "pending",
+		wantReason: "watching",
+	})
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newChunkedInvocationWatchTestClient(
@@ -308,17 +286,11 @@ func TestWatchInvocationResultWhenProtocolLogReadFails(t *testing.T) {
 				nil,
 				grpcstatus.Error(codes.PermissionDenied, "event-log access denied"),
 			)
-			resultPath := filepath.Join(t.TempDir(), "result.json")
-			var logs bytes.Buffer
-
-			err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, false, resultPath)
+			result, _, err := runInvocationWatch(t, client, false)
 			if err == nil || grpcstatus.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "event-log access denied") {
 				t.Fatalf("watchInvocation error = %v, want event-log permission failure", err)
 			}
-			result := readInvocationWatchResult(t, resultPath)
-			if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
-				t.Errorf("result after event-log read failure = %+v", result)
-			}
+			test.checkResult(t, result)
 		})
 	}
 }
@@ -335,14 +307,10 @@ func TestWatchInvocationPreservesInitialTerminalOutcomeWhenRefreshFails(t *testi
 		},
 	}
 	client := &client{baseURL: "https://app.buildbuddy.io", rpc: rpc}
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, false, resultPath)
+	result, _, err := runInvocationWatch(t, client, false)
 	if err == nil || grpcstatus.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "BuildBuddy unavailable") {
 		t.Fatalf("watchInvocation error = %v, want refresh failure", err)
 	}
-	result := readInvocationWatchResult(t, resultPath)
 	if result.State != "success" || result.Reason != "completed" || !result.InvocationComplete {
 		t.Errorf("result after refresh failure = %+v", result)
 	}
@@ -360,23 +328,19 @@ func TestWatchInvocationStreamsTerminalChunks(t *testing.T) {
 		},
 		nil,
 	)
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	if err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, false, resultPath); err != nil {
+	result, logs, err := runInvocationWatch(t, client, false)
+	if err != nil {
 		t.Fatalf("watchInvocation error = %v", err)
 	}
-	if !strings.HasSuffix(logs.String(), "first chunk\nsecond chunk\n") {
-		t.Errorf("streamed logs = %q", logs.String())
+	if !strings.HasSuffix(logs, "first chunk\nsecond chunk\n") {
+		t.Errorf("streamed logs = %q", logs)
 	}
-	result := readInvocationWatchResult(t, resultPath)
 	if result.State != "success" || result.Reason != "completed" || !result.InvocationComplete {
 		t.Errorf("terminal result = %+v", result)
 	}
 }
 
 func TestWatchInvocationRecoversFromUnreadableTailAndStreamsHistoryAndLiveCursor(t *testing.T) {
-	const invocationID = "invocation-test"
 	invocationCalls := 0
 	chunkIDs := make([]string, 0, 5)
 	liveChunkCalls := 0
@@ -417,26 +381,22 @@ func TestWatchInvocationRecoversFromUnreadableTailAndStreamsHistoryAndLiveCursor
 		},
 	}
 	client := &client{baseURL: "https://app.buildbuddy.io", rpc: rpc}
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	if err := watchInvocation(client, invocationID, &logs, time.Millisecond, false, resultPath); err != nil {
+	result, logs, err := runInvocationWatch(t, client, false)
+	if err != nil {
 		t.Fatalf("watchInvocation error = %v", err)
 	}
 	if got, want := chunkIDs, []string{"ffff", "0000", "0001", "0001", "0002"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("requested chunk IDs = %v, want %v", got, want)
 	}
-	if got, want := logs.String(), "Watching BuildBuddy invocation invocation-test (https://app.buildbuddy.io/invocation/invocation-test)\nhistory\nlive tail\ndone\n"; got != want {
+	if got, want := logs, "Watching BuildBuddy invocation invocation-test (https://app.buildbuddy.io/invocation/invocation-test)\nhistory\nlive tail\ndone\n"; got != want {
 		t.Errorf("streamed logs = %q, want %q", got, want)
 	}
-	result := readInvocationWatchResult(t, resultPath)
 	if result.State != "success" || result.Reason != "completed" || !result.InvocationComplete {
 		t.Errorf("terminal result = %+v", result)
 	}
 }
 
 func TestWatchInvocationContinuesStatusAfterPersistentLogIndexLimit(t *testing.T) {
-	const invocationID = "invocation-test"
 	invocationCalls := 0
 	chunkIDs := make([]string, 0, 2)
 	rpc := &invocationWatchTestRPC{
@@ -459,10 +419,7 @@ func TestWatchInvocationContinuesStatusAfterPersistentLogIndexLimit(t *testing.T
 		},
 	}
 	client := &client{baseURL: "https://app.buildbuddy.io", rpc: rpc}
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	err := watchInvocation(client, invocationID, &logs, time.Millisecond, false, resultPath)
+	result, _, err := runInvocationWatch(t, client, false)
 	if err == nil || grpcstatus.Code(err) != codes.ResourceExhausted || !strings.Contains(err.Error(), "Log index limit exceeded") {
 		t.Fatalf("watchInvocation error = %v, want the deferred event-log failure", err)
 	}
@@ -472,7 +429,6 @@ func TestWatchInvocationContinuesStatusAfterPersistentLogIndexLimit(t *testing.T
 	if invocationCalls != 4 {
 		t.Errorf("GetInvocation calls = %d, want 4 including terminal observation", invocationCalls)
 	}
-	result := readInvocationWatchResult(t, resultPath)
 	if result.State != "success" || result.Reason != "completed" || !result.InvocationComplete {
 		t.Errorf("terminal result after log failure = %+v", result)
 	}
@@ -491,14 +447,10 @@ func TestWatchInvocationFailFastTargetOverridesObservedCompletion(t *testing.T) 
 				[]invocationWatchTestChunk{{id: "chunk-1", nextChunkID: nextChunkID, buffer: "first chunk\n"}},
 				nil,
 			)
-			resultPath := filepath.Join(t.TempDir(), "result.json")
-			var logs bytes.Buffer
-
-			err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, true, resultPath)
+			result, _, err := runInvocationWatch(t, client, true)
 			if err == nil || !strings.Contains(err.Error(), failedTest) {
 				t.Fatalf("watchInvocation error = %v, want failing target", err)
 			}
-			result := readInvocationWatchResult(t, resultPath)
 			if result.State != "failure" || result.Reason != "test_failure" || !result.InvocationComplete || result.FailedTest != failedTest {
 				t.Errorf("fail-fast result = %+v", result)
 			}
@@ -513,14 +465,10 @@ func TestWatchInvocationLeavesPendingResultWhenLookupFails(t *testing.T) {
 		},
 	}
 	client := &client{baseURL: "https://app.buildbuddy.io", rpc: rpc}
-	resultPath := filepath.Join(t.TempDir(), "result.json")
-	var logs bytes.Buffer
-
-	err := watchInvocation(client, "invocation-test", &logs, time.Millisecond, true, resultPath)
+	result, _, err := runInvocationWatch(t, client, true)
 	if err == nil {
 		t.Fatal("watchInvocation succeeded after GetInvocation failed")
 	}
-	result := readInvocationWatchResult(t, resultPath)
 	if result.State != "pending" || result.Reason != "watching" || result.InvocationComplete {
 		t.Errorf("result after failed lookup = %+v", result)
 	}

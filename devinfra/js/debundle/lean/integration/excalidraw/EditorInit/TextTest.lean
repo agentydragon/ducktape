@@ -23,12 +23,14 @@ private def searchResults : IO Json := do
   let high := JSString.ofUnits [0xd83d]
   let low := JSString.ofUnits [0xde00]
   let lone := JSString.ofUnits [0xd800]
-  let cases : List (String × JSString × JSString) := [
-    ("startsWith", input, high), ("startsWith", input, low),
-    ("includes", input, low), ("includes", input, JSString.ofUnits [0xdc00]),
-    ("indexOf", input, lone), ("indexOf", input, "x"), ("indexOf", input, "z"), ("indexOf", "", "")]
-  return Lean.toJson (← cases.mapM fun (method, text, query) =>
-    hostResult method (stringSearch s!"String.prototype.{method}" (.str text) [.str query]))
+  let cases : List (String × JSString × List Primitive) := [
+    ("startsWith", input, [.str high]), ("startsWith", input, [.str low]),
+    ("startsWith", "word", [.str "ord", .num 1]),
+    ("includes", input, [.str low]), ("includes", input, [.str (JSString.ofUnits [0xdc00])]),
+    ("indexOf", input, [.str lone]), ("indexOf", input, [.str "x"]),
+    ("indexOf", input, [.str "z"]), ("indexOf", "", [.str ""])]
+  return Lean.toJson (← cases.mapM fun (method, text, args) =>
+    hostResult method (stringSearch s!"String.prototype.{method}" (.str text) args))
 
 private def caseResults : IO Json := do
   let lower ← hostResult "toLowerCase" (asciiCase "String.prototype.toLowerCase" (.str "INDEX_42") [])
@@ -66,9 +68,8 @@ private def checkRefusals : IO Unit := do
       throw (IO.userError s!"unsupported regexp was evaluated: /{source}/{flags}")
   unless (regexpSearch "word" "" "éword").isNone do
     throw (IO.userError "literal regexp accepted non-ASCII input")
-  unless (stringSearch "String.prototype.startsWith" (.str "word") [.str "ord", .num 1]).isNone &&
-      (stringSearch "String.prototype.includes" (.str "word") [.num 0]).isNone do
-    throw (IO.userError "substring search accepted position or coercion arguments")
+  unless (stringSearch "String.prototype.includes" (.str "word") [.num 0]).isNone do
+    throw (IO.userError "substring search accepted a non-string query")
   unless (asciiCase "String.prototype.toUpperCase" (.str "ß") []).isNone &&
       (asciiCase "String.prototype.toLowerCase" (.str "I") [.str "tr"]).isNone &&
       (asciiLocaleUpperCase "i").isNone && (asciiLocaleUpperCase (JSString.ofUnits [0xd800])).isNone do

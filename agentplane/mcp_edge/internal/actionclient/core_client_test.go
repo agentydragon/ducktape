@@ -6,7 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,12 +56,40 @@ func (s *watchActionServer) WatchActionRequest(_ *pb.WatchActionRequestRequest, 
 	return stream.Context().Err()
 }
 
-func startActionServer(t *testing.T, options ...grpc.ServerOption) (string, <-chan metadata.MD) {
+func dialActions(t *testing.T, resolve actionclient.GrantResolver, useSVID bool) (pb.ActionServiceClient, <-chan metadata.MD) {
 	t.Helper()
+	var options []grpc.ServerOption
+	var transport *peertls.ClientTLS
+	var tokenPath string
+	if useSVID {
+		ca := peertlstesting.NewCA(t)
+		clientCertificate := ca.IssueWithUsage(t, peertls.MCPEdgeURI, x509.ExtKeyUsageClientAuth)
+		serverCertificate := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
+		serverCredentials, err := serverCertificate.ServerCredentials(peertls.MCPEdgeURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options = append(options, grpc.Creds(serverCredentials))
+		transport = &peertls.ClientTLS{
+			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
+			CertFile: clientCertificate.CertFile, KeyFile: clientCertificate.KeyFile, ClientURI: peertls.MCPEdgeURI,
+		}
+	} else {
+		tokenPath = filepath.Join(t.TempDir(), "action-token")
+		if err := os.WriteFile(tokenPath, []byte(projectedToken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	server := grpc.NewServer(options...)
 	started := make(chan metadata.MD, 1)
 	pb.RegisterActionServiceServer(server, &watchActionServer{started: started})
-	return grpcserver.Serve(t, server), started
+	client := actionclient.Config{ResolveGrant: resolve, RecheckPeriod: 10 * time.Millisecond}
+	conn, err := client.Dial(grpcserver.Serve(t, server), tokenPath, time.Second, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return pb.NewActionServiceClient(conn), started
 }
 
 func wantDelegation(t *testing.T, md metadata.MD) {
@@ -82,76 +111,68 @@ func wantDelegation(t *testing.T, md metadata.MD) {
 	}
 }
 
-func TestConnectionDelegationUsesProjectedActorTokenAndTypedProvenance(t *testing.T) {
-	target, started := startActionServer(t)
-	tokenPath := filepath.Join(t.TempDir(), "action-token")
-	if err := os.WriteFile(tokenPath, []byte(projectedToken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	revoked := false
-	client, err := actionclient.New(actionclient.Config{
-		ResolveGrant: func(_ context.Context, bearer string) (*connections.ResolvedGrant, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			if bearer != "external-connection-token" || revoked {
-				return nil, mcpauth.ErrInvalidToken
+func TestConnectionDelegationRechecksLiveGrant(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		useSVID bool
+		change  func(*connections.ResolvedGrant)
+	}{
+		{name: "revoked grant"},
+		{name: "replacement identity", useSVID: true, change: func(g *connections.ResolvedGrant) { g.Identity.UID = "replacement" }},
+		{name: "different connection", change: func(g *connections.ResolvedGrant) { g.ConnectionID = uuid.New() }},
+		{name: "different grant", change: func(g *connections.ResolvedGrant) { g.GrantID = uuid.New() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var live atomic.Pointer[connections.ResolvedGrant]
+			live.Store(&testGrant)
+			client, started := dialActions(t, func(_ context.Context, bearer string) (*connections.ResolvedGrant, error) {
+				grant := live.Load()
+				if bearer != "external-connection-token" || grant == nil {
+					return nil, mcpauth.ErrInvalidToken
+				}
+				return grant, nil
+			}, tc.useSVID)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ctx = actionclient.WithBearer(ctx, "external-connection-token")
+			watch, err := client.WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
+			if err != nil {
+				t.Fatal(err)
 			}
-			grant := testGrant
-			return &grant, nil
-		},
-		RecheckPeriod: 10 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientConn, err := client.Dial(target, tokenPath, time.Second, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = clientConn.Close() })
+			if _, err := watch.Recv(); err != nil {
+				t.Fatalf("first Action frame: %v", err)
+			}
+			md := <-started
+			var want []string
+			if !tc.useSVID {
+				want = []string{auth.DelegatedScheme + " " + projectedToken}
+			}
+			if got := md.Get("authorization"); !slices.Equal(got, want) {
+				t.Fatalf("Action actor credentials %q, want %q", got, want)
+			}
+			wantDelegation(t, md)
 
-	ctx := actionclient.WithBearer(t.Context(), "external-connection-token")
-	watch, err := pb.NewActionServiceClient(clientConn).WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := watch.Recv(); err != nil {
-		t.Fatalf("first Action frame: %v", err)
-	}
-	md := <-started
-	if got := md.Get("authorization"); len(got) != 1 || got[0] != auth.DelegatedScheme+" "+projectedToken {
-		t.Fatalf("Action actor credentials %q", got)
-	}
-	wantDelegation(t, md)
-
-	mu.Lock()
-	revoked = true
-	mu.Unlock()
-	if _, err := watch.Recv(); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("revoked Connection left its Action stream open: %v", err)
+			if tc.change == nil {
+				live.Store(nil)
+			} else {
+				next := testGrant
+				tc.change(&next)
+				live.Store(&next)
+			}
+			if _, err := watch.Recv(); status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("watch after authority changed: %v, want Unauthenticated", err)
+			}
+		})
 	}
 }
 
 func TestConnectionDelegationRefusesInvalidBearerWithoutActorFallback(t *testing.T) {
-	target, started := startActionServer(t)
-	tokenPath := filepath.Join(t.TempDir(), "action-token")
-	if err := os.WriteFile(tokenPath, []byte(projectedToken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	client, err := actionclient.New(actionclient.Config{ResolveGrant: func(context.Context, string) (*connections.ResolvedGrant, error) {
+	client, started := dialActions(t, func(context.Context, string) (*connections.ResolvedGrant, error) {
 		return nil, errors.Join(mcpauth.ErrInvalidToken, errors.New("revoked grant"))
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientConn, err := client.Dial(target, tokenPath, time.Second, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = clientConn.Close() })
+	}, false)
 	ctx := actionclient.WithBearer(t.Context(), "revoked-token")
-	_, err = pb.NewActionServiceClient(clientConn).WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
+	_, err := client.WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("invalid Connection bearer: %v", err)
 	}
@@ -160,48 +181,4 @@ func TestConnectionDelegationRefusesInvalidBearerWithoutActorFallback(t *testing
 		t.Fatal("Action received a call after the Connection bearer was refused")
 	default:
 	}
-}
-
-func TestConnectionDelegationUsesMCPServiceSVIDWithoutBearerFallback(t *testing.T) {
-	ca := peertlstesting.NewCA(t)
-	clientCertificate := ca.IssueWithUsage(t, peertls.MCPEdgeURI, x509.ExtKeyUsageClientAuth)
-	serverCertificate := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
-	serverCredentials, err := serverCertificate.ServerCredentials(peertls.MCPEdgeURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, started := startActionServer(t, grpc.Creds(serverCredentials))
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-		CertFile: clientCertificate.CertFile, KeyFile: clientCertificate.KeyFile, ClientURI: peertls.MCPEdgeURI,
-	}
-	client, err := actionclient.New(actionclient.Config{ResolveGrant: func(_ context.Context, bearer string) (*connections.ResolvedGrant, error) {
-		if bearer != "external-connection-token" {
-			return nil, mcpauth.ErrInvalidToken
-		}
-		grant := testGrant
-		return &grant, nil
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientConn, err := client.Dial(target, "", time.Second, transport)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = clientConn.Close() })
-
-	ctx := actionclient.WithBearer(t.Context(), "external-connection-token")
-	watch, err := pb.NewActionServiceClient(clientConn).WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := watch.Recv(); err != nil {
-		t.Fatalf("first Action frame: %v", err)
-	}
-	md := <-started
-	if got := md.Get("authorization"); len(got) != 0 {
-		t.Fatalf("service SVID call included authorization metadata %q", got)
-	}
-	wantDelegation(t, md)
 }

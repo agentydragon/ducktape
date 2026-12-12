@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,14 +33,14 @@ class CodexHarness:
         resume_base_instructions: str = "",
         resume_instructions: str = "",
         dynamic_tools: DynamicToolServer | None = None,
-    ) -> async_run.CodexRun:
+    ) -> AbstractAsyncContextManager[async_run.CodexRun]:
         endpoint = f"{openai_responses.origin}/v1"
         environment = {
             **self.base_environment,
             **scenarios.environment(endpoint=endpoint, token="test-key", codex_home=str(self.codex_home)),
         }
         command = scenarios.command(self.binary, endpoint=endpoint, max_retries=scenarios.MAX_RETRIES)
-        return async_run.CodexRun(
+        return async_run.CodexRun.start(
             self.logs,
             command,
             cwd=self.workspace,

@@ -1,13 +1,15 @@
 module
 
 public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.WindowGuard
 
 @[expose] public section
 
 namespace CoreJS.HostBranch
 
-def probe (key : String) := Expr.hasProp (.str key) (.prim (.globalRef "window") [])
-def guardStmt := Stmt.ite (probe "x") (.throw (.str "present")) (.block [])
+open WindowGuard
+
+def guardStmt := WindowGuard.stmt "x" "present"
 def result := Stmt.decl .const "result" (probe "y")
 def names := [("result", "result")]
 
@@ -19,28 +21,6 @@ def splitGuard : Program := ⟨"entry.mjs", [
   ⟨"guard.mjs", [], [(0, guardStmt)], []⟩]⟩
 
 variable {W : World}
-
-/-- A lookup may change the state both when resolving window and when testing the key. -/
-def Answers (W : World) (key : String) (start : W.σ) (reply : Bool) (finish : W.σ) : Prop :=
-  ∃ middle, W.hostRef (.binding "window") start = some (.identity "window", middle) ∧
-    W.hostIn "window" key middle = some (reply, finish)
-
-theorem probe_ok (obj : W.hostInObject "window" = true)
-    (key : String) (env : Env) (s : State W) (reply : Bool) (finish : W.σ)
-    (answers : Answers W key s.world.state reply finish) :
-    evalExpr 3 env (probe key) s =
-      .ok (.bool reply) { s with world := { s.world with state := finish } } := by
-  obtain ⟨middle, lookup, answer⟩ := answers
-  have read : readObservedRef (.binding "window") s =
-      .ok (.host "window") { s with world := { s.world with state := middle } } := by
-    simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, lookup]
-    cases h : W.errorRealm.isSome <;> rfl
-  change (do
-    let base ← readObservedRef (.binding "window")
-    hasProp (.str key) base) s = _
-  rw [M.bind_apply, read]
-  change observeHostIn "window" key { s with world := { s.world with state := middle } } = _
-  simp [observeHostIn, obj, answer]
 
 def entryEnv : Env := { vars := [("result", ⟨2, 0⟩)], this := .undef }
 
@@ -92,16 +72,6 @@ theorem split_schedule (display : Display) :
     [(⟨"guard.mjs", [], [(0, guardStmt)], []⟩, { vars := [], this := .undef }),
      (⟨"entry.mjs", [⟨"guard.mjs", []⟩], [(1, result)], names⟩, entryEnv)] rfl rfl
 
-theorem guard_step (obj : W.hostInObject "window" = true)
-    (env : Env) (s : State W) (reply : Bool) (finish : W.σ)
-    (answers : Answers W "x" s.world.state reply finish) :
-    runUnit 4 env 0 guardStmt s =
-      if reply then .throw (.str "present") { s with region := 1, world := { s.world with state := finish } }
-      else .ok .normal { s with region := 0, world := { s.world with state := finish } } := by
-  have step := probe_ok obj "x" env { s with region := 1 } reply finish answers
-  simp only [runUnit, inRegion, modifyState, M.bind_apply, guardStmt, execStmt, step]
-  cases reply <;> rfl
-
 theorem result_step (obj : W.hostInObject "window" = true)
     (display : Display) (start finish : W.σ) (reply : Bool)
     (answers : Answers W "y" start reply finish) :
@@ -133,11 +103,11 @@ theorem schedule_progress (obj : W.hostInObject "window" = true)
     runUnits 4 (schedule env) (ready W display) = ending W display finish reply := by
   cases path with
   | present x =>
-    rw [schedule, runUnits, M.bind_apply, guard_step obj env _ true _ x]
+    rw [schedule, guardStmt, run_guard obj (fuel := 4) (by decide) 0 "x" "present" env _ _ x]
     rfl
   | absent x y =>
-    simp only [schedule, runUnits, M.bind_apply, guard_step obj env (ready W display) false _ x,
-      Bool.false_eq_true, ↓reduceIte]
+    rw [schedule, guardStmt, run_guard obj (fuel := 4) (by decide) 0 "x" "present" env _ _ x,
+      ite_eq_right (by decide), runUnits, M.bind_apply]
     erw [result_step obj display _ _ _ y]
     rfl
 

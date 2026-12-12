@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ class ClaudeLauncher:
         model: str = MODEL,
         subagents: bool = False,
         forward_subagent_text: bool = False,
-    ) -> async_run.ClaudeRun:
+    ) -> AbstractAsyncContextManager[async_run.ClaudeRun]:
         # Launched as it ships: the RBE worker's glibc userland is the supported test environment.
         # `hooks` drops `--safe-mode` (which would otherwise disable them) for `--include-hook-events`.
         command = scenarios.command(
@@ -69,7 +70,7 @@ class ClaudeLauncher:
         responder = scenarios.hook_answers(deny_tools=deny_tools) if hooks else _allow_permission
         if driver_tools is not None:
             responder = _compose(driver_tools.respond, responder)
-        return async_run.ClaudeRun(
+        return async_run.ClaudeRun.start(
             self.logs,
             command,
             cwd=self.workspace,

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import vm from "node:vm";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
@@ -410,6 +411,32 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("string searches use UTF-16 positions through primitive method dispatch", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const text = "a😀a";
+      if (!text.startsWith("😀", 1.5) || !text.endsWith("😀", 3)) throw 1;
+      if (text.includes("😀", 2) || text.indexOf("a", 1) !== 3) throw 2;
+      if (!text.endsWith("a") || text.endsWith("a", 0)) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], []);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+for (const [label, body] of [
+  ["a RegExp query", '"abc".endsWith(/c/);'],
+  ["an object position", '"abc".indexOf("a", { valueOf() { return 1; } });'],
+  ["a prototype replacement", 'String.prototype.endsWith = () => false; "abc".endsWith("c");'],
+]) {
+  test(`string search cannot assume intrinsic behavior with ${label}`, () => {
+    const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
+    const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
+
 test("the reference world recognizes Array.prototype.at in a feature probe", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -539,6 +566,24 @@ test("the ecmascript promise supplies only selected Math members", () => {
     assert.equal(reference.end, "stopped");
     assert.equal(reference.reason, `unsupported host reference %Math%.${key}`);
   }
+});
+
+test("Proxy construction stops at a direct Proxy handler before any trap lookup", () => {
+  const construct = (handler) => `const marker = 1;
+    const handler = ${handler};
+    void new Proxy({}, handler);`;
+  const ordinary = construct('{ get get() { throw "early lookup"; } }');
+  const proxied = construct('new Proxy({}, { get() { throw "early lookup"; } })');
+  // Neither construction should inspect the handler's properties.
+  for (const source of [ordinary, proxied]) vm.runInNewContext(source);
+  const run = (source) =>
+    split({ "entry.mjs": source }, [0], ["--placement-only", "--host-promise", "ecmascript"]).reference;
+  assert.equal(run(ordinary).end, "normal");
+  const stopped = run(proxied);
+  assert.equal(stopped.end, "stopped");
+  assert.equal(stopped.ordinal, 2);
+  assert.equal(stopped.cause, "model");
+  assert.equal(stopped.reason, "unsupported Proxy internal method");
 });
 
 test("the stock CLI uses only the selected startup type observations", () => {

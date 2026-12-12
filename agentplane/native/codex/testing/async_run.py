@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -116,11 +118,25 @@ class CodexThread:
         return await self._run._interrupt(self.thread_id, turn)
 
 
+@dataclass(eq=False, repr=False)
 class CodexRun:
     """One native Codex app-server process with independently addressed threads."""
 
-    def __init__(
-        self,
+    _process: AsyncNativeProcess
+    _thread_cwd: str
+    _model: str
+    _effort: str | None
+    _persist: bool
+    _config: dict[str, object] | None
+    _instructions: str
+    _dynamic_tools: list[dict[str, object]] | None
+    _request_numbers: itertools.count[int] = field(default_factory=lambda: itertools.count(1), init=False)
+    thread_id: str = field(init=False)
+
+    @classmethod
+    @asynccontextmanager
+    async def start(
+        cls,
         logs: Path,
         command: list[str],
         *,
@@ -137,78 +153,42 @@ class CodexRun:
         resume_instructions: str = "",
         responder: FrameResponder | None = None,
         dynamic_tools: list[dict[str, object]] | None = None,
-    ):
-        self._logs = logs
-        self._command = command
-        self._cwd = cwd
-        self._environment = environment
-        self._thread_cwd = thread_cwd
-        self._model = model
-        self._effort = effort
-        self._persist = persist
-        self._config = config
-        self._instructions = instructions
-        self._resume_thread_id = resume_thread_id
-        self._resume_base_instructions = resume_base_instructions
-        self._resume_instructions = resume_instructions
-        self._responder = responder
-        self._dynamic_tools = dynamic_tools
-        self._process: AsyncNativeProcess | None = None
-        self._request_numbers = itertools.count(1)
-        self._thread_id_value: str | None = None
-
-    async def __aenter__(self) -> CodexRun:
-        process = AsyncNativeProcess(
-            self._logs,
-            self._command,
-            cwd=self._cwd,
-            environment=dict(self._environment),
-            frame_responder=self._responder,
-        )
-        self._process = await process.__aenter__()
-        try:
-            await self._initialize()
-            if self._resume_thread_id is None:
-                thread = await self.start_thread()
+    ) -> AsyncIterator[CodexRun]:
+        async with AsyncNativeProcess(
+            logs, command, cwd=cwd, environment=dict(environment), frame_responder=responder
+        ) as process:
+            run = cls(
+                process,
+                _thread_cwd=thread_cwd,
+                _model=model,
+                _effort=effort,
+                _persist=persist,
+                _config=config,
+                _instructions=instructions,
+                _dynamic_tools=dynamic_tools,
+            )
+            await run._initialize()
+            if resume_thread_id is None:
+                thread = await run.start_thread()
             else:
-                thread = await self.resume_thread(
-                    self._resume_thread_id,
-                    base_instructions=self._resume_base_instructions,
-                    instructions=self._resume_instructions,
+                thread = await run.resume_thread(
+                    resume_thread_id, base_instructions=resume_base_instructions, instructions=resume_instructions
                 )
-            self._thread_id_value = thread.thread_id
-        except BaseException:
-            self._process = None
-            await process.close()
-            raise
-        return self
-
-    async def __aexit__(self, exc_type: type[BaseException] | None, *args: object) -> None:
-        await self._native().__aexit__(exc_type, *args)
-
-    def _native(self) -> AsyncNativeProcess:
-        if self._process is None:
-            raise RuntimeError("Codex run was not started")
-        return self._process
+            run.thread_id = thread.thread_id
+            yield run
 
     @property
     def running(self) -> bool:
-        return self._native().alive()
-
-    @property
-    def thread_id(self) -> str:
-        if self._thread_id_value is None:
-            raise RuntimeError("Codex run did not start a thread")
-        return self._thread_id_value
+        return self._process.alive()
 
     def events(self) -> CodexEvents:
-        return CodexEvents(self._native().frames())
+        return CodexEvents(self._process.frames())
 
     def client_frames(self) -> list[dict[str, Any]]:
-        return self._native().stdin_frames()
+        return self._process.stdin_frames()
 
     def native_frames(self) -> list[dict[str, Any]]:
-        return self._native().stdout_frames()
+        return self._process.stdout_frames()
 
     def thread(self) -> CodexThread:
         return CodexThread(self, self.thread_id)
@@ -283,7 +263,7 @@ class CodexRun:
         return await self._request(driver.interrupt(self._request_id(), thread_id=turn.thread_id, turn_id=turn.id))
 
     async def crash(self) -> int:
-        return await self._native().crash()
+        return await self._process.crash()
 
     async def _initialize(self) -> None:
         await self._request(
@@ -291,11 +271,11 @@ class CodexRun:
                 self._request_id(), client_name=scenarios.CLIENT_NAME, experimental_api=self._dynamic_tools is not None
             )
         )
-        await self._native().send(wire.InitializedNotification())
+        await self._process.send(wire.InitializedNotification())
 
     async def _request(self, request: wire.Request) -> wire.Response:
         """Send `request` and return Codex's response to it; a JSON-RPC error raises."""
-        receipt = await self._native().request(request, matches=lambda frame: frame.get("id") == request.id)
+        receipt = await self._process.request(request, matches=lambda frame: frame.get("id") == request.id)
         response = wire.Response.model_validate(receipt.frame)
         if response.error is not None:
             raise RuntimeError(f"Codex request failed: {response.error}")

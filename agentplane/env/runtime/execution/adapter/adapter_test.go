@@ -560,9 +560,15 @@ func TestLostNativeReplyIsUnknownWithoutRetry(t *testing.T) {
 	}
 }
 
-func TestBinaryNativeFrameRejectsAndPreservesEvidence(t *testing.T) {
+func TestOpenSessionDrainsNotificationsBeforeBinaryFailureEvidence(t *testing.T) {
+	notifications := [][]byte{[]byte(`{"method":"first"}`), []byte(`{"method":"second"}`)}
 	binaryFrame := []byte{0, 255, 1, 2}
 	p := &peer{handle: func(ctx context.Context, ws *websocket.Conn, r nativeRequest) bool {
+		for _, payload := range notifications {
+			if err := ws.Write(ctx, websocket.MessageText, payload); err != nil {
+				return false
+			}
+		}
 		return ws.Write(ctx, websocket.MessageBinary, binaryFrame) == nil
 	}}
 	_, client := fixture(t, p)
@@ -587,9 +593,15 @@ func TestBinaryNativeFrameRejectsAndPreservesEvidence(t *testing.T) {
 	if len(result.NativeFrames) != 1 || result.NativeFrames[0].Direction != "request" {
 		t.Fatalf("unary evidence included a non-reply native frame: %v", result.NativeFrames)
 	}
-	terminal, err := stream.Recv()
-	if err != nil || terminal.Status != nil || terminal.ExecutionSessionId != opened.ExecutionSessionId || len(terminal.NativeFrames) != 1 || terminal.NativeFrames[0].Direction != "notification" || !bytes.Equal(terminal.NativeFrames[0].Payload, binaryFrame) {
-		t.Fatalf("binary terminal evidence=%v err=%v", terminal, err)
+	for i, want := range append(notifications, binaryFrame) {
+		response, err := stream.Recv()
+		if err != nil || response.Status != nil || response.ExecutionSessionId != opened.ExecutionSessionId || len(response.NativeFrames) != 1 {
+			t.Fatalf("notification %d: response=%v err=%v", i, response, err)
+		}
+		frame := response.NativeFrames[0]
+		if frame.Direction != "notification" || !bytes.Equal(frame.Payload, want) {
+			t.Fatalf("notification %d: got %v, want payload %q", i, frame, want)
+		}
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "non-text WebSocket frame") {
 		t.Fatalf("binary terminal cause=%v", err)

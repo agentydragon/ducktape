@@ -2584,11 +2584,20 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environments\/agentplane-visual\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string }) : {};
+      const request = body
+        ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string; identityUid?: string })
+        : {};
       if (!sandbox?.target || sandbox.target.uid !== request.target?.uid)
         return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
+      const identity = request.identityName
+        ? identities.find(
+            (item) => item.identity?.name === request.identityName && item.identity?.uid === request.identityUid
+          )?.identity
+        : undefined;
+      if ((request.identityName && !identity) || (!request.identityName && request.identityUid))
+        return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (request.identityName === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
         publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
@@ -2600,6 +2609,7 @@ routes.unshift(
           { status: 400 }
         );
       sandbox.identityName = request.identityName || undefined;
+      sandbox.identityUid = identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
       publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
       return {};
@@ -2747,20 +2757,30 @@ routes.unshift(
   [
     "GET",
     /^\/upstream\/egress\/v1\/decisions:watch$/,
-    (_match, _query, signal) =>
-      window.matchMedia("(max-width: 600px)").matches
+    (_match, query, signal) => {
+      const identity = identities.find(
+        (item) => item.identity?.name === query.get("filter.exactIdentity.name")
+      )?.identity;
+      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+        return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
+      }
+      return window.matchMedia("(max-width: 600px)").matches
         ? Response.json({ code: 14, message: "the egress proxy did not answer: connection refused" }, { status: 503 })
         : ndjsonWatch(
             [
               toJson(
                 WatchDecisionsResponseSchema,
                 create(WatchDecisionsResponseSchema, {
-                  frame: { case: "snapshot", value: { decisions: DECISIONS } },
+                  frame: {
+                    case: "snapshot",
+                    value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
+                  },
                 })
               ),
             ],
             signal
-          ),
+          );
+    },
   ],
   [
     "GET",
@@ -3108,6 +3128,8 @@ const visualHarness = {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     sandbox.identityName = identityName;
+    sandbox.identityUid =
+      identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
   },
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);

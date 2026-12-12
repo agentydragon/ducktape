@@ -116,7 +116,7 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	if len(before.Owners) != 1 || before.Owners[0].CurrentBlocks != 3 {
 		t.Fatalf("pre-repack inventory=%+v", before.Owners)
 	}
-	if before.Owners[0].CoverageGaps != 1 || before.Owners[0].MissingSequences != 1 {
+	if totals := before.Totals(); totals.CoverageGaps != 1 || totals.MissingSequences != 1 || totals.VerificationError() != nil {
 		t.Fatalf("pre-repack inventory did not report the skipped cursor: %+v", before.Owners[0])
 	}
 	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 3 {
@@ -143,7 +143,7 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	if owner.CurrentBlocks == 0 || owner.UnsupportedBlocks != 0 || owner.InvalidBlocks != 0 {
 		t.Fatalf("unexpected block inventory: %+v", owner)
 	}
-	if err := JournalInventoryError(after); err != nil {
+	if err := after.Totals().VerificationError(); err != nil {
 		t.Fatalf("repacked journal failed verification: %v", err)
 	}
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 300), want)
@@ -267,8 +267,8 @@ func TestRepackCompareAndSwapDetectsLiveWriterSealingPreparedRows(t *testing.T) 
 	}
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 32), want)
 	inventory, err := store.VerifyJournalInventory(t.Context())
-	if err != nil || JournalInventoryError(inventory) != nil {
-		t.Fatalf("post-CAS inventory=%+v err=%v verify=%v", inventory, err, JournalInventoryError(inventory))
+	if verify := inventory.Totals().VerificationError(); err != nil || verify != nil {
+		t.Fatalf("post-CAS inventory=%+v err=%v verify=%v", inventory, err, verify)
 	}
 }
 
@@ -357,8 +357,8 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		t.Fatal("concurrent appender wrote an empty frame")
 	}
 	post, err := store.VerifyJournalInventory(t.Context())
-	if err != nil || JournalInventoryError(post) != nil {
-		t.Fatalf("post-concurrency inventory=%+v err=%v verify=%v", post, err, JournalInventoryError(post))
+	if verify := post.Totals().VerificationError(); err != nil || verify != nil {
+		t.Fatalf("post-concurrency inventory=%+v err=%v verify=%v", post, err, verify)
 	}
 }
 
@@ -411,36 +411,29 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	current, err := openStoreSession(t, store, &sessionconfig.Configuration{
-		SessionId: uuid.NewString(),
-		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "another-owner", protocol.APIStyleResponses)
-	if err != nil {
-		t.Fatal(err)
+	anotherOwnerSession := func() *Session {
+		t.Helper()
+		session, err := openStoreSession(t, store, &sessionconfig.Configuration{
+			SessionId: uuid.NewString(),
+			Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
+		}, "another-owner", protocol.APIStyleResponses)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
 	}
+	current := anotherOwnerSession()
 	appendAPBTestJournalThrough(t, store, current.ID, 1)
 	replaceRowsWithBlock(t, store, current.ID, 1, 1)
 
-	bad, err := openStoreSession(t, store, &sessionconfig.Configuration{
-		SessionId: uuid.NewString(),
-		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "another-owner", protocol.APIStyleResponses)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bad := anotherOwnerSession()
 	appendAPBTestJournalThrough(t, store, bad.ID, 1)
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, bad.ID, 1, []byte{0xff}); err != nil {
 		t.Fatal(err)
 	}
 
-	unsupported, err := openStoreSession(t, store, &sessionconfig.Configuration{
-		SessionId: uuid.NewString(),
-		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "another-owner", protocol.APIStyleResponses)
-	if err != nil {
-		t.Fatal(err)
-	}
-	appendAPBTestJournalThrough(t, store, unsupported.ID, 2)
+	unsupported := anotherOwnerSession()
+	appendAPBTestJournalThrough(t, store, unsupported.ID, 4)
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
 	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
 		t.Fatal(err)
@@ -460,7 +453,14 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	if result.Owners[1].Sessions != 1 || result.Owners[1].CurrentBlocks != 1 || result.Owners[1].OrdinaryRows != 1 {
 		t.Fatalf("fixture-owner inventory=%+v", result.Owners[1])
 	}
-	if err := JournalInventoryError(result); err == nil ||
+	totals := result.Totals()
+	if totals.CoverageGaps != 1 || totals.MissingSequences != 2 || result.Owners[0].MissingSequences != 2 {
+		t.Fatalf("missing trailing cursors 3 and 4 for another-owner: %+v", result)
+	}
+	if totals.Sessions != 4 || totals.CurrentBlocks != 2 {
+		t.Fatalf("inventory across owners=%+v", totals)
+	}
+	if err := totals.VerificationError(); err == nil ||
 		!strings.Contains(err.Error(), "unsupported_records=1") || !strings.Contains(err.Error(), "invalid_records=1") {
 		t.Fatalf("verification error=%v", err)
 	}
@@ -559,7 +559,7 @@ func TestInventoryReportsOverlappingJournalStorage(t *testing.T) {
 	if err != nil || len(inventory.Owners) != 1 || inventory.Owners[0].InvalidRanges != 1 {
 		t.Fatalf("overlap inventory=%+v err=%v", inventory, err)
 	}
-	if err := JournalInventoryError(inventory); err == nil || !strings.Contains(err.Error(), "invalid_ranges=1") {
+	if err := inventory.Totals().VerificationError(); err == nil || !strings.Contains(err.Error(), "invalid_ranges=1") {
 		t.Fatalf("overlap verification error=%v", err)
 	}
 }

@@ -22,6 +22,9 @@ class CodexMetadataStatus(StrEnum):
     FAILED = "failed"
 
 
+FINISHED_METADATA = (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL)
+
+
 class SnapshotCaptureStatus(StrEnum):
     UNKNOWN = "unknown"
     COMPLETE = "complete"
@@ -36,3 +39,6 @@ class SnapshotFileStatus(StrEnum):
     COMPLETE = "complete"
     PARTIAL = "partial"
     FAILED = "failed"
+
+
+RETRYABLE_FILES = (SnapshotFileStatus.PENDING, SnapshotFileStatus.FAILED)

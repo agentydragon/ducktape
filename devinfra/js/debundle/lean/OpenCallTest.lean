@@ -34,9 +34,45 @@ private def checkReply (abrupt : Bool) : IO Unit := do
       | _, _ => throw (IO.userError "unexpected registration outcome")
     let .ok (.bool true) _ := readCell live state | throw (IO.userError "lost callback write")
 
+private def checkPrefix (abrupt tdz : Bool) : IO Unit := do
+  let arg := if tdz then "seen" else "live"
+  let program := Program.single (registration abrupt (.var "callback") ++
+    [.funDecl (.mk (.fixed "observe") .normal false ["input"]
+       [.expr (.assign (.var "live") (.var "result")), .ret (.var "input")]),
+     .decl .const "seen" (.call (.var "observe") [.var arg]),
+     .throw (.var "seen")])
+  let linked ← IO.ofExcept (checkLink program)
+  let [first, second, tail] := executableUnits linked | throw (IO.userError "unexpected schedule")
+  let some start := directInitializer? linked.ready first | throw (IO.userError "missed first call")
+  let step := start.pending.invoke (callFn 100) { linked.ready with region := start.id + 1 }
+  let full := runProgram World.probe [] 102 program
+  let [(_, env)] := linked.linked | throw (IO.userError "expected the entry module")
+  if abrupt then
+    for run in [step, full] do
+      let .throw (.num 7) s := run | throw (IO.userError "continued past first throw")
+      let some (.bool true) := linkedValue s env "live" | throw (IO.userError "lost write on throw")
+      if (linkedValue s env "seen").isSome then throw (IO.userError "ran observer after throw")
+    return
+  let .ok () after := step | throw (IO.userError "first call failed")
+  let next := directInitializer? after second
+  if tdz then
+    if next.isSome then throw (IO.userError "accepted a TDZ read after the prefix")
+    let .throw (.error .reference _) s := full | throw (IO.userError "expected TDZ after prefix")
+    let some (.bool true) := linkedValue s env "live" | throw (IO.userError "lost prefix write on TDZ")
+    return
+  let some site := next | throw (IO.userError "missed second call")
+  let .bool true := site.argument | throw (IO.userError "read the pre-callback value")
+  let resumed := (site.withRest callFn 98 [tail]).invoke (callFn 100) { after with region := site.id + 1 }
+  for run in [resumed, full] do
+    let .throw (.bool true) s := run | throw (IO.userError "suffix did not throw the observed value")
+    let some (.num 7) := linkedValue s env "live" | throw (IO.userError "observer lost first result")
+
 def main : IO Unit := do
   checkReply false
   checkReply true
+  checkPrefix false false
+  checkPrefix true false
+  checkPrefix false true
   let tdz := Program.single (registration false (.var "result"))
   let .throw (.error .reference _) _ := runProgram World.probe [] 102 tdz
     | throw (IO.userError "expected an argument read before initialization")

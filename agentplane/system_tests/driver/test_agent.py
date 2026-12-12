@@ -83,9 +83,7 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
     with pytest.raises(TimeoutError):
-        await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run(
-            "test prompt"
-        )
+        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run("test prompt")
     client.read_session_events.assert_awaited_once()
     dispatcher.submit_input.assert_awaited_once()
 
@@ -113,9 +111,7 @@ async def test_run_reports_terminal_runner_failure(failure_kind: str) -> None:
 
     client.read_session_events.side_effect = history_page
     with pytest.raises(AssertionError) as caught:
-        await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run(
-            "test prompt"
-        )
+        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run("test prompt")
 
     assert repr(diagnostic) in str(caught.value)
     assert "\x1b" not in str(caught.value)
@@ -155,9 +151,7 @@ async def test_run_ignores_prior_turns_and_failures_until_its_command_is_admitte
         )
 
     client.read_session_events.side_effect = history_page
-    turn = await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run(
-        "test prompt"
-    )
+    turn = await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run("test prompt")
 
     assert turn.status == event_pb2.TURN_STATUS_COMPLETED
     assert turn.answer == "new answer"
@@ -184,9 +178,7 @@ async def test_run_fails_on_matching_command_failure_before_admission() -> None:
     client.read_session_events.side_effect = history_page
 
     with pytest.raises(AssertionError, match=diagnostic):
-        await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run(
-            "test prompt"
-        )
+        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run("test prompt")
 
 
 async def test_next_turn_re_reads_entries_after_the_returned_terminal_in_a_batched_page() -> None:
@@ -227,7 +219,7 @@ async def test_next_turn_re_reads_entries_after_the_returned_terminal_in_a_batch
         )
 
     client.read_session_events.side_effect = history_page
-    agent = Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=thread_id, cursor=0)
+    agent = Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=thread_id, cursor=0)
 
     first = await agent.run("first prompt")
     second = await agent.run("second prompt")
@@ -245,7 +237,7 @@ async def test_next_turn_reports_a_new_command_failure_without_an_awaited_id() -
         0, event_pb2.Event(command_failed=event_pb2.CommandFailed(command_id="incoming-command", reason=diagnostic))
     )
     with pytest.raises(AssertionError) as caught:
-        await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).next_turn()
+        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).next_turn()
 
     assert repr(diagnostic) in str(caught.value)
 
@@ -281,7 +273,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
         )
 
     client.read_session_events.side_effect = history_page
-    agent = Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=uuid4(), cursor=0)
+    agent = Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0)
     async with asyncio.timeout(1):
         with pytest.raises(ExceptionGroup) as caught:
             await scripted_turn_with_admission_and_history(
@@ -333,9 +325,7 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
         )
 
     client.read_session_events.side_effect = history_page
-    turn = await Agent(client, dispatcher, sandbox="box", sandbox_uid="box-uid", thread_id=thread_id, cursor=7).run(
-        "test prompt"
-    )
+    turn = await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=thread_id, cursor=7).run("test prompt")
 
     assert turn.status == event_pb2.TURN_STATUS_COMPLETED
     assert turn.tool_outputs == [tool_output]
@@ -351,8 +341,8 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
     assert turn.native == ['{"test": "result"}']
     dispatcher.submit_input.assert_awaited_once()
     assert dispatcher.submit_input.call_args.args[0] == str(thread_id)
-    assert dispatcher.submit_input.call_args.args[2:4] == ("box", "box-uid")
-    assert dispatcher.submit_input.call_args.args[4] == "test prompt"
+    assert dispatcher.submit_input.call_args.args[2] == "box-uid"
+    assert dispatcher.submit_input.call_args.args[3] == "test prompt"
 
 
 @pytest.mark.parametrize(
@@ -402,12 +392,7 @@ async def test_run_rejects_unsuccessful_terminal_after_partial_output(status: ev
 
     client.read_session_events.side_effect = history_page
     agent = Agent(
-        client,
-        dispatcher,
-        sandbox="box",
-        sandbox_uid="box-uid",
-        thread_id=UUID("00000000-0000-4000-8000-000000000001"),
-        cursor=7,
+        client, dispatcher, sandbox_uid="box-uid", thread_id=UUID("00000000-0000-4000-8000-000000000001"), cursor=7
     )
     with pytest.raises(AssertionError) as caught:
         await agent.run("test admitted prompt")
@@ -419,19 +404,19 @@ async def test_run_rejects_unsuccessful_terminal_after_partial_output(status: ev
     assert "test partial output" not in str(caught.value)
     dispatcher.submit_input.assert_awaited_once()
     first_command_id = dispatcher.submit_input.call_args.args[1]
-    assert dispatcher.submit_input.call_args.args[4] == "test admitted prompt"
+    assert dispatcher.submit_input.call_args.args[3] == "test admitted prompt"
 
     await agent.run("test explicit next prompt")
     assert dispatcher.submit_input.await_count == 2
     assert dispatcher.submit_input.call_args.args[1] != first_command_id
-    assert dispatcher.submit_input.call_args.args[4] == "test explicit next prompt"
+    assert dispatcher.submit_input.call_args.args[3] == "test explicit next prompt"
     assert client.read_session_events.call_args.kwargs["after_cursor"] == 11
 
 
 async def test_imported_agent_resolves_and_pins_its_destination_via_native_dispatcher() -> None:
     client = create_autospec(Client, instance=True)
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    dispatcher.session_target.return_value = ("original", "original-uid")
+    dispatcher.session_sandbox_uid.return_value = "original-uid"
     thread_id = uuid4()
 
     async def history_page(
@@ -454,16 +439,16 @@ async def test_imported_agent_resolves_and_pins_its_destination_via_native_dispa
     agent = Agent(client, dispatcher, thread_id=thread_id, cursor=0)
     await agent.run("first")
     await agent.run("second")
-    dispatcher.session_target.assert_awaited_once_with(str(thread_id))
+    dispatcher.session_sandbox_uid.assert_awaited_once_with(str(thread_id))
     assert dispatcher.submit_input.await_count == 2
-    assert all(call.args[2:4] == ("original", "original-uid") for call in dispatcher.submit_input.call_args_list)
+    assert all(call.args[2] == "original-uid" for call in dispatcher.submit_input.call_args_list)
 
 
-def test_agent_rejects_a_partially_specified_destination() -> None:
+def test_agent_rejects_an_empty_sandbox_uid() -> None:
     client = create_autospec(Client, instance=True)
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    with pytest.raises(ValueError, match="Sandbox name and UID must be supplied together"):
-        Agent(client, dispatcher, thread_id=uuid4(), cursor=0, sandbox="box")
+    with pytest.raises(ValueError, match="Sandbox UID must be nonempty"):
+        Agent(client, dispatcher, thread_id=uuid4(), cursor=0, sandbox_uid="")
 
 
 if __name__ == "__main__":

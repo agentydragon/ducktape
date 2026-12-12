@@ -3,6 +3,14 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_testonly = True)
 
+# Reuse the GNOME test image's snapshot-pinned package without depending on its desktop layer.
+genrule(
+    name = "noto_color_emoji",
+    srcs = ["@gnome_shell_test//fonts-noto-color-emoji:data"],
+    outs = ["fonts/NotoColorEmoji.ttf"],
+    cmd = "tar -xOf $< --wildcards '*/NotoColorEmoji.ttf' > $@ && test -s $@",
+)
+
 py_library(
     name = "context",
     srcs = ["context.py"],
@@ -10,6 +18,7 @@ py_library(
         "assets/chromium_font_preferences.json",
         "assets/disable_animations.css",
         ":frozen_clock_js",
+        ":noto_color_emoji",
         "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
     ],
     visibility = ["//visibility:public"],

@@ -118,6 +118,8 @@ class CentralSampler(Construct):
             executor_reconnect_timeout_seconds=props.executor_reconnect_timeout_seconds,
             provider_response_header_timeout_seconds=props.provider_response_header_timeout_seconds,
             provider_idle_timeout_seconds=props.provider_idle_timeout_seconds,
+            provider_batch_events=props.provider_batch_events,
+            provider_read_buffer_bytes=props.provider_read_buffer_bytes,
             provider_retry_initial_backoff_seconds=props.provider_retry_initial_backoff_seconds,
             provider_retry_max_backoff_seconds=props.provider_retry_max_backoff_seconds,
             provider_capacity_retry_window_seconds=props.provider_capacity_retry_window_seconds,
@@ -210,7 +212,7 @@ class CentralSampler(Construct):
         egress = [
             cilium.dns_egress(),
             EgressRule.to_entities(Entity.KUBE_APISERVER),
-            database.egress(namespace),
+            database.egress(self.env),
             environment_service.environments_service(namespace).egress(),
             history_service.service(namespace).egress(),
             llm_ingress.service(namespace).egress(),

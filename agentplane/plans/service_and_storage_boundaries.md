@@ -897,7 +897,7 @@ assigned it while it stored the Sandbox and WorkloadCredential CRs, retired 2026
 
 Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by design. They label
 configuration rather than records that are deleted and recreated.
-[Policy schema](../policy_controller/internal/identitystore/migrations/00004_policy_objects.sql) ·
+[Policy schema](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
 [Dispatcher schema](../session_dispatcher/migrations/dispatcher/00014_baseline.sql) ·
 [EnvironmentService](../environments/v1/environment_service.proto) ·
 [Sandbox types](../sandboxes/api/types.go)

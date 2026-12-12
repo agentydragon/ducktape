@@ -209,8 +209,7 @@ func TestForwardedInterruptCannotAdmitAfterQuiescedBoundary(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	releaseCall := func() { once.Do(func() { close(release) }) }
+	releaseCall := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseCall)
 	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if interrupt, ok := request.(*harnesshostpb.InterruptTurnRequest); ok && interrupt.GetCommandId() == "delayed-interrupt" {

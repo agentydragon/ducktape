@@ -172,6 +172,6 @@ class Notifications(Construct):
                 self.actions.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
-                database.egress(env.namespace),
+                database.egress(env),
             ],
         )

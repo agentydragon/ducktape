@@ -1,5 +1,7 @@
-import EsmSplit.CoreJS.LinkedInput
-import NativeJs.Parser
+module
+
+public import EsmSplit.CoreJS.LinkedInput
+public import NativeJs.Parser
 
 private def loadOrThrow (specifier : String) : IO ESTree.ModuleItem := do
   let source := "function load(ok) { if (ok) return import('" ++ specifier ++ "'); throw new Error(); }"
@@ -7,7 +9,7 @@ private def loadOrThrow (specifier : String) : IO ESTree.ModuleItem := do
   let #[node] := program.body | throw (IO.userError "expected one source unit")
   return node.item
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let original ← loadOrThrow "./dep.mjs"
   let moved ← loadOrThrow "../dep.mjs"
   let pair := fun emitted => CoreJS.LinkedInput.sameSiteSyntax original emitted "app.mjs" "lib/owner.mjs"

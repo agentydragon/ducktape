@@ -44,6 +44,21 @@ const native = [
   Math.trunc(true),
   Math.trunc(-Number.MIN_VALUE),
   Math.trunc(Number.MAX_VALUE),
+  ...[Math.sign].flatMap((fn) => [
+    fn(),
+    fn(0),
+    fn(-0),
+    fn(-2.5),
+    fn(3.5),
+    fn(NaN),
+    fn(Infinity),
+    fn(-Infinity),
+    fn("-0"),
+    fn("bad"),
+    fn(null),
+    fn(true),
+    fn(undefined),
+  ]),
 ];
 const output = execFileSync(process.env.PRIMITIVE_MATH, { encoding: "utf8" });
 assert.deepEqual(output.trimEnd().split("\n"), native.map(bits));

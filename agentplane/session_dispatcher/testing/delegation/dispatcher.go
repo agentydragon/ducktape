@@ -84,5 +84,5 @@ func (i Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.
 	if err != nil {
 		return nil, false, err
 	}
-	return i.Identity, record.GetIdentityName() == i.Identity.GetName(), nil
+	return i.Identity, record.GetIdentityName() == i.Identity.GetName() && record.GetIdentityUid() == i.Identity.GetUid(), nil
 }

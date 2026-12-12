@@ -15,7 +15,7 @@ import (
 )
 
 func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) {
-	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages} {
+	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages, protocol.APIStyleChatCompletions} {
 		t.Run(string(api), func(t *testing.T) {
 			transcript, err := newNativeContext(api)
 			if err != nil {
@@ -27,7 +27,12 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 			completed := json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"earlier answer"}]}`)
 			callRecord := json.RawMessage(`{"type":"function_call","call_id":"call_fixture","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`)
 			summary := json.RawMessage(`{"type":"compaction","encrypted_content":"opaque-fixture"}`)
-			if api == protocol.APIStyleAnthropicMessages {
+			switch api {
+			case protocol.APIStyleChatCompletions:
+				completed = json.RawMessage(`{"role":"assistant","content":"earlier answer"}`)
+				callRecord = json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"call_fixture","type":"function","function":{"name":"exec","arguments":"{}"}}]}`)
+				summary = json.RawMessage(`{"role":"system","content":"earlier summary","sampler_compaction_summary":true}`)
+			case protocol.APIStyleAnthropicMessages:
 				completed = json.RawMessage(`{"id":"msg_fixture_earlier","role":"assistant","content":[{"type":"text","text":"earlier answer"}],"stop_reason":"end_turn"}`)
 				callRecord = json.RawMessage(`{"id":"msg_fixture_call","role":"assistant","content":[{"type":"tool_use","id":"call_fixture","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`)
 				summary = json.RawMessage(`{"id":"msg_fixture_summary","role":"assistant","content":[{"type":"compaction","content":"earlier summary","signature":"fixture-signature"}],"stop_reason":"compaction"}`)
@@ -77,6 +82,12 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 			if err := conversation.appendToolResult(forged, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
 				t.Fatalf("incorrect source record was accepted: %v", err)
 			}
+			forged = call
+			forged.SourceRecord = 0
+			forged.Input = "changed"
+			if err := conversation.appendToolResult(forged, nil, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
+				t.Fatalf("changed input without a source record was accepted: %v", err)
+			}
 			if err := conversation.appendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
 				t.Fatal(err)
 			}
@@ -92,6 +103,11 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 				if err := json.Unmarshal(records[len(records)-1], &last); err != nil {
 					t.Fatal(err)
 				}
+				if api == protocol.APIStyleChatCompletions {
+					if string(last["role"]) != `"tool"` || string(last["tool_call_id"]) != `"call_fixture"` {
+						t.Fatalf("Chat Completions result did not answer the native call: %s", records[len(records)-1])
+					}
+				}
 				if api == protocol.APIStyleAnthropicMessages {
 					var role string
 					if err := json.Unmarshal(last["role"], &role); err != nil || role != "user" {
@@ -106,6 +122,67 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 				}
 			}
 		})
+	}
+}
+
+func TestTurnCheckpointAfterSettlement(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := WithTurnCheckpoint(t.Context())
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"checkpoint-call","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	var original []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
+        JOIN sampler_context c ON c.content_id=b.id JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1`, owner.ConversationID).Scan(&id, &original); err != nil {
+		t.Fatal(err)
+	}
+	setPayload := func(payload []byte) {
+		t.Helper()
+		if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_content SET payload=$2 WHERE id=$1`, id, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPayload([]byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context()), owner); err == nil {
+		t.Fatal("a new turn should reload the damaged record")
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall("checkpoint-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "result"}}}
+	if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Transcript.RecordCount() != conversation.Transcript.RecordCount()+1 {
+		t.Fatal("cell settlement must extend the transcript without mutating earlier reads")
+	}
+	setPayload(original)
+	if err := store.AppendInput(t.Context(), owner, "intervening input"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.Read(ctx, owner)
+	if err != nil || fresh.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("changed context head must invalidate the checkpoint: %v", err)
 	}
 }
 
@@ -153,7 +230,8 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.FinishTool(ctx, owner, cell, map[string]any{}, call, []protocol.ContentPart{{Type: "input_text", Text: "yielded live-cell"}}); err != nil {
+			toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "yielded live-cell"}}}
+			if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
 				t.Fatal(err)
 			}
 			conversation, err = store.Read(ctx, owner)

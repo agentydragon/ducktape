@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTreeUnits
+
+public section
 
 open CoreJS Lean
 

@@ -2137,6 +2137,47 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   expect(buttonIn(container, "Older delivery issues")).toBeDefined();
 });
 
+it("refreshes saved receipts and dismissals on return to the tab and ignores the superseded lookup", async () => {
+  const local = message("saved-while-away");
+  const issue = issueReceipt(local.commandId, "9007199254740993");
+  const store = new LocalCommands(THREAD.metadata.threadId);
+  store.remember(local);
+  store.updateDispatch(local.commandId, dispatchFromJson({ ...issue, sessionId: THREAD.metadata.threadId }));
+  selectedReceipts = [issue];
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  let finishFirst!: (response: Response) => void;
+  let firstSignal: AbortSignal | undefined;
+  deliveryRequest = (_url, init) => {
+    if (!firstSignal) {
+      firstSignal = init?.signal ?? undefined;
+      return new Promise((resolve) => {
+        finishFirst = resolve;
+      });
+    }
+    const { notices } = JSON.parse(String(init?.body));
+    return Response.json({ acknowledgements: [{ notice: notices[0] }] });
+  };
+
+  const container = await render();
+  const row = pendingRow(container, local.commandId);
+  const changeVisibility = async (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  await changeVisibility("hidden");
+  expect(firstSignal?.aborted).toBe(false);
+  expect(receiptBatchRequests).toHaveLength(1);
+  await changeVisibility("visible");
+  expect(firstSignal?.aborted).toBe(true);
+  expect(receiptBatchRequests).toHaveLength(2);
+  expect(row.isConnected).toBe(false);
+  await act(async () => finishFirst(Response.json({ message: "late failure" }, { status: 503 })));
+  expect(container.textContent).not.toContain("Could not load acknowledgements.");
+  expect(container.querySelector('[data-command-id="saved-while-away"]')).toBeNull();
+});
+
 it("keeps a newer receipt visible when its acknowledgement lookup fails", async () => {
   const earlier = issueReceipt("fresh-revision", "40", "Earlier failure");
   const newer = issueReceipt(earlier.commandId, "41", "A new delivery problem");

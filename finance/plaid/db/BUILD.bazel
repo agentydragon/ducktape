@@ -70,6 +70,7 @@ py_library(
     ],
     deps = [
         ":models",
+        "//finance/plaid:models",
         "@pypi//sqlalchemy",
     ],
 )
@@ -84,12 +85,15 @@ py_library(
     ],
     deps = [
         ":link_store",
+        ":models",
         "//testing:postgres",
+        "//testing:sqlalchemy_engines",
         "//util:db_url",
         "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
+        "@pypi//sqlalchemy",
     ],
 )
 
@@ -121,7 +125,6 @@ py_test(
     deps = [
         ":conftest",
         ":link_store",
-        ":models",
         ":read_model",
         "//:conftest",
         "@pypi//pytest",
@@ -166,6 +169,7 @@ py_library(
         ":errors",
         ":models",
         ":products",
+        ":read_model",
         "//finance/plaid:models",
         "//finance/plaid:payloads",
         "//util:alembic_upgrade",
@@ -264,6 +268,7 @@ py_library(
     deps = [
         ":errors",
         ":models",
+        ":read_model",
         "//finance/plaid:models",
         "@pypi//sqlalchemy",
     ],

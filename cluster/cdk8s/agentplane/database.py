@@ -27,23 +27,18 @@ from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule
-
-_CLUSTER_NAME = "postgres"
 
 _ELECTRIC_ROLE = "electric"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
     """The environment's shared Cluster."""
-    return cnpg.PostgresRef.generated(name=_CLUSTER_NAME, namespace=env.namespace)
+    return cnpg.PostgresRef.generated(name="postgres", namespace=env.namespace)
 
 
-def egress(namespace: str) -> CiliumNetworkPolicySpecEgress:
+def egress(env: Environment) -> CiliumNetworkPolicySpecEgress:
     """A client's rule reaching the environment's shared Cluster."""
-    return EgressRule.to_endpoints(
-        {"k8s:io.kubernetes.pod.namespace": namespace, "k8s:cnpg.io/cluster": _CLUSTER_NAME}, cnpg.PORT.number
-    )
+    return postgres(env).rw.k8s_egress()
 
 
 def _role_credentials(

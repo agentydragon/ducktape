@@ -77,6 +77,33 @@ func lostCellCallMessage(nested []lostIntent) string {
 	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; recreate required state in a new exec cell."
 }
 
+// Recovery has no completed cell boundary to cite. Pair the same failure with
+// the call in model context and in the Session journal, in the recovery transaction.
+func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, call protocol.ToolInvocation, message string) error {
+	output := []protocol.ContentPart{{Type: "input_text", Text: message}}
+	if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
+		return err
+	}
+	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)
+}
+
+// codeHostState reads recovery prerequisites with the conversation locked.
+func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
+	// An older generation is fenced out, so its unresolved intents and live cells can never
+	// settle on their own; a same-generation host failure likewise orphans them. A provider
+	// attempt an older generation abandoned at its drain deadline waits for this takeover.
+	var previous sql.NullString
+	var staleWork bool
+	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
+			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
+					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
+			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
+	return previous, staleWork, err
+}
+
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
 // not this runtime's, or an older owner generation left an intent or cell unresolved, it settles
 // that work under the current owner fence instead of blocking: every unresolved intent is
@@ -93,26 +120,15 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	}
 	changed := false
 	err := s.transaction(ctx, "sampler.reconcile_code_host_loss", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		var previous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text FROM sampler_conversation WHERE id=$1`, conversation.ID).Scan(&previous); err != nil {
+		previous, staleWork, err := codeHostState(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
 		hostLost := previous.Valid && previous.String != instanceID
-		// An older generation is fenced out, so its unresolved intents and live cells can never
-		// settle on their own; a same-generation host failure likewise orphans them. A provider
-		// attempt an older generation abandoned at its drain deadline waits for this takeover.
-		var staleWork bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
-				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
-			return err
-		}
 		if !hostLost && !staleWork {
 			return nil
 		}
@@ -125,6 +141,11 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// host replacement or explicit operator recovery.
 		if !hostLost && session.Blocked {
 			return nil
+		}
+		// The usual no-op probe only needs owner fencing and the stale-work checks.
+		// Materialize the retained contexts only when recovery will modify them.
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
 		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
@@ -234,17 +255,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if lostCellCalls[call.CallID] {
 				text = lostCellCallMessage(nested)
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: text}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, text); err != nil {
 				return err
 			}
 			changed = true
@@ -498,17 +509,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			if call.CallID == rejectedCallID {
 				message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: message}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
 				return err
 			}
 		}

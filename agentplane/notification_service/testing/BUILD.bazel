@@ -8,9 +8,9 @@ py_library(
     visibility = ["//agentplane/notification_service:__subpackages__"],
     deps = [
         "//agentplane/net/peertls:config",
+        "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//util:db_url",
         "@pypi//grpcio",
         "@rules_python//python/runfiles",
     ],

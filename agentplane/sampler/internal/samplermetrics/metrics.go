@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 
 type instruments struct {
 	generation, lag, projection, transaction, phase, toCell, toSampling metric.Float64Histogram
+	handoffPhase, handoffIntervening                                    metric.Float64Histogram
 	batch                                                               metric.Int64Histogram
 	events                                                              metric.Int64Counter
 	mu                                                                  sync.Mutex
@@ -42,9 +44,13 @@ func newInstruments(m metric.Meter) *instruments {
 		phase:      seconds("evidence_phase"),
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
 		toSampling: seconds("cell_result_to_sampling_dispatch"),
-		batch:      must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:     must(m.Int64Counter("sampler_provider_events_total")),
-		pending:    make(map[*Stream]int),
+		handoffPhase: must(m.Float64Histogram("sampler_handoff_phase_seconds",
+			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
+		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
+			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
+		batch:   must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:  must(m.Int64Counter("sampler_provider_events_total")),
+		pending: make(map[*Stream]int),
 	}
 	count := must(m.Int64ObservableGauge("sampler_pending_provider_events"))
 	age := must(m.Float64ObservableGauge("sampler_oldest_unpersisted_event_age_seconds", metric.WithUnit("s")))
@@ -168,13 +174,12 @@ func Phase(ctx context.Context, name string, start time.Time) {
 	defaultMetrics().phase.Record(ctx, time.Since(start).Seconds(), label("phase", name))
 }
 
-func Transaction(ctx context.Context, start time.Time, err error) {
+func Transaction(ctx context.Context, start time.Time, size int, err error) {
 	i := defaultMetrics()
 	outcome := "error"
 	if err == nil {
 		outcome = "ok"
-		// ResponseEvidence.Record commits one provider payload with its observations.
-		i.batch.Record(ctx, 1)
+		i.batch.Record(ctx, int64(size))
 	}
 	i.transaction.Record(ctx, time.Since(start).Seconds(), label("outcome", outcome))
 }
@@ -183,9 +188,9 @@ func Transaction(ctx context.Context, start time.Time, err error) {
 type (
 	turnKey struct{}
 	turn    struct {
-		mu       sync.Mutex
-		last     time.Time
-		sampling bool
+		mu      sync.Mutex
+		active  int
+		handoff *pendingHandoff
 	}
 )
 
@@ -194,45 +199,166 @@ func WithTurn(ctx context.Context) context.Context {
 }
 
 type (
-	txKey    struct{}
+	txKey              struct{}
+	trackedTransaction struct {
+		started   time.Time
+		operation string
+		marks     []boundary
+	}
 	boundary struct {
 		at               time.Time
 		sampling, result bool
 	}
+	pendingHandoff struct {
+		sampling     bool
+		resultAt     time.Time
+		resultEnd    time.Time
+		source       *trackedTransaction
+		attributable bool
+		groups       map[string]time.Duration
+	}
 )
 
-func TrackTransaction(ctx context.Context) (context.Context, func()) {
+func TrackTransaction(ctx context.Context, operation string) (context.Context, func(bool)) {
 	t, _ := ctx.Value(turnKey{}).(*turn)
 	if t == nil {
-		return ctx, func() {}
+		return ctx, func(bool) {}
 	}
-	var marks []boundary
-	return context.WithValue(ctx, txKey{}, &marks), func() {
-		if len(marks) == 0 {
-			return
-		}
+	tx := &trackedTransaction{started: time.Now(), operation: operation}
+	t.mu.Lock()
+	if t.handoff != nil && t.active > 0 {
+		t.handoff.attributable = false
+	}
+	t.active++
+	t.mu.Unlock()
+	return context.WithValue(ctx, txKey{}, tx), func(committed bool) {
+		finished := time.Now()
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		for _, b := range marks {
-			if b.result {
-				t.last = b.at
-				t.sampling = b.sampling
-				continue
-			}
-			if !t.last.IsZero() && t.sampling != b.sampling && b.at.After(t.last) {
-				h := defaultMetrics().toCell
-				if b.sampling {
-					h = defaultMetrics().toSampling
-				}
-				h.Record(ctx, b.at.Sub(t.last).Seconds())
-			}
-			t.last = time.Time{}
-		}
+		t.finishTransaction(ctx, tx, finished, committed)
+		t.active--
 	}
 }
 
 func Boundary(ctx context.Context, sampling, result bool) {
-	if marks, ok := ctx.Value(txKey{}).(*[]boundary); ok {
-		*marks = append(*marks, boundary{time.Now(), sampling, result})
+	if tx, ok := ctx.Value(txKey{}).(*trackedTransaction); ok {
+		tx.marks = append(tx.marks, boundary{time.Now(), sampling, result})
+	}
+}
+
+func (t *turn) finishTransaction(ctx context.Context, tx *trackedTransaction, finished time.Time, committed bool) {
+	var metrics *instruments
+	marks := tx.marks
+	if !committed {
+		marks = nil
+	}
+
+	// Transactions without a handoff boundary contribute to the middle phase.
+	if pending := t.handoff; pending != nil && pending.source != tx && len(marks) == 0 {
+		if t.active > 1 {
+			pending.attributable = false
+		}
+		if pending.attributable {
+			group := operationGroup(tx.operation)
+			pending.groups[group] += finished.Sub(tx.started)
+		}
+	}
+
+	for _, b := range marks {
+		if b.result {
+			t.handoff = &pendingHandoff{
+				sampling: b.sampling, resultAt: b.at, source: tx,
+				attributable: true, groups: make(map[string]time.Duration),
+			}
+			continue
+		}
+
+		pending := t.handoff
+		if pending != nil && pending.sampling != b.sampling && b.at.After(pending.resultAt) {
+			if metrics == nil {
+				metrics = defaultMetrics()
+			}
+			total := metrics.toSampling
+			if pending.sampling {
+				total = metrics.toCell
+			}
+			total.Record(ctx, b.at.Sub(pending.resultAt).Seconds())
+			if pending.source != tx && !pending.resultEnd.IsZero() && pending.attributable && t.active == 1 {
+				t.recordHandoffPhases(ctx, metrics, pending, tx, b)
+			}
+		}
+		t.handoff = nil
+	}
+
+	if pending := t.handoff; pending != nil && pending.source == tx {
+		pending.resultEnd = finished
+		pending.attributable = pending.attributable && t.active == 1
+	}
+}
+
+func (t *turn) recordHandoffPhases(ctx context.Context, metrics *instruments, pending *pendingHandoff, tx *trackedTransaction, dispatch boundary) {
+	gap := dispatch.at.Sub(pending.resultAt)
+	tail := pending.resultEnd.Sub(pending.resultAt)
+	head := dispatch.at.Sub(tx.started)
+	var intervening time.Duration
+	for _, duration := range pending.groups {
+		intervening += duration
+	}
+	outside := gap - tail - intervening - head
+	if gap < 0 || tail < 0 || head < 0 || intervening < 0 || outside < 0 {
+		return
+	}
+	direction := "cell_to_model"
+	if pending.sampling {
+		direction = "model_to_cell"
+	}
+	metrics.handoffPhase.Record(ctx, tail.Seconds(), handoffPhaseLabels(direction, "result_transaction_finish"))
+	metrics.handoffPhase.Record(ctx, intervening.Seconds(), handoffPhaseLabels(direction, "intervening_transactions"))
+	metrics.handoffPhase.Record(ctx, head.Seconds(), handoffPhaseLabels(direction, "dispatch_transaction_begin"))
+	metrics.handoffPhase.Record(ctx, outside.Seconds(), handoffPhaseLabels(direction, "outside_transactions"))
+	for group, duration := range pending.groups {
+		metrics.handoffIntervening.Record(ctx, duration.Seconds(), handoffGroupLabels(direction, group))
+	}
+}
+
+// WithoutTurn removes the handoff tracker from observers that can run concurrently with
+// the turn's advance goroutine. Their queries remain ordinary sampler transactions.
+func WithoutTurn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, turnKey{}, (*turn)(nil))
+}
+
+func handoffPhaseLabels(direction, phase string) metric.MeasurementOption {
+	return metric.WithAttributes(attribute.String("direction", direction), attribute.String("phase", phase))
+}
+
+func handoffGroupLabels(direction, group string) metric.MeasurementOption {
+	return metric.WithAttributes(attribute.String("direction", direction), attribute.String("operation_group", group))
+}
+
+func operationGroup(operation string) string {
+	switch {
+	case strings.Contains(operation, "notification"):
+		return "notification"
+	case strings.Contains(operation, "lease"):
+		return "lease"
+	case strings.Contains(operation, "provider"):
+		return "provider"
+	case operation == "sampler.begin" || operation == "sampler.finish" || operation == "sampler.reject" ||
+		strings.HasPrefix(operation, "sampler.begin_compaction") || strings.HasPrefix(operation, "sampler.finish_compaction") ||
+		strings.HasPrefix(operation, "sampler.begin_prepared_sampling") || strings.HasPrefix(operation, "sampler.record_nested") ||
+		strings.HasPrefix(operation, "sampler.finish_nested"):
+		return "intent"
+	case strings.Contains(operation, "process"):
+		return "process"
+	case strings.Contains(operation, "cell") || strings.Contains(operation, "command") ||
+		strings.Contains(operation, "execution") || strings.Contains(operation, "setup") || strings.Contains(operation, "workspace"):
+		return "execution"
+	case strings.Contains(operation, "recover") || strings.Contains(operation, "reconcile"):
+		return "recovery"
+	case strings.HasPrefix(operation, "sampler.read") || strings.Contains(operation, "get_session") ||
+		strings.Contains(operation, "current_") || strings.Contains(operation, "pending_") || strings.Contains(operation, "live_work"):
+		return "read"
+	default:
+		return "other"
 	}
 }

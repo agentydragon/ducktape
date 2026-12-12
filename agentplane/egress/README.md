@@ -116,6 +116,30 @@ policySets: [app-db-read, reports-read]
 bbr test //agentplane/egress/...
 ```
 
+PolicyService resolves a rule's `credentialRef.name` to an EgressCredential UID when the
+reference is added. Ordinary name-only edits keep the stored UID. An explicitly supplied live
+UID allows an authorized policy writer to select a replacement. A reference resolved while the
+name is absent remains unavailable until a writer explicitly selects a credential. The visible
+credential name still determines its placeholder.
+
+The proxy checks the resolved UID for HTTP substitution, Git Smart HTTP, GitHub REST and GraphQL,
+and PostgreSQL admission. Deleting the pinned credential revokes its use, including established
+credentialed traffic after the proxy observes the change. A same-name successor cannot satisfy the
+old pin. Re-evaluation also fences an active request to the UID actually admitted when an operator
+changes the policy explicitly or when a legacy reference is still in use.
+
+### Credential UID rollout
+
+Pause EgressCredential deletion and same-name reuse until every PolicyService writer and proxy
+replica can preserve and enforce pins and the policy reference backfill has completed. Empty UIDs
+from older PolicyService versions temporarily retain legacy name-following behavior. The backfill
+must record the current UID for each resolvable legacy reference and the zero UUID for one whose
+name is absent. Confirm the backfill and that no older writers or watch readers remain before
+resuming replacement. A rollback to an image that follows names needs the same hold and requires
+checking for existing dangling pins whose names have already been reused. Remove the empty-UID
+fallback after the rollout verifies that all credential references carry their pin or the explicit
+unresolved marker.
+
 ## Experimental Git and GitHub routes
 
 The proxy enforces the `gitSmartHttp` and `githubApi` egress rule types alongside ordinary HTTP

@@ -96,6 +96,7 @@ theorem directCalls_filter_inert (dispatch : Nat → Call w) (fuel : Nat) (units
         unfold DirectCallSchedule.step
         split
         next => simp_all [Stmt.inert]
+        next => simp_all [Stmt.inert]
         next => rfl
       rw [idle, runUnit_inert_succ inert fuel]
       have reset : { s with region := 0 } = s := by cases s; simp_all
@@ -126,7 +127,7 @@ inductive OrderedLinks (source candidate : Program) : Prop where
         ((unitsOf pair.after.linked).filter fun u => !u.stmt.inert))
       (exports : SameExports source candidate)
 
-/-- Open dispatch on direct const initializer calls in the original,
+/-- Open dispatch on direct initializer and expression calls in the original,
 unfiltered linked programs, including abrupt returns and reentrant calls. -/
 theorem OrderedLinks.directCalls {source candidate : Program} (proof : OrderedLinks source candidate)
     (w : World) (display : Display) (dispatch : Nat → Call w) (fuel : Nat) :

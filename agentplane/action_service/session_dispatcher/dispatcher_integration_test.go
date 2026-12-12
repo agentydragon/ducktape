@@ -77,11 +77,11 @@ type recordingDispatcher struct {
 // namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
 type namedEnvironment struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
-	identityName string
+	identity *identitypb.Identity
 }
 
 func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget(), IdentityName: &s.identityName}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget(), IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
 }
 
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
@@ -112,6 +112,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		environment := &environmentpb.EnvironmentDescriptor{
 			Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
 			IdentityName:  proto.String(identity.GetName()),
+			IdentityUid:   proto.String(identity.GetUid()),
 			Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 		}
 		inventory[sandbox.Name] = identitySandbox{sandbox: sandbox, environment: environment, identity: identity}
@@ -167,7 +168,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
 	environmentServer := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identityName: ownerIdentity.GetName()})
+	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity})
 	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)

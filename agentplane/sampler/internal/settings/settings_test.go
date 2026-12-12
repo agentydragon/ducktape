@@ -1295,3 +1295,25 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 		t.Fatal("returned a client for an unconfigured connection")
 	}
 }
+
+func TestProviderBatchSettings(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		valid  bool
+	}{
+		{`{"provider_batch_events":1,"provider_read_buffer_bytes":16}`, true},
+		{`{"provider_batch_events":4096,"provider_read_buffer_bytes":1048576}`, true},
+		{`{"provider_batch_events":0}`, false},
+		{`{"provider_batch_events":4097}`, false},
+		{`{"provider_read_buffer_bytes":15}`, false},
+		{`{"provider_read_buffer_bytes":1048577}`, false},
+	} {
+		s := fixtureSettings()
+		if err := json.Unmarshal([]byte(tc.config), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.config, err)
+		}
+	}
+}

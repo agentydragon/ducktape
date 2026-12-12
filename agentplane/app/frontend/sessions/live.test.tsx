@@ -141,6 +141,31 @@ it("updates watched summaries without fetching metadata again", async () => {
   expect(listThreadMetadata).toHaveBeenCalledTimes(1);
 });
 
+it("replaces selected attachment fields together and clears missing values", async () => {
+  const { probe, sendSummary, value } = await liveThread((live) => {
+    const summary = live.snapshot?.threads[0]?.summary;
+    return [summary?.projectionEpoch, summary?.attached?.spec?.model, summary?.attached?.spec?.reasoningEffort].join(
+      "/"
+    );
+  });
+  const sessionId = value.summary.sessionId;
+  await sendSummary({
+    case: "summaryUpdate",
+    value: {
+      summary: { sessionId, projectionEpoch: "epoch", attached: { spec: { model: "first", reasoningEffort: "high" } } },
+      changedFields: ["projection_epoch", "attached"],
+    },
+  });
+  expect(probe.textContent).toBe("epoch/first/high");
+  await sendSummary({
+    case: "summaryUpdate",
+    value: { summary: { sessionId, attached: { spec: { model: "second" } } }, changedFields: ["attached"] },
+  });
+  expect(probe.textContent).toBe("epoch/second/");
+  await sendSummary({ case: "summaryUpdate", value: { summary: { sessionId }, changedFields: ["attached"] } });
+  expect(probe.textContent).toBe("epoch//");
+});
+
 it("joins historical catalog rows without requiring a Dispatcher Session", async () => {
   const id = "10000000-0000-4000-8000-000000000012";
   const { probe } = await liveThread(
