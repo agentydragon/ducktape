@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 from finance.augur.policy.sleeves import withdraw
 from finance.augur.sim.actions import Consume, DecisionActions, PayClaim
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.ids import AccountId, AgentId, AssetId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId
 from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import ConsumptionTarget, Finished
 from finance.augur.sim.session import ActionSession
@@ -204,12 +204,9 @@ class SpendingPolicy:
                 withdraw(
                     observation,
                     targets=self.targets,
-                    cash_account_id=AccountId("checking"),
+                    cash_account_id=CHECKING,
                     amount=max(
-                        0,
-                        amount
-                        + sum(claim.amount_due for claim in claims)
-                        - dict(observation.accounts)[AccountId("checking")],
+                        0, amount + sum(claim.amount_due for claim in claims) - dict(observation.accounts)[CHECKING]
                     ),
                     cause_id=f"fund-{cause}",
                 )
@@ -232,8 +229,8 @@ class SpendingPolicy:
                         request_id=len(claims),
                         cause_id=cause,
                         component_id="annual_consumption",
-                        from_account=AccountRef(agent_id=observation.agent_id, account_id=AccountId("checking")),
-                        to_account=AccountRef(agent_id=AgentId("world"), account_id=AccountId("checking")),
+                        from_account=AccountRef(agent_id=observation.agent_id, account_id=CHECKING),
+                        to_account=AccountRef(agent_id=AgentId("world"), account_id=CHECKING),
                         amount=amount,
                     )
                 )

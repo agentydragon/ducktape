@@ -3,10 +3,8 @@
 from finance.augur.policy import sleeves
 from finance.augur.policy.cash_band import Invest, Raise, cash_band
 from finance.augur.sim.actions import Action, DecisionActions, PayClaim
-from finance.augur.sim.ids import AccountId, AssetId
+from finance.augur.sim.ids import CHECKING, AssetId
 from finance.augur.sim.observations import Decision, Observation
-
-CHECKING = AccountId("checking")
 
 
 def propose_trades(observation: Observation, *, annual_step: int, cash_reserve: int) -> list[Action]:
