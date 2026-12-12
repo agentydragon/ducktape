@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
+import { deferred } from "../../../../../util/frontend/testing/deferred";
 import { createThreadSync, threadSync } from "./sync";
 import { Shape, type ShapeFactory } from "./shape";
 import { EpochWindow } from "./window";
@@ -669,8 +670,8 @@ it("shows a page before the tail as loading until it lands, and asks for it once
   // Reading the tail in is itself several of these same-shaped requests; only ones from here on
   // are the button's.
   const before = olderPages(sync).length;
-  let land: () => void = () => undefined;
-  sync.olderPage = () => new Promise((resolve) => (land = () => resolve(undefined)));
+  const page = deferred<Response | undefined>();
+  sync.olderPage = () => page.promise;
   const older = container.querySelector("button")!;
 
   await act(async () => older.click());
@@ -678,7 +679,7 @@ it("shows a page before the tail as loading until it lands, and asks for it once
   expect(older.getAttribute("aria-busy")).toBe("true");
   await act(async () => older.click());
 
-  await act(async () => land());
+  await act(async () => page.resolve(undefined));
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(older.getAttribute("aria-busy")).toBe("false");
   expect(olderPages(sync).length - before).toBe(1);
@@ -747,15 +748,14 @@ it("waits for a summary change when History has not recorded the Session, then o
 it("uses a valid scope despite repeated unrelated summary changes during the read", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
-  sync.beforeScopeRead = () => held;
+  const held = deferred<void>();
+  sync.beforeScopeRead = () => held.promise;
   const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
   await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(1));
 
   for (let index = 0; index < 20; index++) sync.publishScopeChange();
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  release();
+  held.resolve();
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   expect(sync.scopeBodies).toHaveLength(1);
@@ -866,15 +866,15 @@ it("does not take a live read it abandoned for a subset as a failed one", async 
   // Reading the tail in is itself several of these same-shaped requests; only ones from here on
   // are the button's.
   const before = olderPages(sync).length;
-  let land: () => void = () => undefined;
-  sync.olderPage = () => new Promise((resolve) => (land = () => resolve(undefined)));
+  const page = deferred<Response | undefined>();
+  sync.olderPage = () => page.promise;
 
   // The page's subset aborts the live read still awaiting its answer, and holds the stream until it lands.
   await act(async () => container.querySelector("button")!.click());
   await vi.waitFor(() => expect(olderPages(sync).length - before).toBe(1));
   expect(sync.waiting).toBe(0);
   expect(reconnecting(container)).toBe(false);
-  await act(async () => land());
+  await act(async () => page.resolve(undefined));
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(reconnecting(container)).toBe(false);
 });
@@ -992,16 +992,16 @@ it("keeps held rows when a second must-refetch arrives before the first reload f
 
     const tails = () => sync.requests.filter((r) => r.path === "entities" && r.subset && r.subset.where === undefined);
     const before = tails().length;
-    let release: () => void = () => undefined;
+    const held = deferred<void>();
     sync.beforeTailPage = () => {
       sync.beforeTailPage = null;
-      return new Promise((resolve) => (release = resolve));
+      return held.promise;
     };
     const retired = { headers: { control: "must-refetch" } } as Parameters<Parameters<ShapeFactory>[1]>[0][number];
     await act(async () => messages[0]!([retired]));
     await vi.waitFor(() => expect(tails()).toHaveLength(before + 1));
     await act(async () => messages[0]!([retired]));
-    await act(async () => release());
+    await act(async () => held.resolve());
     await vi.waitFor(() => expect(tails()).toHaveLength(before + 2));
     await vi.waitFor(() => expect(items()).toHaveLength(120));
     expect(items().map((row) => row.entityId)).toContain("item-11");
@@ -1101,17 +1101,14 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
   const sync = stubSync();
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
-  let releaseSecond!: () => void;
-  const secondHeld = new Promise<void>((resolve) => {
-    releaseSecond = resolve;
-  });
+  const secondHeld = deferred<void>();
   let started = 0;
   let firstAnswered = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
       const number = ++started;
-      if (number === 2) await secondHeld;
+      if (number === 2) await secondHeld.promise;
       const response = await sync.fetch(input, init);
       if (number === 1) firstAnswered = true;
       return response;
@@ -1132,10 +1129,10 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
     await vi.waitFor(() => expect(firstAnswered).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(failure).toBeNull();
-    releaseSecond();
+    secondHeld.resolve();
     await Promise.all([first, second]);
   } finally {
-    releaseSecond();
+    secondHeld.resolve();
     shape.close();
   }
 });
@@ -1199,20 +1196,14 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
   let reads = 0;
-  let releaseOld!: () => void;
-  let releaseNew!: () => void;
-  const oldHeld = new Promise<void>((resolve) => {
-    releaseOld = resolve;
-  });
-  const newHeld = new Promise<void>((resolve) => {
-    releaseNew = resolve;
-  });
+  const oldHeld = deferred<void>();
+  const newHeld = deferred<void>();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
-      await oldHeld;
+      await oldHeld.promise;
       throw new DOMException("aborted", "AbortError");
     }
-    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld;
+    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
     return sync.fetch(input, init);
   });
   const shape = restoredEntityShape();
@@ -1224,14 +1215,14 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
       failure = error;
     });
     await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
-    releaseOld();
+    oldHeld.resolve();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(failure).toBeNull();
-    releaseNew();
+    newHeld.resolve();
     await pending;
   } finally {
-    releaseOld();
-    releaseNew();
+    oldHeld.resolve();
+    newHeld.resolve();
     shape.close();
   }
 });
@@ -1679,11 +1670,10 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   const sync = stubSync();
   const owners = Array.from({ length: 45 }, (_, index) => `body-${index}`);
   threadWithBodies(sync, owners);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const held = deferred<void>();
   // The second read ahead is under way for as long as the test holds it.
   sync.beforeBodyRead = async (read) => {
-    if (read === 2) await held;
+    if (read === 2) await held.promise;
   };
   const threads = createThreadSync();
   await renderThread(itemsView, threads);
@@ -1704,7 +1694,7 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   await vi.waitFor(() => expect(bodyText(document.body)).toBe("text of body-0"));
   // Its own read, and no further one ahead while the second is held.
   expect(sync.posted("chunks/text")).toHaveLength(3);
-  release();
+  held.resolve();
   await vi.waitFor(() => expect(ownersRead(sync)).toHaveLength(45));
   expect(new Set(ownersRead(sync))).toEqual(new Set(owners.map((_, index) => `item-${index + 1}`)));
 });
