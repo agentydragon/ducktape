@@ -38,6 +38,23 @@ from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text, Too
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
+def _completed_initialization(
+    boundary: event_pb2.BoundaryRecord, payload: dict[str, object], pending: set[str], *, resume_id: str | None = None
+) -> str | None:
+    """Match initialize results to dispatches in this stream, optionally for a specific resume."""
+    if boundary.direction == "dispatch" and payload.get("method") == "initialize":
+        if resume_id is None or payload.get("resume_session_id") == resume_id:
+            pending.add(boundary.correlation_id)
+    elif (
+        boundary.direction == "result" and boundary.correlation_id in pending and payload.get("outcome") == "completed"
+    ):
+        native_id = payload["execution_session_id"]
+        assert isinstance(native_id, str), payload
+        assert native_id, payload
+        return native_id
+    return None
+
+
 async def _started_gateway_roll_process(
     deployed: CentralStack, session_id: str, marker: str = "gateway-roll-marker"
 ) -> tuple[int, str, str]:
@@ -47,24 +64,15 @@ async def _started_gateway_roll_process(
     cursor = 0
     process_ids = []
     initialize_intents: set[str] = set()
-    native_session_ids = []
+    native_session_id = None
     async for frame in stream:
         cursor = frame.entry.cursor
-        event = frame.entry.event
-        if not event.HasField("boundary_record"):
-            continue
-        boundary = event.boundary_record
+        boundary = frame.entry.event.boundary_record
         if boundary.boundary != "executor" or boundary.fragment_count != 1:
             continue
         payload = json.loads(boundary.payload)
-        if boundary.direction == "dispatch" and payload.get("method") == "initialize":
-            initialize_intents.add(boundary.correlation_id)
-        elif (
-            boundary.direction == "result"
-            and boundary.correlation_id in initialize_intents
-            and payload.get("outcome") == "completed"
-        ):
-            native_session_ids.append(payload["execution_session_id"])
+        if completed := _completed_initialization(boundary, payload, initialize_intents):
+            native_session_id = completed
         elif (
             boundary.direction == "dispatch"
             and payload.get("method") == "process/start"
@@ -72,71 +80,43 @@ async def _started_gateway_roll_process(
         ):
             process_ids.append(payload["params"]["processId"])
     (process_id,) = process_ids
-    assert native_session_ids, "the original native executor session was not journaled"
-    return cursor, process_id, native_session_ids[-1]
+    assert native_session_id, "the original native executor session was not journaled"
+    return cursor, process_id, native_session_id
 
 
-async def _assert_original_native_session_resumed(
-    deployed: CentralStack, session_id: str, after_cursor: int, native_session_id: str, *, timeout_s: float | None = 10
-) -> None:
-    """Require a successful resume of the original native session after Gateway recovery."""
+async def _wait_for_native_session(
+    deployed: CentralStack,
+    session_id: str,
+    after_cursor: int,
+    original_id: str,
+    *,
+    expect: Literal["resume", "replacement"],
+    timeout_s: float | None = 10,
+) -> str:
+    """Follow beyond the current snapshot. Recovery can journal its result after the read starts."""
     stream = deployed.sampler_admin.FollowEvents(
         sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True),
         timeout=timeout_s,
     )
-    resumed_intents: set[str] = set()
+    pending: set[str] = set()
     try:
         async for frame in stream:
-            event = frame.entry.event
-            if not event.HasField("boundary_record"):
-                continue
-            boundary = event.boundary_record
+            boundary = frame.entry.event.boundary_record
             if boundary.boundary != "executor" or boundary.fragment_count != 1:
                 continue
-            payload = json.loads(boundary.payload)
-            if boundary.direction == "dispatch" and payload.get("method") == "initialize":
-                if payload.get("resume_session_id") == native_session_id:
-                    resumed_intents.add(boundary.correlation_id)
-            elif (
-                boundary.direction == "result"
-                and boundary.correlation_id in resumed_intents
-                and payload.get("outcome") == "completed"
-                and payload.get("execution_session_id") == native_session_id
-            ):
-                return
+            completed = _completed_initialization(
+                boundary, json.loads(boundary.payload), pending, resume_id=original_id if expect == "resume" else None
+            )
+            if completed is None:
+                continue
+            if expect == "resume":
+                if completed == original_id:
+                    return completed
+            elif completed != original_id:
+                return completed
     finally:
         stream.cancel()
-    pytest.fail(f"original native executor session {native_session_id} was not successfully resumed")
-
-
-async def _assert_replacement_native_session_started(
-    deployed: CentralStack, session_id: str, after_cursor: int, original_session_id: str
-) -> str:
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True), timeout=10
-    )
-    initialize_intents: set[str] = set()
-    async for frame in stream:
-        event = frame.entry.event
-        if not event.HasField("boundary_record"):
-            continue
-        boundary = event.boundary_record
-        if boundary.boundary != "executor" or boundary.fragment_count != 1:
-            continue
-        payload = json.loads(boundary.payload)
-        new_session_id = payload.get("execution_session_id")
-        if boundary.direction == "dispatch" and payload.get("method") == "initialize":
-            initialize_intents.add(boundary.correlation_id)
-        elif (
-            boundary.direction == "result"
-            and boundary.correlation_id in initialize_intents
-            and payload.get("outcome") == "completed"
-            and isinstance(new_session_id, str)
-            and new_session_id
-            and new_session_id != original_session_id
-        ):
-            return new_session_id
-    pytest.fail(f"no replacement native executor session followed {original_session_id}")
+    pytest.fail(f"no successful {expect} of native executor session {original_id} after cursor {after_cursor}")
 
 
 async def _sandbox_executor_pod(cluster: Cluster, sandbox: str) -> tuple[str, str]:
@@ -619,8 +599,8 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         assert read_failure is None
 
         async def release_after_resume() -> None:
-            await _assert_original_native_session_resumed(
-                deployed, session_id, cursor, native_session_id, timeout_s=None
+            await _wait_for_native_session(
+                deployed, session_id, cursor, native_session_id, expect="resume", timeout_s=None
             )
             assert await _sandbox_executor_pod(cluster, deployed.sandbox) == (executor_pod, executor_pod_uid)
             await cluster.exec(executor_pod, "touch", f"{executor.cwd}/{release_marker}", container="codex-executor")
@@ -635,7 +615,6 @@ async def gateway_roll_keeps_live_central_read_and_turn(
             assert "Script completed" in read_text, read_text
             assert "finished\\n" in read_text, "the original in-flight read did not return process output: " + read_text
             assert '"exit_code":0' in read_text, "the original process did not exit successfully: " + read_text
-        await _assert_original_native_session_resumed(deployed, session_id, cursor, native_session_id)
         await model.reply(request, ShellCall("verify-once", "cat gateway-roll-marker"))
         request = await asyncio.wait_for(model.request(), timeout=30)
         (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-once"]
@@ -860,10 +839,10 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         )
         if f'retained exec-server session "{native_session_id}" was definitively lost' in visible:
             assert "no mutation was replayed" in visible, visible
-            await _assert_replacement_native_session_started(deployed, session_id, cursor, native_session_id)
+            await _wait_for_native_session(deployed, session_id, cursor, native_session_id, expect="replacement")
         else:
             assert "Script completed" in read_text, read_text
-            await _assert_original_native_session_resumed(deployed, session_id, cursor, native_session_id)
+            await _wait_for_native_session(deployed, session_id, cursor, native_session_id, expect="resume")
         # The marker cell separately needs the Action catalog. Probe its current policy view
         # before sending that command because the Pod's Ready condition can lag a lost watch.
         await _wait_for_action_policy_readiness(cluster)
@@ -1001,7 +980,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             )
             assert notice_text, probe_visible
             assert "no mutation was replayed" in notice_text, notice_text
-            await _assert_replacement_native_session_started(deployed, session_id, probe_cursor, native_session_id)
+            await _wait_for_native_session(deployed, session_id, probe_cursor, native_session_id, expect="replacement")
             await model.reply(request, ShellCall("verify-budget-once", "cat gateway-budget-marker"))
             request = await asyncio.wait_for(model.request(), timeout=30)
             (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-budget-once"]
@@ -1009,7 +988,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             marker_output = probe_output
         assert _code_mode_shell_stdout(marker_output) == "once\n", marker_output
         if not lost_native_session:
-            await _assert_original_native_session_resumed(deployed, session_id, probe_cursor, native_session_id)
+            await _wait_for_native_session(deployed, session_id, probe_cursor, native_session_id, expect="resume")
         await model.reply(request, Text("The uncertain read did not replay the process mutation."))
         await wait_for_folded_turn(deployed, session_id, first_command)
         await assert_projected_ready_for_input(deployed, session_id)
@@ -1092,8 +1071,8 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
         (fresh_output,) = [output for output in request.tool_outputs if output.call_id == "continue-on-fresh-session"]
         fresh_text = _code_mode_shell_stdout(fresh_output)
         assert fresh_text == "once\nfresh\n", fresh_text
-        replacement_native_session_id = await _assert_replacement_native_session_started(
-            deployed, session_id, cursor, original_native_session_id
+        replacement_native_session_id = await _wait_for_native_session(
+            deployed, session_id, cursor, original_native_session_id, expect="replacement"
         )
         current_executor_pod, current_executor_pod_uid = await _sandbox_executor_pod(cluster, deployed.sandbox)
         assert (current_executor_pod, current_executor_pod_uid) == (executor_pod, executor_pod_uid)
