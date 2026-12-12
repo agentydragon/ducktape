@@ -81,9 +81,6 @@ here or in the owning service's `testing/`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
-- [`testscheme`](testscheme/): scheme with built-ins, KubeVirt and the Sandbox, policy and
-  WorkloadCredential Go types used by Environments tests. Registration in the scheme does not imply
-  that those Agentplane types are served as Kubernetes resources.
 - [`jsonassert`](jsonassert/): JSON equality without number rounding.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
@@ -110,7 +107,8 @@ here or in the owning service's `testing/`.
     [Workload registration helpers](../policy_controller/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
-  readiness, Sandbox record writes, watch inventories, and Go clients with Actions or Dispatcher permissions.
+  readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
+  [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
   - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
@@ -125,17 +123,9 @@ here or in the owning service's `testing/`.
   - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
   - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).
-- `env/e2e/testing/`: runner launch and drive. [`launches.py`](../env/e2e/testing/launches.py) +
-  [`config.py`](../env/e2e/testing/config.py) (pinned-binary config), [`fixtures.py`](../env/e2e/testing/fixtures.py)
-  (harness-parametrized `model`/`endpoint`/`spec`), [`process.py`](../env/e2e/testing/process.py) /
-  [`process_fixtures.py`](../env/e2e/testing/process_fixtures.py) (runner subprocess, pid1 container),
-  [`gateway.py`](../env/e2e/testing/gateway.py) (Runner control listener client),
-  [`driver.py`](../env/e2e/testing/driver.py), [`events.py`](../env/e2e/testing/events.py) (Event assertions),
-  [`history_ingress.py`](../env/e2e/testing/history_ingress.py),
-  [`model_config.py`](../env/e2e/testing/model_config.py),
-  [`runtime_with_history.py`](../env/e2e/testing/runtime_with_history.py),
-  [`failure_journal.py`](../env/e2e/testing/failure_journal.py) (runner evidence on failure),
-  [`claude_transcript.py`](../env/e2e/testing/claude_transcript.py).
+- [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
+  scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
+  [Environments path](../env/e2e/README.md#tests-through-environments).
 - [`env/runtime/execution/testing/executor_companion.py`](../env/runtime/execution/testing/executor_companion.py):
   execution backends of the Runtime companion container.
 - `native/testing/`, `native/{claude,codex}/testing/`: [`model_endpoint.py`](../native/testing/model_endpoint.py)
