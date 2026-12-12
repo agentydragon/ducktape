@@ -722,6 +722,24 @@ theorem GraphState.rename_programs {state next : GraphState} {facts : GraphModul
   cases accepted
   exact ⟨rfl, rfl⟩
 
+/-- Requests may use spellings introduced by earlier requests. Each step
+checks the updated graph, but both installed programs stay fixed. -/
+theorem GraphState.rename_sequence {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {ops : List RenameOperation}
+    (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next) :
+    next.installed = state.installed ∧ next.layout.installed = state.layout.installed := by
+  induction ops generalizing state with
+  | nil => cases accepted; exact ⟨rfl, rfl⟩
+  | cons op ops ih =>
+    rw [List.foldlM_cons] at accepted
+    cases step : state.rename facts op with
+    | error why => rw [step] at accepted; contradiction
+    | ok mid =>
+      rw [step] at accepted
+      obtain ⟨a, b⟩ := rename_programs step
+      obtain ⟨c, d⟩ := ih (state := mid) accepted
+      exact ⟨c.trans a, d.trans b⟩
+
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String
