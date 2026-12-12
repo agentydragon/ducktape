@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -79,7 +80,7 @@ func (s *codeModeActionService) recordPeer(ctx context.Context) error {
 	return nil
 }
 
-func (s *codeModeActionService) WatchActionCatalog(_ *pb.WatchActionCatalogRequest, stream grpc.ServerStreamingServer[pb.WatchActionCatalogResponse]) error {
+func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[pb.WatchActionGroupsResponse]) error {
 	select {
 	case <-s.catalogReady:
 	case <-stream.Context().Done():
@@ -92,7 +93,7 @@ func (s *codeModeActionService) WatchActionCatalog(_ *pb.WatchActionCatalogReque
 	if err != nil {
 		return err
 	}
-	snapshot := &pb.WatchActionCatalogResponse{ExecutionProfiles: s.profiles, ActionGroups: []*pb.ActionGroup{{
+	snapshot := &pb.ActionGroupChunk{ActionGroups: []*pb.ActionGroup{{
 		Key: "fixture", ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_POD, Available: true,
 		Actions: []*pb.Action{{
 			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
@@ -103,7 +104,25 @@ func (s *codeModeActionService) WatchActionCatalog(_ *pb.WatchActionCatalogReque
 		group := snapshot.ActionGroups[0]
 		group.Actions = append(group.Actions, group.Actions[0])
 	}
-	if err := stream.Send(snapshot); err != nil {
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Snapshot{Snapshot: snapshot}}); err != nil {
+		return err
+	}
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func (s *codeModeActionService) WatchExecutionProfiles(_ *pb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[pb.WatchExecutionProfilesResponse]) error {
+	select {
+	case <-s.catalogReady:
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	}
+	if err := stream.Send(&pb.WatchExecutionProfilesResponse{Frame: &pb.WatchExecutionProfilesResponse_Snapshot{
+		Snapshot: &pb.ListExecutionProfilesResponse{ExecutionProfiles: s.profiles},
+	}}); err != nil {
 		return err
 	}
 	<-stream.Context().Done()
@@ -247,7 +266,7 @@ func (s *codeModeActionService) publish(t *testing.T, code *CodeMode) {
 	t.Helper()
 	close(s.catalogReady)
 	deadline := time.Now().Add(5 * time.Second)
-	for code.actions.Catalog() == nil {
+	for code.actions.Catalog().Groups == nil || code.actions.Catalog().Profiles == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("catalog snapshot did not arrive")
 		}

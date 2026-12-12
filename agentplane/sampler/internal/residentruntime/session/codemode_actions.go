@@ -32,13 +32,12 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	}
 	if r.actions != nil {
 		snapshot := r.actions.Catalog()
-		profilesByID := map[string]*pb.ExecutionProfile{}
-		for _, profile := range snapshot.GetExecutionProfiles() {
-			profilesByID[profile.GetId()] = profile
-		}
-		for _, group := range snapshot.GetActionGroups() {
+		for _, group := range snapshot.Groups {
 			for _, action := range group.GetActions() {
-				definition, err := hostActionDefinition(group.GetKey(), action, profilesByID)
+				if !snapshot.Ready(action) {
+					continue
+				}
+				definition, err := hostActionDefinition(group.GetKey(), action, snapshot.Profiles)
 				if err != nil {
 					return nil, err
 				}
@@ -180,23 +179,17 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		return reject("Actions are not configured")
 	}
 	snapshot := r.actions.Catalog()
-	if snapshot == nil {
+	if snapshot.Groups == nil {
 		return reject("Action catalog is not yet available")
 	}
-	kind := pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED
+	group := snapshot.Groups[*invocation.ToolName.Namespace]
+	kind := group.GetExecutorKind()
 	var action *pb.Action
-	for _, group := range snapshot.GetActionGroups() {
-		if group.GetKey() != *invocation.ToolName.Namespace {
-			continue
+	for _, candidate := range group.GetActions() {
+		if candidate.GetName() == invocation.ToolName.Name && snapshot.Ready(candidate) {
+			action = candidate
+			break
 		}
-		for _, candidate := range group.GetActions() {
-			if candidate.GetName() == invocation.ToolName.Name {
-				action = candidate
-				kind = group.GetExecutorKind()
-				break
-			}
-		}
-		break
 	}
 	if action == nil || kind == pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED {
 		return reject("Action is not in the current catalog")

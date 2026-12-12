@@ -103,13 +103,11 @@ in its pinned version, checking pinned binaries rather than release notes, and r
 the plan asks for
 ([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
 
-## Clarify the scope of Action group watches
+## Extend catalog watches if resource membership becomes dynamic
 
-`ListActionGroups` returns all executor kinds, but `WatchActionGroups` silently filters to MCP
-despite its general name. The app's MCP servers tab already filters by executor kind in
-`mergeRows`. Consider a shared catalog watch with an initial snapshot followed by explicit
-upserts and removals for groups and profiles. Let consumers opt into status updates, including
-MCP server connection state and diagnostics, without rebuilding tool definitions on health-only
-changes. Preserve caller-specific redaction of operator details, profile consistency and snapshot
-replacement on reconnect. Make executor filters explicit. Check the app and other consumers
-before migrating the RPC, HTTP route, docs and contract tests together.
+`WatchActionGroups` now covers all executors with explicit filters, field selection and
+upserts. MCP connection health is part of the group view. `WatchExecutionProfiles` sends
+a complete snapshot because profile configuration is static per replica. Today a reconnect
+replaces each set on a roll. If groups or profiles become removable at runtime, add explicit
+removal frames and profile upserts. Test filtered membership changes and reconnects without
+exposing operator-only diagnostics or waking tool consumers for health-only changes.

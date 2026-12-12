@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
@@ -40,9 +38,9 @@ type Client struct {
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
 
-	catalog   atomic.Pointer[action_servicepb.WatchActionCatalogResponse]
+	catalog   catalogCache
 	stopWatch context.CancelFunc
-	watchDone chan struct{}
+	watches   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -85,12 +83,13 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 	}
 	watchCtx, stop := context.WithCancel(ctx)
 	client := &Client{
-		stopWatch: stop, watchDone: make(chan struct{}),
+		stopWatch:  stop,
 		connection: connection,
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
 	}
-	go client.watchCatalog(watchCtx, rpcTimeout)
+	client.watches.Go(func() { watchCatalog(watchCtx, "groups", rpcTimeout, client.followGroups) })
+	client.watches.Go(func() { watchCatalog(watchCtx, "profiles", rpcTimeout, client.followProfiles) })
 	return client, nil
 }
 
@@ -102,7 +101,7 @@ func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		if c.stopWatch != nil {
 			c.stopWatch()
-			<-c.watchDone
+			c.watches.Wait()
 		}
 		if c.connection != nil {
 			c.closeErr = c.connection.Close()
@@ -144,56 +143,6 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 type Session struct {
 	client     *Client
 	delegation []byte
-}
-
-// Catalog returns an immutable shared snapshot, or nil before the first frame.
-// This assumes every Session sees the same definitions. If visibility becomes
-// identity-specific, partition the watch before exposing filtered catalogs.
-func (s *Session) Catalog() *action_servicepb.WatchActionCatalogResponse {
-	return s.client.catalog.Load()
-}
-
-func (c *Client) watchCatalog(ctx context.Context, timeout time.Duration) {
-	defer close(c.watchDone)
-	delay := 500 * time.Millisecond
-	for ctx.Err() == nil {
-		received, err := c.followCatalog(ctx, timeout)
-		if ctx.Err() != nil {
-			return
-		}
-		if received {
-			delay = 500 * time.Millisecond
-		}
-		slog.WarnContext(ctx, "Action catalog watch ended, retrying", "error", err, "delay", delay)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-		delay = min(2*delay, 30*time.Second)
-	}
-}
-
-func (c *Client) followCatalog(ctx context.Context, timeout time.Duration) (bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	// Only the initial snapshot has a deadline. A healthy catalog can stay quiet indefinitely.
-	timer := time.AfterFunc(timeout, cancel)
-	defer timer.Stop()
-	stream, err := c.service.WatchActionCatalog(ctx, &action_servicepb.WatchActionCatalogRequest{}, grpc.MaxCallRecvMsgSize(64<<20))
-	if err != nil {
-		return false, err
-	}
-	received := false
-	for {
-		snapshot, err := stream.Recv()
-		if err != nil {
-			return received, err
-		}
-		timer.Stop()
-		c.catalog.Store(snapshot)
-		received = true
-	}
 }
 
 // Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.

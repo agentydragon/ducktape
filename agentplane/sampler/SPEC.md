@@ -221,15 +221,19 @@ through the bounded attempt chain described below.
 
 ### Action tools
 
-When `actions` is configured, one replica-wide `WatchActionCatalog` stream supplies complete
-snapshots of groups and profiles. Each frame atomically replaces the previous snapshot, including
-withdrawals. New cells read the latest snapshot without waiting for discovery. Before the first frame the set is
-empty. Disconnects retain the last snapshot. This relies on common tool visibility
-across Session identities. Submission always uses current server-side authorization.
+When `actions` is configured, each replica opens two watches shared across Session identities.
+This assumes common tool visibility. `WatchActionGroups` selects executor kind, availability
+and Actions across all groups. The sampler publishes a replacement only at `snapshot_complete`,
+then applies upserts by group key. `WatchExecutionProfiles` replaces the profile set on connect.
+The two watches reconnect independently and retain their last complete views across outages.
+A cell never waits for either stream. Before the group snapshot arrives, only native tools are
+available. Discovery and invocation withhold an Action while any referenced profile is missing.
+Submission always uses current server-side authorization.
 
 The sampler exposes Action catalog entries as namespaced code-mode
 `tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
-Action, the sampler offers only profile IDs in that Action’s advertised `allowed_profile_ids`. The nested tool takes `{arguments, execution_profile_id}`; the
+Action, the sampler offers only IDs in its advertised `allowed_profile_ids`.
+The nested tool takes `{arguments, execution_profile_id}`. The
 Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
 submission metadata. A sole allowed profile may be omitted by the model, but the sampler still
 submits its explicit ID. Unprofiled Actions keep their original raw input shape.

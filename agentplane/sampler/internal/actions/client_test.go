@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -36,7 +37,8 @@ type actionsService struct {
 	records        []callRecord
 	submissions    int
 	submitted      *action_servicepb.SubmitActionRequestRequest
-	streams        chan chan *action_servicepb.WatchActionCatalogResponse
+	streams        chan chan *action_servicepb.WatchActionGroupsResponse
+	profileStreams chan chan *action_servicepb.WatchExecutionProfilesResponse
 	listKeys       []string
 	watchCalls     int
 	watchRetry     bool
@@ -71,15 +73,26 @@ func (s *actionsService) record(ctx context.Context) error {
 	return nil
 }
 
-func (s *actionsService) WatchActionCatalog(_ *action_servicepb.WatchActionCatalogRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionCatalogResponse]) error {
+func (s *actionsService) WatchActionGroups(request *action_servicepb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse]) error {
+	if len(request.GetFieldMask().GetPaths()) == 0 || len(request.ExecutorKinds) != 0 {
+		return status.Error(codes.InvalidArgument, "expected masked watch of all groups")
+	}
+	return serveCatalogFrames(stream, s.streams)
+}
+
+func (s *actionsService) WatchExecutionProfiles(_ *action_servicepb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchExecutionProfilesResponse]) error {
+	return serveCatalogFrames(stream, s.profileStreams)
+}
+
+func serveCatalogFrames[T any](stream grpc.ServerStreamingServer[T], streams chan chan *T) error {
 	ctx := stream.Context()
 	md, _ := metadata.FromIncomingContext(ctx)
 	if len(md.Get(auth.DelegationMetadataKey))+len(md.Get("authorization")) != 0 {
 		return status.Error(codes.Unauthenticated, "unexpected Session metadata")
 	}
-	frames := make(chan *action_servicepb.WatchActionCatalogResponse)
+	frames := make(chan *T)
 	select {
-	case s.streams <- frames:
+	case streams <- frames:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -382,55 +395,84 @@ func newTestClient(t *testing.T, service *actionsService, rpcTimeout time.Durati
 	return client
 }
 
+func nextStream[T any](t *testing.T, streams chan chan *T) chan *T {
+	t.Helper()
+	select {
+	case stream := <-streams:
+		return stream
+	case <-time.After(5 * time.Second):
+		t.Fatal("no catalog stream")
+	}
+	return nil
+}
+
+func publish[T any](t *testing.T, stream chan *T, frame *T) {
+	t.Helper()
+	select {
+	case stream <- frame:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch stopped reading")
+	}
+}
+
 func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) {
-	service := &actionsService{streams: make(chan chan *action_servicepb.WatchActionCatalogResponse)}
+	service := &actionsService{streams: make(chan chan *action_servicepb.WatchActionGroupsResponse), profileStreams: make(chan chan *action_servicepb.WatchExecutionProfilesResponse)}
 	client := newTestClient(t, service, 5*time.Second)
 	defer client.Close()
-	bind := func(name string) *Session {
+	bind := func(id, name string) *Session {
 		t.Helper()
-		session, err := client.Bind(testSessionID, &identitypb.Identity{Name: name, Uid: name + "-uid"})
+		session, err := client.Bind(id, &identitypb.Identity{Name: name, Uid: name + "-uid"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return session
 	}
-	first, second := bind("one"), bind("two")
-	nextStream := func() chan *action_servicepb.WatchActionCatalogResponse {
+	first := bind(testSessionID, "one")
+	second := bind("018f4e32-6632-7e7f-83dd-7f90ccf84f70", "two")
+	wait := func(check func(Catalog) bool) {
 		t.Helper()
-		select {
-		case stream := <-service.streams:
-			return stream
-		case <-time.After(5 * time.Second):
-			t.Fatal("no catalog stream")
-		}
-		return nil
-	}
-	stream := nextStream()
-	if first.Catalog() != nil {
-		t.Fatal("unexpected cold snapshot")
-	}
-	publish := func(snapshot *action_servicepb.WatchActionCatalogResponse) {
-		t.Helper()
-		select {
-		case stream <- snapshot:
-		case <-time.After(5 * time.Second):
-			t.Fatal("watch stopped reading")
-		}
 		deadline := time.Now().Add(3 * time.Second)
-		for !proto.Equal(first.Catalog(), snapshot) || !proto.Equal(second.Catalog(), snapshot) {
+		for !check(first.Catalog()) || !check(second.Catalog()) {
 			if time.Now().After(deadline) {
-				t.Fatal("Sessions did not observe the same replacement snapshot")
+				t.Fatalf("Sessions did not observe expected catalog: %+v", first.Catalog())
 			}
 			time.Sleep(time.Millisecond)
 		}
 	}
-	publish(&action_servicepb.WatchActionCatalogResponse{ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin"}}})
-	updated := &action_servicepb.WatchActionCatalogResponse{ActionGroups: []*action_servicepb.ActionGroup{{Key: "updated"}}, ExecutionProfiles: []*action_servicepb.ExecutionProfile{{Id: "caller"}}}
-	publish(updated)
-	close(stream)
-	stream = nextStream()
-	if !proto.Equal(second.Catalog(), updated) {
-		t.Fatal("lost last complete catalog during reconnect")
+	stream := nextStream(t, service.streams)
+	profiles := nextStream(t, service.profileStreams)
+	if first.Catalog().Groups != nil {
+		t.Fatal("unexpected cold snapshot")
 	}
-	publish(&action_servicepb.WatchActionCatalogResponse{})
+	action := &action_servicepb.Action{Name: "tool", AllowedProfileIds: []string{"caller"}}
+	chunk := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{
+		ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin", Actions: []*action_servicepb.Action{action}}},
+	}}}
+	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+	publish(t, stream, chunk)
+	publish(t, stream, complete)
+	wait(func(c Catalog) bool {
+		return c.Groups["builtin"] != nil && !c.Ready(action) && c.Ready(&action_servicepb.Action{})
+	})
+	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{ExecutionProfiles: []*action_servicepb.ExecutionProfile{{Id: "caller"}}}}})
+	wait(func(c Catalog) bool { return c.Ready(action) })
+	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "builtin"}}})
+	wait(func(c Catalog) bool { return c.Groups["builtin"] != nil && len(c.Groups["builtin"].Actions) == 0 })
+	close(stream)
+	stream = nextStream(t, service.streams)
+	publish(t, stream, chunk)
+	close(stream)
+	stream = nextStream(t, service.streams)
+	if group := second.Catalog().Groups["builtin"]; group == nil || len(group.Actions) != 0 {
+		t.Fatal("incomplete snapshot replaced last complete catalog")
+	}
+	close(profiles)
+	profiles = nextStream(t, service.profileStreams)
+	if !first.Catalog().Ready(action) {
+		t.Fatal("profile lost during reconnect")
+	}
+	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{}}})
+	wait(func(c Catalog) bool { return !c.Ready(action) })
+	publish(t, stream, complete)
+	wait(func(c Catalog) bool { return c.Groups != nil && len(c.Groups) == 0 })
 }

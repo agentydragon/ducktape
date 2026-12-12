@@ -1597,7 +1597,8 @@ or priority is assigned, and this follow-up does not gate ordinary Anthropic com
 
 ### `ACTION_CATALOG_WATCH` — keep the sampler's Action catalog current
 
-**Implemented, rollout verification pending.** Deploy Action Service with `WatchActionCatalog`
+**Implemented, rollout verification pending.** Deploy Action Service with both `WatchActionGroups`
+and `WatchExecutionProfiles`
 before the sampler. Verify that built-in tools and profiles appear, MCP withdrawals reach new
 cells, and ordinary JavaScript still runs across a service roll. Each replica assumes all Sessions
 see the same definitions. Verify that submission still enforces the caller's current authorization.
