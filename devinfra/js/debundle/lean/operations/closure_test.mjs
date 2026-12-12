@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 function move(source, operations, out, expectedExit, flags = []) {
   const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
@@ -15,7 +15,7 @@ function move(source, operations, out, expectedExit, flags = []) {
 }
 
 function namedImports(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((specifier) => specifier.local.name)]);
 }

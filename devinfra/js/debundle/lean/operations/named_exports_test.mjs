@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "named_exports");
 const source = path.join(fixture, "entry.mjs");
@@ -15,7 +15,7 @@ test("both public aliases keep the moved helper across successive extractions", 
   const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [source, ops, out]));
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "entry.mjs", "helper.mjs"]);
   const entry = path.join(out, "entry.mjs");
-  const program = dump(readFileSync(entry, "utf8")).body;
+  const program = parseModule(entry).body;
   const bindings = program
     .filter((s) => s.type === "ImportDeclaration")
     .flatMap((s) => s.specifiers.map((spec) => [spec.local.name, s.source.value]));

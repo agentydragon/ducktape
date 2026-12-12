@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -20,7 +20,7 @@ async function runSplit(name, operations) {
 
   const imports = Object.fromEntries(
     verdict.modules.map((file) => {
-      const ast = dump(readFileSync(path.join(out, file), "utf8"));
+      const ast = parseModule(path.join(out, file));
       return [file, ast.body.filter((s) => s.type === "ImportDeclaration").map((s) => s.source.value)];
     })
   );

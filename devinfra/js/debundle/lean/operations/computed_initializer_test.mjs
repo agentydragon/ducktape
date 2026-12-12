@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 import { checkMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
 function importsOf(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((spec) => spec.local.name)]);
 }
@@ -59,7 +59,7 @@ function declarationsInEvaluationOrder(entry) {
   function visit(file) {
     if (seen.has(file)) return [];
     seen.add(file);
-    const body = dump(readFileSync(file, "utf8")).body;
+    const body = parseModule(file).body;
     return [
       ...body
         .filter((stmt) => stmt.type === "ImportDeclaration")

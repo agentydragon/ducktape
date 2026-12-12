@@ -69,6 +69,16 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+_PARSE_DATA = [
+    "parse_module.mjs",
+    "//devinfra/js/debundle/lean/native_js:native_js",
+]
+
+_PARSE_ENV = {
+    "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+}
+
 js_test(
     name = "closure_test",
     data = [
@@ -87,10 +97,9 @@ js_test(
         "fixtures/retained_function/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "closure_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -101,10 +110,9 @@ js_test(
         "fixtures/two_moves/entry.mjs",
         "fixtures/two_moves/operations.json",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "move_bundle_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -318,11 +326,9 @@ js_test(
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
         "fixtures/ambient_call/receiver.mjs",
-        "fixtures/computed_call/captured.json",
         "fixtures/computed_call/entry.mjs",
         "fixtures/computed_call/host.mjs",
         "fixtures/computed_call/operation.json",
-        "fixtures/computed_call/shadowed.json",
         "fixtures/computed_call/throwing_key.mjs",
         "fixtures/computed_call/write.mjs",
         "fixtures/hoisted_throw/entry.mjs",
@@ -338,10 +344,9 @@ js_test(
         "fixtures/retained_log/throwing_console.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "retained_entry_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -371,10 +376,9 @@ js_test(
         "fixtures/initializer_exchange/tdz.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "computed_initializer_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -440,10 +444,9 @@ js_test(
         "fixtures/opaque_initializer/operation.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "opaque_initializer_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -456,10 +459,9 @@ js_test(
         "fixtures/named_exports/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "named_exports_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -470,10 +472,9 @@ js_test(
         "fixtures/mutable_state/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "mutable_state_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -488,10 +489,9 @@ js_test(
         "fixtures/factory_registration/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "expression_statement_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -500,10 +500,9 @@ js_test(
         "fixtures/lazy_factory/entry.mjs",
         "fixtures/lazy_factory/operations.json",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "lazy_factory_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(

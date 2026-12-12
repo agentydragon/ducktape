@@ -131,6 +131,7 @@ lean_library(
 
 lean_binary(
     name = "native_js",
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
     deps = [":main"],
 )
 

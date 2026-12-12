@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 function split(source, operations, out, expectedExit, flags = []) {
   const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
@@ -21,8 +21,8 @@ test("move complete factory installations and keep the sibling and cache in the 
   const consumer = path.join(registrations, "consumer.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "registrations-")), "out");
   split(source, path.join(registrations, "operations.json"), out, 0);
-  const worker = dump(readFileSync(path.join(out, "registrations.mjs"), "utf8"));
-  const entry = dump(readFileSync(path.join(out, "entry.mjs"), "utf8"));
+  const worker = parseModule(path.join(out, "registrations.mjs"));
+  const entry = parseModule(path.join(out, "entry.mjs"));
   const effects = (ast) =>
     ast.body.filter((node) => node.type === "ExpressionStatement").map((node) => node.expression);
   const [installation, registration] = effects(worker);
@@ -107,7 +107,7 @@ for (const [file, exportName] of [
     const host = path.join(expressions, "host.mjs");
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "expressions-")), "out");
     split(source, path.join(expressions, "operations.json"), out, 0, ["--placement-only"]);
-    const effects = dump(readFileSync(path.join(out, "effects.mjs"), "utf8"))
+    const effects = parseModule(path.join(out, "effects.mjs"))
       .body.filter((node) => node.type === "ExpressionStatement")
       .map((node) => node.expression);
     assert.equal(effects[0].callee.name, "record");
@@ -131,7 +131,7 @@ test("keep a worker containing only a bare call reachable through a side-effect 
   writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "record.mjs", units: [0] }]));
   split(source, request, out, 0, ["--placement-only"]);
   const entry = path.join(out, "entry.mjs");
-  const imports = dump(readFileSync(entry, "utf8")).body.filter((node) => node.type === "ImportDeclaration");
+  const imports = parseModule(entry).body.filter((node) => node.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((node) => [node.source.value, node.specifiers]),
     [["./record.mjs", []]]

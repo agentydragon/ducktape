@@ -295,13 +295,11 @@ js_test(
         ":node_modules/eslint-scope",
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
-        "//devinfra/js/debundle/lean/frontend:module_io",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "retrier_pending_test.mjs",
     env = {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
-        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
     },
 )
 
