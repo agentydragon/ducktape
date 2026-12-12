@@ -145,10 +145,14 @@ const showMessage: PushMessage = {
 };
 
 async function show(worker: TestWorker, message = showMessage): Promise<Notice> {
+  const index = worker.notices.length;
   await dispatch(worker, "push", { data: { json: () => message } });
-  const notice = worker.notices.at(-1);
-  if (!notice) throw new Error("service worker did not show a notification");
-  return notice;
+  expect(worker.notices).toHaveLength(index + 1);
+  return worker.notices[index];
+}
+
+function click(worker: TestWorker, data: unknown, action: string): Promise<void> {
+  return dispatch(worker, "notificationclick", { action, notification: { data, close: () => {} } });
 }
 
 describe("service worker notifications", () => {
@@ -266,50 +270,47 @@ describe("service worker notifications", () => {
     `);
   });
 
-  it("only decides on explicit buttons and removes stale decision buttons", async () => {
+  it("opens the Actions list without deciding when the notification body is clicked", async () => {
     const worker = loadWorker();
-    const notification = { data: showMessage, close: () => {} };
-
-    await dispatch(worker, "notificationclick", { action: "", notification });
+    await click(worker, showMessage, "");
     expect(worker.requests).toHaveLength(0);
     expect(worker.windows).toEqual(["/#/actions"]);
-
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
-    const approved = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[1]?.options?.body)));
-    expect(approved.verdict).toBe(ProtoVerdict.ALLOW);
-    expect(approved.expectedVersion).toBe(1n);
-    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
-    expect(worker.requests[1]?.url).toBe(
-      `/upstream/actions/v1/operator/action-requests/${showMessage.action_id}/decision`
-    );
-    expect(approved.idempotencyKey).toEqual(expect.any(String));
-    expect(approved.decisionNote).toBeUndefined();
-    expect(worker.requests[1]?.options?.credentials).toBeUndefined();
-
-    await dispatch(worker, "notificationclick", { action: "deny", notification });
-    const denied = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[3]?.options?.body)));
-    expect(denied.verdict).toBe(ProtoVerdict.DENY);
-    expect(denied.expectedVersion).toBe(1n);
-    expect(worker.requests[2]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
-    expect(worker.requests[3]?.url).toBe(
-      `/upstream/actions/v1/operator/action-requests/${showMessage.action_id}/decision`
-    );
-    expect(denied.idempotencyKey).toEqual(expect.any(String));
-    expect(worker.windows).toEqual(["/#/actions"]);
-
-    const retracted = await show(worker, { kind: "retract", action_id: "request" });
-    expect(retracted.silent).toBe(true);
   });
 
-  it("opens request details when a notification version cannot be parsed", async () => {
+  it.each([
+    ["approve", ProtoVerdict.ALLOW],
+    ["deny", ProtoVerdict.DENY],
+  ] as const)("rechecks the request and posts the %s decision", async (button, verdict) => {
     const worker = loadWorker();
-    const notification = { data: { ...showMessage, version: "invalid" }, close: () => {} };
+    await click(worker, showMessage, button);
 
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests).toHaveLength(2);
+    const [read, write] = worker.requests;
+    expect(read.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
+    expect(write.url).toBe(`/upstream/actions/v1/operator/action-requests/${showMessage.action_id}/decision`);
+    expect(write.options?.method).toBe("POST");
+    expect(write.options?.credentials).toBeUndefined();
+    const decision = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(write.options?.body)));
+    expect(decision.verdict).toBe(verdict);
+    expect(decision.expectedVersion).toBe(1n);
+    expect(decision.idempotencyKey).toEqual(expect.any(String));
+    expect(decision.decisionNote).toBeUndefined();
+    expect(worker.windows).toEqual([]);
+  });
 
+  it.each(["invalid", "2"])("opens request details without deciding on version %s", async (version) => {
+    const worker = loadWorker();
+    await click(worker, { ...showMessage, version }, "approve");
     expect(worker.requests).toHaveLength(1);
     expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${showMessage.action_id}`);
     expect(worker.windows).toEqual([`/#/actions/${showMessage.action_id}`]);
+  });
+
+  it("silently refreshes a remaining Action after another is retracted", async () => {
+    const worker = loadWorker();
+    const retracted = await show(worker, { kind: "retract", action_id: "request" });
+    expect(retracted.silent).toBe(true);
+    expect(retracted.actions).toHaveLength(2);
   });
 
   it("shows the exact Environment before approval and rechecks it on click", async () => {
@@ -330,11 +331,10 @@ describe("service worker notifications", () => {
     expect(notice.body).toContain("test/box · UID uid-1");
     expect(notice.body).toContain("inventory · Agentplane Action Service workload");
     expect(notice.actions).toBeDefined();
-    const notification = { data: notice.data, close: () => {} };
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, notice.data, "approve");
     expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
     pending.arguments = { target: { ...target, other: true } };
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, notice.data, "approve");
     expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
   });
 
@@ -388,12 +388,11 @@ describe("service worker notifications", () => {
     expect(notice.body).toContain("Session session-1 · up to 30 events after 9007199254740993");
     expect(notice.body).toContain("action_service · Agentplane Action Service workload");
     expect(notice.actions).toBeDefined();
-    const notification = { data: notice.data, close: () => {} };
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, notice.data, "approve");
     expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
     pending.arguments = { ...pending.arguments, all_sessions: true };
     expect((await show(worker)).actions).toBeUndefined();
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, notice.data, "approve");
     expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
   });
 
@@ -438,8 +437,7 @@ describe("service worker notifications", () => {
     expect(notice.actions).toBeUndefined();
     expect(notice.body).toContain("Execution profile: action_service");
     expect(notice.body).toContain("review the selected principal before deciding");
-    const notification = { data: notice.data, close: () => {} };
-    await dispatch(worker, "notificationclick", { action: "", notification });
+    await click(worker, notice.data, "");
 
     expect(worker.requests).toHaveLength(1);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
@@ -468,8 +466,7 @@ describe("service worker notifications", () => {
     expect(notice.body).toBe("Open Agentplane to review the full request");
     expect(notice.data).toEqual({ kind: "review", url: `/#/actions/${pending.id}` });
 
-    const notification = { data: notice.data, close: () => {} };
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, notice.data, "approve");
     expect(worker.requests.filter((request) => request.options?.method === "POST")).toHaveLength(0);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
@@ -488,12 +485,7 @@ describe("service worker notifications", () => {
     });
     const worker = loadWorker();
     worker.setPending([pending]);
-    const notification = {
-      data: { ...showMessage, action_id: pending.id },
-      close: () => {},
-    };
-
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    await click(worker, { ...showMessage, action_id: pending.id }, "approve");
 
     expect(worker.requests).toHaveLength(1);
     expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
@@ -529,7 +521,9 @@ describe("service worker notifications", () => {
   it("clears the notification once nothing waits, and degrades without session authority", async () => {
     const worker = loadWorker();
     worker.setPending([]);
-    await show(worker, { kind: "retract", action_id: "request" });
+    const retracted = await show(worker, { kind: "retract", action_id: showMessage.action_id });
+    expect(retracted.silent).toBe(true);
+    expect(retracted.actions).toBeUndefined();
     expect(worker.closed).toEqual(["agentplane-pending"]);
 
     worker.setPending(null);
