@@ -16,7 +16,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import command_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
+from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
@@ -70,17 +70,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     first = command_pb2.Command(command_id="remote-first", submit_input=command_pb2.SubmitInput(text="first"))
     receipt = await admitted(
         session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    command_id=first.command_id,
-                    session_id=str(thread),
-                    expected_sandbox_uid=sandbox.uid,
-                    text=first.submit_input.text,
-                ),
-            )
-        ).dispatch,
+        await session_dispatcher.submit_input(str(thread), first.command_id, sandbox.uid, first.submit_input.text),
     )
     assert receipt.admission.event.command_admitted.command == first
     # The runner receipt can arrive before the independent app archive copy.
@@ -114,17 +104,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     second = command_pb2.Command(command_id="remote-second", submit_input=command_pb2.SubmitInput(text="second"))
     next_receipt = await admitted(
         session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    command_id=second.command_id,
-                    session_id=str(thread),
-                    expected_sandbox_uid=sandbox.uid,
-                    text=second.submit_input.text,
-                ),
-            )
-        ).dispatch,
+        await session_dispatcher.submit_input(str(thread), second.command_id, sandbox.uid, second.submit_input.text),
     )
     assert next_receipt.admission.cursor > receipt.admission.cursor
     assert next_receipt.admission.origin.source_id == receipt.admission.origin.source_id
@@ -230,15 +210,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     assert not dormant.active_turn_id
 
     receipt = await admitted(
-        session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    session_id=session_id, command_id="wake-on-input", expected_sandbox_uid=sandbox.uid, text="again"
-                ),
-            )
-        ).dispatch,
+        session_dispatcher, await session_dispatcher.submit_input(session_id, "wake-on-input", sandbox.uid, "again")
     )
     assert receipt.admission.event.command_admitted.command.command_id == "wake-on-input"
     await model.reply(await model.request(), Text("resumed"))
