@@ -381,7 +381,7 @@ spec:
           ENABLED: true
         oauth2_client:
           ACCOUNT_LINKING: login
-          ENABLE_AUTO_REGISTRATION: true
+          ENABLE_AUTO_REGISTRATION: false
           REGISTER_EMAIL_CONFIRM: false
           UPDATE_AVATAR: true
           USERNAME: nickname
@@ -401,6 +401,8 @@ spec:
           SSH_DOMAIN: git.allegedly.works
           SSH_PORT: 2222
           START_SSH_SERVER: true
+        service:
+          DISABLE_REGISTRATION: true
         session:
           PROVIDER: db
         storage:

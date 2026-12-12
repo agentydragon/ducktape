@@ -218,9 +218,11 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                     "NAME": db.DATABASE,
                     "USER": db.DATABASE,
                 },
+                # Only administrators (including GitOps) may create accounts.
+                "service": {"DISABLE_REGISTRATION": True},
                 "oauth2_client": {
                     "REGISTER_EMAIL_CONFIRM": False,
-                    "ENABLE_AUTO_REGISTRATION": True,
+                    "ENABLE_AUTO_REGISTRATION": False,
                     "USERNAME": "nickname",
                     "UPDATE_AVATAR": True,
                     "ACCOUNT_LINKING": "login",
