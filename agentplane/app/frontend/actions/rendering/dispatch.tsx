@@ -2,7 +2,7 @@ import { Stack, Text } from "@mantine/core";
 import { createContext, useContext, type Context, type JSX, type ReactNode } from "react";
 
 import { type CallToolResult, toolContentRestatesValue, toolValue } from "../call_tool_result";
-import { actionPresentation, type PresentedAction } from "../presentation";
+import { actionPresentation, type ActionProfile, type PresentedAction } from "../presentation";
 import { JsonBlock } from "../../ui/text_block";
 import { CompactPaneContent, renderPreview } from "./entry";
 import type { ActionOutcome, ActionPresentation, CardDecisionProps } from "./presentation";
@@ -136,8 +136,9 @@ export class ActionRendering {
   }
 
   /** Whether this invocation gets card decision buttons; independent of the presentation chosen. */
-  actionOffersCardDecisionButtons(action: PresentedAction, args: unknown): boolean {
-    return this.presentation(action)?.offersCardDecisionButtons?.(args) ?? false;
+  actionOffersCardDecisionButtons(action: PresentedAction, args: unknown, profile?: ActionProfile): boolean {
+    const decision = this.presentation(action)?.offersCardDecisionButtons?.(args, profile);
+    return profile ? decision === "with-profile" : decision === true;
   }
 
   renderLiveCardDecision(action: PresentedAction, props: CardDecisionProps, expanded: boolean): ReactNode {

@@ -7,7 +7,7 @@ import { JsonBlock } from "../ui/text_block";
 import { ResizeHandle, usePaneSize } from "../../../../util/frontend/resize_handle";
 import { useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
-import { actionArguments, actionIdentity } from "./presentation";
+import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionDecisionButtons, ActionRequestsContext } from "./requests";
 import "./sidebar.css";
 
@@ -65,7 +65,11 @@ export function PendingActionList({
         const expanded = expands && expandedId === request.id;
         // A card without an expanded version shows all it has at once.
         const unclamped = expanded || !expands;
-        const profileReviewRequired = request.executionProfile !== undefined;
+        const principal = executionPrincipal(request);
+        const canDecide =
+          rendering.actionOffersCardDecisionButtons(action, args, request.executionProfile) &&
+          principal?.canApprove !== false;
+        const profileReviewRequired = request.executionProfile !== undefined && !canDecide;
         const actionLabel = rendering.renderActionLabel(action, args, request.id);
         const collapsedPreview = rendering.renderPaneCollapsed(action, args, request.id);
         const openedPreview = rendering.renderPaneOpened(action, args, request.id);
@@ -78,8 +82,7 @@ export function PendingActionList({
             onDecide={(verdict) => actions.decide(request, verdict)}
           />
         );
-        const decision =
-          !profileReviewRequired && rendering.actionOffersCardDecisionButtons(action, args) ? buttons : null;
+        const decision = canDecide ? buttons : null;
         const detailsPath = `/actions/${encodeURIComponent(request.id)}`;
         const navigationState = {
           returnTo: {
@@ -101,6 +104,11 @@ export function PendingActionList({
             )}
             {!expanded && collapsedPreview !== null && collapsedPreview !== undefined && (
               <div className="agentplane-actions-sidebar-collapsed-preview">{collapsedPreview}</div>
+            )}
+            {request.executionProfile && !profileReviewRequired && (
+              <Text size="xs">
+                {request.executionProfile.id} · {principal?.label}
+              </Text>
             )}
             {!expanded && profileReviewRequired && (
               <Text size="xs" c="dimmed">
