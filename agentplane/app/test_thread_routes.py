@@ -11,7 +11,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 
 from agentplane.app.testing.client import Client
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.proto import identity_pb2, session_pb2
+from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
@@ -36,9 +36,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id),
-            spec=spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+            session_id=str(session_id), spec=spec, identity=sandbox.execution_identity
         ),
     )
     await accepted_session(session_dispatcher, session_id)

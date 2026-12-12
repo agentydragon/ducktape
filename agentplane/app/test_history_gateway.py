@@ -14,7 +14,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, identity_pb2, session_pb2
+from agentplane.proto import command_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -198,9 +198,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id,
-            spec=spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+            session_id=session_id, spec=spec, identity=sandbox.execution_identity
         ),
     )
     await accepted_session(session_dispatcher, UUID(session_id))

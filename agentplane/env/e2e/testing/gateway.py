@@ -320,14 +320,7 @@ async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterat
     )
     control = ControlListener(credentials, controller_credentials)
     try:
-        yield Gateway(
-            control,
-            target,
-            sandbox,
-            ca,
-            identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
-            runtime_tls,
-        )
+        yield Gateway(control, target, sandbox, ca, sandbox.execution_identity, runtime_tls)
     finally:
         await control.disconnect()
 

@@ -169,10 +169,6 @@ async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_
     assert executor_absent.value.code() == grpc.StatusCode.UNIMPLEMENTED
 
 
-def execution_identity(sandbox: SandboxCluster) -> Identity:
-    return Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid)
-
-
 async def create_session(
     dispatcher: SessionDispatcherClient,
     runner: SandboxRunner,
@@ -323,7 +319,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     created = await create_session(
         session_dispatcher,
         destination,
-        identity=execution_identity(sandbox),
+        identity=sandbox.execution_identity,
         session_id=requested,
         spec=spec,
         setup_script=setup_script,
@@ -356,7 +352,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         await create_session(
             session_dispatcher,
             destination,
-            identity=execution_identity(sandbox),
+            identity=sandbox.execution_identity,
             session_id=requested,
             spec=spec,
             setup_script=setup_script,
@@ -372,7 +368,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         await create_session(
             session_dispatcher,
             destination,
-            identity=execution_identity(sandbox),
+            identity=sandbox.execution_identity,
             session_id=requested,
             spec=different_spec,
             setup_script=setup_script,
@@ -422,7 +418,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     invalid_spec = session_pb2.SessionSpec()
     invalid_spec.CopyFrom(spec)
     invalid_spec.model = ""
-    await rejected_opening(session_dispatcher, invalid_spec, identity=execution_identity(sandbox))
+    await rejected_opening(session_dispatcher, invalid_spec, identity=sandbox.execution_identity)
     assert [summary.session_id for summary in await destination.list_sessions()] == [session]
     assert bootstrap_marker.read_text() == "B"
     assert setup_marker.read_text() == "S"
@@ -454,7 +450,7 @@ async def test_failed_setup_reports_command_failure(
     created = await create_session(
         session_dispatcher,
         destination,
-        identity=execution_identity(sandbox),
+        identity=sandbox.execution_identity,
         session_id=uuid4(),
         spec=spec,
         setup_script="exit 42",
@@ -504,7 +500,7 @@ async def test_invalid_launch_never_creates(
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(uuid4()), identity=execution_identity(sandbox), spec=invalid
+                    session_id=str(uuid4()), identity=sandbox.execution_identity, spec=invalid
                 ),
             )
         assert refused.value.code == grpc.StatusCode.INVALID_ARGUMENT
@@ -521,7 +517,7 @@ async def test_failed_bootstrap_reports_failure_when_input_arrives(
 ) -> None:
     destination = remote.runner(sandbox.destination)
     opened = await create_session(
-        session_dispatcher, destination, identity=execution_identity(sandbox), session_id=uuid4(), spec=spec
+        session_dispatcher, destination, identity=sandbox.execution_identity, session_id=uuid4(), spec=spec
     )
     status = await destination.status()
     assert not status.processes
