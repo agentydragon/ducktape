@@ -289,13 +289,13 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		entries := g.entries(t, sub.SessionID)
-		if len(commitObservationEntries(t, entries)) != 1 {
-			t.Fatalf("generated status facts = %d, want one", len(commitObservationEntries(t, entries)))
+		observations := commitObservationEntries(t, g.entries(t, sub.SessionID))
+		if len(observations) != 1 || observations[0].Event.(sourceadapter.GitHubObservationEvent).Event != githubmodel.EventStatus {
+			t.Fatalf("generated commit observations = %v, want one status", observations)
 		}
-		for _, entry := range entries {
-			if event, ok := entry.Event.(sourceadapter.GitHubEvent); ok && event.Event == githubmodel.EventStatus {
-				t.Errorf("normalized raw status was delivered")
+		for _, entry := range g.mailboxEntries(t) {
+			if webhookEvent(t, entry) == string(githubmodel.EventStatus) {
+				t.Errorf("also delivered raw status %s", entry.SourceEventKey)
 			}
 		}
 	})
