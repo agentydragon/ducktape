@@ -102,42 +102,60 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	for _, filter := range match.Filters {
 		selectedCIEvents[filter.Event] = struct{}{}
 	}
-	ciEvents := make([]githubmodel.EventName, 0, len(selectedCIEvents))
+	ci := make([]string, 0, len(selectedCIEvents))
 	for _, event := range githubmodel.CIEvents() {
 		if _, selected := selectedCIEvents[event]; selected {
-			ciEvents = append(ciEvents, event)
+			ci = append(ci, args.add(string(event)))
 		}
 	}
 	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
 	subscription := args.add(match.SubscriptionID)
 	app := args.add(match.AppID)
 	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
-	candidates := make([]string, 0, 2)
-	if match.Subject.Kind != "commit" {
-		candidates = append(candidates, `SELECT d.position
-			FROM github_delivery_subject ds
-			JOIN github_delivery d ON d.position = ds.delivery_position
-			WHERE ds.repository_id = `+repository+` AND ds.kind = `+kind+` AND ds.subject_key = `+key+`
-				AND d.app_id = `+app+` AND d.position > `+start)
-	}
-	if len(ciEvents) > 0 {
-		ci := make([]string, len(ciEvents))
-		for i, event := range ciEvents {
-			ci[i] = args.add(string(event))
+	var candidate, about string
+	from := "github_delivery d"
+	if match.Subject.Kind == "branch" && len(ci) > 0 {
+		// For a busy branch, the delivery index can produce a full page long before
+		// visiting all retained revisions. Keep this path ordered by delivery position.
+		about = `AND (EXISTS (
+			SELECT 1 FROM github_delivery_subject ds
+			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + `
+				AND ds.kind = ` + kind + ` AND ds.subject_key = ` + key + `
+		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
+			SELECT 1 FROM github_subject_revision r
+			WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
+				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha
+		)))`
+	} else {
+		candidates := make([]string, 0, 2)
+		if match.Subject.Kind != "commit" {
+			candidates = append(candidates, `SELECT d.position
+				FROM github_delivery_subject ds
+				JOIN github_delivery d ON d.position = ds.delivery_position
+				WHERE ds.repository_id = `+repository+` AND ds.kind = `+kind+` AND ds.subject_key = `+key+`
+					AND d.app_id = `+app+` AND d.position > `+start)
 		}
-		candidates = append(candidates, `SELECT ci.position
-			FROM github_subject_revision r
-			JOIN github_delivery ci ON ci.app_id = `+app+` AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
-			WHERE r.repository_id = `+repository+` AND r.kind = `+kind+` AND r.subject_key = `+key+`
-				AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
+		if len(ci) > 0 {
+			candidates = append(candidates, `SELECT ci.position
+				FROM github_subject_revision r
+				JOIN github_delivery ci ON ci.app_id = `+app+` AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
+				WHERE r.repository_id = `+repository+` AND r.kind = `+kind+` AND r.subject_key = `+key+`
+					AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
+		}
+		if len(candidates) == 0 {
+			return nil, nil
+		}
+
+		// Deduplicate direct and CI matches before applying the shared predicates and page limit.
+		// A branch with only ref events has one candidate arm; inlining lets the planner
+		// use the event index and page limit alongside its subject link.
+		materialization := " MATERIALIZED"
+		if match.Subject.Kind == "branch" {
+			materialization = ""
+		}
+		candidate = "WITH candidate AS" + materialization + " (" + strings.Join(candidates, " UNION ") + ")"
+		from = "candidate c JOIN github_delivery d ON d.position = c.position"
 	}
-	if len(candidates) == 0 {
-		return nil, nil
-	}
-	// Start from the two subject-side indexes and deduplicate overlapping direct and CI matches before
-	// applying the subscription-wide predicates. Keep those predicates outside this set so every path
-	// shares the same grant, event, normalization and checkpoint rules before paging.
-	candidate := `WITH candidate AS MATERIALIZED (` + strings.Join(candidates, " UNION ") + `)`
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
@@ -153,13 +171,13 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	}
 	rows, err := c.db.QueryContext(ctx, candidate+`
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
-		FROM candidate c
-		JOIN github_delivery d ON d.position = c.position
+		FROM `+from+`
 		WHERE d.app_id = `+app+`
 			AND d.fact <> 'null'::jsonb
 			AND (`+strings.Join(accessible, " OR ")+`)
 			AND (`+strings.Join(selected, " OR ")+`)
 			`+excludeNormalizedCommit+`
+			`+about+`
 			AND d.position > `+start+`
 			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
 				WHERE given.subscription_id = `+subscription+` AND given.delivery_position = d.position)
