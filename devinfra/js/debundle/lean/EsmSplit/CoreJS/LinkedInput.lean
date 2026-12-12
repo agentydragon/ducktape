@@ -256,7 +256,6 @@ private inductive BodyFormat where
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
   | operations (location : ModuleInput.Location) (pinned : Bool) (absent : List String)
-  | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
   | recorded (scripts : Std.HashSet (Nat × Nat))
 
@@ -435,15 +434,8 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
       located format.absent
-  | .linked | .deferredClass _ =>
+  | .linked =>
     pure ()
-  let (ast, sites) := numberSites origin format.scripts j
-  if let .deferredClass ordinal := format then
-    if origin == ordinal then
-      unless !exported && sites.templates.isEmpty do
-        throw (.unclassified "expected a local class declaration without template sites")
-      let stmt ← (FromESTree.linkedDeferredInstanceClass imports declaring ast).mapError StructuralRefusal.unclassified
-      return (stmt, [], [])
   lowerConcrete' located
 
 /-- A named default declaration exports its module binding. A retained named
@@ -959,7 +951,7 @@ private def decode (format : BodyFormat) (source : ESTree.Program) (providers fi
         StructuralRefusal.unclassified
   let (before, after) ←
     match format with
-    | .linked | .operations .. | .deferredClass _ | .recorded _ =>
+    | .linked | .operations .. | .recorded _ =>
       pure (before, after)
     | .structural _ location _ =>
       pure
@@ -982,14 +974,6 @@ def decodeSingleton (source : ESTree.Program) (providers files : ESTree.Files) (
 def decodePair (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.Plan)
     (profile : HostProfile := .empty) : Except String (Program × Program) :=
   DecodedDeployment.programs <$> decodeSingleton source providers files P profile
-
-/-- Only this explicitly selected local class may retain unresolved field
-references. Source and reread syntax, ownership and real linked cells are still
-checked by the normal decoder. This is not a publication route. -/
-def decodeDeferredClassPair (source : ESTree.Program) (files : ESTree.Files) (P : EsmSplit.Plan) (ordinal : Nat) :
-    Except String (Program × Program) :=
-  (decode (.deferredClass ordinal) source {} files P .empty).map
-    DecodedDeployment.programs |>.mapError StructuralRefusal.reason
 
 /-! The one-pass decoded source shape is available before construction-specific
 coverage is enforced. Callers that need to distinguish an unsupported source
