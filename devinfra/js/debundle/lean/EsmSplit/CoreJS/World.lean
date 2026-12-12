@@ -201,6 +201,46 @@ def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
     | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
     | _ => none
 
+/-- A legal reply to an ambient reference read. Direct observations take
+precedence; only properties may be answered by a represented world value.
+In particular, `HostValue.undef` is an answer, while `none` is unavailable. -/
+def World.RefReply (w : World) (ref : HostRef) (before : w.σ)
+    (answer : HostValue ⊕ WVal) (after : w.σ) : Prop :=
+  match w.hostRef ref before with
+  | some (value, next) => answer = .inl value ∧ after = next
+  | none =>
+    match ref with
+    | .property owner key =>
+      ∃ value next, w.hostGetValue owner key before = some (value, next) ∧
+        answer = .inr value ∧ after = next
+    | .binding _ | .importMeta _ => False
+
+/-- The common observation path accepts exactly the replies provided by the
+world's direct reference observation or its property-value fallback. -/
+theorem World.observeRef_reply_iff (w : World) (ref : HostRef) (before : w.σ)
+    (answer : HostValue ⊕ WVal) (after : w.σ) :
+    w.observeRef ref before = some (answer, after) ↔ w.RefReply ref before answer after := by
+  cases observed : w.hostRef ref before with
+  | none =>
+    cases ref with
+    | binding name => simp [World.observeRef, World.RefReply, observed]
+    | importMeta key => simp [World.observeRef, World.RefReply, observed]
+    | property owner key =>
+      cases fallback : w.hostGetValue owner key before with
+      | none => simp [World.observeRef, World.RefReply, observed, fallback]
+      | some result =>
+        rcases result with ⟨value, next⟩
+        simp [World.observeRef, World.RefReply, observed, fallback]
+        constructor
+        · rintro ⟨hanswer, hstate⟩
+          exact ⟨value, ⟨rfl, hstate⟩, hanswer.symm⟩
+        · rintro ⟨other, ⟨hvalue, hstate⟩, hanswer⟩
+          subst other
+          exact ⟨hanswer.symm, hstate⟩
+  | some result =>
+    rcases result with ⟨value, next⟩
+    simp [World.observeRef, World.RefReply, observed, eq_comm]
+
 end CoreJS
 
 end

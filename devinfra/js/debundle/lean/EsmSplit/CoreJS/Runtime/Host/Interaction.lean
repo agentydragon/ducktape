@@ -91,6 +91,13 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown (.world why) s
 
+/-- A normal evaluator result from a host interaction requires a concrete
+`HostResult.ret` reply. Throws, engine errors, and declines remain distinct. -/
+theorem fromWorld_accepted_iff {s : State W} {result : HostResult} {value : Val} {next : State W} :
+    fromWorld s result = .ok value next ↔
+      ∃ reply, result = .ret reply ∧ value = reply.val ∧ next = s := by
+  cases result <;> simp [fromWorld, eq_comm]
+
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
 def hostConstructed (name : String) : Val → M W Val
@@ -167,6 +174,17 @@ def readHostRef (ref : HostRef) : M W Val :=
     | .inl value => pure value.val
     | .inr value => fromW value
   worldAnswer (W.observeRef ref) decode (.unansweredHostRef ref)
+
+/-- A successful ambient read has an actual legal observation reply. An
+unavailable reference cannot be accepted as a value. -/
+theorem readHostRef_success_has_reply {ref : HostRef} {s : State W} {value : Val} {next : State W}
+    (accepted : readHostRef ref s = .ok value next) :
+    ∃ answer state, W.RefReply ref s.world.state answer state := by
+  unfold readHostRef at accepted
+  cases observed : W.observeRef ref s.world.state with
+  | none => simp [observed] at accepted
+  | some answer =>
+    exact ⟨answer.1, answer.2, (World.observeRef_reply_iff W ref _ _ _).mp observed⟩
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
