@@ -1,10 +1,8 @@
 package dispatcher
 
 import (
-	"context"
 	"testing"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -17,7 +15,7 @@ import (
 // An unattributed dispatch (historically, one attributed only to a ServiceAccount) is refused a
 // wake without consulting Environments.
 func TestUnattributedDispatchDoesNotWake(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	queueStore := testStore(t, 3)
 	const uid = "00000000-0000-4000-8000-000000000092"
 	const namespace = "test-historical-wake"
@@ -38,7 +36,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 		t.Fatalf("read unattributed dispatch: %+v %v", row, err)
 	}
 	deliveryOwner := claimSessionOwner(t, queueStore, row.SessionID)
-	wake := &identityWake{}
+	wake := &scriptedWake{}
 	worker := &DeliveryWorker{Store: queueStore, Wake: wake}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -61,22 +59,10 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	}
 }
 
-// identityWake records whom Dispatcher asks Environments to wake for, and grants it.
-type identityWake struct {
-	callers []*environmentpb.WakeEnvironmentRequest
-}
-
-func (w *identityWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.callers = append(w.callers, request)
-	return &environmentlifecyclepb.WakeAssessment{
-		State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
-	}, nil
-}
-
 // Queued input from an Identity's own workload wakes the suspended recipient Sandbox as that
 // Identity: Environments is asked for the Identity.
 func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	identity := &identitypb.Identity{Name: "identity-sender", Uid: uuid.NewString()}
 	queueStore := testStore(t, 3)
 	sessionID, sandboxName, sandboxUID := "identity-wake-session-"+uuid.NewString()[:8], "identity-wake-sandbox", uuid.NewString()
@@ -92,7 +78,9 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 		t.Fatal("enqueue the Identity sender's input:", err)
 	}
 	deliveryOwner := claimSessionOwner(t, queueStore, sessionID)
-	wake := &identityWake{}
+	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
+		{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1)},
+	}}
 	worker := &DeliveryWorker{Store: queueStore, Wake: wake}
 	worker.init()
 	defer worker.queue.ShutDown()

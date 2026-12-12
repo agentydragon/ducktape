@@ -657,29 +657,13 @@ func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentReque
 	}, nil
 }
 
-type rateLimitedWake struct {
-	calls int
-}
-
-func (w *rateLimitedWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.calls++
-	return &environmentlifecyclepb.WakeAssessment{
-		State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
-		Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
-		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
-		RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
-	}, nil
-}
-
 type scriptedWake struct {
 	assessments []*environmentlifecyclepb.WakeAssessment
 	callers     []*environmentpb.WakeEnvironmentRequest
-	targets     []*identitypb.EnvironmentTarget
 }
 
 func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.callers = append(w.callers, request)
-	w.targets = append(w.targets, request.GetTarget())
 	if len(w.assessments) == 0 {
 		return nil, errors.New("unexpected lifecycle wake request")
 	}
@@ -910,29 +894,23 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var wake *scriptedWake
+			wake := &scriptedWake{}
+			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 			if tc.assessment != nil {
 				assessment := proto.CloneOf(tc.assessment)
 				assessment.ObservedAt = timestamppb.Now()
-				assessment.TargetGeneration = proto.Int64(7)
-				wake = &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
+				assessment.TargetGeneration = proto.Int64(fixture.sandbox.WakeGeneration)
+				wake.assessments = append(wake.assessments, assessment)
 			}
-			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 			fixture.sandbox.WakeOnSend = tc.wakeOnSend
 			fixture.sandbox.ManualStop = tc.manualStop
-			if ready, err := fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner); err != nil || ready {
-				t.Fatalf("blocked work preparation = %v, %v", ready, err)
-			}
-			row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-			if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != tc.wantState ||
+			row := fixture.prepareBlockedDispatch(t)
+			if row.WakeAssessment.GetState() != tc.wantState ||
 				row.WakeAssessment.GetReason() != tc.wantReason || row.WakeAssessment.GetObservedAt() == nil ||
-				row.WakeAssessment.TargetGeneration == nil || row.DeliveryBlocker.GetKind() == 0 {
-				t.Fatalf("wake-blocked dispatch was not durably observable: %+v %v", row, err)
+				row.WakeAssessment.GetTargetGeneration() != fixture.sandbox.WakeGeneration || row.DeliveryBlocker.GetKind() == 0 {
+				t.Fatalf("wake-blocked dispatch was not durably observable: %+v", row)
 			}
-			var calls int
-			if wake != nil {
-				calls = len(wake.callers)
-			}
+			calls := len(wake.callers)
 			if calls != tc.wantCalls {
 				t.Fatalf("lifecycle calls = %d, want %d", calls, tc.wantCalls)
 			}
@@ -955,162 +933,137 @@ func TestWorkerDoesNotRequestWakeAfterLosingQueueLease(t *testing.T) {
 	}
 }
 
+// Read the receipt on both sides of each attempt so retries use only the
+// assessment persisted by the previous attempt.
+func (f wakeWorkerFixture) prepareBlockedDispatch(t *testing.T) *store.Dispatch {
+	t.Helper()
+	ctx := t.Context()
+	row, err := f.queueStore.GetDispatch(ctx, f.dispatch.CommandID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := f.worker.prepareDispatch(ctx, row, f.sandbox, f.owner); err != nil || ready {
+		t.Fatalf("expected blocked dispatch: ready=%v err=%v", ready, err)
+	}
+	row, err = f.queueStore.GetDispatch(ctx, f.dispatch.CommandID)
+	if err != nil || row.State != store.QueueState {
+		t.Fatalf("expected queued dispatch: %+v %v", row, err)
+	}
+	return row
+}
+
+func (f wakeWorkerFixture) prepareBlockedOpening(t *testing.T) *store.Session {
+	t.Helper()
+	ctx := t.Context()
+	row, err := f.queueStore.GetSession(ctx, f.opening.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := f.worker.prepareSession(ctx, row, f.sandbox, f.owner); err != nil || ready {
+		t.Fatalf("expected blocked opening: ready=%v err=%v", ready, err)
+	}
+	row, err = f.queueStore.GetSession(ctx, f.opening.SessionID)
+	if err != nil || row.State != store.SessionWaitingState {
+		t.Fatalf("expected waiting opening: %+v %v", row, err)
+	}
+	return row
+}
+
+var wakeRetryCases = []struct {
+	name    string
+	prepare func(wakeWorkerFixture, *testing.T) *environmentlifecyclepb.WakeAssessment
+}{
+	{"dispatch", func(f wakeWorkerFixture, t *testing.T) *environmentlifecyclepb.WakeAssessment {
+		return f.prepareBlockedDispatch(t).WakeAssessment
+	}},
+	{"opening", func(f wakeWorkerFixture, t *testing.T) *environmentlifecyclepb.WakeAssessment {
+		return f.prepareBlockedOpening(t).WakeAssessment
+	}},
+}
+
 func TestWorkerPersistsRateLimitForDispatchAndSession(t *testing.T) {
-	for _, kind := range []string{"dispatch", "opening"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, tc := range wakeRetryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			wake := &scriptedWake{}
+			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 			assessment := &environmentlifecyclepb.WakeAssessment{
 				State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
 				Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
-				ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
+				ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration),
 				RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
 			}
-			wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
-			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-			var ready bool
-			var err error
-			if kind == "dispatch" {
-				ready, err = fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner)
-			} else {
-				ready, err = fixture.worker.prepareSession(context.Background(), fixture.opening, fixture.sandbox, fixture.owner)
-			}
-			if err != nil || ready {
-				t.Fatalf("rate-limited work preparation = %v, %v", ready, err)
-			}
-			if kind == "dispatch" {
-				row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-				if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
-					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
-					t.Fatalf("rate-limited dispatch: %+v %v", row, err)
+			wake.assessments = append(wake.assessments, assessment)
+			for range 2 {
+				got := tc.prepare(fixture, t)
+				if !proto.Equal(got, assessment) || len(wake.callers) != 1 {
+					t.Fatalf("before retry_at: got %+v after %d calls, want %+v after one", got, len(wake.callers), assessment)
 				}
-			} else {
-				row, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-				if err != nil || row.State != store.SessionWaitingState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
-					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
-					t.Fatalf("rate-limited opening: %+v %v", row, err)
-				}
-			}
-			if len(wake.callers) != 1 {
-				t.Fatalf("lifecycle calls = %d, want one", len(wake.callers))
-			}
-			if kind == "dispatch" {
-				row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := fixture.worker.prepareDispatch(context.Background(), row, fixture.sandbox, fixture.owner); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				row, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := fixture.worker.prepareSession(context.Background(), row, fixture.sandbox, fixture.owner); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if len(wake.callers) != 1 {
-				t.Fatalf("rate-limited wake retried before retry_at: %d calls", len(wake.callers))
 			}
 		})
 	}
 }
 
 func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T) {
-	requested := &environmentlifecyclepb.WakeAssessment{
-		State:      environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED,
-		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-	}
 	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
-		{
-			State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
-			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-		},
-		requested,
+		{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED},
 	}}
 	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	prepare := func() *store.Dispatch {
-		t.Helper()
-		row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ready, err := fixture.worker.prepareDispatch(context.Background(), row, fixture.sandbox, fixture.owner); err != nil || ready {
-			t.Fatalf("wake retry preparation = %v, %v", ready, err)
-		}
-		row, err = fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return row
-	}
-	first := prepare()
-	if first.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || first.State != store.QueueState {
+	first := fixture.prepareBlockedDispatch(t)
+	if first.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED {
 		t.Fatalf("first denial failed queued delivery: %+v", first)
 	}
-	second := prepare()
-	if second.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || second.State != store.QueueState || second.WakeRequestedAt == nil {
+	second := fixture.prepareBlockedDispatch(t)
+	if second.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || second.WakeRequestedAt == nil {
 		t.Fatalf("later authorized wake was not recorded while queued: %+v", second)
 	}
 	if len(wake.callers) != 2 || !sameWakeCaller(wake.callers[0], fixture.wakeCaller) ||
 		!sameWakeCaller(wake.callers[1], fixture.wakeCaller) {
 		t.Fatalf("wake used callers %v, want retained effective caller %+v", wake.callers, fixture.wakeCaller)
 	}
-	if wake.targets[0].Uid != fixture.sandbox.UID || wake.targets[0].Namespace != fixture.sandbox.Namespace || wake.targets[0].Name != fixture.sandbox.Name {
-		t.Fatalf("wake target was not UID-fenced: %+v", wake.targets[0])
+	for _, request := range wake.callers {
+		target := request.GetTarget()
+		if target.GetUid() != fixture.sandbox.UID || target.GetNamespace() != fixture.sandbox.Namespace || target.GetName() != fixture.sandbox.Name ||
+			request.GetExpectedWakeGeneration() != fixture.sandbox.WakeGeneration {
+			t.Fatalf("wake used the wrong target or generation: %+v", request)
+		}
 	}
-	prepare()
+	fixture.prepareBlockedDispatch(t)
 	if len(wake.callers) != 2 {
 		t.Fatalf("requested wake was retried before readiness: %d calls", len(wake.callers))
 	}
 }
 
 func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
-	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
-		{
-			State: environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
-			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-			Error: status.New(codes.Unavailable, "patch reply was lost").Proto(),
-		},
-		{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED},
-	}}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	prepare := func(sandbox SandboxSnapshot) *store.Dispatch {
-		t.Helper()
-		row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ready, err := fixture.worker.prepareDispatch(context.Background(), row, sandbox, fixture.owner); err != nil || ready {
-			t.Fatalf("unknown wake preparation = %v, %v", ready, err)
-		}
-		row, err = fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return row
-	}
-	unknown := prepare(fixture.sandbox)
-	if unknown.State != store.QueueState || unknown.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN ||
-		unknown.WakeAssessment.GetObservedAt() == nil || unknown.WakeAssessment.TargetGeneration == nil ||
-		unknown.WakeAssessment.GetError().GetCode() != int32(codes.Unavailable) {
-		t.Fatalf("unknown wake outcome was not retained as a structured queued observation: %+v", unknown)
-	}
-	// Another replica can read the committed assessment before its Sandbox
-	// inventory catches up. Neither a stale snapshot nor catching up permits a retry.
-	for _, generation := range []int64{fixture.sandbox.WakeGeneration - 1, fixture.sandbox.WakeGeneration} {
-		observed := fixture.sandbox
-		observed.WakeGeneration = generation
-		row := prepare(observed)
-		if len(wake.callers) != 1 || !proto.Equal(row.WakeAssessment, unknown.WakeAssessment) {
-			t.Fatalf("generation %d replayed or replaced uncertain wake: calls=%d assessment=%v", generation, len(wake.callers), row.WakeAssessment)
-		}
-	}
-	changedGeneration := fixture.sandbox
-	changedGeneration.WakeGeneration++
-	changed := prepare(changedGeneration)
-	if len(wake.callers) != 2 || changed.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || changed.State != store.QueueState {
-		t.Fatalf("changed generation did not trigger a fresh assessment: calls=%d receipt=%+v", len(wake.callers), changed)
+	for _, tc := range wakeRetryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			wake := &scriptedWake{}
+			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
+			generation := fixture.sandbox.WakeGeneration
+			unknown := &environmentlifecyclepb.WakeAssessment{
+				State: environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
+				ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(generation),
+				Error: status.New(codes.Unavailable, "patch reply was lost").Proto(),
+			}
+			wake.assessments = []*environmentlifecyclepb.WakeAssessment{
+				unknown,
+				{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED},
+			}
+			// A replica can see the receipt before its inventory catches up.
+			for _, observed := range []int64{generation, generation - 1, generation} {
+				fixture.sandbox.WakeGeneration = observed
+				got := tc.prepare(fixture, t)
+				if len(wake.callers) != 1 || !proto.Equal(got, unknown) {
+					t.Fatalf("generation %d: got %+v after %d calls, want %+v after one", observed, got, len(wake.callers), unknown)
+				}
+			}
+			fixture.sandbox.WakeGeneration = generation + 1
+			changed := tc.prepare(fixture, t)
+			if len(wake.callers) != 2 || wake.callers[1].GetExpectedWakeGeneration() != generation+1 ||
+				changed.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || changed.GetTargetGeneration() != generation+1 {
+				t.Fatalf("newer generation did not trigger a fresh assessment: calls=%+v result=%+v", wake.callers, changed)
+			}
+		})
 	}
 }
 
@@ -1706,7 +1659,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if test.openingState == store.SessionUnknownState && row.Reason != "session_unconfirmed" {
 					t.Fatalf("uncertain opening blocker: %s", row.Reason)
 				}
-				if len(wake.targets) != 0 {
+				if len(wake.callers) != 0 {
 					t.Fatal("unconfirmed opening attempted wake")
 				}
 				if test.commandState == store.AdmittedState {
