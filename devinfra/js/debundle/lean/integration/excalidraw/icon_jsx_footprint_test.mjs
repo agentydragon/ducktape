@@ -1,20 +1,28 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
-const editor = readFileSync(path.join(bundle, "chunk-PN7KOLDJ.js"), "utf8");
-const units = topLevelStatements(parseModule(editor, acorn.parse).ast);
+const file = path.join(bundle, "chunk-PN7KOLDJ.js");
+const editor = parseModule(file);
+const units = topLevelStatements(editor);
 const init = (ordinal) => units[ordinal].node.declarations[0].init;
-const source = ({ start, end }) => editor.slice(start, end);
+const source = ({ start, end }) => editor.sourceText.slice(start, end);
 
 // Execute the production JSX runtime's CommonJS initializer and the complete
 // JSX argument of PlusPromoIcon in the same realm as the props literals.
+const sites = JSON.parse(execFileSync(process.env.NATIVE_JS, ["first-argument-sites", file], { maxBuffer: 1 << 25 }));
+function firstArgument(ordinal) {
+  const callEnd = units[ordinal].node.declarations[0].end;
+  const matches = sites.filter((s) => s.callEnd === callEnd);
+  assert.equal(matches.length, 1);
+  return matches[0];
+}
 const [installRuntime] = init(16).arguments;
 const [group] = init(682).arguments;
 assert.equal(installRuntime.type, "ArrowFunctionExpression");
@@ -24,8 +32,8 @@ const namespace = group.callee.expressions[1].object.name;
 function render(before, after = "") {
   return runInNewContext(`
     const ${namespace} = {};
-    (${source(installRuntime)})(${namespace});
-    const draw = () => (${source(group)});
+    (${source(firstArgument(16))})(${namespace});
+    const draw = () => (${source(firstArgument(682))});
     ${before}
     ${after}
   `);
@@ -164,7 +172,7 @@ wholeIcons(false);
 const entry = path.join(tmp, "icons.mjs");
 const operations = path.join(tmp, "phases.json");
 const out = path.join(tmp, "phases");
-const items = topLevelStatements(parseModule(readFileSync(entry, "utf8"), acorn.parse).ast);
+const items = topLevelStatements(parseModule(entry));
 const fields = items.findIndex(({ node }) => node.type === "ExpressionStatement");
 assert.equal(items[fields].node.expression.expressions[0].arguments[1].value, "rg");
 const lastIcon = items.findIndex(({ node }) => node.declarations?.[0].id.name === icons.at(-1));
