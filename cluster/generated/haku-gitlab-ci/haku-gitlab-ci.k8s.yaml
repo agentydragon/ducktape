@@ -243,8 +243,8 @@ spec:
         [runners.kubernetes.pod_labels]
         "app.kubernetes.io/name" = "haku-gitlab-job"
 
-        [runners.kubernetes.node_tolerations]
-        "node-role.kubernetes.io/roaming=true" = "NoSchedule"
+        [runners.kubernetes.node_selector]
+        "topology.kubernetes.io/zone" = "hil-ovh"
 
         [runners.kubernetes.pod_security_context]
         run_as_non_root = true

@@ -66,7 +66,7 @@ class Kubernetes(BaseModel):
     service_memory_request: str
     service_memory_limit: str
     pod_labels: dict[str, str]
-    node_tolerations: dict[str, str] = Field(description='`"key=value" = "Effect"` pairs.')
+    node_selector: dict[str, str]
     pod_security_context: PodSecurityContext
     build_container_security_context: ContainerSecurityContext
     helper_container_security_context: ContainerSecurityContext

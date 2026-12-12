@@ -35,5 +35,7 @@ ConfigMap twice.
 
 ## Placement
 
-Job Pods may land on any worker, including roaming laptops, as on haku-ci. Control planes stay
-excluded by their taint. The manager runs in `hil-ovh`.
+Job Pods and the manager run in `hil-ovh`, beside GitLab; control planes stay excluded by their taint.
+**Deviation** from haku-ci, whose jobs may land on any worker: every job fetches the ~300 MB
+haku-state pack, and on 2026-12-12 a roaming laptop (rugged) cloned it at ~2 MB/s against
+~12 MB/s from a `hil-ovh` node, for GitLab and Forgejo alike.

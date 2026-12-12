@@ -106,13 +106,8 @@ def _config() -> runner_config.Config:
                     service_memory_limit="1Gi",
                     # Not overridable from `.gitlab-ci.yml`: the relay admits job Pods by this label.
                     pod_labels=JOB_PODS.selector,
-                    # As on haku-ci: a job may run on a roaming laptop; one lost with it is retried.
-                    # Control planes keep their NoSchedule taint.
-                    node_tolerations={
-                        f"{node_scheduling.ROAMING_TOLERATION.key}={node_scheduling.ROAMING_TOLERATION.value}": str(
-                            node_scheduling.ROAMING_TOLERATION.effect
-                        )
-                    },
+                    # Beside GitLab, for clone throughput (README, Placement).
+                    node_selector=dict(node_scheduling.HIL_OVH_NODE_SELECTOR),
                     pod_security_context=runner_config.PodSecurityContext(
                         run_as_non_root=True, run_as_user=_JOB_UID, run_as_group=_JOB_UID, fs_group=_JOB_UID
                     ),
