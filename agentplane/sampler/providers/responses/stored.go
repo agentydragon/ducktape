@@ -96,29 +96,16 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 // ContentReferences returns a request profile's shared instructions and tools.
 // Native items and tool definitions are leaves; their provider fields are not references.
 func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
-	var refs []content.ContentID
-	add := func(id content.ContentID) error {
-		if id == "" {
-			return fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
-		}
-		refs = append(refs, id)
-		return nil
+	if kind != ContentOpenAIRequest {
+		return nil, nil
 	}
-
-	switch kind {
-	case ContentOpenAIRequest:
-		var stored storedRequestProfile
-		if err := json.Unmarshal(payload, &stored); err != nil {
-			return nil, fmt.Errorf("decode stored Responses request references: %w", err)
-		}
-		if err := add(stored.Instructions); err != nil {
-			return nil, err
-		}
-		for _, id := range stored.Tools {
-			if err := add(id); err != nil {
-				return nil, err
-			}
-		}
+	var stored storedRequestProfile
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		return nil, fmt.Errorf("decode stored Responses request references: %w", err)
+	}
+	refs := append([]content.ContentID{stored.Instructions}, stored.Tools...)
+	if slices.Contains(refs, "") {
+		return nil, fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
 	}
 	return refs, nil
 }
