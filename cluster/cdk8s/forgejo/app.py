@@ -199,9 +199,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 # replicas' mounts (see _git_storage), so pack-refs pruning a loose ref could
                 # race a push on the other replica.
                 "git.config": {"gc.packRefs": False},
-                # Forgejo Actions. No runner is registered since haku-ci retired; Haku's CI
-                # runs on GitLab (cluster/cdk8s/haku_gitlab_ci).
-                "actions": {"ENABLED": True},
+                # Off since haku-ci retired; Haku's CI runs on GitLab (cluster/cdk8s/haku_gitlab_ci).
+                "actions": {"ENABLED": False},
                 "metrics": {"ENABLED": True},
                 "security": {
                     "INSTALL_LOCK": True,
@@ -265,11 +264,11 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
             "http": {"type": "ClusterIP", "port": HTTP.port.number},
             "ssh": {"type": "ClusterIP", "port": _SSH.port.number},
         },
-        # Resources. Forgejo is a monolith: the web UI, API, git HTTP/SSH, the
-        # container/package registry, AND the Actions coordinator all run in this one
-        # process — so they share this CPU budget. The old 500m limit caused constant
-        # CFS throttling under load (CI image pushes + the haku-ui app's reads + git
-        # ops), making even trivial /api/v1/version take ~7s. Give it real headroom.
+        # Resources. Forgejo is a monolith: the web UI, API, git HTTP/SSH and the
+        # container/package registry all run in this one process — so they share this
+        # CPU budget. The old 500m limit caused constant CFS throttling under load (CI
+        # image pushes + the haku-ui app's reads + git ops), making even trivial
+        # /api/v1/version take ~7s. Give it real headroom.
         "resources": {
             "limits": {
                 "cpu": "4",
