@@ -243,12 +243,6 @@ class AgentplaneFixture:
             [{"group": group, "name": name, "presentationContract": presentation_contract}, arguments, summaries],
         )
 
-    async def show_action_result(self, name: str, arguments: dict[str, object], result: dict[str, object]) -> None:
-        await self.page.evaluate(
-            "([action, args, result]) => window.agentplaneVisual.showActionResult(action, args, result)",
-            [{"group": "sandbox", "name": name}, arguments, result],
-        )
-
     async def show_action_receipt(
         self, group: str, name: str, arguments: dict[str, object], result: object, *, presentation_contract: str = ""
     ) -> None:

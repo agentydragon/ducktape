@@ -49,6 +49,7 @@ filegroup(
     name = "typed_lint_srcs",
     srcs = [
         "action_presentations_visual.tsx",
+        "card_visual.tsx",
         "harness.tsx",
         "operation_presentation_visual.tsx",
         "proto_fixtures.ts",
@@ -133,4 +134,36 @@ py_library(
         "@pypi//playwright",
         "@pypi//pytest",
     ],
+)
+
+ts_library(
+    name = "card_harness",
+    srcs = ["card_visual.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":visual_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/actions:history",
+        "//agentplane/app/frontend/actions:requests",
+        "//agentplane/app/frontend/actions/rendering:dispatch",
+        "//agentplane/app/frontend/actions/rendering:gmail",
+        "//agentplane/app/frontend/actions/rendering:kubernetes_admin",
+        "//agentplane/app/frontend/actions/rendering:sandbox",
+        "//agentplane/app/frontend/actions/rendering:ssh",
+        "//agentplane/app/frontend/shell:shell_css",
+        "//agentplane/app/frontend/testing:mount",
+        "//agentplane/app/frontend/transport:query",
+    ],
+)
+
+agentplane_visual_bundle(
+    name = "card_bundle",
+    entry_point = "card_visual.js",
+    output_dir = "card",
+    deps = [":card_harness"],
 )
