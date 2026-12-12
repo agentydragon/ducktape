@@ -702,6 +702,33 @@ func TestToolInvocationShapeSeparatesUnknownNamesFromMalformedItems(t *testing.T
 	}
 }
 
+func TestEventOwnsProviderEvidenceAfterStreamBufferReuse(t *testing.T) {
+	const response = `{"status":"completed","usage":{"total_tokens":47},"opaque":9007199254740993}`
+	const original = `{"type":"response.completed","response":` + response + `,"provider_field":true}`
+	data := []byte(original)
+	var event Event
+	if err := json.Unmarshal(data, &event); err != nil {
+		t.Fatal(err)
+	}
+	clear(data)
+	if event.Type != EventCompleted || event.Response == nil || string(event.ResponseRaw) != response || string(event.Response.Raw) != response {
+		t.Fatalf("lost terminal evidence: %+v", event)
+	}
+	if tokens := event.Response.TotalTokens(); tokens == nil || *tokens != 47 {
+		t.Fatalf("lost usage: %s", event.Response.Usage)
+	}
+	if got := wiretest.MustMarshalJSON(t, event); string(got) != original {
+		t.Fatalf("event replay = %s, want %s", got, original)
+	}
+	// A malformed completion still needs its original value for failure evidence.
+	if err := json.Unmarshal([]byte(`{"type":"response.completed","response":"invalid"}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Response != nil || string(event.ResponseRaw) != `"invalid"` {
+		t.Fatalf("stale or missing completion evidence: %+v", event)
+	}
+}
+
 func TestContextRetainsNativeRawRecordsAndNumericPrecision(t *testing.T) {
 	state := &Context{}
 	input := json.RawMessage(` {"type":"reasoning","provider_data":{"large":9007199254740993}} `)
@@ -802,19 +829,15 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	functionOutput := []byte(`{"type":"function_call_output","call_id":"call-1","output":[]}`)
 	for _, test := range []struct {
 		name    string
-		records [][]byte
+		records []json.RawMessage
 	}{
-		{name: "duplicate call", records: [][]byte{call, call}},
-		{name: "orphan output", records: [][]byte{functionOutput}},
-		{name: "wrong output encoding", records: [][]byte{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
+		{name: "duplicate call", records: []json.RawMessage{call, call}},
+		{name: "orphan output", records: []json.RawMessage{functionOutput}},
+		{name: "wrong output encoding", records: []json.RawMessage{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := &Context{}
-			records := make([]json.RawMessage, len(test.records))
-			for index, record := range test.records {
-				records[index] = record
-			}
-			if err := state.AppendRecords(records); err == nil {
+			if err := state.AppendRecords(test.records); err == nil {
 				t.Fatalf("accepted invalid call/output pairing: %s", test.name)
 			}
 			if len(state.items) != 0 {
@@ -826,8 +849,37 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	if err := state.AppendRecords([]json.RawMessage{call}); err != nil {
 		t.Fatal(err)
 	}
+	if err := state.AppendRecords([]json.RawMessage{functionOutput, call}); err == nil {
+		t.Fatal("accepted a call ID already present in the previous batch")
+	}
+	if state.RecordCount() != 1 {
+		t.Fatal("rejected batch retained a partial tool output")
+	}
 	if err := state.CheckSettled(); err == nil {
 		t.Fatal("unanswered call was considered settled")
+	}
+}
+
+func TestAuthoredMessagesKeepContentAndOrigins(t *testing.T) {
+	state := &Context{}
+	origin := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "cmd-1"}
+	raw := json.RawMessage(`{"type":"input_text","text":"hi","annotation":9007199254740993}`)
+	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "hi", Raw: raw}}, origin); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if err := state.AppendNotice(nil, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.OriginAt(0); got != origin {
+		t.Fatalf("origin=%+v, want %+v", got, origin)
+	}
+	var restored Context
+	if err := json.Unmarshal(wiretest.MustMarshalJSON(t, state), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored.RecordCount() != 2 || string(restored.items[0].Content) != `[{"type":"input_text","text":"hi","annotation":9007199254740993}]` || string(restored.items[1].Content) != "[]" {
+		t.Fatalf("reloaded messages = %s", wiretest.MustMarshalJSON(t, &restored))
 	}
 }
 
