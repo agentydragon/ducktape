@@ -14,8 +14,8 @@ open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
 
 namespace EditorInit
 
-private def traceGraph (state : GraphState) (origin : String) (deployment : Deployment) : IO Json := do
-  let world := page origin deployment
+private def traceGraph (state : GraphState) (origin : String) (replay : StartupReplay) : IO Json := do
+  let world := page origin replay
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
@@ -24,7 +24,7 @@ private def traceGraph (state : GraphState) (origin : String) (deployment : Depl
   let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
   let (s, ending) ← match traced with
     | .normal _ s =>
-      let fields := match deployment.toStartupReplay.checkConsumed s.world.state.input with
+      let fields := match replay.checkConsumed s.world.state.input with
         | .ok () => [("end", Json.str "normal")]
         | .error why => incomplete why
       pure (s, fields)
@@ -49,7 +49,7 @@ private def traceGraph (state : GraphState) (origin : String) (deployment : Depl
     ("units", Lean.toJson report.count),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
-def run (origin : String) (deployment : Deployment) (path : System.FilePath)
+def run (origin : String) (replay : StartupReplay) (path : System.FilePath)
     (registrationSlot : Option String := none) :
     IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
@@ -59,7 +59,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
-  traceGraph state origin deployment
+  traceGraph state origin replay
 
 end EditorInit
 
@@ -71,9 +71,9 @@ def main (args : List String) : IO UInt32 := do
     | [path, origin, inputs] => pure (path, origin, some inputs)
     | [path, origin] => pure (path, origin, none)
     | [path] => pure (path, "http://127.0.0.1", none)
-    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN [DEPLOYMENT.json]]")
-  let deployment ← match inputs with
-    | some file => IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile file))
+    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN [INPUTS.json]]")
+  let replay ← match inputs with
+    | some file => IO.ofExcept (Json.parse (← IO.FS.readFile file) >>= StartupReplay.parse)
     | none => pure {}
-  IO.println (← EditorInit.run origin deployment path).compress
+  IO.println (← EditorInit.run origin replay path).compress
   return 0

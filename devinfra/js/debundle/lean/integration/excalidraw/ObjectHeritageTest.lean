@@ -1,6 +1,5 @@
 module
 
-import EditorInit.Deployment
 import EditorInit.Page
 import EsmSplit.CoreJS.Eval
 

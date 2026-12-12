@@ -22,24 +22,21 @@ def domFeatures : DOM.Features := {
 abbrev PageState := ReplayWindowState
 
 /-- The pinned HTML's declarative additions to the standard startup realm. -/
-def pageConfig (deployment : Deployment) : Startup.Config := {
+def pageConfig (replay : StartupReplay) : Startup.Config := {
   dom := domFeatures
   errorRealm := some .chromium
   root := some ("root", "root")
   readOnlyRefs := [(.property "window" "EXCALIDRAW_EXPORT_SOURCE", .undef)]
   readOnlyValues := [(("window", "EXCALIDRAW_ASSET_PATH"), .str "/")]
   undefinedGlobals := ["define", "exports", "module", "global", "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"]
-  expandos := ReactRoot.expandos deployment
+  expandos := ReactRoot.expandos replay
   recordListenerArguments := true }
 
-@[expose] def basePage (deployment : Deployment) : World :=
-  Startup.worldWith (pageConfig deployment) ({deployment.toStartupReplay with numericTupleSort := true} : StartupReplay).services
+@[expose] def basePage (replay : StartupReplay) : World :=
+  Startup.worldWith (pageConfig replay) ({replay with numericTupleSort := true} : StartupReplay).services
 
-def pageWindow (origin : String) (deployment : Deployment) : WindowEnvironment :=
-  { deployment.window with origin := some origin }
-
-@[expose] def page (origin : String) (deployment : Deployment) : World :=
-  startupWorld (pageWindow origin deployment) (basePage deployment)
+@[expose] def page (origin : String) (replay : StartupReplay) : World :=
+  startupWorld { editorWindow with origin := some origin } (basePage replay)
 
 end EditorInit
 

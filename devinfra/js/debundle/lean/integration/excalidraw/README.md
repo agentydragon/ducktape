@@ -210,10 +210,10 @@ data independently.
 
 ### Synchronous editor page
 
-`EditorInit.page` combines the recorded deployment inputs, DOM, React root,
-message channels and listener state into a CoreJS world. Its stable property
-reads satisfy the two host promises used for editor placement. The page test
-runs a React-style listener through bind, apply and registration.
+`EditorInit.page` uses a fixed Window environment and the
+[Operations startup inputs](../../operations/Operations/Deployment.lean)
+for clock readings, random draws, number formatting and sort order.
+The page test runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
 The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures.

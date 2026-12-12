@@ -10,7 +10,7 @@ const formatting = { bits: draw, radix: 36, text: "0.i" };
 
 function trace(source, observations) {
   writeFileSync(entry, source);
-  writeFileSync(inputs, JSON.stringify({ random: [], platform: "Linux", userAgent: "test", ...observations }));
+  writeFileSync(inputs, JSON.stringify(observations));
   return JSON.parse(
     execFileSync(process.env.EDITOR_INIT_RUNNER, [entry, "https://example.test", inputs], {
       encoding: "utf8",

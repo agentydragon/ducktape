@@ -4,15 +4,15 @@ import EditorInit.Page
 
 public section
 
-open CoreJS EditorInit ReactRoot
+open CoreJS EditorInit ReactRoot EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
   let half : UInt64 := 0x3fe0000000000000
   let quarter : UInt64 := 0x3fd0000000000000
-  let deployment : Deployment := {
+  let replay : StartupReplay := {
     random := #[half, quarter]
     numberFormatting := #[⟨half, 36, "0.i"⟩, ⟨quarter, 36, "0.9"⟩] }
-  let world := basePage deployment
+  let world := basePage replay
   let getExpando (s : PageState) (owner key : String) :=
     (world.hostGetValue owner key s).map Prod.fst
   let setExpandoHandle (s : PageState) (owner key : String) (handle : Nat) (callable : Bool) :=
@@ -35,7 +35,7 @@ def main : IO Unit := do
     throw (IO.userError "document listening write failed")
   let some (.handle 17) := getExpando marked "root" container |
     throw (IO.userError "the root returned a different fiber")
-  unless ReactRoot.containerObject deployment marked.toWindow do throw (IO.userError "fiber callability changed")
+  unless ReactRoot.containerObject replay marked.toWindow do throw (IO.userError "fiber callability changed")
   for owner in ["root", "document"] do
     let some (.prim (.bool true)) := getExpando marked owner listening |
       throw (IO.userError s!"{owner} lost its listening flag")
