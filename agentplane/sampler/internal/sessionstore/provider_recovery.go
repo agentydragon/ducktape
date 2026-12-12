@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -115,21 +114,11 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 				return protocol.ErrPrecondition
 			}
 		}
-		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
 		if err != nil {
 			return err
 		}
-		request.ProviderRequest = &prepared
-		request.ProviderRequest.SourceNativeContextID = conversation.nativeContextID()
-		request.ProviderRequest.SourceControl, err = conversation.contextControl(conversation.Context())
-		if err != nil {
-			return err
-		}
-		requestWire, err := json.Marshal(request)
-		if err != nil {
-			return err
-		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, string(requestWire), session, policy, previous); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, previous); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

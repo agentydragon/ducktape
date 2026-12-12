@@ -66,27 +66,35 @@ func checkIntentStart(ctx context.Context, tx *sql.Tx, owner Owner, conversation
 	return nil
 }
 
-func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session,
-	id string, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy,
-) (*ProviderRequest, error) {
+// Fresh attempts pin their source after preparation. Ordinary retries instead
+// reuse the frozen request from the predecessor, including its original source.
+func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, conversation *Conversation,
+	prepare requestPreparation, policy *ProviderAttemptPolicy,
+) (string, error) {
 	if request.ProviderRequest != nil {
 		if prepare == nil || request.API != conversation.API {
-			return nil, protocol.ErrInvalid
+			return "", protocol.ErrInvalid
 		}
 		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		if policy != nil {
 			prepared.SourceNativeContextID = conversation.nativeContextID()
 			prepared.SourceControl, err = conversation.contextControl(conversation.Context())
 			if err != nil {
-				return nil, err
+				return "", err
 			}
 		}
 		request.ProviderRequest = &prepared
 	}
-	requestWire, err := marshal(request)
+	return marshal(*request)
+}
+
+func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session,
+	id string, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy,
+) (*ProviderRequest, error) {
+	requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -310,24 +318,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		if blocking {
 			return &protocol.UnknownEffectError{Reason: "unresolved execution work blocks compaction"}
 		}
-		if request.ProviderRequest != nil {
-			if prepare == nil || request.API != conversation.API {
-				return protocol.ErrInvalid
-			}
-			prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
-			if err != nil {
-				return err
-			}
-			request.ProviderRequest = &prepared
-		}
-		if request.ProviderRequest != nil {
-			request.ProviderRequest.SourceNativeContextID = conversation.nativeContextID()
-			request.ProviderRequest.SourceControl, err = conversation.contextControl(conversation.Context())
-			if err != nil {
-				return err
-			}
-		}
-		requestWire, err := marshal(request)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
 		if err != nil {
 			return err
 		}
