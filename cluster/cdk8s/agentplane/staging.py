@@ -199,15 +199,6 @@ _CALLER_ACTIONS = {
         "submit_input",
     ],
     "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
-    "orchestration_v1": [
-        "create_session",
-        "get_session",
-        "interrupt_turn",
-        "list_sessions",
-        "read_turns",
-        "submit_input",
-        "wait_for_turn",
-    ],
 }
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 
@@ -1000,30 +991,26 @@ def environment(*, identity_catalog: bool) -> Environment:
                 cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
-            # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
-            # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
+            # Session operations use the caller-scoped sessions and history groups.
             orchestration_v1=OrchestrationProps(
-                action_profiles={
-                    **dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _SESSION_PROFILE_IDS),
-                    "launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE}),
-                },
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["orchestration_v1"], _CALLER_IDENTITY_PROFILE),
-                hidden_actions=frozenset({"change_model", "change_reasoning_effort"}),
-                presets=app_settings.orchestration_presets(
-                    sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
-                ),
-                direct_tools=frozenset(
+                action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
+                hidden_actions=frozenset(
                     {
-                        "list_launch_presets",
                         "create_session",
-                        "submit_input",
-                        "interrupt_turn",
                         "get_session",
                         "list_sessions",
                         "read_turns",
                         "wait_for_turn",
+                        "submit_input",
+                        "interrupt_turn",
+                        "change_model",
+                        "change_reasoning_effort",
                     }
                 ),
+                presets=app_settings.orchestration_presets(
+                    sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
+                ),
+                direct_tools=frozenset({"list_launch_presets"}),
             ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
