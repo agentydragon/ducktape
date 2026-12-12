@@ -28,18 +28,19 @@ func TestCodexCatalogIsServedAuthenticatedAndSignalledOnResponses(t *testing.T) 
 		CodexModelCatalogFile: writeCodexCatalog(t, testCodexCatalog),
 	})
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
-	catalog, catalogBody := request(t, client, http.MethodGet, ingress.URL+codexCatalogPath+"?client_version=0.0.0", "", http.Header{})
-	unauthenticated := doRequest(t, ingress.client(t, ""), ingress.URL+codexCatalogPath, http.Header{})
-	_ = unauthenticated.Body.Close()
+	catalogURL := ingress.URL + codexCatalogPath + "?client_version=0.0.0"
+	catalog, catalogBody := request(t, client, http.MethodGet, catalogURL, "", http.Header{})
+	anonymous := ingress.client(t, "")
+	unauthenticated, _ := request(t, anonymous, http.MethodGet, catalogURL, "", http.Header{})
+	post, _ := request(t, anonymous, http.MethodPost, ingress.URL+codexCatalogPath, "{}", http.Header{})
 	responses, _ := request(t, client, http.MethodPost, ingress.URL+"/v1/responses", `{}`, http.Header{})
 	messages, _ := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", `{}`, http.Header{})
 
 	etag := catalog.Header.Get("ETag")
 	if catalog.StatusCode != http.StatusOK || string(catalogBody) != testCodexCatalog || etag == "" ||
-		unauthenticated.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("catalog=%d %s etag=%q unauthenticated=%d", catalog.StatusCode, catalogBody, etag, unauthenticated.StatusCode)
+		unauthenticated.StatusCode != http.StatusUnauthorized || post.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("catalog=%d %s etag=%q anonymous GET=%d POST=%d", catalog.StatusCode, catalogBody, etag, unauthenticated.StatusCode, post.StatusCode)
 	}
 	if got := responses.Header.Get("X-Models-Etag"); got != etag {
 		t.Fatalf("X-Models-Etag on a Responses reply = %q, want the catalog ETag %q", got, etag)

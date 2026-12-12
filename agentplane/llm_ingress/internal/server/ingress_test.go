@@ -437,20 +437,6 @@ func TestMissingCertificateAndAllBearersFailBeforeBackend(t *testing.T) {
 	}
 }
 
-func doRequest(t *testing.T, client *http.Client, url string, headers http.Header) *http.Response {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = headers.Clone()
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response
-}
-
 func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 	backend, ingress, client := newIngressFixture(t)
 
