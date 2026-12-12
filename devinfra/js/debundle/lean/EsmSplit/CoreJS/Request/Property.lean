@@ -1217,17 +1217,10 @@ private theorem reachFrame_proxyCheckSet {r R cells A} (away : Away r R A)
     (_safeValue : SafeVal A value) :
     ReachFrame G r R cells A (fun _ => True) (proxyCheckSet target key value : M W Unit) := by
   unfold proxyCheckSet
-  apply (reachFrame_getNonProxyObj away ht).bind
-  intro object _
   apply (reachFrame_readOwnProperty away ht key).bind
   intro found _
   cases found with
-  | none =>
-    by_cases frozen : object.frozen
-    · simp [frozen]
-      exact reachFrame_typeError _
-    · simp [frozen]
-      exact reachFrame_pure r R cells A (P := fun _ => True) () trivial
+  | none => exact reachFrame_pure r R cells A (P := fun _ => True) () trivial
   | some desc =>
     apply (reachFrame_descriptorDisplay desc).bind
     intro shown _

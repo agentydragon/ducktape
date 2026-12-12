@@ -480,14 +480,11 @@ def checkProxySetInvariant (found : Property) (shown value : Val) : Except Abort
 
 /-- ECMA-262 Proxy `[[Set]]` checks the target's own descriptor after a truthy
 trap result. A non-configurable, non-writable data property must keep its value;
-a non-configurable accessor must have a setter. This model's `frozen` bit also
-records non-extensibility. -/
+a non-configurable accessor must have a setter. A successful trap need not
+create an absent property, even on a frozen target. -/
 def proxyCheckSet (target : Addr) (key : PropertyKey) (value : Val) : M W Unit := do
-  let object ← getNonProxyObj target
   match ← readOwnProperty target key with
-  | none =>
-    if object.frozen then
-      throwErr .type "Proxy set added a property to a non-extensible target"
+  | none => pure ()
   | some desc =>
     let shown ← desc.descriptorDisplay
     let allowed ← lift (checkProxySetInvariant desc shown value)
