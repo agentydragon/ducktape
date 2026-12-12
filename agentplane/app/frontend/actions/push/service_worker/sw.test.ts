@@ -312,6 +312,65 @@ describe("service worker notifications", () => {
     expect(worker.windows).toEqual([`/#/actions/${showMessage.action_id}`]);
   });
 
+  it("shows the exact Environment before approval and rechecks it on click", async () => {
+    const target = { namespace: "test", name: "box", uid: "uid-1" };
+    const pending = actionRequest({
+      action: { group: "environments", name: "get" },
+      title: "Inspect environment",
+      description: "Read its configuration",
+      arguments: { target },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "inventory",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+    const notice = await show(worker);
+    expect(notice.body).toContain("test/box · UID uid-1");
+    expect(notice.body).toContain("inventory · Agentplane Action Service workload");
+    expect(notice.actions).toBeDefined();
+    const notification = { data: notice.data, close: () => {} };
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
+    pending.arguments = { target: { ...target, other: true } };
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
+  });
+
+  it("shows the inventory limit without revealing the opaque cursor", async () => {
+    const pending = actionRequest({
+      action: { group: "environments", name: "list" },
+      title: "List",
+      description: "Read a page",
+      arguments: { limit: 25, page_token: "opaque-token" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "inventory",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+    const notice = await show(worker);
+    expect(notice.body).toContain("Up to 25 environments · next page");
+    expect(notice.body).not.toContain("opaque-token");
+    expect(notice.actions).toBeDefined();
+    pending.arguments = { limit: 101 };
+    expect((await show(worker)).actions).toBeUndefined();
+  });
+
+  it("requires full review for a resume even without a profile", async () => {
+    const pending = actionRequest({
+      action: { group: "environments", name: "resume" },
+      title: "Resume",
+      description: "Wake the environment",
+      arguments: { target: { namespace: "test", name: "box", uid: "uid-1" }, resume_token: "wake" },
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+    expect((await show(worker)).actions).toBeUndefined();
+  });
+
   it("approves a profiled History page only while its complete scope is understood", async () => {
     const pending = actionRequest({
       action: { group: "history", name: "read_session_events" },

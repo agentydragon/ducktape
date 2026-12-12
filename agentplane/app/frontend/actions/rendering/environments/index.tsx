@@ -2,7 +2,8 @@ import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { name, target, presentation } from "../session_action_presentation";
+import { name, target, presentation, compactSessionRead } from "../session_action_presentation";
+import { environmentGetArgs, environmentListArgs } from "../../schemas/environment_reads";
 import { EnvironmentName, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import type { ActionPresentation } from "../presentation";
@@ -61,8 +62,11 @@ const environmentList = defineResultPreview(
     </Stack>
   )
 );
-const environmentInspect = definePreview(z.strictObject({ target: target.strict() }), ({ args }) => (
-  <EnvironmentName value={args.target} />
+const environmentInspect = definePreview(environmentGetArgs, ({ args }) => (
+  <Stack gap={2}>
+    <EnvironmentName value={args.target} />
+    <Text size="sm">UID {args.target.uid}</Text>
+  </Stack>
 ));
 
 const resumeLabels: Readonly<Record<string, string>> = {
@@ -74,9 +78,9 @@ const resumeLabels: Readonly<Record<string, string>> = {
 const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "list",
-    presentation(
+    compactSessionRead(
       "List environments",
-      definePreview(z.strictObject({ limit: z.number(), page_token: z.string().optional() }), ({ args }) => (
+      definePreview(environmentListArgs, ({ args }) => (
         <Text size="sm">
           Up to {args.limit} environments{args.page_token ? " · next page" : ""}
         </Text>
@@ -86,7 +90,7 @@ const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ],
   [
     "get",
-    presentation(
+    compactSessionRead(
       "Inspect environment",
       environmentInspect,
       defineResultPreview(environment, ({ result }) => <Environment value={result} />)

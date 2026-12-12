@@ -650,6 +650,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:environment_read_schemas",
     ],
 )
 
