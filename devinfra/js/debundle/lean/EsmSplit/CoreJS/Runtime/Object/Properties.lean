@@ -333,6 +333,19 @@ def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val :
   let allowed ← lift (checkProxyGetInvariant desc shown result)
   if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
+/-- A Proxy target's [[GetOwnProperty]] looks up its trap after the outer
+get returns. Lookup may mutate the underlying descriptor or throw. Only
+the default method forwards to an ordinary own-descriptor read. -/
+def proxyCheckGetWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (read : Addr → Val → PropertyKey → m Val) (target : Addr) (key : PropertyKey) (result : Val) :
+    m Val := do
+  match ← sync (inspectProxy (.obj target)) with
+  | none => sync (proxyCheckGet target key result)
+  | some inner =>
+    match ← read inner.handler (.obj inner.handler) (.str "getOwnPropertyDescriptor") with
+    | .null | .undef => sync (proxyCheckGet inner.target key result)
+    | _ => sync (unknown "unsupported Proxy getOwnPropertyDescriptor trap")
+
 /-- One Proxy dispatch. Both GetMethod and forwarding use the supplied
 read operation, with different receivers. -/
 def getFromStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
@@ -346,7 +359,7 @@ def getFromStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α →
     | .null | .undef => read proxy.target receiver key
     | _ =>
       let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
-      sync (proxyCheckGet proxy.target key result)
+      proxyCheckGetWith sync read proxy.target key result
 
 /-- Bound nested Proxy dispatches independently of ordinary prototype walks.
 At depth zero ordinary lookup still rejects any Proxy it encounters. -/

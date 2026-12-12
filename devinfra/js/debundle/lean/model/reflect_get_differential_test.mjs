@@ -183,14 +183,42 @@ checkReads(
   ["42 true true"]
 );
 
-// A successful outer trap needs the inner Proxy's own descriptor.
+// Descriptor lookup runs after the outer trap, before checking the invariant.
+checkReads(
+  `"use strict";
+   const target = { answer: 1 };
+   const handler = {
+     get getOwnPropertyDescriptor() {
+       console.log("lookup", this === handler);
+       Object.defineProperty(target, "answer", { writable: false, configurable: false });
+       return null;
+     }
+   };
+   const inner = new Proxy(target, handler);
+   const outer = new Proxy(inner, { get() { console.log("trap"); return 2; } });
+   try { console.log(outer.answer); } catch (error) { console.log("rejected", typeof error); }`,
+  ["trap", "lookup true", "rejected object"]
+);
+
+checkReads(
+  `"use strict";
+   const sentinel = {};
+   const inner = new Proxy({ get answer() { throw "getter"; } }, {});
+   const outer = new Proxy(inner, { get() { return 42; } });
+   console.log(outer.answer);
+   const throwing = new Proxy({}, { get getOwnPropertyDescriptor() { throw sentinel; } });
+   try { console.log(new Proxy(throwing, { get() { return 1; } }).answer); }
+   catch (error) { console.log(error === sentinel); }`,
+  ["42", "true"]
+);
+
 const nestedTarget = evaluate(`"use strict";
-  const target = new Proxy({ answer: 42 }, {});
+  const target = new Proxy({}, { getOwnPropertyDescriptor() { return undefined; } });
   console.log(new Proxy(target, { get() { console.log("trap"); return 42; } }).answer);`);
 assert.deepEqual(nestedTarget.node, ["trap", "42"]);
 assert.deepEqual(nestedTarget.model.out, ["trap"]);
 assert.equal(nestedTarget.model.end, "unknown");
-assert.equal(nestedTarget.model.detail, "unsupported Proxy internal method");
+assert.equal(nestedTarget.model.detail, "unsupported Proxy getOwnPropertyDescriptor trap");
 
 const tooDeep = evaluate(`"use strict";
   const target = new Proxy(new Proxy({ answer: 42 }, {}), {});

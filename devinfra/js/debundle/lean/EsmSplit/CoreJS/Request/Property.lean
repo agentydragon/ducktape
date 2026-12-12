@@ -562,7 +562,24 @@ private theorem reachFrame_getFromWithFuel {r R cells A} (away : Away r R A) (ca
         · rw [eq]; exact hb
       have invoke := framed trap (.obj proxy.handler) [.obj proxy.target, key.val, base] ht
         (safeVal_obj.2 handler) argsSafe
-      have trapped := invoke.bind (fun result h => reachFrame_proxyCheckGet away target key result h)
+      have check (result : Val) (h : SafeVal A result) :
+          ReachFrame G r R cells A (SafeVal A)
+            (proxyCheckGetWith (fun x => x) (getFromWithFuel (fun x => x) call depth)
+              proxy.target key result) := by
+        unfold proxyCheckGetWith
+        apply (reachFrame_proxyOf away (.obj proxy.target) (safeVal_obj.2 target)).bind
+        intro slot hs
+        cases slot with
+        | none => exact reachFrame_proxyCheckGet away target key result h
+        | some inner =>
+          obtain ⟨underlying, owner⟩ := hs inner rfl
+          apply (ih (a := inner.handler) owner (.obj inner.handler) (safeVal_obj.2 owner)
+            (.str "getOwnPropertyDescriptor")).bind
+          intro method _
+          cases method <;> first
+            | exact reachFrame_proxyCheckGet away underlying key result h
+            | exact reachFrame_unknown r R cells A _ _
+      have trapped := invoke.bind check
       cases trap <;> first | exact forward | exact trapped
 
 theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
