@@ -230,7 +230,7 @@ func (e *Executor) dispatch(ctx context.Context, backend backendClients, request
 			return e.waitForTurn(ctx, backend, args)
 		})
 	case contract.ActionGetSession:
-		return run(ctx, request, e.inputs.GetSession, func(ctx context.Context, args contract.GetSessionArgs) (SessionState, error) {
+		return run(ctx, request, e.inputs.GetSession, func(ctx context.Context, args contract.SessionTarget) (SessionState, error) {
 			return e.getSession(ctx, backend, args)
 		})
 	case contract.ActionListSessions:

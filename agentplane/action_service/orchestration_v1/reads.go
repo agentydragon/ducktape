@@ -106,7 +106,7 @@ type SessionList struct {
 // getSession reads a Session of the named incarnation from EnvironmentService, the Session Dispatcher and the History
 // Service. A Session that neither its session nor its history ties to that incarnation is refused as not found, so a
 // grant on one Sandbox reads no other's Sessions.
-func (e *Executor) getSession(ctx context.Context, backend backendClients, args contract.GetSessionArgs) (SessionState, error) {
+func (e *Executor) getSession(ctx context.Context, backend backendClients, args contract.SessionTarget) (SessionState, error) {
 	ctx, cancel, err := e.sessionReadContext(ctx)
 	if err != nil {
 		return SessionState{}, err
