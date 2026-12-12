@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -50,6 +51,12 @@ const (
 	burstLoadNextSHA        = "dddddddddddddddddddddddddddddddddddddddd"
 	burstLoadRepositoryName = "load-test-owner/load-test-repo"
 	burstLoadForkName       = "load-test-fork/load-test-repo"
+)
+
+var (
+	burstConcurrency = flag.Int("webhook_concurrency", 8, "Maximum active webhook handlers during the replay")
+	burstQueueSize   = flag.Int("webhook_queue_size", 16, "Maximum webhook requests waiting for admission")
+	burstQueueWaitMS = flag.Int("webhook_queue_wait_ms", 250, "Admission wait budget in milliseconds")
 )
 
 type burstLoadTarget struct {
@@ -120,10 +127,15 @@ func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 	coordinator := fanout.New(db, runner, store, mailbox)
 	serviceSettings := testSettings()
 	serviceSettings.AppID = burstLoadApp
-	serviceSettings.WebhookConcurrency = 8
-	serviceSettings.WebhookQueueSize = 16
-	serviceSettings.WebhookQueueWaitMS = 250
+	serviceSettings.WebhookConcurrency = *burstConcurrency
+	serviceSettings.WebhookQueueSize = *burstQueueSize
+	serviceSettings.WebhookQueueWaitMS = *burstQueueWaitMS
 	serviceSettings.WebhookTimeoutMS = 10000
+	if err := serviceSettings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("webhook_concurrency=%d webhook_queue_size=%d webhook_queue_wait_ms=%d",
+		serviceSettings.WebhookConcurrency, serviceSettings.WebhookQueueSize, serviceSettings.WebhookQueueWaitMS)
 	handler := New(serviceSettings, settings.DefaultRetention(), coordinator)
 	url := serve(t, handler)
 	health := serveBurstLoadHealth(t, db)
