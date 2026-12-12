@@ -40,15 +40,22 @@ type chunk struct {
 		Index        int    `json:"index"`
 		FinishReason string `json:"finish_reason"`
 		Delta        struct {
-			Role      string `json:"role"`
-			Content   string `json:"content"`
-			Reasoning string `json:"reasoning_content"`
-			ToolCalls []struct {
-				Index *int `json:"index"`
-				toolCall
-			} `json:"tool_calls"`
+			Role      string          `json:"role"`
+			Content   string          `json:"content"`
+			Reasoning string          `json:"reasoning_content"`
+			ToolCalls []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 	} `json:"choices"`
+}
+
+type toolCallDelta struct {
+	Index *int `json:"index"`
+	toolCall
+}
+
+type streamedCall struct {
+	id, kind        string
+	name, arguments strings.Builder
 }
 
 type frame struct {
@@ -100,11 +107,41 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 type stream struct {
 	compaction    bool
 	audit         Audit
-	text          strings.Builder
-	reasoning     strings.Builder
-	calls         []toolCall
-	arguments     []*strings.Builder
+	text          streamedText
+	reasoning     streamedText
+	calls         []*streamedCall
 	contextTokens *int
+}
+
+type streamedText struct {
+	id      string
+	content strings.Builder
+}
+
+func (item *streamedText) appendDelta(events []*eventpb.Event, responseID string, kind eventpb.ItemKind, delta string) []*eventpb.Event {
+	if delta == "" {
+		return events
+	}
+	if item.content.Len() == 0 {
+		item.id = responseID
+		if kind == eventpb.ItemKind_ITEM_KIND_REASONING {
+			item.id += "#reasoning"
+		}
+		events = append(events, startItem(item.id, kind, ""))
+	}
+	item.content.WriteString(delta)
+	return append(events, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
+		TextDelta: &eventpb.TextDelta{ItemId: item.id, Text: protocol.DisplayText(delta)},
+	}})
+}
+
+func (item *streamedText) complete(events []*eventpb.Event) []*eventpb.Event {
+	if item.content.Len() == 0 {
+		return events
+	}
+	return append(events, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
+		ItemCompleted: &eventpb.ItemCompleted{ItemId: item.id, Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(item.content.String())}},
+	}})
 }
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Result, error) {
@@ -141,11 +178,8 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		s.record(batch, frame{Data: raw}, false, nil)
 		return &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
 	}
-	if c.ID != "" {
-		if s.audit.ID != "" && s.audit.ID != c.ID {
-			return malformed("response ID changed mid-stream")
-		}
-		s.audit.ID = c.ID
+	if !mergeStable(&s.audit.ID, c.ID) {
+		return malformed("response ID changed mid-stream")
 	}
 	if len(c.Usage) > 0 && string(c.Usage) != "null" {
 		var usage struct {
@@ -176,40 +210,12 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		if s.audit.ID == "" || (d.Role != "" && d.Role != "assistant") {
 			return malformed("missing response ID or invalid role")
 		}
-		if d.Reasoning != "" {
-			id := s.audit.ID + "#reasoning"
-			if s.reasoning.Len() == 0 {
-				observations = append(observations, startItem(id, eventpb.ItemKind_ITEM_KIND_REASONING, ""))
-			}
-			observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
-				TextDelta: &eventpb.TextDelta{ItemId: id, Text: protocol.DisplayText(d.Reasoning)},
-			}})
-			s.reasoning.WriteString(d.Reasoning)
-		}
-		if d.Content != "" {
-			if s.text.Len() == 0 {
-				observations = append(observations, startItem(s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, ""))
-			}
-			observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
-				TextDelta: &eventpb.TextDelta{ItemId: s.audit.ID, Text: protocol.DisplayText(d.Content)},
-			}})
-			s.text.WriteString(d.Content)
-		}
+		observations = s.reasoning.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_REASONING, d.Reasoning)
+		observations = s.text.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, d.Content)
 		for _, fragment := range d.ToolCalls {
-			if fragment.Index == nil || *fragment.Index < 0 || *fragment.Index > len(s.calls) {
-				return malformed("invalid tool call index")
+			if err := s.appendToolDelta(fragment); err != nil {
+				return err
 			}
-			i := *fragment.Index
-			if i == len(s.calls) {
-				s.calls = append(s.calls, toolCall{})
-				s.arguments = append(s.arguments, &strings.Builder{})
-			}
-			call := &s.calls[i]
-			if !mergeStable(&call.ID, fragment.ID) || !mergeStable(&call.Type, fragment.Type) {
-				return malformed("tool call identity changed")
-			}
-			call.Function.Name += fragment.Function.Name
-			s.arguments[i].WriteString(fragment.Function.Arguments)
 		}
 		s.audit.FinishReason = choice.FinishReason
 		semanticProgress = d.Content != "" || d.Reasoning != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
@@ -251,6 +257,23 @@ func isTrailingUsageChoice(raw, usage json.RawMessage) bool {
 	return json.Unmarshal(delta, &fields) == nil && len(fields) == 0
 }
 
+func (s *stream) appendToolDelta(fragment toolCallDelta) error {
+	if fragment.Index == nil || *fragment.Index < 0 || *fragment.Index > len(s.calls) {
+		return malformed("invalid tool call index")
+	}
+	i := *fragment.Index
+	if i == len(s.calls) {
+		s.calls = append(s.calls, new(streamedCall))
+	}
+	call := s.calls[i]
+	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) {
+		return malformed("tool call identity changed")
+	}
+	call.name.WriteString(fragment.Function.Name)
+	call.arguments.WriteString(fragment.Function.Arguments)
+	return nil
+}
+
 func mergeStable(dst *string, value string) bool {
 	if value == "" {
 		return true
@@ -263,10 +286,6 @@ func mergeStable(dst *string, value string) bool {
 }
 
 func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
-	for i := range s.calls {
-		s.calls[i].Function.Arguments = s.arguments[i].String()
-	}
-	m := message{Role: "assistant", Content: s.text.String(), Reasoning: s.reasoning.String(), ToolCalls: s.calls}
 	switch s.audit.FinishReason {
 	case "tool_calls":
 		if len(s.calls) == 0 {
@@ -286,6 +305,11 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 			Evidence: map[string]any{"finish_reason": s.audit.FinishReason},
 		}
 	}
+	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
+	m.ToolCalls = make([]toolCall, len(s.calls))
+	for i, call := range s.calls {
+		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
+	}
 	if _, _, err := inspect([]message{m}); err != nil {
 		// The model may have reached its limit inside a tool argument even when
 		// the provider reports tool_calls. No call from this sample has run.
@@ -298,17 +322,8 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	if err != nil {
 		return nil, err
 	}
-	var observations []*eventpb.Event
-	if m.Reasoning != "" {
-		observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
-			ItemCompleted: &eventpb.ItemCompleted{ItemId: s.audit.ID + "#reasoning", Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(m.Reasoning)}},
-		}})
-	}
-	if m.Content != "" {
-		observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
-			ItemCompleted: &eventpb.ItemCompleted{ItemId: s.audit.ID, Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(m.Content)}},
-		}})
-	}
+	observations := s.reasoning.complete(nil)
+	observations = s.text.complete(observations)
 	for _, call := range m.ToolCalls {
 		args := call.Function.Arguments
 		if len(args) > protocol.DisplayBytes {
