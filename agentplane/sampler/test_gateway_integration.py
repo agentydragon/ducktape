@@ -383,7 +383,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         )
         await accepted_session(dispatcher, UUID(session_id))
         shell = await dispatcher.submit_input(
-            session_id, "shell-and-patch", sandbox.name, sandbox.uid, "Write, patch and read the file."
+            session_id, "shell-and-patch", sandbox.uid, "Write, patch and read the file."
         )
         await admitted(dispatcher, shell)
         code = (
@@ -439,9 +439,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         outage_command_id = str(uuid4())
         outage_prompt = "Complete this input while History is unavailable."
-        dispatch = await dispatcher.submit_input(
-            session_id, outage_command_id, sandbox.name, sandbox.uid, outage_prompt
-        )
+        dispatch = await dispatcher.submit_input(session_id, outage_command_id, sandbox.uid, outage_prompt)
         assert dispatch.command_id == outage_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         outage_request = await endpoint.next()
@@ -493,7 +491,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         next_command_id = str(uuid4())
         next_prompt = "Complete a fresh input after History recovery."
-        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.name, sandbox.uid, next_prompt)
+        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.uid, next_prompt)
         assert dispatch.command_id == next_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         async with await endpoint.next() as exchange:
@@ -703,7 +701,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             command = shlex.join(["env", f"AGENTPLANE_ACTIONS_URL={actions.origin}", str(actions.cli), *arguments])
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
-            await stack.dispatcher.submit_input(parent, command_id, sandbox.name, sandbox.uid, prompt)
+            await stack.dispatcher.submit_input(parent, command_id, sandbox.uid, prompt)
             while True:
                 async with await stack.endpoint.next() as exchange:
                     if prompt not in json.dumps(exchange.request.body["input"]):

@@ -45,9 +45,11 @@ class SessionDispatcherClient:
         return await call_unary(call, request, timeout_s=self.request_timeout_s, metadata=tuple(headers.items()))
 
     async def submit_input(
-        self, session_id: str, command_id: str, sandbox: str, sandbox_uid: str, text: str
+        self, session_id: str, command_id: str, sandbox_uid: str, text: str
     ) -> session_dispatcher_pb2.Dispatch:
         """Submit against the caller's pinned Sandbox incarnation; preserve the id on retries."""
+        if not sandbox_uid:
+            raise ValueError("SubmitInput requires a pinned Sandbox UID")
         response = await self.unary(
             self.stub.SubmitInput,
             session_dispatcher_pb2.SubmitInputRequest(
@@ -63,7 +65,7 @@ class SessionDispatcherClient:
         )
         return response.session
 
-    async def session_target(self, session_id: str) -> tuple[str, str]:
+    async def session_sandbox_uid(self, session_id: str) -> str:
         """Read the Session's immutable destination, never the current Sandbox by name."""
         session = await self.get_session(session_id)
         match session.placement.WhichOneof("kind"):
@@ -75,7 +77,7 @@ class SessionDispatcherClient:
                 raise ValueError(f"Session {session_id} has no recorded placement")
         if not target.name or not target.uid:
             raise ValueError(f"Session {session_id} has no recorded Sandbox destination")
-        return target.name, target.uid
+        return target.uid
 
 
 async def accepted_session(dispatcher: SessionDispatcherClient, session_id: UUID) -> None:
