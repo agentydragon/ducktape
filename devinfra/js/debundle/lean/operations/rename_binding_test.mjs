@@ -95,6 +95,37 @@ export { handler as run, enabled };
   assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
 });
 
+test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-class-default-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(entry, "const Item = class {};\nconst Other = class Fixed {};\nexport { Item as default, Other };\n");
+  const names = async (file) => {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["Other", "default"]);
+    return [api.default.name, api.Other.name];
+  };
+  const split = async (dir, renames) => {
+    const out = path.join(tmp, dir);
+    const move = { source: "entry.mjs", target: "types.mjs", units: [0, 1] };
+    writeFileSync(ops, JSON.stringify([move, ...renames]));
+    const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(JSON.parse(run.stdout).certificateStartup, undefined);
+    if (renames.length) {
+      const types = readFileSync(path.join(out, "types.mjs"), "utf8");
+      assert.match(types, /const Box = class /);
+      assert.match(types, /const Alias = class Fixed /);
+    }
+    return names(path.join(out, "entry.mjs"));
+  };
+  const rename = (binding, to) => ({ op: "rename", module: "types.mjs", binding, to });
+  assert.deepEqual(await names(entry), ["Item", "Fixed"]);
+  assert.deepEqual(await split("moved", []), ["Item", "Fixed"]);
+  assert.deepEqual(await split("renamed", [rename("Item", "Box"), rename("Other", "Alias")]), ["Box", "Fixed"]);
+});
+
 test("a renamed class respells the references its body makes to itself", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-class-self-"));
   const entry = path.join(tmp, "entry.mjs");
