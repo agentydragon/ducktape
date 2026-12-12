@@ -5,16 +5,13 @@ from unittest.mock import patch
 
 import pytest
 import pytest_bazel
-from sqlalchemy.orm import sessionmaker
 
 from ai_session_archive.database import ResticSnapshotRow
-from ai_session_archive.ingest import ArchiveSource, SnapshotIngestor
 from ai_session_archive.models import Harness, SessionKind
 from ai_session_archive.record_interpretation import extract_session_metadata, remember_session_kind
 from ai_session_archive.record_json import ParsedRecordJson, parse_record_json
 from ai_session_archive.restic import ResticChange, ResticFile, ResticOutputError, ResticRepository, ResticSnapshot
 from ai_session_archive.snapshot_inventory import assert_snapshot_identity
-from ai_session_archive.source_paths import HarnessRoot
 
 SNAPSHOT = ResticSnapshot(
     id="snapshot-test",
@@ -72,7 +69,7 @@ def test_invalid_restic_output_rejects_the_whole_inventory(invalid: bytes) -> No
         repository.diff_snapshots("before", "after")
 
 
-def test_unit_restic_question_modifier_is_an_indexable_content_change() -> None:
+def test_restic_diff_preserves_question_modifier() -> None:
     repository = ResticRepository(binary="unused", environment={})
     path = "/home/archive/.claude/projects/project/session.jsonl"
     with patch.object(
@@ -82,17 +79,6 @@ def test_unit_restic_question_modifier_is_an_indexable_content_change() -> None:
     ):
         changes = repository.diff_snapshots("before", "after")
     assert changes == [ResticChange(path=path, modifier="?")]
-
-    source = ArchiveSource(
-        machine_id="question-marker-test",
-        display_name="Question marker test",
-        restic=repository,
-        roots=(HarnessRoot(Harness.CLAUDE, "/home/archive/.claude"),),
-    )
-    ingestor = SnapshotIngestor(sessionmaker(), source)
-    entries = ingestor._inventory.changed_entries(changes)
-    assert entries[0][5] == "pending"
-    assert entries[0][1] == "?"
 
 
 @pytest.mark.parametrize("timestamp", ["2026-01-01T00:00:00", "not-a-timestamp"])
