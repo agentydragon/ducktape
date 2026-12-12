@@ -146,7 +146,7 @@ def identifier (j : Json) : D Identifier := do
     | none => pure false
     | some (1 : Nat) => pure true
     | some _ => fail "Identifier: field \"d\" is not 1"
-  return { name := ← string j "name", binding, binder := ← optNat j "b", declares }
+  return { name := ← string j "name", binding, binder := ← optNat j "b", declares, span := ← span j }
 
 def privateName (j : Json) : D String := do
   let t ← typeOf j

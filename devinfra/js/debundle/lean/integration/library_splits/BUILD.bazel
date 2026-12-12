@@ -180,13 +180,12 @@ js_test(
     name = "acorn_hoisted_cycle_test",
     size = "small",
     args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_hoisted_cycle_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_test(

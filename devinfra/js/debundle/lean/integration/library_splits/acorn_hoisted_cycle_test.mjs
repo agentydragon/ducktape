@@ -1,40 +1,39 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
 
 const entry = "entry.mjs";
 const scanner = "scanner.mjs";
-const parse = (text) => parseModule(text, acorn.parse, eslintScope);
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const full = parse(readFileSync(process.argv[2], "utf8"));
-assert.equal(digest(full.code), "e2478dfecff35578381298798b067b66c0424057a99c4c6ddddc6f6b2fb45eee");
+const full = parseModule(process.argv[2], { identifierSpans: true });
+assert.equal(digest(full.sourceText), "e2478dfecff35578381298798b067b66c0424057a99c4c6ddddc6f6b2fb45eee");
 
 // The exact B projection in #20625. The two pinned hashes make a dependency
 // on a different upstream file or on a rearranged projection fail loudly.
 const sourceIds = [22, 23, 35, 36, 38, 446];
-const units = topLevelStatements(full.ast);
+const units = topLevelStatements(full);
 const [newline, scan, position, offset, info] = sourceIds.slice(0, -1).map((id) => {
   const { start, end, node } = units[id];
   assert.deepEqual([start, end], [node.start, node.end]);
-  return full.code.slice(start, end);
+  return full.sourceText.slice(start, end);
 });
 const exportRow = units[sourceIds.at(-1)].node;
 assert.equal(exportRow.type, "ExportNamedDeclaration");
 const publicNames = ["getLineInfo", "isNewLine"];
 const publication = exportRow.specifiers
   .filter((sp) => publicNames.includes(sp.exported.name))
-  .map((sp) => full.code.slice(sp.start, sp.end))
+  .map((sp) => full.sourceText.slice(sp.local.start, sp.exported.end))
   .join(", ");
 const code = [newline, scan, position, offset, info, "export { " + publication + " };", ""].join("\n");
 const projectionSha256 = digest(code);
 assert.equal(projectionSha256, "c3e458d7a67d6a8b781b7d3ff8052bc135db59b36eeac620c470f9a01b2c83ab");
-const projection = parse(code);
-assert.deepEqual(projection.scopes.globalScope.through, []);
+const input = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "line-info.mjs");
+writeFileSync(input, code);
+assert.deepEqual(globalReferences(parseModule(input)), []);
 const spec = {
   entry,
   modules: { [scanner]: ["#1"], [entry]: ["#0", "#2", "#3", "#4", "#5"] },
@@ -73,7 +72,6 @@ const eager = writeLayout(
 );
 const flat = path.join(artifacts, "flat-eager.mjs");
 writeFileSync(flat, code + call);
-writeFileSync(path.join(artifacts, "line-info.mjs"), code);
 writeFileSync(path.join(artifacts, "B-spec.json"), JSON.stringify(spec, null, 2));
 
 function run(file) {
