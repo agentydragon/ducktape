@@ -1,6 +1,10 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { tanaTitles } from "../schemas/tana_titles";
+import { fixedActionNotification } from "./common";
+import { environmentNotificationFormatters } from "./environments";
+import { historyNotificationFormatters } from "./history";
+import { sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -18,29 +22,9 @@ import { resourcesListNotification } from "./kubernetes_admin/resources_list";
 import { sandboxExecNotification } from "./sandbox/exec";
 import { sshExecNotification } from "./ssh/exec";
 import { gmailThreadLabelsNotification, tanaMoveNodeNotification } from "./integration_previews";
-import type { ActionNotificationContent, ActionNotificationParts } from "./types";
+import type { ActionNotificationContent, ActionNotificationFormatter, ActionNotificationParts } from "./types";
 
 export { notificationPreviewKind } from "./integration_previews";
-
-type ActionNotificationFormatter = (
-  request: ActionRequest,
-  names?: ReadonlyMap<string, string>
-) => ActionNotificationParts | null;
-
-function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => ({
-    actionTitle,
-    text: request.description ?? "Action requires approval",
-  });
-}
-
-function environmentTargetNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => {
-    const target = actionArguments(request).target;
-    const name = target !== null && typeof target === "object" && !Array.isArray(target) ? target.name : undefined;
-    return fixedActionNotification(typeof name === "string" && name ? `${actionTitle} ${name}` : actionTitle)(request);
-  };
-}
 
 const resourceScaleNotification: ActionNotificationFormatter = (request) => {
   const args = actionArguments(request);
@@ -206,35 +190,9 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],
-  [
-    "environments",
-    new Map([
-      ["list", fixedActionNotification("List environments")],
-      ["get", environmentTargetNotification("Inspect environment")],
-      ["resume", environmentTargetNotification("Resume environment")],
-    ]),
-  ],
-  [
-    "sessions",
-    new Map([
-      ["create", fixedActionNotification("Create Session")],
-      ["submit_input", fixedActionNotification("Submit Session input")],
-      ["cancel_input", fixedActionNotification("Cancel Session input")],
-      ["get_session", fixedActionNotification("Read Dispatcher Session")],
-      ["list_sessions", fixedActionNotification("List Sessions")],
-      ["get_dispatch", fixedActionNotification("Read input delivery")],
-      ["interrupt_turn", fixedActionNotification("Interrupt Session turn")],
-    ]),
-  ],
-  [
-    "history",
-    new Map([
-      ["get_session_summary", fixedActionNotification("Read Session summary")],
-      ["read_session_events", fixedActionNotification("Read Session events")],
-      ["read_turns", fixedActionNotification("Read Session turns")],
-      ["wait_for_turn", fixedActionNotification("Wait for a Session turn")],
-    ]),
-  ],
+  ["environments", environmentNotificationFormatters],
+  ["sessions", sessionNotificationFormatters],
+  ["history", historyNotificationFormatters],
   [
     "home_assistant",
     new Map([

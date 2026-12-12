@@ -6,17 +6,17 @@ load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle", "
 
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
-    ("environments", "session_delegation", "environmentsPresentationGroup", "session_delegation", 1),
+    ("environments", "environments/index", "environmentsPresentationGroup", "environments", 1),
     ("github", "github/index", "githubPresentationGroup", "github", 4),
     ("gmail", "gmail", "gmailPresentationGroup", "gmail", 1),
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
-    ("history", "session_delegation", "historyPresentationGroup", "session_delegation", 1),
+    ("history", "history/index", "historyPresentationGroup", "history", 1),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
     ("orchestration_v1", "orchestration", "orchestrationPresentationGroup", "orchestration", 1),
     ("sandbox", "sandbox", "sandboxPresentationGroup", "sandbox", 1),
-    ("sessions", "session_delegation", "sessionsPresentationGroup", "session_delegation", 1),
+    ("sessions", "sessions/index", "sessionsPresentationGroup", "sessions", 1),
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
 ]

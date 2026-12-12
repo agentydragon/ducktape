@@ -338,6 +338,28 @@ describe("service worker notifications", () => {
     expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
   });
 
+  it("approves a profiled Session read only while its complete scope is understood", async () => {
+    const pending = actionRequest({
+      action: { group: "sessions", name: "list_sessions" },
+      title: "Review Sessions",
+      description: "Check the visible Session records.",
+      arguments: { limit: 0, page_token: "opaque-next-page" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+
+    const notice = await show(worker);
+    expect(notice.body).toContain("sessions/list_sessions · Sessions · up to 50 · next page");
+    expect(notice.actions).toBeDefined();
+
+    pending.arguments = { limit: 0, page_token: "opaque-next-page", all_sessions: true };
+    expect((await show(worker)).actions).toBeUndefined();
+  });
+
   it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
     const pending = actionRequest({
       action: { group: "sessions", name: "change_model" },

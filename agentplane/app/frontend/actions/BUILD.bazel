@@ -54,16 +54,22 @@ ts_library(
 
 ts_library(
     name = "presentation",
-    srcs = [
-        "presentation.ts",
-        "schemas/session_reads.ts",
-    ],
+    srcs = ["presentation.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:action_service_pb",
     ],
+)
+
+ts_library(
+    name = "session_read_schemas",
+    srcs = [
+        "schemas/session_reads/history.ts",
+        "schemas/session_reads/sessions.ts",
+    ],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
 )
 
 ts_library(
@@ -377,10 +383,14 @@ ts_library(
     name = "notifications",
     srcs = [
         "notifications/command.ts",
+        "notifications/common.ts",
+        "notifications/decision.ts",
+        "notifications/environments.ts",
         "notifications/github/create_branch.ts",
         "notifications/github/create_pull_request.ts",
         "notifications/github/push_files.ts",
         "notifications/github/update_pull_request.ts",
+        "notifications/history.ts",
         "notifications/index.ts",
         "notifications/integration_previews.ts",
         "notifications/kubernetes_admin/events_list.ts",
@@ -394,6 +404,7 @@ ts_library(
         "notifications/kubernetes_admin/resources_get.ts",
         "notifications/kubernetes_admin/resources_list.ts",
         "notifications/sandbox/exec.ts",
+        "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
         "notifications/types.ts",
     ],
@@ -404,6 +415,7 @@ ts_library(
         ":kubernetes_action_schemas",
         ":presentation",
         ":sandbox_action_schemas",
+        ":session_read_schemas",
         ":ssh_action_schemas",
         ":tana_action_titles",
         "//:node_modules/zod",
