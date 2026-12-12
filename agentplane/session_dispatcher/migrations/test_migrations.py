@@ -36,7 +36,6 @@ def test_fresh_database_and_repeat_are_idempotent(postgres_admin_url: str, datab
         try:
             with engine.connect() as conn:
                 assert conn.scalar(text("SELECT to_regclass('dispatch') IS NOT NULL"))
-                # The latest migration (00035) dropped this column.
                 assert not conn.scalar(
                     text(
                         "SELECT EXISTS ("
@@ -73,7 +72,7 @@ def test_concurrent_runners_serialize(postgres_admin_url: str, database_names: D
         engine = create_engine(url)
         try:
             with engine.connect() as conn:
-                assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=14 AND is_applied")) == 1
+                assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=42 AND is_applied")) == 1
         finally:
             engine.dispose()
 
