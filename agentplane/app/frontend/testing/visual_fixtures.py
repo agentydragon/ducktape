@@ -12,6 +12,11 @@ DESKTOP_AND_MOBILE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=
 MOBILE_ONLY = pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
 
 
+def routed_content_width(viewport: Viewport) -> int:
+    """Width inside the shell's two 16px gutters and desktop sidebar."""
+    return viewport.width - 32 - (0 if viewport == MOBILE else 240)
+
+
 @pytest.fixture
 def viewport() -> Viewport:
     return DESKTOP

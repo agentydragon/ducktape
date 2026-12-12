@@ -133,9 +133,6 @@ class AgentplaneFixture:
             [sandbox, identity],
         )
 
-    async def environment_identity(self, name: str | None) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.environmentIdentity(name)", name)
-
     async def set_thread_archived(self, thread_id: str, archived: bool) -> None:
         await self.page.evaluate(
             "([threadId, archived]) => window.agentplaneVisual.setThreadArchived(threadId, archived)",
@@ -163,6 +160,11 @@ class AgentplaneFixture:
 
     async def mount_thread(self, thread_id: str) -> None:
         await self.mount_app(f"/threads/{thread_id}")
+
+    async def mount_environment_identity(self, name: str | None, *, width: int) -> None:
+        await self.page.evaluate(
+            "([name, width]) => window.agentplaneVisual.mountEnvironmentIdentity(name, width)", [name, width]
+        )
 
     async def mount_sandbox_status_trigger(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.mountSandboxStatusTrigger(name)", name)
