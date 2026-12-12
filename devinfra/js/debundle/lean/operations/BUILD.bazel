@@ -1059,6 +1059,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "operations_reply_branch_test",
+    src = "Operations/ReplyBranchTest.lean",
+    module_system = True,
+    deps = [":operations_schedule"],
+)
+
 lean_library(
     name = "operations_schedule_report",
     testonly = False,
