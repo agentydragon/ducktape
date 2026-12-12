@@ -21,7 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // providerTimeout bounds the decision provider at admission: a GitHub lookup that has not answered
@@ -174,7 +173,7 @@ func policySubject(owner store.Owner) reader.Subject {
 	case store.CallerPrincipal:
 		return reader.ServiceAccount{Namespace: owner.Account.Namespace, Name: owner.Account.Name}
 	case store.IdentityPrincipal:
-		return reader.Identity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}
+		return reader.Identity(owner.Identity)
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
 	}

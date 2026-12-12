@@ -316,7 +316,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 	if err := s.policyReady(); err != nil {
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
-	policyCaller := reader.Identity{Name: caller.GetName(), UID: types.UID(caller.GetUid())}
+	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
 	if view.Spec.Identity != nil {
 		environment.Identity = &view.Spec.Identity.Name

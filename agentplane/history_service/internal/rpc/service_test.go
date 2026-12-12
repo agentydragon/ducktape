@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
-	"k8s.io/apimachinery/pkg/types"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -385,7 +384,7 @@ func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
 	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
 		scope := sessionaccess.Resolve(nil, caller)
 		if caller.Name == parent.Name && !revoked.Load() {
-			scope[reader.Identity{Name: worker.Name, UID: types.UID(worker.UID)}] = sessionaccess.Read
+			scope[reader.Identity(worker)] = sessionaccess.Read
 		}
 		return scope
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -39,7 +38,7 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		if len(validation.IsDNS1123Subdomain(identity.GetName())) != 0 || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
 			return nil, invalidRequest("identity must set a valid name and UID (canonical UUID)")
 		}
-		subject = reader.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}
+		subject = reader.Identity{Name: identity.GetName(), UID: identity.GetUid()}
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 type (
@@ -29,7 +28,7 @@ type Index[R any] struct {
 	// expiries fire a change at each binding's expiresAt, when it stops granting with no event.
 	expiries map[string]*time.Timer
 	// identities holds the UID of each live Identity in the policy namespace, by name.
-	identities map[string]types.UID
+	identities map[string]string
 	// Keep the last observed identities through a watch outage for egress revocation checks.
 	identitiesStale bool
 	changed         chan struct{}
@@ -42,7 +41,7 @@ func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), ext
 		catalog:    resolution.New(ruleType, parse, extraTypes...),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
-		identities: map[string]types.UID{},
+		identities: map[string]string{},
 		changed:    make(chan struct{}),
 		now:        time.Now,
 	}
@@ -177,7 +176,7 @@ func (i *Index[R]) PutIdentity(identity auth.Identity) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	i.identities[identity.Name] = types.UID(identity.UID)
+	i.identities[identity.Name] = identity.UID
 }
 
 func (i *Index[R]) DeleteIdentity(name string) {
@@ -205,10 +204,7 @@ type ServiceAccount policyapi.ServiceAccountRef
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
-type Identity struct {
-	Name string
-	UID  types.UID
-}
+type Identity auth.Identity
 
 func (ServiceAccount) subject() {}
 func (Identity) subject()       {}
@@ -311,7 +307,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) ||
-			bound.Identity.UID != "" && bound.Identity.UID != string(subject.UID) {
+			bound.Identity.UID != "" && bound.Identity.UID != subject.UID {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale
@@ -325,7 +321,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 				}
 			}
 		}
-		return ownerUID == "" || ownerUID == string(subject.UID)
+		return ownerUID == "" || ownerUID == subject.UID
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))
 	}

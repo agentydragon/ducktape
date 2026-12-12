@@ -18,7 +18,6 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -55,7 +54,7 @@ func exactActions(group string, names ...string) policyapi.Rule {
 func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
 	t.Helper()
 	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", policyapi.PolicySetSpec{Rules: rules})
-	subject := reader.Identity{Name: s.caller.Identity.Name, UID: types.UID(s.caller.Identity.UID)}
+	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
 		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"},

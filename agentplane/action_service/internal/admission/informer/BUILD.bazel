@@ -13,7 +13,6 @@ go_library(
         "//agentplane/policy/reader",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/watchhealth",
-        "@io_k8s_apimachinery//pkg/types",
     ],
 )
 

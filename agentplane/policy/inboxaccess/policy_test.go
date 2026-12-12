@@ -7,13 +7,12 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
 	testNamespace = "test-namespace"
-	currentUID    = types.UID("00000000-0000-4000-8000-000000000001")
-	formerUID     = types.UID("00000000-0000-4000-8000-000000000002")
+	currentUID    = "00000000-0000-4000-8000-000000000001"
+	formerUID     = "00000000-0000-4000-8000-000000000002"
 )
 
 var (
@@ -120,7 +119,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}, PolicySets: []string{"test-set"}},
 	})
-	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: string(currentUID)})
+	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {
 		t.Error("the bound Identity may not send")
 	}

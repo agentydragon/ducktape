@@ -31,7 +31,6 @@ go_library(
         "//agentplane/policy/reader",
         "@com_github_google_uuid//:uuid",
         "@com_github_jackc_pgx_v5//pgproto3",
-        "@io_k8s_apimachinery//pkg/types",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
