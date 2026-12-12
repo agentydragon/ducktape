@@ -470,19 +470,26 @@ binding maxima; execution uses stable hard ceilings and clips requests to curren
 inventory. Preserve that distinction when changing the builder: a previously admitted request must
 survive a settings change. Other input constraints agree across advertisement and typed decoding.
 
-### Execution schema-check diagnostics
+### MCP discovery and execution
 
-A failed execution-time `tools/list` fails as `EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` and adds the
-elapsed schema-check time and connection age (since client initialization) to the execution error's
-`McpUnavailable` diagnostics and a warning log; only the log names the error's Go type. SDK-wrapped errors remain opaque; use
-the HTTP client's existing status log for correlation rather than traversing arbitrary error graphs. No exception text, headers, URLs, response bodies
-or raw MCP session IDs are copied into these diagnostics.
+The supervisor publishes one complete, compiled catalog per group and replica. Execution checks the
+arguments against that snapshot without a separate `tools/list`. Before `tools/call`, it renews the
+lease and checks that the session and schema are still current. A notification invalidates the
+snapshot immediately, including a discovery already in flight. The supervisor lists again before
+dispatch resumes. A late notification from a retired session has no effect.
 
-This is observability, not a retry or network-policy change. For an operator-authorized reproduction,
-compare read-only `tools/list` immediately after connection, after an idle interval on that connection,
-and on a fresh connection after failure. Correlate with backend/proxy evidence; do not automatically
-retry `tools/call` or report recovery merely because catalog refresh succeeds. Deployment and live
-reproduction require separate authorization; unit/HTTP-peer tests do not establish the live cause.
+Every group also polls, including servers that send no notifications. With the default timings,
+the supervisor starts a refresh 15 seconds before the five-minute snapshot expires. A slow refresh
+can leave a gap in availability. A silent change can go undetected until the next refresh, so the
+backend must still enforce its own schema and permissions. The SDK's list cache cannot extend this
+window. Operator previews perform their own read-only discovery.
+
+Discovery never grants authority. Dispatch still checks grants under the claim locks. OAuth
+requests check the live linkage and reject a changed bearer until a new session discovers its
+tools. If availability changes after the claim, execution can fail with
+`EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` before sending the call. Check the group's last discovery
+and lifecycle diagnostics for the cause. No request timings are attached to a local refusal.
+A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
 Operators follow linkage through the app's generated HTTP/JSON facade at
 `GET /v1/operator/mcp-servers:watch`: newline-delimited ProtoJSON frames contain bounded snapshot
