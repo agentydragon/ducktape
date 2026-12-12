@@ -57,6 +57,10 @@ private def derived (base : Expr) : Expr := .derived (.fixed "Derived") false ba
 private def runExpr (world : World) (expr : Expr) : Res world Val :=
   evalExpr 50 ⟨[], .undef, none⟩ expr { initialState world 1 [] with region := 1 }
 
+private def hostIdentityName : Val → String
+  | .host name => name
+  | _ => "non-host error"
+
 private def heritage (expr : Expr) : M realm Bool := do
   let eval := evalExpr 50 ⟨[], .undef, none⟩
   let call := callFn 50
@@ -197,8 +201,9 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
   let eval := evalExpr 100 env
   let call := callFn 100
-  let original ← eval (.call (binding "Error") [.str "same payload"])
-  let samePayload ← eval (.call (binding "Error") [.str "same payload"])
+  let original ← eval (.new (binding "Error") [.str "same payload"])
+  let called ← eval (.call (binding "Error") [.str "same payload"])
+  let samePayload ← eval (.new (binding "Error") [.str "same payload"])
   let rethrow : Expr := .func (.mk (.fixed "rethrow") .normal false ["value"] [
     .tryCatch (.throw (.var "value")) (some "caught") (.throw (.var "caught"))])
   let rethrowFn ← eval rethrow
@@ -206,10 +211,35 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let .error escaped := escaped | unknown "rethrow helper returned instead of throwing"
   let sameIdentity ← lift (strictEq escaped original errorInstanceWorld.hostObject)
   let distinctIdentity ← lift (strictEq escaped samePayload errorInstanceWorld.hostObject)
+  let sameAsCall ← lift (strictEq original called errorInstanceWorld.hostObject)
+  let distinctFromCall := !sameAsCall
+  unless distinctFromCall do
+    unknown s!"new Error and Error call reused {hostIdentityName original} / {hostIdentityName called}"
   let escapedMessage ← getProp call escaped (.str "message")
+  let calledMessage ← getProp call called (.str "message")
   let otherMessage ← getProp call samePayload (.str "message")
-  pure [sameIdentity, !distinctIdentity,
-    escapedMessage == .str "same payload", otherMessage == .str "same payload"]
+  let empty ← eval (.new (binding "Error") [])
+  let undefined ← eval (.new (binding "Error") [.undef])
+  let emptyMessage ← getProp call empty (.str "message")
+  let undefinedMessage ← getProp call undefined (.str "message")
+  let distinctDefaults ← lift (strictEq empty undefined errorInstanceWorld.hostObject)
+  pure [sameIdentity, !distinctIdentity, distinctFromCall,
+    escapedMessage == .str "same payload", calledMessage == .str "same payload",
+    otherMessage == .str "same payload", emptyMessage == .str "", undefinedMessage == .str "",
+    !distinctDefaults]
+
+private def checkConstructionBoundaries : IO Unit := do
+  match strictEq (.host "Error instance 0") (.host "Error instance 1") errorInstanceWorld.hostObject with
+  | .ok false => pure ()
+  | _ => throw (IO.userError "fresh Error host identities compared equal")
+  for expr in [
+      .new (binding "Error") [.num 1],
+      .call (binding "Error") [.num 1],
+      .new (binding "Error") [.obj []],
+      .new (binding "Error") [.str "same payload", .obj []]] do
+    match runExpr errorInstanceWorld expr with
+    | .unknown _ _ => pure ()
+    | _ => throw (IO.userError "unsupported Error coercion or options crossed its boundary")
 
 private def checkEngineErrorBoundary : IO Unit := do
   let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
@@ -254,6 +284,7 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  checkConstructionBoundaries
   match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
   | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))
   | .unknown why _ => throw (IO.userError s!"Error identity scenario stopped: {why.message}")
