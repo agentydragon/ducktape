@@ -58,12 +58,14 @@ js_test(
     size = "large",
     data = [
         ":probe",
-        "//:node_modules/acorn",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/lean/native_js",
+        "//devinfra/js/debundle/lean/native_js:parse_module",
     ],
     entry_point = "excalidraw_probe.mjs",
     env = {
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "PROBE": "$(rootpath :probe)",
