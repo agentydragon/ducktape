@@ -169,6 +169,14 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
+  changedName : IO.Ref (Option String)
+
+/-- Check the final presentation, not intermediate spellings. A name can
+escape through aliases or clients without a syntactic .name read here. -/
+private def changedName? (nodes : Array ESTree.TopLevel) (renames : Renames) : Option String :=
+  if renames.isEmpty then none else
+    let facts := RenameFacts.ofNodes nodes
+    (renames.find? fun (x, _) => facts.named.contains x || facts.namedInBody.contains x).map Prod.fst
 
 /-- A normal source execution transfers to the final program in the very same
 world and at the same fuel, including its complete final state. -/
@@ -192,6 +200,9 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
+  if sink.placementOnly && !sink.referenceDeployment.any (·.checkStartup) then return
+  if let some x ← sink.changedName.get then
+    throw (IO.userError s!"startup cannot certify a changed function or class name: {x}; preview with --placement-only without deployment startup")
   if sink.placementOnly then return
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
@@ -201,6 +212,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO Unit := do
+  sink.changedName.set (state.parts.findSome? fun part => changedName? part.file.nodes part.renames)
   sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
     state.unitIds levels state.layout.allOutcomesFailure
 
@@ -234,6 +246,7 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
     (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
     (← IO.ofExcept (initialDecoded promises source emptyMap), []) requests
   -- One module: a move's units are the linked unit ids.
+  guarantees.changedName.set (changedName? source.nodes renames)
   guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
     (fun id => some (state.baseline.entry, id)) (·.units)
     levels (allOutcomesFailure := state.allOutcomesFailure)
@@ -741,13 +754,15 @@ def main (args : List String) : IO UInt32 := do
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
+  let changedName ← IO.mkRef (none : Option String)
   let guarantees : ReportSink :=
-    { budgetMs := flagged.referenceBudgetMs, report := reported
+    { budgetMs := flagged.referenceBudgetMs, report := reported, changedName
       frameMap := if flagged.frameMap then some frameMap else none
       placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if (← changedName.get).isSome then fields ++ [("renameScope", .str "common-display-only")] else fields
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ referenceDeployment.toList.map fun d => ("deployment", d.json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields

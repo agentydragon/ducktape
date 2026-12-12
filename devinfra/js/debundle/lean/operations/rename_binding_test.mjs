@@ -7,8 +7,8 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
-function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+function operations(entry, ops, out, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return run;
 }
@@ -30,7 +30,7 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
 test("renamed functions and classes show the new name", () => {
   const named = path.join(import.meta.dirname, "fixtures", "rename_named");
   const out = path.join(process.env.TEST_TMPDIR, "rename-named");
-  const run = operations(path.join(named, "entry.mjs"), path.join(named, "operations.json"), out);
+  const run = operations(path.join(named, "entry.mjs"), path.join(named, "operations.json"), out, ["--placement-only"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(readFileSync(path.join(out, "box.mjs"), "utf8"), /class Box \{/);
   assert.deepEqual(observeModule(path.join(named, "consumer.mjs")), { output: "a B c d 4 4 6\n", exports: {} });
@@ -58,11 +58,18 @@ export { handler as run, enabled };
     assert.equal(api.run(), 7);
     return [api.run.name, api.enabled];
   };
-  const split = async (name, requests) => {
+  const split = async (name, requests, flags = []) => {
     const out = path.join(tmp, name);
     writeFileSync(ops, JSON.stringify(requests));
-    const result = operations(entry, ops, out);
+    const result = operations(entry, ops, out, flags);
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    const verdict = JSON.parse(result.stdout);
+    if (flags.includes("--placement-only")) {
+      assert.equal(verdict.renameScope, "common-display-only");
+      assert.equal(verdict.certificateStartup, undefined);
+    } else {
+      assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    }
     return observe(path.join(out, "entry.mjs"));
   };
   const move = { source: "entry.mjs", target: "worker.mjs", units: [0] };
@@ -71,7 +78,14 @@ export { handler as run, enabled };
   // each file's actual spelling, while the string literal stays unchanged.
   assert.deepEqual(await observe(entry), ["handler", true]);
   assert.deepEqual(await split("moved", [move]), ["handler", true]);
-  assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
+  assert.deepEqual(await split("renamed", [move, rename], ["--placement-only"]), ["processItem", false]);
+  const out = path.join(tmp, "certified");
+  const refused = operations(entry, ops, out);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /changed function or class name: handler/);
+  assert.equal(existsSync(out), false);
+  const restore = { ...rename, binding: "processItem", to: "handler" };
+  assert.deepEqual(await split("restored", [move, rename, restore]), ["handler", true]);
 });
 
 test("a renamed class respells the references its body makes to itself", async () => {
@@ -97,7 +111,7 @@ test("a renamed class respells the references its body makes to itself", async (
       { source: "entry.mjs", target: "box.mjs", units: [0] },
     ])
   );
-  const run = operations(entry, ops, out);
+  const run = operations(entry, ops, out, ["--placement-only"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const box = readFileSync(path.join(out, "box.mjs"), "utf8");
   assert.match(box, /return new Box\(v\);/);
@@ -167,6 +181,7 @@ test("a graph module's binding renames inside an opaque body and a moved unit", 
   );
   const run = operations(path.join(tmp, "main.mjs"), ops, out);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
   assert.match(readFileSync(path.join(out, "lib.mjs"), "utf8"), /async function load\(\) \{ return offset; \}/);
   assert.match(readFileSync(path.join(out, "base.mjs"), "utf8"), /const offset = 40;/);
   const { load, total } = await import(path.join(out, "main.mjs"));
