@@ -252,7 +252,6 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
     ]
     session.open_menu()
     try:
-        capture_menu.capture(session.open_menu(), label="Multiple accounts collapsed", checkpoint="collapsed")
         assert session.call("ActivateMeter", "codex:example-pro", "0") == b"(true,)\n"
         assert session.call("GetDetailsOpen", "codex:example-pro") == b"(true,)\n"
         assert session.call("GetDetailsOpen", "codex:example-max") == b"(false,)\n"
