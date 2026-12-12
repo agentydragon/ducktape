@@ -815,6 +815,27 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_callback_choices",
+    srcs = ["EsmSplit/CoreJS/CallbackChoices.lean"],
+    module_system = True,
+    deps = [":corejs_host_dispatch_client"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_choices_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackChoices"],
+    required_theorems = ["CoreJS.CallbackChoices.deliverTwice"],
+    deps = [":corejs_callback_choices"],
+)
+
+executable_test(
+    name = "corejs_callback_choices_test",
+    src = "CallbackChoicesTest.lean",
+    module_system = True,
+    deps = [":corejs_callback_choices"],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
