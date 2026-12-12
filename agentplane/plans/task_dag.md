@@ -3828,12 +3828,12 @@ flowchart LR
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
     IDENTITY_SUBJECT_AUDIT[Unscheduled: find operations that assume a Sandbox caller]
-    POLICY_SUBJECTS_IDENTITY_ONLY[Unscheduled decision: retire Sandbox-scoped grants and ServiceAccount subjects]
+    POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
-    SANDBOX_LANGFUSE_IDENTITY_FILTER[Unscheduled: use Identity for Sandbox trace filters]
-    ACTION_POLICY_IDENTITY_SUBJECT[Unscheduled decision: read an Identity's Action policy]
-    POLICY_SUBJECTS_IDENTITY_ONLY -. ServiceAccount subject shape .-> ACTION_POLICY_IDENTITY_SUBJECT
+    SANDBOX_LANGFUSE_IDENTITY_FILTER[In progress: filter Sandbox traces by bound Identity]
+    ACTION_POLICY_IDENTITY_SUBJECT[In progress: read an Identity's Action policy]
+    POLICY_BINDING_WATCH_UID[In progress: watch PolicyBindings by Identity UID]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
@@ -4283,17 +4283,29 @@ evidence exists.
 
 ### `SANDBOX_LANGFUSE_IDENTITY_FILTER` — filter Sandbox traces by Identity
 
-**Unscheduled.** The Sandbox menu and the Thread menu's Sandbox trace link still filter by
-`agentplane.namespace` and `agentplane.service_account` through `langfuseSandboxTraceUrl`. LLM ingress
-attributes Identity traffic using `agentplane.identity` and `agentplane.identity_uid`.
-Use the bound Identity for that link and preserve the Session-ID filter for the Thread menu's
-Session trace link. Confirm the metadata keys in Langfuse before authoring the frontend setting.
-**Exit:** open the Sandbox trace link from both menus and verify that it shows traces for the
-expected Identity.
+**In progress at the operator's request, 2026-12-12.** Use the bound Identity name and UID
+for Sandbox trace links in both the Sandbox and Thread menus. Sandboxes sharing an Identity
+share this view. Keep the Thread menu's Session link scoped to its public Session ID.
+[LLM ingress](../llm_ingress/internal/server/config.go) supplies `agentplane.identity` and
+`agentplane.identity_uid`. [LiteLLM tests](../../cluster/cdk8s/litellm/test_config.py) cover
+promotion of both fields into trace attributes.
+
+**Exit:** check both menus against the configured Langfuse fields. A same-name replacement
+must have a distinct filter. Hide the link when the exact binding is unavailable.
+
+### `POLICY_BINDING_WATCH_UID` — watch bindings for one Identity UID
+
+**In progress at the operator's request, 2026-12-12.** Replace the name selector on
+`WatchPolicyBindings` with an exact UID. Use the recorded subject UID for snapshots and
+updates. Keep the separate ServiceAccount and collection selectors. The Identity list must
+also group the collection by UID. This can ship independently of ServiceAccount retirement.
+
+**Exit:** verify that a watch cannot pick up a same-name successor's bindings, including
+after reconnect. A missing UID must never widen a single-Identity watch.
 
 ### `ACTION_POLICY_IDENTITY_SUBJECT` — read an Identity's effective Action policy
 
-**In progress, 2026-12-12.** Let an admitted caller select an exact Identity by name and UID
+**In progress, 2026-12-12 (#23658 and #23660).** Let an admitted caller select an exact Identity by name and UID
 on `GetActionPolicy` and `WatchActionPolicy`. Apply the same read authority and operator-only
 diagnostics as for explicit ServiceAccount reads. Preserve omitted-subject self reads.
 Expose the effective rules in evaluation order on the Identity page and the Sandbox Identity
