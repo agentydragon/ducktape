@@ -6,15 +6,8 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap,
 )
-from crossplane_pkg_provider_crds.io.crossplane.pkg import (
-    Provider,
-    ProviderSpec,
-    ProviderSpecPackagePullSecrets,
-    ProviderSpecRuntimeConfigRef,
-)
 
-from cluster.cdk8s import public_web_pki
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGEJO_PULL_SECRET
+from cluster.cdk8s import crossplane, public_web_pki
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 
@@ -57,15 +50,12 @@ def chart(app: App) -> Chart:
             ),
         ],
     )
-    Provider(
+    crossplane.Provider(
         chart,
         "provider",
         metadata=ApiObjectMetadata(name="provider-buildbuddy"),
-        spec=ProviderSpec(
-            package="git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy:latest",
-            package_pull_secrets=[ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET)],
-            revision_activation_policy="Automatic",
-            runtime_config_ref=ProviderSpecRuntimeConfigRef(name=runtime.name),
-        ),
+        package="git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy:latest",
+        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        runtime_config=runtime,
     )
     return chart

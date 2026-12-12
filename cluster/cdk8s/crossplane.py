@@ -7,8 +7,9 @@ from textwrap import dedent
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import Cpu, ServiceAccount, k8s
+from constructs import Construct
 from crossplane_pkg_provider_crds.io.crossplane.pkg import (
-    Provider,
+    Provider as _Provider,
     ProviderSpec,
     ProviderSpecPackagePullSecrets,
     ProviderSpecRuntimeConfigRef,
@@ -38,7 +39,7 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import (
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
-from cluster.cdk8s.providers.crossplane.deployment_runtime_config import PACKAGE_RUNTIME
+from cluster.cdk8s.providers.crossplane.deployment_runtime_config import PACKAGE_RUNTIME, DeploymentRuntimeConfig
 from cluster.cdk8s.providers.litellm import release as litellm_release
 from cluster.cdk8s.vpa_policy import (
     VPA_RESOURCE_POLICY_ANNOTATION,
@@ -57,9 +58,10 @@ LITELLM_PROVIDER_PACKAGE = litellm_release.PACKAGE_REFERENCE
 OPENTOFU_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-opentofu"
 OPENTOFU_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{OPENTOFU_PROVIDER_KUSTOMIZATION_NAME}"
 OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.2.0"
+FORGEJO_PULL_SECRETS = (ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET),)
 _PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(
-    api_version=Provider.GVK.api_version,
-    kind=Provider.GVK.kind,
+    api_version=_Provider.GVK.api_version,
+    kind=_Provider.GVK.kind,
     current="has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
     failed="has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')",
 )
@@ -204,6 +206,34 @@ def crossplane(chart: Chart, directory: RenderedDirectory, kyverno: Kustomizatio
     )
 
 
+class Provider(_Provider):
+    """Activate new package revisions automatically and bind the chosen runtime by reference."""
+
+    def __init__(
+        self,
+        scope: Construct,
+        id: str,
+        *,
+        metadata: ApiObjectMetadata,
+        package: str,
+        package_pull_secrets: Sequence[ProviderSpecPackagePullSecrets] | None = None,
+        runtime_config: DeploymentRuntimeConfig | None = None,
+    ) -> None:
+        super().__init__(
+            scope,
+            id,
+            metadata=metadata,
+            spec=ProviderSpec(
+                package=package,
+                package_pull_secrets=list(package_pull_secrets) if package_pull_secrets is not None else None,
+                revision_activation_policy="Automatic",
+                runtime_config_ref=ProviderSpecRuntimeConfigRef(name=runtime_config.name)
+                if runtime_config is not None
+                else None,
+            ),
+        )
+
+
 def provider_kustomization(
     chart: Chart,
     directory: RenderedDirectory,
@@ -246,11 +276,8 @@ def litellm_provider_chart(app: App) -> Chart:
         chart,
         "provider",
         metadata=ApiObjectMetadata(name="provider-litellm"),
-        spec=ProviderSpec(
-            package=LITELLM_PROVIDER_PACKAGE,
-            package_pull_secrets=[ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET)],
-            revision_activation_policy="Automatic",
-        ),
+        package=LITELLM_PROVIDER_PACKAGE,
+        package_pull_secrets=FORGEJO_PULL_SECRETS,
     )
     return chart
 
@@ -263,10 +290,7 @@ def opentofu_provider_chart(app: App, *, kubernetes_identities: Sequence[str]) -
         chart,
         "provider",
         metadata=ApiObjectMetadata(name="provider-opentofu"),
-        spec=ProviderSpec(
-            package=OPENTOFU_PROVIDER_PACKAGE,
-            revision_activation_policy="Automatic",
-            runtime_config_ref=ProviderSpecRuntimeConfigRef(name=runtime.name),
-        ),
+        package=OPENTOFU_PROVIDER_PACKAGE,
+        runtime_config=runtime,
     )
     return chart
