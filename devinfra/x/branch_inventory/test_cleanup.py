@@ -87,35 +87,6 @@ def test_apply_rechecks_each_reason_and_ref_and_records_outcomes(tmp_path: Path)
     assert json.loads(ledger_path.read_text()) == ledger
 
 
-def test_apply_stops_after_an_error_and_leaves_later_refs_untouched(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    remote = FakeRemote()
-    candidates = [{"branch": name, "sha": "a" * 40, "reasons": ["closed_pr_exact_tip"]} for name in ("good", "changed")]
-
-    def failed_delete(candidates: list[dict]) -> None:
-        raise subprocess.CalledProcessError(1, "git push")
-
-    monkeypatch.setattr(remote, "delete_batch", failed_delete)
-    ledger = apply_candidates(remote, "devel", candidates, tmp_path / "result.json", batch_size=1)
-    assert [(r["branch"], r["status"]) for r in ledger["results"]] == [("good", "error")]
-    assert ledger["candidate_count"] == 2
-
-
-def test_local_failure_preserves_remote_deletion_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    remote = FakeRemote()
-    local = LocalBranches(tmp_path, "devel")
-
-    def fail(name: str, sha: str) -> str:
-        raise subprocess.CalledProcessError(1, "git update-ref")
-
-    monkeypatch.setattr(local, "delete_matching", fail)
-    candidate = {"branch": "good", "sha": "a" * 40, "reasons": ["closed_pr_exact_tip"], "local_status": "matching"}
-    ledger = apply_candidates(remote, "devel", [candidate], tmp_path / "result.json", local)
-    assert ledger["results"][0]["status"] == "deleted"
-    assert ledger["results"][0]["local_status"] == "error"
-
-
 def test_batch_records_remote_results_and_continues_local_cleanup_after_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -140,6 +111,7 @@ def test_batch_records_remote_results_and_continues_local_cleanup_after_failure(
     monkeypatch.setattr(local, "delete_matching", delete_local)
     ledger = apply_candidates(remote, "devel", candidates, output, local, batch_size=2)
     assert calls == ["topic-0", "topic-1"]
+    assert [r["status"] for r in ledger["results"]] == ["deleted", "deleted"]
     assert [r["local_status"] for r in ledger["results"]] == ["error", "deleted"]
     assert set(remote.refs) == {"topic-2"}
     assert json.loads(output.read_text()) == ledger
@@ -194,8 +166,9 @@ def test_cleanup_progress_shows_last_deleted_without_per_branch_output(
         assert "\x1b" not in rendered
 
 
+@pytest.mark.parametrize("batch_size", [1, 2])
 def test_failed_atomic_batch_is_recorded_and_stops_later_batches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch_size: int
 ) -> None:
     remote = FakeRemote()
     remote.refs = {f"topic-{i}": "a" * 40 for i in range(3)}
@@ -204,12 +177,15 @@ def test_failed_atomic_batch_is_recorded_and_stops_later_batches(
 
     def failed_push(batch: list[dict]) -> None:
         saved = json.loads(output.read_text())
-        assert [r["status"] for r in saved["results"]] == ["checking", "checking"]
+        assert [r["status"] for r in saved["results"]] == ["checking"] * batch_size
         raise subprocess.CalledProcessError(1, "git push --atomic")
 
     monkeypatch.setattr(remote, "delete_batch", failed_push)
-    ledger = apply_candidates(remote, "devel", candidates, output, batch_size=2)
-    assert [r["status"] for r in ledger["results"]] == ["error", "error"]
+    ledger = apply_candidates(remote, "devel", candidates, output, batch_size=batch_size)
+    assert [(r["branch"], r["status"]) for r in ledger["results"]] == [
+        (f"topic-{i}", "error") for i in range(batch_size)
+    ]
+    assert json.loads(output.read_text()) == ledger
     assert ledger["candidate_count"] == 3
     assert set(remote.refs) == {"topic-0", "topic-1", "topic-2"}
 
@@ -316,14 +292,14 @@ def test_batch_cleans_only_reviewed_matching_local_branches(source: Path, tmp_pa
     ]
     local = LocalBranches(source, "devel")
     ledger = apply_candidates(remote, "devel", candidates, tmp_path / "result.json", local)
-    results = {r["branch"]: r for r in ledger["results"]}
-    assert results["matching"]["local_status"] == "deleted"
-    assert results["locally-moved"]["local_status"] == "moved"
-    assert results["unselected"]["local_status"] == "not_selected"
-    assert results["active"]["status"] == "open_pr"
-    assert results["recreated"]["status"] == "deleted_ref_recreated"
-    assert set(local.snapshot()) >= {"locally-moved", "unselected", "active", "recreated"}
-    assert "matching" not in local.snapshot()
+    assert [(r["branch"], r["status"], r.get("local_status")) for r in ledger["results"]] == [
+        ("matching", "deleted", "deleted"),
+        ("locally-moved", "deleted", "moved"),
+        ("unselected", "deleted", "not_selected"),
+        ("active", "open_pr", None),
+        ("recreated", "deleted_ref_recreated", None),
+    ]
+    assert set(local.snapshot()) == {"devel", "locally-moved", "unselected", "active", "recreated"}
 
 
 def test_local_cleanup_matches_sha_and_preserves_checked_out_and_moved_branches(source: Path, tmp_path: Path) -> None:
@@ -364,29 +340,6 @@ def test_local_cleanup_uses_a_compare_and_delete_guard(source: Path, monkeypatch
     monkeypatch.setattr(local, "snapshot", move_after_read)
     assert local.delete_matching("race", sha) == "moved"
     assert ref_oid(source, "refs/heads/race") == new_sha
-
-
-def test_local_cleanup_runs_only_after_verified_remote_deletion(source: Path, tmp_path: Path) -> None:
-    sha = ref_oid(source)
-    git(source, "branch", "good")
-    git(source, "branch", "active")
-    git(source, "branch", "later")
-    remote = FakeRemote()
-    remote.refs["good"] = sha
-    remote.refs["active"] = sha
-    remote.refs["later"] = sha
-    candidates = [
-        {"branch": n, "sha": sha, "reasons": ["closed_pr_exact_tip"], "local_status": "matching"}
-        for n in ("good", "active")
-    ]
-    candidates.append({"branch": "later", "sha": sha, "reasons": ["closed_pr_exact_tip"], "local_status": "missing"})
-    ledger = apply_candidates(remote, "devel", candidates, tmp_path / "result.json", LocalBranches(source, "devel"))
-    assert [(r["status"], r.get("local_status")) for r in ledger["results"]] == [
-        ("deleted", "deleted"),
-        ("open_pr", None),
-        ("deleted", "not_selected"),
-    ]
-    assert set(LocalBranches(source, "devel").snapshot()) == {"active", "devel", "later"}
 
 
 if __name__ == "__main__":
