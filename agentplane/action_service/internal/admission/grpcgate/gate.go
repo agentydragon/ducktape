@@ -66,11 +66,10 @@ const (
 	methodAction
 	methodServiceReaderAction
 	methodOperator
-	methodSamplerCatalog
 )
 
 var methodPolicies = map[string]methodPolicy{
-	action_servicepb.ActionService_WatchSamplerCatalog_FullMethodName:                         methodSamplerCatalog,
+	action_servicepb.ActionService_WatchActionCatalog_FullMethodName:                          methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
 	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
@@ -291,6 +290,11 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
+			if method == action_servicepb.ActionService_WatchActionCatalog_FullMethodName {
+				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.CentralSamplerURI {
+					return g.authenticateSamplerCatalog(ctx)
+				}
+			}
 			result, err := g.authenticate(ctx)
 			if err != nil {
 				return Admission{}, err
@@ -418,8 +422,6 @@ func (g *Gate) authenticator(method string) (func(context.Context) (Admission, e
 		return g.authenticateAction(method, false), true
 	case methodServiceReaderAction:
 		return g.authenticateAction(method, true), true
-	case methodSamplerCatalog:
-		return g.authenticateSamplerCatalog, true
 	case methodOperator:
 		return g.authenticateOperator, true
 	default:

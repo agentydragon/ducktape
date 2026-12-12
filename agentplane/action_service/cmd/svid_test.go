@@ -292,7 +292,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 
 	samplerConn := dialServiceAs(t, service.address, ca, peertls.CentralSamplerURI)
 	sampler := action_servicepb.NewActionServiceClient(samplerConn)
-	watch, err := sampler.WatchSamplerCatalog(ctx, &action_servicepb.WatchSamplerCatalogRequest{})
+	watch, err := sampler.WatchActionCatalog(ctx, &action_servicepb.WatchActionCatalogRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			t.Fatalf("sampler received health details for %s", group.Key)
 		}
 	}
-	other, err := edgeClient.WatchSamplerCatalog(ctx, &action_servicepb.WatchSamplerCatalogRequest{})
+	other, err := edgeClient.WatchActionCatalog(ctx, &action_servicepb.WatchActionCatalogRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -331,3 +331,32 @@ func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T)
 	}
 	wantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
 }
+
+func TestActionCatalogWatchIncludesBuiltinsAndWithdrawsUnavailableTools(t *testing.T) {
+	groups := newCatalog(t, testCatalog)
+	s := serveWith(t, groups)
+	stream, err := s.client.WatchActionCatalog(as(t, callerCertificate), &action_servicepb.WatchActionCatalogRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := testCatalogViews(t, nil)
+	for _, group := range want {
+		group.Health = nil
+	}
+	first, err := stream.Recv()
+	if err != nil || !equalGroups(first.GetActionGroups(), want) {
+		t.Fatalf("initial catalog = %v, %v", first, err)
+	}
+	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
+	for _, group := range want {
+		if group.Key == "test-sandbox" {
+			group.Available = false
+			group.Actions = nil
+			group.DirectTools = nil
+		}
+	}
+	next, err := stream.Recv()
+	if err != nil || !equalGroups(next.GetActionGroups(), want) {
+		t.Fatalf("updated catalog = %v, %v", next, err)
+	}
+}
