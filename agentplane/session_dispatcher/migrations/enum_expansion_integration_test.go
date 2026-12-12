@@ -15,8 +15,7 @@ import (
 
 func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	db := openMigrationDatabase(t)
-	before := schema
-	before.Files = migrationFilesThrough(t, 30)
+	before := migratetest.Through(t, schema, 30)
 	oldProvider, err := before.Provider(db)
 	if err != nil {
 		t.Fatal(err)

@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
-	"io/fs"
-	"path"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -69,8 +66,7 @@ func TestPreviousImageStartupAndSQLWritesRemainCompatible(t *testing.T) {
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
-	legacySchema := schema
-	legacySchema.Files = migrationFilesThrough(t, 23)
+	legacySchema := migratetest.Through(t, schema, 23)
 	legacyProvider, err := legacySchema.Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -110,27 +106,6 @@ func TestPreviousImageStartupAndSQLWritesRemainCompatible(t *testing.T) {
 	if !bytes.Equal(command, []byte{0x08, 0x01}) || !bytes.Equal(admission, []byte{0x08, 0x02}) || state != "FAILED" || retainedVersion != afterUpdate {
 		t.Fatalf("previous image cleanup changed evidence: command=%x admission=%x state=%q version=%d (was %d)", command, admission, state, retainedVersion, afterUpdate)
 	}
-}
-
-func migrationFilesThrough(t *testing.T, version int) fstest.MapFS {
-	t.Helper()
-	entries, err := fs.ReadDir(scripts, "dispatcher")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{}
-	for _, entry := range entries {
-		if entry.Name() >= fmt.Sprintf("%05d_", version+1) {
-			continue
-		}
-		name := path.Join("dispatcher", entry.Name())
-		content, err := fs.ReadFile(scripts, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: content, Mode: 0o644}
-	}
-	return files
 }
 
 func TestSessionLeaseUpgradePreservesEvidence(t *testing.T) {
@@ -515,8 +490,7 @@ func TestSamplerActivityUpgradePreservesHostedLeaseAndOldWrites(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `SELECT count(sandbox_uid), count(central_sampler) FROM sandbox_activity_watch`).Scan(&hosted, &sampler); err != nil || hosted != 2 || sampler != 1 {
 		t.Fatalf("hosted=%d sampler=%d err=%v", hosted, sampler, err)
 	}
-	legacy := schema
-	legacy.Files = migrationFilesThrough(t, 27)
+	legacy := migratetest.Through(t, schema, 27)
 	old, err := legacy.Provider(db)
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/postgres/migrate",
+        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
     ],
 )

@@ -2,14 +2,10 @@ package migrations
 
 import (
 	"database/sql"
-	"fmt"
-	"io/fs"
 	"os"
-	"path"
 	"testing"
-	"testing/fstest"
 
-	postgresmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -47,7 +43,7 @@ func TestFreshBaseline(t *testing.T) {
 func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T) {
 	db := cloneDatabase(t)
 	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-	priorSchema := schemaThroughVersion(t, 11)
+	priorSchema := migratetest.Through(t, schema, 11)
 	priorProvider, err := priorSchema.Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -99,31 +95,10 @@ func TestDelegationAttributionMigrationAndOlderWriterCompatibility(t *testing.T)
 	}
 }
 
-func schemaThroughVersion(t *testing.T, version int) postgresmigrate.Schema {
-	t.Helper()
-	entries, err := fs.ReadDir(scripts, "actions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{}
-	for _, entry := range entries {
-		if entry.Name() >= fmt.Sprintf("%05d_", version+1) {
-			continue
-		}
-		name := path.Join("actions", entry.Name())
-		content, err := fs.ReadFile(scripts, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: content, Mode: 0o644}
-	}
-	return postgresmigrate.Schema{Files: files, Dir: "actions", Table: schema.Table, LockID: schema.LockID}
-}
-
 func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *testing.T) {
 	db := cloneDatabase(t)
 	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-	priorProvider, err := schemaThroughVersion(t, 12).Provider(db)
+	priorProvider, err := migratetest.Through(t, schema, 12).Provider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +150,7 @@ func TestExecutionHeartbeatMigrationPreservesExecutionsAndExecutorLiveness(t *te
 func TestDropActionJSONBCopiesKeepsOpaqueValues(t *testing.T) {
 	db := cloneDatabase(t)
 	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-	priorProvider, err := schemaThroughVersion(t, 20).Provider(db)
+	priorProvider, err := migratetest.Through(t, schema, 20).Provider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
