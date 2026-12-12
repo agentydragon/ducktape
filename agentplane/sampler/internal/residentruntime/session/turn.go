@@ -169,28 +169,28 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return "", err
 		}
 		content, err := live.code.Execute(ctx, *call)
+		result := map[string]any{"call_id": call.CallID}
 		if err != nil {
+			var preparation *execPreparationError
 			var hostError *codemode.ResponseError
-			if errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase {
+			switch {
+			case errors.As(err, &preparation):
+				content = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
+			case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
 				content = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
-				result := map[string]any{
-					"call_id": call.CallID, "output": content, "success": false,
-					"code_mode_host_response": hostError.Evidence(),
+				result["code_mode_host_response"] = hostError.Evidence()
+			default:
+				var known *protocol.KnownFailureError
+				if errors.As(err, &known) {
+					if rejectErr := r.store.Reject(ctx, owner, intentID, known); rejectErr != nil {
+						return "", rejectErr
+					}
 				}
-				if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
-					return "", err
-				}
-				return sessionstore.TurnCell, nil
+				return "", err
 			}
-			var known *protocol.KnownFailureError
-			if errors.As(err, &known) {
-				if rejectErr := r.store.Reject(ctx, owner, intentID, known); rejectErr != nil {
-					return "", rejectErr
-				}
-			}
-			return "", err
+			result["success"] = false
 		}
-		result := map[string]any{"call_id": call.CallID, "output": content}
+		result["output"] = content
 		if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
 			return "", err
 		}
