@@ -3860,7 +3860,7 @@ flowchart LR
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
-    UID_CANONICAL_REFERENCES[Unscheduled: UIDs as canonical references, names for lookup]
+    UID_CANONICAL_REFERENCES[In progress: UIDs as canonical references, names for lookup]
     SANDBOX_RECORD_DB -. Environment references after the move .-> UID_CANONICAL_REFERENCES
     POLICY_DELETE_REFERENCED[Unscheduled: deleting a policy record that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
@@ -3942,7 +3942,11 @@ and serve lookup and display. Stored references and requests between services ca
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each:
 
-- **Environment references:** the acting Identity and template. The record move has landed.
+- **Environment references:** [templates](https://github.com/agentydragon/ducktape/pull/23562),
+  [owner claim lookup](https://github.com/agentydragon/ducktape/pull/23568),
+  [acting Identity](https://github.com/agentydragon/ducktape/pull/23572) and
+  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Roll PolicyService first,
+  then Environments, then the callers. Verify legacy bindings before requiring pins from callers.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
   KubernetesRoleSets; the name in the policy record key; unowned bindings and standing
   registrations that follow an Identity name.
@@ -3966,6 +3970,12 @@ temporary triggers and dual writes in a follow-up PR. Reserve retired protobuf f
 numbers and names. Test a fresh install and an upgrade with a same-name replacement.
 Keep display names only where a user needs them. Do not invent UIDs for historical rows.
 
+- For policy [readers](https://github.com/agentydragon/ducktape/pull/23574),
+  [writers](https://github.com/agentydragon/ducktape/pull/23577) and
+  [credentials](https://github.com/agentydragon/ducktape/pull/23578), freeze target deletion
+  and name reuse through backfill. Retire the name-keyed UID maps and legacy name resolution
+  once callers use direct UID references. Preserve the distinction between an unresolved target
+  and an old record awaiting migration.
 - Environment templates and acting Identities need the old-writer paths retired after the
   controller rollout. A restart must never resolve a replacement by name.
 - Move egress callers to exact Identity queries before retiring the old name filter.

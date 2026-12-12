@@ -43,7 +43,6 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
-- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? The operator tentatively prefers every reconcile. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
 - Should every delete follow one rule per kind of link: cascade what it owns, refuse or revoke what uses it, refuse while configuration names it, and keep attribution? [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - Should deleting a PolicySet, EgressCredential or KubernetesRoleSet that others name be refused, cascade, or stay allowed? [Catalog references](#where-a-name-is-the-durable-reference) · [Task](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
 
@@ -966,8 +965,9 @@ has at most one answer.
 
 - **Stored references hold UIDs.** An Environment would record its acting Identity UID, as the
   [Environment sketch](#sketch-two-ways-to-start-an-environment) already shows, and its template
-  UID. Bindings would point at PolicySets by UID, and rules at credentials. Egress history and
-  mailbox senders would record UIDs. A deleted target leaves a UID that never resolves to a
+  UID. Bindings would point at PolicySets by UID, and rules at credentials. Egress history
+  records the acting Identity UID. Mail already identifies its sender by Identity UID. Any
+  Sandbox UID is optional provenance. A deleted target leaves a UID that never resolves to a
   successor. That is what would let Identity deletion revoke authority yet keep the UID for
   attribution; with today's name references, items 1, 3 and 4 above would adopt a successor.
 - **Names are resolved at the edges.** APIs, the CLI and the UI accept a name, resolve it to the
@@ -978,11 +978,12 @@ has at most one answer.
   provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
   [staging data preservation](../docs/staging_data_preservation.md) procedure.
 - **Git declarations still use names.** Have the provider resolve names before calling the API.
-  Let the declaration choose when to resolve. Crossplane's standard
+  The operator chose per-reference resolution on December 11. Crossplane's standard
   cross-resource references make this an explicit choice per reference: resolve once
   (`IfNotPresent`, the default) or on every reconcile (`Always`). Following a reused name becomes a
-  visible property of the declaration, not of the stored record. A successor is adopted on the
-  provider's next reconcile, not at once. Those references resolve against other managed resources,
+  visible property of the declaration. Only an explicit write can adopt a successor. For Ducktape,
+  prefer `Always` where Git owns both ends and intends to follow replacements. Crossplane's
+  standard references resolve against other managed resources,
   so a declaration naming an API-created record needs a lookup through the Agentplane API instead.
   [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
 
@@ -990,8 +991,9 @@ Already consistent with the direction: Session IDs, Connections, Action requests
 a Dispatcher queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
 and the [attachment key](#where-does-workload-registration-end-and-provisioning-begin) by
 Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
-carries today's record over as one row, name references included. Switching those to UIDs comes
-after the move, like the other refactors.
+preserved name references in the record. Migrate each reference independently. After verifying
+the new readers, writers and backfill in deployment, remove the old string fields, name-based
+joins and compatibility code in a follow-up PR for that reference.
 [Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
