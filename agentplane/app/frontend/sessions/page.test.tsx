@@ -942,6 +942,17 @@ it("allows drafting and offers resume for a fresh suspended Sandbox without wake
   );
 });
 
+async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
+  const field = composer(container);
+  expect(field.disabled).toBe(false);
+  const draft = "Do not send";
+  await type(field, draft);
+  await press(field, {});
+  expect(submitInput).not.toHaveBeenCalled();
+  expect(composer(container).value).toBe(draft);
+  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toEqual([]);
+}
+
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
   "does not send input when the observed Session setup is %s",
   async (setupState) => {
@@ -960,11 +971,7 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
         },
       },
     };
-    const container = await render(stoppedThread());
-    expect(composer(container).disabled).toBe(false);
-    await type(composer(container), "Do not send");
-    await press(composer(container), {});
-    expect(submitInput).not.toHaveBeenCalled();
+    await expectDraftRetained(await render(stoppedThread()));
   }
 );
 
@@ -974,21 +981,13 @@ it.each<[string, Inventory, boolean]>([
 ])("does not submit through %s inventory", async (_name, inventory, fresh) => {
   sandboxes = inventory;
   inventoryFresh = fresh;
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
-  expect(submitInput).not.toHaveBeenCalled();
+  await expectDraftRetained(await render());
 });
 
 it("blocks sending on an archived Thread when its suspended Sandbox would wake on message", async () => {
   sandboxes = [inventorySandbox("suspended", true)];
   sharedThread = { metadata: { archived: true } };
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
-  expect(submitInput).not.toHaveBeenCalled();
+  await expectDraftRetained(await render());
 });
 
 it("submits once for two Enters before the cleared draft renders, then takes the next draft", async () => {
@@ -1073,11 +1072,7 @@ it.each([
   ["a failed Thread operation", threadState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
   ["failed Thread synchronization", threadState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
-  const container = await render(state);
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not submit");
-  await press(composer(container), {});
-  expect(submitInput).not.toHaveBeenCalled();
+  await expectDraftRetained(await render(state));
 });
 
 it("shows the thread id in the More menu, not inline once a name is set", async () => {
