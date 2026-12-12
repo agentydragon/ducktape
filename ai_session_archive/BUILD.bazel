@@ -238,17 +238,14 @@ py_test(
     srcs = ["test_ingest.py"],
     deps = [
         ":database",
-        ":ingest",
         ":models",
         ":record_interpretation",
         ":record_json",
         ":restic",
         ":snapshot_inventory",
-        ":source_paths",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 

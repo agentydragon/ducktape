@@ -2,11 +2,11 @@
 
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from python.runfiles import Runfiles
 
@@ -90,19 +90,23 @@ class ResticRepository:
             )
         return sorted(snapshots, key=lambda row: (row.captured_at, row.id))
 
-    def list_files(self, snapshot_id: str, path: str | None = None) -> list[ResticFile]:
-        arguments = ("ls", "--json", snapshot_id) if path is None else ("ls", "--json", snapshot_id, path)
-        output = self._run(arguments)
-        files = []
-        for line_number, raw_line in enumerate(output.splitlines(), start=1):
+    def _json_objects(self, arguments: tuple[str, ...]) -> Iterator[tuple[int, dict[str, Any]]]:
+        command = arguments[0]
+        for line_number, raw_line in enumerate(self._run(arguments).splitlines(), start=1):
             if not raw_line:
                 continue
             try:
                 item = json.loads(raw_line)
             except json.JSONDecodeError as exc:
-                raise ResticOutputError(f"restic ls returned invalid JSON on line {line_number}") from exc
+                raise ResticOutputError(f"restic {command} returned invalid JSON on line {line_number}") from exc
             if not isinstance(item, dict):
-                raise ResticOutputError(f"restic ls returned a non-object on line {line_number}")
+                raise ResticOutputError(f"restic {command} returned a non-object on line {line_number}")
+            yield line_number, item
+
+    def list_files(self, snapshot_id: str, path: str | None = None) -> list[ResticFile]:
+        arguments = ("ls", "--json", snapshot_id) if path is None else ("ls", "--json", snapshot_id, path)
+        files = []
+        for line_number, item in self._json_objects(arguments):
             message_type = item.get("message_type", item.get("struct_type"))
             if message_type == "snapshot":
                 continue
@@ -125,17 +129,8 @@ class ResticRepository:
         return files
 
     def diff_snapshots(self, before_snapshot_id: str, after_snapshot_id: str) -> list[ResticChange]:
-        output = self._run(("diff", "--json", before_snapshot_id, after_snapshot_id))
         changes = []
-        for line_number, raw_line in enumerate(output.splitlines(), start=1):
-            if not raw_line:
-                continue
-            try:
-                item = json.loads(raw_line)
-            except json.JSONDecodeError as exc:
-                raise ResticOutputError(f"restic diff returned invalid JSON on line {line_number}") from exc
-            if not isinstance(item, dict):
-                raise ResticOutputError(f"restic diff returned a non-object on line {line_number}")
+        for line_number, item in self._json_objects(("diff", "--json", before_snapshot_id, after_snapshot_id)):
             message_type = item.get("message_type")
             if message_type == "statistics":
                 continue
