@@ -112,6 +112,15 @@ pub enum FillRequest {
     Replay(ReplayKey),
 }
 
+impl Display for FillRequest {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Metadata(request) => request.key.fmt(f),
+            Self::Replay(key) => key.fmt(f),
+        }
+    }
+}
+
 impl FillRequest {
     pub(crate) fn endpoint(&self) -> Endpoint {
         match self {
