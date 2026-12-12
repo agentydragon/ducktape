@@ -62,8 +62,6 @@ py_library(
     srcs = ["buildbuddy_provider.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        ":crossplane",
-        ":flux",
         ":manifest_roots",
         ":public_web_pki",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
@@ -81,7 +79,6 @@ py_library(
     deps = [
         ":config_format",
         ":crossplane",
-        ":flux",
         ":manifest_roots",
         ":service_ref",
         ":settings_file",

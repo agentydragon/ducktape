@@ -13,8 +13,7 @@ from crossplane_pkg_provider_crds.io.crossplane.pkg import (
     ProviderSpecRuntimeConfigRef,
 )
 
-from cluster.cdk8s import crossplane, public_web_pki
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGEJO_PULL_SECRET
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
@@ -70,23 +69,3 @@ def chart(app: App) -> Chart:
         ),
     )
     return chart
-
-
-def resources(
-    chart: Chart,
-    directory: RenderedDirectory,
-    litellm_provider: Kustomization,
-    litellm: Kustomization,
-    cert_manager_environment: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        timeout="15m",
-        prune=False,
-        wait=True,
-        health_check_exprs=[crossplane.PROVIDER_HEALTH],
-        depends_on=flux_kustomization_depends_on_many(litellm_provider, litellm, cert_manager_environment),
-        description="Install the BuildBuddy provider after Crossplane and its registry credentials are ready.",
-    )

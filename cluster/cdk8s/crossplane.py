@@ -57,7 +57,7 @@ LITELLM_PROVIDER_PACKAGE = litellm_release.PACKAGE_REFERENCE
 OPENTOFU_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-opentofu"
 OPENTOFU_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{OPENTOFU_PROVIDER_KUSTOMIZATION_NAME}"
 OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.2.0"
-PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(
+_PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(
     api_version=Provider.GVK.api_version,
     kind=Provider.GVK.kind,
     current="has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
@@ -65,7 +65,7 @@ PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(
 )
 _CORE_CPU_REQUEST = "100m"
 _CORE_MEMORY_FLOOR = "256Mi"
-_FORGEJO_PULL_SECRET_HEALTH = KustomizationSpecHealthCheckExprs(
+FORGEJO_PULL_SECRET_HEALTH = KustomizationSpecHealthCheckExprs(
     api_version=ExternalSecret.GVK.api_version,
     kind=ExternalSecret.GVK.kind,
     current="has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')",
@@ -204,6 +204,27 @@ def crossplane(chart: Chart, directory: RenderedDirectory, kyverno: Kustomizatio
     )
 
 
+def provider_kustomization(
+    chart: Chart,
+    directory: RenderedDirectory,
+    *,
+    depends_on: Sequence[Kustomization],
+    description: str,
+    extra_health_check_exprs: Sequence[KustomizationSpecHealthCheckExprs] = (),
+) -> Kustomization:
+    """Wait for provider health before applying managed resources. Pruning a package can remove their APIs."""
+    return flux_kustomization(
+        chart,
+        directory.artifact.name,
+        directory,
+        timeout="15m",
+        prune=False,
+        health_check_exprs=[*extra_health_check_exprs, _PROVIDER_HEALTH],
+        depends_on=flux_kustomization_depends_on_many(*depends_on),
+        description=description,
+    )
+
+
 def litellm_provider_chart(app: App) -> Chart:
     """Install the Upjet-generated provider for LiteLLM's management API."""
     chart = Chart(app, LITELLM_PROVIDER_KUSTOMIZATION_NAME, disable_resource_name_hashes=True)
@@ -234,27 +255,6 @@ def litellm_provider_chart(app: App) -> Chart:
     return chart
 
 
-def litellm_provider(
-    chart: Chart,
-    directory: RenderedDirectory,
-    crossplane: Kustomization,
-    external_secrets_operator: Kustomization,
-    forgejo_images: Kustomization,
-) -> Kustomization:
-    """Wait for the LiteLLM provider CRDs and controller before applying managed resources."""
-    return flux_kustomization(
-        chart,
-        LITELLM_PROVIDER_KUSTOMIZATION_NAME,
-        directory,
-        timeout="15m",
-        prune=False,
-        wait=True,
-        health_check_exprs=[_FORGEJO_PULL_SECRET_HEALTH, PROVIDER_HEALTH],
-        depends_on=flux_kustomization_depends_on_many(crossplane, external_secrets_operator, forgejo_images),
-        description="Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.",
-    )
-
-
 def opentofu_provider_chart(app: App, *, kubernetes_identities: Sequence[str]) -> Chart:
     """Install Upbound's OpenTofu provider package."""
     chart = Chart(app, OPENTOFU_PROVIDER_KUSTOMIZATION_NAME, disable_resource_name_hashes=True)
@@ -270,18 +270,3 @@ def opentofu_provider_chart(app: App, *, kubernetes_identities: Sequence[str]) -
         ),
     )
     return chart
-
-
-def opentofu_provider(chart: Chart, directory: RenderedDirectory, crossplane: Kustomization) -> Kustomization:
-    """Wait for the OpenTofu provider CRDs and controller before applying Workspaces."""
-    return flux_kustomization(
-        chart,
-        OPENTOFU_PROVIDER_KUSTOMIZATION_NAME,
-        directory,
-        timeout="15m",
-        prune=False,
-        wait=True,
-        health_check_exprs=[PROVIDER_HEALTH],
-        depends_on=[flux_kustomization_depends_on(crossplane)],
-        description="Install the OpenTofu provider after Crossplane core; its Workspace resources reconcile separately.",
-    )
