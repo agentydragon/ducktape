@@ -42,6 +42,7 @@ private structure ParseState where
   goal : Goal := {}
   identifierSpans : Bool := false
   constructorOffsets : Option (Array Nat) := none
+  firstArguments : Option (Array (Nat × Span)) := none
   labelSites : Option (Array (String × Span)) := none
   spreadSites : Option (Array ObjectSpreadSite) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
@@ -437,13 +438,19 @@ private partial def arguments : P (Array Element) :=
   withGoal (fun g => { g with inOperator := true }) do
     let mut args := #[]
     unless ← eat ")" do
+      let mut first := none
       repeat
+        let capture := args.isEmpty && (← get).firstArguments.isSome
+        let beginning ← if capture then start else pure 0
         let spread ← eat "..."
         let value ← expr 2
+        if capture then first ← rangeFrom beginning
         args := args.push (if spread then .spread value else .expr value)
         if ← eat ")" then break
         need ","
         if ← eat ")" then break
+      if let some span := first then
+        modify fun s => { s with firstArguments := s.firstArguments.map (·.push (s.last, span)) }
     return args
 
 private partial def primary (calls : Bool) : P Expr := do
@@ -1213,6 +1220,13 @@ private def parseModule : P (Array TopLevel) := do
     unless item matches .statement (.expression _ (some _)) do prologue := false
     body := body.push ⟨← rangeFrom first.span.start, item⟩
   return body
+
+/-- First arguments keyed by the end of the closing parenthesis. Nested calls
+finish before their parents. Offsets are UTF-16 code units. -/
+def firstArgumentSites (source : String) : Except String (Array (Nat × Span)) := do
+  let (result, state) := parseModule.run.run { cursor := Cursor.start source, firstArguments := some #[] }
+  discard result
+  return state.firstArguments.getD #[]
 
 /-- UTF-16 ranges of complete labeled statements, innermost first for nested labels. -/
 def labelSites (source : String) : Except String (Array (String × Span)) := do
