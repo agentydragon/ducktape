@@ -658,3 +658,29 @@ func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
 		t.Fatalf("%d Sessions were closed by the upgrade", closed)
 	}
 }
+
+func TestHistoricalThreadMigrationReservesExistingSessionsAndFencesOldWriters(t *testing.T) {
+	db := openMigrationDatabase(t)
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 40); err != nil {
+		t.Fatal(err)
+	}
+	const retained = "00000000-0000-4000-8000-000000000001"
+	const historical = "00000000-0000-4000-8000-000000000002"
+	const insertSession = `INSERT INTO session
+		(session_id,sandbox_name,sandbox_uid,spec,state_value,execution_identity_name,execution_identity_uid,created_at,updated_at)
+		VALUES ($1,'test-sandbox','00000000-0000-4000-8000-000000000003', '',1,'test-identity','00000000-0000-4000-8000-000000000004',now(),now())`
+	const insertHistorical = "INSERT INTO historical_thread (session_id, archived) VALUES ($1, true)"
+	postgres.Exec(t, db, insertSession, retained)
+	if _, err := provider.UpTo(t.Context(), 41); err != nil {
+		t.Fatal(err)
+	}
+	postgres.RejectWrite(t, db, insertHistorical, retained)
+	postgres.Exec(t, db, insertHistorical, historical)
+	postgres.RejectWrite(t, db, insertSession, historical)
+	postgres.Exec(t, db, "UPDATE historical_thread SET archived=false WHERE session_id=$1", historical)
+	postgres.RejectWrite(t, db, insertSession, historical)
+}

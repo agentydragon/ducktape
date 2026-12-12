@@ -77,6 +77,21 @@ service SessionDispatcher {
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse) {
     option (google.api.http) = {get: "/v1/sessions:watch"};
   }
+  // App-only historical catalog. These UUIDs have no executable Session. Archive creates
+  // the record if missing and returns ALREADY_EXISTS for an ID owned by a Session.
+  rpc ArchiveHistoricalThread(ArchiveHistoricalThreadRequest) returns (ArchiveHistoricalThreadResponse) {
+    option (google.api.http) = {post: "/v1/historicalThreads/{session_id}:archive" body: "*"};
+  }
+  // Unarchive keeps the record in this catalog. A missing historical record returns NOT_FOUND.
+  rpc UnarchiveHistoricalThread(UnarchiveHistoricalThreadRequest) returns (UnarchiveHistoricalThreadResponse) {
+    option (google.api.http) = {post: "/v1/historicalThreads/{session_id}:unarchive" body: "*"};
+  }
+  rpc ListHistoricalThreads(ListHistoricalThreadsRequest) returns (ListHistoricalThreadsResponse) {
+    option (google.api.http) = {get: "/v1/historicalThreads"};
+  }
+  rpc WatchHistoricalThreads(WatchHistoricalThreadsRequest) returns (stream WatchHistoricalThreadsResponse) {
+    option (google.api.http) = {get: "/v1/historicalThreads:watch"};
+  }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
     option (google.api.http) = {get: "/v1/dispatches/{command_id}"};
   }
@@ -544,6 +559,43 @@ message WatchSessionsResponse {
   }
   // Checkpoint after this frame. Intermediate writes may coalesce into the latest record.
   // Listener reconnect replays a full snapshot, including records before this cursor.
+  string resume_token = 3;
+}
+
+// A durable archive decision for a canonical Session UUID with no Dispatcher Session.
+message HistoricalThread {
+  string session_id = 1;
+  bool archived = 2;
+}
+
+message ArchiveHistoricalThreadRequest { string session_id = 1; }
+message ArchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
+message UnarchiveHistoricalThreadRequest { string session_id = 1; }
+message UnarchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
+
+message ListHistoricalThreadsRequest {
+  // Maximum returned records, 1-100; zero selects 50.
+  uint32 limit = 1;
+  string page_token = 2;
+}
+
+message ListHistoricalThreadsResponse {
+  // Archived and unarchived records in ascending ID order. Each page reads current state.
+  repeated HistoricalThread threads = 1;
+  string next_page_token = 2;
+}
+
+message WatchHistoricalThreadsRequest {
+  // Empty requests current records followed by changes. Intermediate updates may coalesce.
+  string resume_token = 1;
+}
+
+message WatchHistoricalThreadsResponse {
+  oneof frame {
+    HistoricalThread thread = 1;
+    CaughtUp caught_up = 2;
+    google.protobuf.Empty reconnect_required = 4;
+  }
   string resume_token = 3;
 }
 
