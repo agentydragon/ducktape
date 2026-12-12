@@ -30,19 +30,18 @@ type Config struct {
 	Logger        *slog.Logger
 }
 
-// Client owns delegated calls from the MCP edge to the Action Service.
-type Client struct {
-	caller *coreCaller
-}
-
-// New creates a delegated Action client. The resolver must consult current Connection authority on every call.
-func New(config Config) (*Client, error) {
-	if config.ResolveGrant == nil {
+// Dial delegates each RPC using the current Connection grant and the edge's
+// own projected token or service SVID. Open streams recheck the original grant.
+func (c Config) Dial(target, tokenFile string, timeout time.Duration, tls *peertls.ClientTLS) (*grpc.ClientConn, error) {
+	if c.ResolveGrant == nil {
 		return nil, errors.New("Connection grant resolver is required")
 	}
-	return &Client{caller: &coreCaller{
-		authority: config.ResolveGrant, recheckPeriod: config.RecheckPeriod, logger: config.Logger,
-	}}, nil
+	if c.RecheckPeriod <= 0 {
+		c.RecheckPeriod = 5 * time.Second
+	}
+	return workloadgrpc.DialDelegated(target, tokenFile, timeout, tls, workloadgrpc.ClientInterceptors{
+		Unary: c.unary, Stream: c.stream,
+	})
 }
 
 // WithBearer attaches the external Connection bearer used to resolve the effective Identity for Action calls.
@@ -50,29 +49,20 @@ func WithBearer(ctx context.Context, bearer string) context.Context {
 	return context.WithValue(ctx, bearerKey{}, bearer)
 }
 
-// coreCaller crosses the edge-to-Actions authority boundary. Every RPC resolves the bearer through its current
-// Connection and grant, then delegates that Identity using the edge's own projected Action-audience token. An open
-// stream rechecks the grant and binding on a ticker.
-type coreCaller struct {
-	authority     GrantResolver
-	recheckPeriod time.Duration
-	logger        *slog.Logger
-}
-
-func (c *coreCaller) resolve(ctx context.Context) (connections.ResolvedGrant, error) {
+func (c *Config) resolve(ctx context.Context) (connections.ResolvedGrant, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	bearer, _ := ctx.Value(bearerKey{}).(string)
 	if bearer == "" {
 		return connections.ResolvedGrant{}, status.Error(codes.Unauthenticated, "invalid bearer")
 	}
-	grant, err := c.authority(ctx, bearer)
+	grant, err := c.ResolveGrant(ctx, bearer)
 	switch {
 	case errors.Is(err, mcpauth.ErrInvalidToken):
 		return connections.ResolvedGrant{}, status.Error(codes.Unauthenticated, "invalid bearer")
 	case err != nil:
-		if c.logger != nil {
-			c.logger.WarnContext(ctx, "resolving MCP Connection authority failed", "error", err)
+		if c.Logger != nil {
+			c.Logger.WarnContext(ctx, "resolving MCP Connection authority failed", "error", err)
 		}
 		return connections.ResolvedGrant{}, status.Error(codes.Unavailable, "Connection authority unavailable")
 	}
@@ -82,7 +72,7 @@ func (c *coreCaller) resolve(ctx context.Context) (connections.ResolvedGrant, er
 	return *grant, nil
 }
 
-func (c *coreCaller) delegated(ctx context.Context) (context.Context, connections.ResolvedGrant, error) {
+func (c *Config) delegated(ctx context.Context) (context.Context, connections.ResolvedGrant, error) {
 	grant, err := c.resolve(ctx)
 	if err != nil {
 		return nil, connections.ResolvedGrant{}, err
@@ -102,7 +92,7 @@ func (c *coreCaller) delegated(ctx context.Context) (context.Context, connection
 	return delegated, grant, nil
 }
 
-func (c *coreCaller) recheck(ctx context.Context, original connections.ResolvedGrant) error {
+func (c *Config) recheck(ctx context.Context, original connections.ResolvedGrant) error {
 	current, err := c.resolve(ctx)
 	if err != nil {
 		return err
@@ -113,9 +103,7 @@ func (c *coreCaller) recheck(ctx context.Context, original connections.ResolvedG
 	return nil
 }
 
-func (c *coreCaller) unary(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+func (c *Config) unary(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 	delegated, _, err := c.delegated(ctx)
 	if err != nil {
 		return err
@@ -123,7 +111,7 @@ func (c *coreCaller) unary(ctx context.Context, method string, request, reply an
 	return invoke(delegated, method, request, reply, connection, options...)
 }
 
-func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, connection *grpc.ClientConn, method string, start grpc.Streamer, options ...grpc.CallOption) (grpc.ClientStream, error) {
+func (c *Config) stream(ctx context.Context, description *grpc.StreamDesc, connection *grpc.ClientConn, method string, start grpc.Streamer, options ...grpc.CallOption) (grpc.ClientStream, error) {
 	delegated, grant, err := c.delegated(ctx)
 	if err != nil {
 		return nil, err
@@ -134,7 +122,7 @@ func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, c
 		cancel()
 		return nil, err
 	}
-	checked := &checkedStream{ClientStream: stream, caller: c, ctx: watchCtx, cancel: cancel, grant: grant}
+	checked := &checkedStream{ClientStream: stream, config: c, ctx: watchCtx, cancel: cancel, grant: grant}
 	go checked.watch()
 	return checked, nil
 }
@@ -143,7 +131,7 @@ func (c *coreCaller) stream(ctx context.Context, description *grpc.StreamDesc, c
 // replacement. Frames are not rechecked individually; the receiving Action service also checks the live Identity UID.
 type checkedStream struct {
 	grpc.ClientStream
-	caller *coreCaller
+	config *Config
 	ctx    context.Context
 	cancel context.CancelFunc
 	grant  connections.ResolvedGrant
@@ -152,18 +140,14 @@ type checkedStream struct {
 }
 
 func (s *checkedStream) watch() {
-	period := s.caller.recheckPeriod
-	if period <= 0 {
-		period = 5 * time.Second
-	}
-	ticker := time.NewTicker(period)
+	ticker := time.NewTicker(s.config.RecheckPeriod)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.caller.recheck(s.ctx, s.grant); err != nil {
+			if err := s.config.recheck(s.ctx, s.grant); err != nil {
 				s.mu.Lock()
 				s.err = err
 				s.mu.Unlock()
@@ -203,11 +187,4 @@ func (s *checkedStream) CloseSend() error {
 		s.cancel()
 	}
 	return err
-}
-
-// Dial opens the Action Service connection using the projected actor token or configured service SVID.
-func (c *Client) Dial(target, tokenFile string, timeout time.Duration, tls *peertls.ClientTLS) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(target, tokenFile, timeout, tls, workloadgrpc.ClientInterceptors{
-		Unary: c.caller.unary, Stream: c.caller.stream,
-	})
 }

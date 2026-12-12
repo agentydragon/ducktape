@@ -83,10 +83,7 @@ func dialActions(t *testing.T, resolve actionclient.GrantResolver, useSVID bool)
 	server := grpc.NewServer(options...)
 	started := make(chan metadata.MD, 1)
 	pb.RegisterActionServiceServer(server, &watchActionServer{started: started})
-	client, err := actionclient.New(actionclient.Config{ResolveGrant: resolve, RecheckPeriod: 10 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := actionclient.Config{ResolveGrant: resolve, RecheckPeriod: 10 * time.Millisecond}
 	conn, err := client.Dial(grpcserver.Serve(t, server), tokenPath, time.Second, transport)
 	if err != nil {
 		t.Fatal(err)
