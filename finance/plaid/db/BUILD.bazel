@@ -127,6 +127,7 @@ py_test(
         ":link_store",
         ":read_model",
         "//:conftest",
+        "//finance/plaid:payloads",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
