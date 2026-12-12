@@ -20,6 +20,9 @@ The app and MCP edge present these operations over HTTP at the public protocol b
 are refused; scalar and nested environment variables do not override static settings. The Python
 `Settings` model describes the complete non-secret file rendered by the deployment.
 
+`rpc.listen_address` accepts a TCP bind address or an [inherited TCP listener](../net/listener/README.md)
+such as `fd:3`. Both use the same TLS and authentication settings.
+
 The database URL comes only from `AGENTPLANE_ACTIONS_DATABASE_URL`; the VAPID key comes only from
 `AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM`. MCP OAuth client IDs may use `client_id_file` to
 read an existing projected Secret instead of a literal `client_id`. A server selects exactly one

@@ -9,9 +9,9 @@ public import EsmSplit.CoreJS.Move
 
 /-! # Noninterference of checked binding summaries
 
-The actual bundle conflict check supplies name disjointness only after both statements' certificates have checked
-their required accesses and rejected hoisted metadata. Semantic commutation additionally needs the linked scope's
-distinct-name/distinct-cell property and the semantic footprint of each supported statement.
+`bindingCertificate` checks that a non-hoisted bundle row covers the statement's reads and writes.
+For two passing rows, the bundle conflict check establishes name disjointness. Commutation also needs
+distinct names to resolve to distinct cells and the semantic footprint of each supported statement.
 -/
 
 namespace CoreJS
@@ -24,7 +24,8 @@ def bindingMayMove (ss : List Stmt) (B : EsmSplit.Bundle) (i j : Nat) : Bool :=
 def certifiedMayMove (ss : List Stmt) (B : EsmSplit.Bundle) (i j : Nat) : Bool :=
   MayMove ss i j || bindingMayMove ss B i j
 
-/-- Cache each certificate once rather than repeating syntax and read-closure checks per inverted pair. -/
+/-- Cache one Boolean per statement. The proof recovers each passing summary with
+`bindingCertificate_witness`. -/
 def bindingCertificateTab (ss : List Stmt) (B : EsmSplit.Bundle) : Array Bool :=
   ((List.range ss.length).map (bindingCertificate ss B)).toArray
 
@@ -46,7 +47,7 @@ theorem certifiedMayMoveAt_eq (ss : List Stmt) (B : EsmSplit.Bundle) (i j : Nat)
   simp only [certifiedMayMoveAt, mayMoveAt_toArray, bindingCertificateTab_getD,
     EsmSplit.Bundle.conflictT_eq, certifiedMayMove, bindingMayMove]
 
-/-- The complete pairwise condition, with per-statement certificates and conflict read sets built once. -/
+/-- Check inverted pairs using the cached footprint checks and bundle read sets. -/
 def certifiedMovesOk (ss : List Stmt) (B : EsmSplit.Bundle) (order : List Nat) : Bool :=
   let allows := certifiedMayMoveAt ss.toArray B.toArray B.readsTab (bindingCertificateTab ss B)
   decide (order.Pairwise fun i j => i < j ∨ allows i j = true)
@@ -150,9 +151,10 @@ theorem bindingMayMove_sound {W : World} (ss : List Stmt) (B : EsmSplit.Bundle) 
     MovesSound W ss (bindingMayMove ss B) := by
   intro frames s s' hframes n i j _ hc
   simp only [bindingMayMove, Bool.and_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨si, fi, mi, hsi, _, _, hmi, _, _⟩ := bindingCertificate_witness hc.1.1
-  obtain ⟨sj, fj, mj, hsj, _, _, hmj, _, _⟩ := bindingCertificate_witness hc.1.2
-  have hn := binding_summaries_independent hc.1.1 hc.1.2 hsi hsj hmi hmj hc.2
+  obtain ⟨⟨leftOk, rightOk⟩, noConflict⟩ := hc
+  obtain ⟨si, fi, mi, hsi, _, _, hmi, _, _⟩ := bindingCertificate_witness leftOk
+  obtain ⟨sj, fj, mj, hsj, _, _, hmj, _, _⟩ := bindingCertificate_witness rightOk
+  have hn := binding_summaries_independent leftOk rightOk hsi hsj hmi hmj noConflict
   have hd :=
     hn.cells (bundleEnv ss frames)
       (fun x y c hx hy => declareTops_bundleEnv_injective hframes hx hy)

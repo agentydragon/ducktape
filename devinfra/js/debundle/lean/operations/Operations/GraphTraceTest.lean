@@ -238,6 +238,36 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+/-- A refused batch has already planned its first move. Neither it nor a
+trailing stale request contributes a level. Moving the second literal
+instead of the first gives equal runs by exchange, without ordered links. -/
+private def keepGoingTest : IO Unit := do
+  let graph ← parseGraph "const a = 1; const b = 2; export const result = a + b;"
+  let some [("result", cell)] := exports World.probe graph.installed | throw (IO.userError "missing result")
+  let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+  for unit in [0, 1] do
+    let move : MoveOperation := ⟨graph.entry, "kept.mjs", [unit], .exact []⟩
+    let stale := { move with target := "stale.mjs" }
+    let ops := [Operation.batch [move, stale] [], .move move, .move stale]
+    match run : applyKeepGoing step (graph, #[]) ops with
+    | ((next, levels), refused) =>
+      have _replay := applyKeepGoing_replay run
+      let [first, last] := refused | throw (IO.userError "expected two refusals")
+      unless first.operation == 1 && first.refusal.implicated == some [2] && last.operation == 3 &&
+          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.runs, [move])] do
+        throw (IO.userError "the failed batch leaked into the accepted steps")
+      if ordered : (next.layout.proof matches .ordered _) = true then
+        unless unit == 0 do throw (IO.userError "the exchange gained ordered evidence")
+        have links := GraphState.applyKeepGoing_orderedLinks run ordered
+        have _exports := links.sameExports
+        pure ()
+      else unless unit == 1 do throw (IO.userError "the stale request lost ordered evidence")
+      let output := next.layout.installed
+      unless (output.find stale.target).isNone && exports World.probe output == some [("result", cell)] do
+        throw (IO.userError "the refused move changed the graph or the public cell")
+      let .ok () final := runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
+      let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
+
 end EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
@@ -247,3 +277,4 @@ def main : IO Unit := do
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.terminalExportTest
+  EsmSplit.Approaches.Operations.keepGoingTest

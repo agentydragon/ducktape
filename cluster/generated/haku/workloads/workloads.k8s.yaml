@@ -2,7 +2,7 @@ apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
   annotations:
-    description: Haku's own state repo (internal Forgejo, plaintext HTTP). Source for the haku-state-workloads Kustomization, which reconciles Haku-authored manifests under k8s/ into haku-sandbox. Read-only pull; basic-auth via the haku-forgejo-git Secret (the only creds available — Flux never pushes).
+    description: Haku's own state repo on GitLab. Source for the haku-state-workloads Kustomization, which reconciles Haku-authored manifests under k8s/ into haku-sandbox. Read-only pull with the haku-state-gitlab-flux-read Reporter token, which tf/gitops/gitlab reflects here.
   name: haku-state
   namespace: flux-system
 spec:
@@ -10,8 +10,8 @@ spec:
   ref:
     branch: main
   secretRef:
-    name: haku-forgejo-git
-  url: http://forgejo-http.forgejo:3000/haku/haku-state.git
+    name: haku-state-gitlab-flux-read
+  url: https://gitlab.allegedly.works/haku/haku-state.git
 ---
 apiVersion: v1
 kind: ServiceAccount

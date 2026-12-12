@@ -16,6 +16,7 @@ here or in the owning service's `testing/`.
 
 ## Python (`agentplane/testing/*.py`)
 
+- [`postgres_url.py`](postgres_url.py) renders a SQLAlchemy test database URL for Go clients of the local PostgreSQL container.
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
   `TERM` and dumps goroutines with `SIGQUIT` on overrun. For outages use `paused()` to resume the same process,
   `kill()` for an expected `SIGKILL`, or `restartable_grpc_service` to run a callback between processes

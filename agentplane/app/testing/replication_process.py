@@ -38,11 +38,11 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
-from util.db_url import render_postgresql_url
 from util.net import Listener, listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -280,9 +280,7 @@ async def spawn_go_app(
         TemporaryDirectory(prefix="go-app-") as directory,
     ):
         configured = fixture_config() | {"environment_service": _unused_environment_service(Path(directory))} | config
-        database_url = render_postgresql_url(
-            str(configured.pop("database_url")), "postgresql", query={"sslmode": "disable"}
-        )
+        database_url = go_postgres_url(str(configured.pop("database_url")))
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
