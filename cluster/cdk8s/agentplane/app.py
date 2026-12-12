@@ -246,7 +246,7 @@ class App(Construct):
                 *([self.electric.egress()] if self.electric is not None else []),
                 # The browser's same-origin OTLP relay is served by this App Pod and sends HTTP OTLP.
                 alloy_endpoints.OTLP_HTTP.egress(),
-                database.egress(namespace),
+                database.egress(self.env),
             ],
         )
         if self.env.central_sampler is not None:

@@ -123,9 +123,6 @@ spec:
               mountPath: /workspace
             - name: home # $HOME (.netrc, .gitconfig, ant config) — see HOME env
               mountPath: /home/haku
-            - name: forgejo-tea # ~/.config/tea/config.yml from forgejo-token-rotation
-              mountPath: /home/haku/.config/tea
-              readOnly: true
             - name: glab # ~/.config/glab-cli/config.yml for Haku's GitLab account
               mountPath: /home/haku/.config/glab-cli
               readOnly: true
@@ -139,10 +136,6 @@ spec:
         # writable emptyDir there (fsGroup 100 makes it haku-writable).
         - name: home
           emptyDir: {}
-        - name: forgejo-tea
-          secret:
-            secretName: haku-forgejo-tea
-            defaultMode: 0444
         - name: glab
           secret:
             secretName: haku-gitlab

@@ -60,6 +60,29 @@ for (const [kind, unit, target] of [
   }
 }
 
+test("a fresh Math lookup cannot move ahead of a call that replaces the global", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-refresh-"));
+  const source = path.join(dir, "entry.mjs");
+  const lookup = "const fresh = Math;";
+  const program = `
+    const saved = Math;
+    function replace() { globalThis.Math = { PI: 7 }; }
+    replace();
+    ${lookup}
+    export const result = [saved.PI, fresh.PI, saved === fresh];
+  `;
+  writeFileSync(source, program);
+  assert.deepEqual(observeModule(source).exports.result, [Math.PI, 7, false]);
+  const early = path.join(dir, "early.mjs");
+  writeFileSync(early, lookup + program.replace(lookup, ""));
+  assert.deepEqual(observeModule(early).exports.result, [Math.PI, Math.PI, true]);
+  const flags = ["--host-promise", "ecmascript"];
+  const { verdict, out } = run(flags, operationsFile(3, "fresh.mjs"), 1, source);
+  assert.match(verdict.reason, /unit 3 may throw ahead/);
+  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+  assert.equal(existsSync(out), false);
+});
+
 test("ecmascript offers no Math.E read", () => {
   const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);

@@ -13,18 +13,28 @@ const (
 	MaxProviderStreamBytes = 64 * 1024 * 1024
 )
 
-// EvidenceSink must persist the native event and its observations atomically before returning.
-// When semanticProgress is true, the same transaction renews the attempt lease.
+type EvidenceRecord struct {
+	Payload          ProviderEvidence
+	SemanticProgress bool
+	Observations     []*eventpb.Event
+}
+
+// EvidenceSink persists an ordered nonempty batch and all its observations atomically.
+// When any record carries semantic progress, the same transaction renews the attempt lease.
 // A failure stops stream processing and leaves dispatch acknowledgement unresolved.
 type EvidenceSink interface {
-	Record(ctx context.Context, payload ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error
+	RecordBatch(ctx context.Context, records []EvidenceRecord) error
 }
 
 func RecordProviderEvidence(ctx context.Context, sink EvidenceSink, evidence ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
-	if sink == nil {
+	return RecordProviderBatch(ctx, sink, []EvidenceRecord{{Payload: evidence, SemanticProgress: semanticProgress, Observations: observations}})
+}
+
+func RecordProviderBatch(ctx context.Context, sink EvidenceSink, records []EvidenceRecord) error {
+	if sink == nil || len(records) == 0 {
 		return nil
 	}
-	if err := sink.Record(ctx, evidence, semanticProgress, observations...); err != nil {
+	if err := sink.RecordBatch(ctx, records); err != nil {
 		return &ProviderEvidencePersistenceError{Cause: err}
 	}
 	return nil

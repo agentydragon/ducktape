@@ -12,6 +12,42 @@ import (
 
 const insertJournalBlock = `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) VALUES($1,$2,$3,$4)`
 
+// Keep the small-tail guard in the same query as the bounded payload read. It
+// only skips decoding when stored lengths are exact: uncompressed rows below
+// eventcodec's gzip threshold. Unknown/compressed rows fall through to the
+// unchanged packer path.
+const liveJournalTailQuery = `
+	WITH tail AS (
+		SELECT sequence,entry,octet_length(entry) AS stored_bytes FROM sampler_event
+		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
+		ORDER BY sequence DESC LIMIT $4
+	), summary AS (
+		SELECT count(*) AS entry_count,min(sequence) AS first_sequence,max(sequence) AS last_sequence,
+			sum(stored_bytes+4) AS framed_bytes,
+			COALESCE(bool_and(CASE
+				WHEN stored_bytes >= 4096 THEN FALSE
+				ELSE substring(entry FROM 1 FOR 2) <> decode('1f8b','hex')
+			END),TRUE) AS known_small_raw
+		FROM tail
+	), guard AS (
+		SELECT CASE WHEN entry_count=0 THEN TRUE ELSE
+			entry_count < $6
+			AND last_sequence::bigint-first_sequence::bigint+1=entry_count
+			AND framed_bytes < $5
+			AND known_small_raw
+		END AS skip_payload
+		FROM summary
+	), bounded AS (
+		SELECT *,row_number() OVER (ORDER BY sequence DESC) AS ordinal,
+			sum(stored_bytes) OVER (ORDER BY sequence DESC ROWS UNBOUNDED PRECEDING) AS cumulative_bytes
+		FROM tail
+	)
+	SELECT bounded.sequence,CASE WHEN bounded.cumulative_bytes<=$7 THEN bounded.entry END
+	FROM bounded
+	WHERE NOT (SELECT skip_payload FROM guard)
+		AND (bounded.cumulative_bytes<=$7 OR bounded.ordinal=1 OR bounded.cumulative_bytes-bounded.stored_bytes<$7)
+	ORDER BY bounded.sequence`
+
 type pendingJournalFrame struct {
 	sequence uint64
 	wire     []byte
@@ -21,28 +57,16 @@ type pendingJournalFrame struct {
 // sealJournalTail evaluates only the bounded live tail. A tail remains in ordinary
 // rows until the profile seals it or a cursor gap ends its stream.
 func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, profile eventblock.Profile) error {
-	packer, err := eventblock.NewPacker(profile)
-	if err != nil {
+	if err := profile.Validate(); err != nil {
 		return err
 	}
 	first := uint64(1)
 	if through >= eventblock.MaxEntries {
 		first = through - eventblock.MaxEntries + 1
 	}
-	rows, err := tx.QueryContext(ctx, `
-		WITH tail AS (
-			SELECT sequence,entry,octet_length(entry) AS stored_bytes FROM sampler_event
-			WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
-			ORDER BY sequence DESC LIMIT $4
-		), bounded AS (
-			SELECT *,row_number() OVER (ORDER BY sequence DESC) AS ordinal,
-				sum(stored_bytes) OVER (ORDER BY sequence DESC ROWS UNBOUNDED PRECEDING) AS cumulative_bytes
-			FROM tail
-		)
-		SELECT sequence,CASE WHEN cumulative_bytes<=$5 THEN entry END
-		FROM bounded
-		WHERE cumulative_bytes<=$5 OR ordinal=1 OR cumulative_bytes-stored_bytes<$5
-		ORDER BY sequence`, sessionID, first, through, eventblock.MaxEntries, eventblock.MaxBytes+(64<<10))
+	rows, err := tx.QueryContext(ctx, liveJournalTailQuery,
+		sessionID, first, through, eventblock.MaxEntries,
+		profile.TargetBytes, profile.TargetEntries, eventblock.MaxBytes+(64<<10))
 	if err != nil {
 		return err
 	}
@@ -65,6 +89,13 @@ func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through 
 		return err
 	}
 	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(frames) == 0 {
+		return nil
+	}
+	packer, err := eventblock.NewPacker(profile)
+	if err != nil {
 		return err
 	}
 	for start := 0; start < len(frames); {

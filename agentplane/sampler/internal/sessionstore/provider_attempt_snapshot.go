@@ -5,11 +5,26 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
+
+type turnCheckpointKey struct{}
+
+// WithTurnCheckpoint retains only the last committed result for this turn.
+// The interrupt watcher can read concurrently with the turn worker. Published
+// conversations are private to the store and readers clone their native contexts.
+func WithTurnCheckpoint(ctx context.Context) context.Context {
+	return context.WithValue(ctx, turnCheckpointKey{}, new(atomic.Pointer[Conversation]))
+}
+
+func turnCheckpoint(ctx context.Context) *atomic.Pointer[Conversation] {
+	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*atomic.Pointer[Conversation])
+	return checkpoint
+}
 
 // ProviderAttemptSnapshot retains the committed native contexts for one fresh sampling attempt.
 // It is only reusable with the matching owner, pending intent, native heads and native controls.

@@ -21,7 +21,7 @@ from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -180,12 +180,6 @@ class LlmIngress(Construct):
             egress=[
                 cilium.dns_egress(),
                 policy_controller.tls_service(self.env.namespace).egress(),
-                EgressRule.to_endpoints(
-                    {
-                        "k8s:io.kubernetes.pod.namespace": litellm.NAMESPACE,
-                        **{f"k8s:{key}": value for key, value in litellm.SERVICE.pods.labels},
-                    },
-                    litellm.SERVICE.pod_port,
-                ),
+                litellm.SERVICE.k8s_egress(),
             ],
         )

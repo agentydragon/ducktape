@@ -123,6 +123,12 @@ func secondsTimeout(seconds *int, fallback int) time.Duration {
 }
 
 func (s Settings) Validate() error {
+	if n := s.ProviderBatchEvents; n != nil && (*n < 1 || *n > 4096) {
+		return invalidSetting("provider_batch_events", "must be between 1 and 4096")
+	}
+	if n := s.ProviderReadBufferBytes; n != nil && (*n < 16 || *n > 1<<20) {
+		return invalidSetting("provider_read_buffer_bytes", "must be between 16 and 1048576")
+	}
 	for name, entries := range map[string]int{
 		"history_export_page_entries": s.ExportPageEntries(),
 		"follow_events_page_entries":  s.FollowPageEntries(),
