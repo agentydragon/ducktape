@@ -139,10 +139,15 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:sandbox_status_view",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:environment_identity",
+        "//agentplane/app/frontend/sessions:history_row_views",
+        "//agentplane/app/frontend/sessions:history_rows",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:local_commands",
+        "//agentplane/app/frontend/sessions:thread_sync",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
+        "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
+        "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/shell:app",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:live",
@@ -165,6 +170,7 @@ ts_library(
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
         "//util/frontend/transcript:history_sizes",
+        "//util/frontend/transcript:retained_disclosures",
     ],
 )
 

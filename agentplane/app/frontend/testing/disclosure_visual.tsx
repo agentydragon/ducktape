@@ -3,6 +3,55 @@ import { type JSX } from "react";
 
 import { ClampedBlock } from "../../../../util/frontend/clamped_block";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
+import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
+import { ThreadPayloadField } from "../../../history_service/api/history/history_service_pb";
+import { ItemKind } from "../../../proto/event_pb";
+import { HistoryRowView } from "../sessions/history_row_views";
+import { historyRows } from "../sessions/history_rows";
+import { testItem } from "../sessions/testing/entity";
+import { reference, serving } from "../sessions/testing/state";
+import { ThreadSyncContext } from "../sessions/thread_sync";
+
+/** One mixed run with a streaming badge and a nested tool control, without a virtualized thread. */
+export function ToolRunVisual({ width }: { width: number }): JSX.Element {
+  const [run] = historyRows([
+    testItem(
+      1,
+      ItemKind.TOOL_CALL,
+      { toolName: "Bash", completion: { case: "tool", value: { succeeded: true } } },
+      { argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS) }
+    ),
+    testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
+    testItem(
+      3,
+      ItemKind.TOOL_CALL,
+      { toolName: "Bash", completion: { case: undefined } },
+      { argumentsRef: reference("test-entity-3", ThreadPayloadField.ARGUMENTS) }
+    ),
+  ]);
+  const sync = serving(
+    new Map([
+      [
+        "test-entity-1:arguments",
+        JSON.stringify({ command: "git status --short", description: "Check local changes" }),
+      ],
+      ["test-entity-2:text", "The changes are ready to review."],
+      ["test-entity-3:arguments", JSON.stringify({ command: "git diff --stat" })],
+    ])
+  );
+  return (
+    <ThreadSyncContext.Provider value={sync}>
+      <RetainedDisclosureProvider>
+        <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
+          {/* Keep the shell's side gutters and leave the keyboard focus outline room outside the card. */}
+          <div data-testid="tool-run" style={{ padding: "6px 16px" }}>
+            <HistoryRowView threadId={run.entities[0].sessionId} row={run} live={() => true} />
+          </div>
+        </div>
+      </RetainedDisclosureProvider>
+    </ThreadSyncContext.Provider>
+  );
+}
 
 const ABOVE_COPY = Array.from(
   { length: 4 },

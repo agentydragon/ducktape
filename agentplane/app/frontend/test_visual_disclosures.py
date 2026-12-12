@@ -2,7 +2,7 @@
 
 import pytest
 import pytest_bazel
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
 from agentplane.app.frontend.testing.app import AgentplaneFixture
 from agentplane.app.frontend.testing.visual_assertions import (
@@ -14,19 +14,17 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _box,
     _expect_at,
     _expect_released,
-    _focus,
     _heading_top,
     _height,
     _in_viewport,
     _open_run,
-    _open_tool_run,
     _scroll_to,
     _scroll_to_copy,
 )
 from agentplane.app.frontend.testing.visual_fixtures import MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
-from testing.frontend_visual.viewports import DESKTOP, MOBILE
+from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -206,6 +204,14 @@ async def test_output_heading_releases_after_content(view: VisualPage, app: Agen
     await view.capture()
 
 
+async def _mount_run(app: AgentplaneFixture, viewport: Viewport) -> Locator:
+    # The desktop sidebar takes 240px.
+    await app.mount_tool_run(width=viewport.width - (0 if viewport == MOBILE else 240))
+    summary = app.page.locator(".ui-disclosure-summary").filter(has_text="2 tool calls, 1 reasoning step")
+    await expect(summary.get_by_role("img", name="Streaming")).to_be_visible()
+    return summary
+
+
 @pytest.mark.parametrize(
     ("state", "viewport"),
     [
@@ -230,30 +236,18 @@ async def test_output_heading_releases_after_content(view: VisualPage, app: Agen
     ],
 )
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_disclosure_control_reaches_card_edges(shell_calls: VisualPage, state: str) -> None:
-    view = shell_calls
+async def test_disclosure_control_reaches_card_edges(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport, state: str
+) -> None:
     page = view.page
-    if state == "tool-hover":
+    control = await _mount_run(app, viewport)
+    if state != "collapsed-hover":
         await _open_run(page)
-    elif state != "collapsed-hover":
-        await _open_tool_run(page)
+        await page.mouse.move(0, 0)
     if state == "tool-hover":
-        control = (
-            page.locator(".transcript-step-details")
-            .filter(has=page.locator(".transcript-step-title:text-is('Bash')"))
-            .locator(".ui-disclosure-summary")
-            .first
-        )
-    else:
-        control = page.locator(".ui-disclosure-summary").filter(has_text="tool calls").first
-    if state == "tool-hover":
-        await _focus(page, control)
-    else:
-        # A sticky control can already be visible while its card's top is far above the
-        # viewport. Show the card's real rounded corners for this coverage check and capture.
-        await page.locator('[aria-label="Thread history"]').evaluate("el => { el.scrollTop = 0; }")
-        await wait_for_stable(page)
-        await _in_viewport(control)
+        control = page.locator(".transcript-step-details .ui-disclosure-summary").filter(has_text="Check local changes")
+    await wait_for_stable(page)
+    await _in_viewport(control)
     card = control.locator("xpath=ancestor::*[@data-open][1]")
     control_box = await control.bounding_box()
     card_box = await card.bounding_box()
@@ -279,15 +273,16 @@ async def test_disclosure_control_reaches_card_edges(shell_calls: VisualPage, st
     else:
         await control.hover(position={"x": 5, "y": 2})
         assert await control.evaluate("el => el.matches(':hover')")
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=card if state == "tool-hover" else page.get_by_test_id("tool-run"))
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_run_summary_keeps_horizontal_position(shell_calls: VisualPage) -> None:
-    page = shell_calls.page
-    control = page.locator(".ui-disclosure-summary").filter(has_text="tool calls").first
-    await page.get_by_role("region", name="Thread history").evaluate("el => { el.scrollTop = 0; }")
+async def test_run_summary_keeps_horizontal_position(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    page = view.page
+    control = await _mount_run(app, viewport)
     await wait_for_stable(page)
     label = control.locator(".ui-disclosure-summary-content")
     chevron = control.locator(".mantine-Accordion-chevron")
@@ -301,7 +296,7 @@ async def test_run_summary_keeps_horizontal_position(shell_calls: VisualPage) ->
         assert previous is not None
         assert abs(current["x"] - previous["x"]) <= 1
     await page.mouse.move(0, 0)
-    await shell_calls.capture()
+    await view.capture(target=page.get_by_test_id("tool-run"))
 
 
 if __name__ == "__main__":
