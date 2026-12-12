@@ -60,11 +60,12 @@
         Text,
         Title,
       } from "@mantine/core";
+      import { useEffect } from "react";
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "95e396c61ac744139e4097caa4afa5a6cb221e9bab438974e74ce72f1bdc578a";
+        "ae787ea33dfc98b2a51bf01d95615ff66b4e6d743949c88296ea9c71fabd1ecf";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -153,6 +154,13 @@
         );
       const get = (n) => e.cases.find((r) => r.pr == n);
       const path = (n) => inv(get(n).inv, "#" + n + " path");
+      const lean = e.lean_configurations;
+      const leanCase = get(lean.case_pr);
+      const leanSource = (file, label) =>
+        link(
+          `${repo}/blob/${leanCase.head}/devinfra/js/debundle/lean/${file}`,
+          label,
+        );
       const timeline = (r) => [
         pr(r.pr),
         r.wait,
@@ -172,6 +180,11 @@
           >${p(...parts)}<//
         >`;
       function Report() {
+        // Evidence verification can finish after the browser tries the fragment.
+        useEffect(() => {
+          if (location.hash)
+            document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        }, []);
         return html`<${Container}
           component="main"
           size="72rem"
@@ -283,6 +296,91 @@
                 "On ",
                 path(23415),
                 ", 709 of 806 path seconds ran through Lean compile actions. The chain crosses runtime definitions, pivot certificates, scheduling and the Operations CLI. Linking took 13 s, materialization 24 s and the browser 59 s. Bazel attributed 95.5% of path time to remote process work and 0.93% to queueing. Adding workers cannot run a module before its imports.",
+              ),
+              html`<${Title} id="lean-configurations" order=${3} mt="sm"
+                >Why Bazel compiled 161 Lean modules twice<//
+              >`,
+              p(
+                "On ",
+                pr(lean.case_pr),
+                ", tests exercised the Operations CLI directly. Bazel also needed the CLI as a build tool to generate JavaScript for the Excalidraw browser test. Those two roles put operations_core and its Lean dependencies in different Bazel configurations.",
+              ),
+              table(
+                [
+                  "CLI role",
+                  "Configuration",
+                  "Labels only here",
+                  "Labels in both",
+                  "CPU min on shared labels",
+                ],
+                lean.configuration_order.map((config, i) => [
+                  i === 0 ? "Program under test" : "Build tool",
+                  config,
+                  lean.single_configuration_counts[i],
+                  lean.paired_count,
+                  (lean.paired_cpu_seconds[i] / 60).toFixed(1),
+                ]),
+                720,
+              ),
+              p(
+                "The ",
+                inv(leanCase.inv, "BuildBuddy run"),
+                " recorded 491 fresh LeanCompile actions for 330 distinct labels. The 161 pairs used 55.4 CPU-minutes in total. Eliminating every target-side copy would save at most 27.6 CPU-minutes of Lean compilation on this run. The two sets of compilations overlapped for about 11 minutes. The build tool was on the critical path, so removing the other branch could save little elapsed time.",
+              ),
+              disclosure(
+                "Trace both dependency paths and check the count",
+                p(
+                  "In the target configuration, ",
+                  leanSource(
+                    "operations/BUILD.bazel#L28-L39",
+                    "materialize_publication_test",
+                  ),
+                  " includes ",
+                  leanSource("BUILD.bazel#L2071-L2075", "operations_core"),
+                  " in its runtime data. The CLI links ",
+                  leanSource(
+                    "operations/BUILD.bazel#L1282-L1287",
+                    "operations_cli_main",
+                  ),
+                  " and its imports.",
+                ),
+                p(
+                  "In the execution configuration, the ",
+                  leanSource(
+                    "integration/excalidraw/BUILD.bazel#L459-L471",
+                    "Excalidraw browser smoke test",
+                  ),
+                  " consumes ",
+                  link(
+                    `${repo}/blob/${leanCase.head}/devinfra/js/debundle/excalidraw/BUILD.bazel#L182-L192`,
+                    "operations_placement_preview",
+                  ),
+                  ". Its ",
+                  leanSource(
+                    "operations/materialize.bzl#L93-L94",
+                    "materialization rule",
+                  ),
+                  ' requests operations_core with cfg = "exec" so it can run on the build worker. The two Lean commands use different setup and output paths and have distinct action digests. The cache cannot reuse one action result for the other.',
+                ),
+                p(
+                  "Of 60 selected jobs, 15 had fresh Lean compilations and seven had at least one such pair. This targeted sample cannot establish weekly prevalence. Match distinct NEW executions within a job by label and output path after removing only the configuration directory. On ",
+                  pr(22447),
+                  ", one label produced Translate.c and TranslateMain.c in the same configuration. Those are separate modules.",
+                ),
+                table(
+                  ["Sampled job", "Fresh LeanCompile actions", "Pairs"],
+                  lean.sample.map(([n, actions, pairs]) => [
+                    job(get(n), "#" + n),
+                    actions,
+                    pairs,
+                  ]),
+                  440,
+                ),
+                p(
+                  "The ",
+                  link("./evidence.json", "evidence file"),
+                  " records per-label CPU nanoseconds, execution time bounds and CLI action digests under lean_configurations. CPU totals exclude C compilation and linking.",
+                ),
               ),
               disclosure(
                 "A three-module experiment and the limits of the result",
@@ -523,8 +621,10 @@
               ),
               row(
                 "4. Avoid compiling the same Lean source in two configurations",
-                "Broad Lean edits · high effort · compute savings more certain than latency",
-                "On #23415, 161 labels appeared in both fastbuild and opt-exec among 491 fresh Lean actions. Probe one hermetic compiler action for configuration-independent interfaces while keeping native link flags and tool execution separate. Compare platform, setup files, public and meta artifacts and debug paths. Abandon sharing if bytes or semantics differ. The two branches overlap.",
+                "Broad Lean edits · experiment · elapsed savings unknown",
+                "Try running CLI behavior tests with the existing execution-configured operations_core when the test and build platforms are compatible. Preserve target-platform and launcher tests. Replay ",
+                link("#lean-configurations", "the two paths on #23415"),
+                " with the same inputs and cache conditions. Compare fresh actions, CPU and required-check time. Require identical verdicts, refusals and emitted JavaScript. Other target dependencies may still force both builds. If so, test sharing only configuration-independent Lean interfaces. Public modules reduce invalidation within each configuration.",
               ),
               row(
                 "5. Detect stalled KVM provisioning before adding slots",
