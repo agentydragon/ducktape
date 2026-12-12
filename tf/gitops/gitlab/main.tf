@@ -231,3 +231,30 @@ resource "kubernetes_secret_v1" "runner" {
     "runner-registration-token" = ""
   }
 }
+
+resource "gitlab_group" "datasets" {
+  name             = "Datasets"
+  path             = "datasets"
+  visibility_level = "private"
+}
+
+resource "gitlab_group_membership" "datasets_agentydragon" {
+  group_id     = tonumber(gitlab_group.datasets.id)
+  user_id      = tonumber(gitlab_user.agentydragon.id)
+  access_level = "owner"
+}
+
+# Seed main from Forgejo after reconciliation. A generated README would create
+# unrelated history and require replacing the protected default branch.
+resource "gitlab_project" "augur_evidence" {
+  # checkov:skip=CKV_GLB_1:Required MR approvals are Premium. This parked data repository has no MR workflow.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. The source contains public evidence.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the scraper's original commits.
+  name                            = "augur-evidence"
+  namespace_id                    = tonumber(gitlab_group.datasets.id)
+  visibility_level                = "private"
+  initialize_with_readme          = false
+  repository_access_level         = "private"
+  builds_access_level             = "disabled"
+  container_registry_access_level = "disabled"
+}
