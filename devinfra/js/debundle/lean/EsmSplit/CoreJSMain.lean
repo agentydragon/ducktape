@@ -8,7 +8,7 @@ import EsmSplit.ESTree.Decode
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--lowering-census" :: rest =>
-    CoreJS.LinkedInputCensus.runCensusArgs CoreJS.LinkedInputCensus.concreteCensus false rest
+    CoreJS.LinkedInputCensus.runCensusArgs rest
   | ["--ast", file] =>
     for line in (← IO.FS.lines file) do
       IO.println
