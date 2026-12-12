@@ -148,6 +148,8 @@ import {
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
 import "@mantine/core/styles.css";
+import { Paper } from "@mantine/core";
+import { HashRouter } from "react-router";
 
 import { clone, create, fromJson, toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 
@@ -210,6 +212,7 @@ import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
 import { DisclosureVisual } from "./disclosure_visual";
+import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
@@ -3117,6 +3120,15 @@ const visualHarness = {
       })
     );
   },
+  mountEnvironmentIdentity(identityName: string | null, width: number): void {
+    mount(
+      <HashRouter>
+        <Paper withBorder p="md" w={width} mx="auto">
+          <EnvironmentIdentity identityName={identityName} />
+        </Paper>
+      </HashRouter>
+    );
+  },
   mountSandboxStatusTrigger(name: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
@@ -3160,11 +3172,6 @@ const visualHarness = {
   setDispatcherActivity(sessionId: string, activity: JsonValue): void {
     sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
     publishStreams("/upstream/dispatcher/v1/sessions:watch");
-  },
-  environmentIdentity(name: string | null): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === "ready-sandbox");
-    if (!sandbox) throw new Error("Missing ready Sandbox fixture");
-    sandbox.identityName = name ?? undefined;
   },
   /** Sets `flag` and serves the open streams whose path ends in `pathSuffix` again. */
   publish(flag: Flag, pathSuffix: string): void {

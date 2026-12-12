@@ -18,9 +18,9 @@ from agentplane.app.frontend.testing.app import (
     Scene,
 )
 from agentplane.app.frontend.testing.visual_assertions import _focus, _open_phone_navigation
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import MOBILE, Viewport
+from testing.frontend_visual.viewports import Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -261,15 +261,10 @@ async def test_sandbox_create_thread_suspended(view: VisualPage, app: Agentplane
     await view.capture(target=view.page.locator("#app"))
 
 
-async def _mount_status(app: AgentplaneFixture, name: str, viewport: Viewport) -> None:
-    # Match the routed panel's two 16px gutters and desktop sidebar.
-    await app.mount_sandbox_status(name, width=viewport.width - 32 - (0 if viewport == MOBILE else 240))
-
-
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
-    await _mount_status(app, "idle-suspended-sandbox", viewport)
+    await app.mount_sandbox_status("idle-suspended-sandbox", width=routed_content_width(viewport))
     minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-sandbox")
     await expect(minutes).to_have_value("30")
     diagnostics = view.page.get_by_test_id("sandbox-environment-runtime-diagnostics")
@@ -515,7 +510,7 @@ async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.set_sandbox_preset("ready-sandbox", "test-coder")
-    await _mount_status(app, "ready-sandbox", viewport)
+    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
     page = view.page
     details = page.get_by_role("table").filter(has=page.get_by_role("rowheader", name="Launch preset"))
     await expect(details.get_by_text("test-coder", exact=True)).to_be_visible()
@@ -526,7 +521,7 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await _mount_status(app, "pending-sandbox", viewport)
+    await app.mount_sandbox_status("pending-sandbox", width=routed_content_width(viewport))
     page = view.page
     status = page.locator(".mantine-Accordion-root").filter(has_text="Sandbox conditions")
     pending = status.get_by_role("cell", name="PodPending", exact=True)
