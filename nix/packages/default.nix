@@ -6,31 +6,46 @@
   artifacts,
 }:
 let
-  # The Nix MCP CLI uses `fastmcp==4.2.6` and `mcp==2.3.0`.
-  # The pinned nixpkgs revision predates
-  # both mcp-sdk v2 (nixpkgs still ships mcp 1.26.0) and mcp v2's new transitive
-  # deps (mcp-types, httpx2/httpcore2 -- all three postdate the pin entirely), and
-  # py-key-value-aio is older than FastMCP's floor. Package those deltas against
-  # the stable Python package set so the whole closure shares one consistent
-  # site-packages.
+  # The FastMCP CLI and applets share one Python package set. Pin the SDK
+  # and its missing or older dependencies here independently of Bazel.
   python314 = pkgs.python314.override {
     self = python314;
     packageOverrides =
       pyfinal: pyprev:
       let
-        fastmcpPackages = pkgs.callPackage ./fastmcp.nix {
-          python314Packages = pyfinal;
-          inherit (pyfinal) griffelib py-key-value-aio uncalled-for;
-        };
+        inherit (pyfinal) callPackage;
       in
       {
+        # PyPI wheel filenames use underscores in distribution names. Keep
+        # the Nix package name and derive the py3-none-any URL from its pin.
+        buildPy3Wheel =
+          {
+            pname,
+            version,
+            hash,
+            ...
+          }@args:
+          pyfinal.buildPythonPackage (
+            removeAttrs args [ "hash" ]
+            // {
+              format = "wheel";
+              src = pkgs.fetchPypi {
+                pname = lib.replaceStrings [ "-" ] [ "_" ] pname;
+                inherit version hash;
+                format = "wheel";
+                dist = "py3";
+                python = "py3";
+              };
+            }
+          );
+
         # ExponentialTimeout uses timedelta.seconds, which can shorten timeouts
         # near UTC midnight and intermittently fails the upstream wall-clock tests.
         google-api-core = pyprev.google-api-core.overridePythonAttrs { doCheck = false; };
 
         # Use nixpkgs' maintained certificate recipe, including its Nix CA override.
         certifi =
-          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
+          (callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
           .overridePythonAttrs
             {
               version = "2026.11.20";
@@ -98,13 +113,13 @@ let
         # nixpkgs unstable has the newer aiofile release required by
         # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
-        caio = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
-        aiofile = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
+        caio = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
+        aiofile = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
         # Reuse nixpkgs' recipe with the 0.5.0 source. Stable uv-build is 0.10.0 while
         # the package metadata requires >=0.11.4; the recipe's own postPatch already
         # drops that bound, and this build and its checks pass with 0.10.0.
         py-key-value-aio =
-          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/py-key-value-aio") {
+          (callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/py-key-value-aio") {
             inherit (pyfinal) uv-build;
           }).overridePythonAttrs
             {
@@ -125,33 +140,14 @@ let
                 pathvalidate
               ];
             };
-        uncalled-for = pkgs.callPackage ./uncalled-for.nix {
-          python314Packages = pyfinal;
-        };
-        idna = pkgs.callPackage ./idna.nix {
-          python3Packages = pyfinal;
-        };
-        httpcore2 = pkgs.callPackage ./httpcore2.nix {
-          python3Packages = pyfinal;
-        };
-        httpx2 = pkgs.callPackage ./httpx2.nix {
-          python3Packages = pyfinal;
-        };
-        openapi-pydantic = pkgs.callPackage ./openapi-pydantic.nix {
-          python3Packages = pyfinal;
-        };
-
-        mcp-types = pkgs.callPackage ./mcp-types.nix {
-          python3Packages = pyfinal;
-        };
-        mcp = pkgs.callPackage ./mcp.nix {
-          python3Packages = pyfinal;
-        };
-        authlib = pkgs.callPackage ./authlib.nix {
-          python3Packages = pyfinal;
-        };
-        inherit (fastmcpPackages) fastmcp fastmcp-slim;
-        inherit (pkgs.callPackage ./opentelemetry.nix { python314Packages = pyfinal; })
+        uncalled-for = callPackage ./uncalled-for.nix { };
+        idna = callPackage ./idna.nix { };
+        inherit (callPackage ./httpx2.nix { }) httpx2 httpcore2;
+        openapi-pydantic = callPackage ./openapi-pydantic.nix { };
+        inherit (callPackage ./mcp.nix { }) mcp mcp-types;
+        authlib = callPackage ./authlib.nix { };
+        inherit (callPackage ./fastmcp.nix { }) fastmcp fastmcp-slim;
+        inherit (callPackage ./opentelemetry.nix { })
           opentelemetry-api
           opentelemetry-sdk
           opentelemetry-semantic-conventions
