@@ -27,9 +27,9 @@ func main() {
 		}
 		return
 	}
-	archiveMigration := len(os.Args) == 2 && (os.Args[1] == "--plan-archive-migration" || os.Args[1] == "--apply-archive-migration")
+	archiveMigration := len(os.Args) == 2 && (os.Args[1] == "--plan-archive-migration" || os.Args[1] == "--apply-archive-migration" || os.Args[1] == "--close-legacy-archived-sessions")
 	if len(os.Args) != 1 && !archiveMigration {
-		slog.Error("invalid Agentplane app command line", "error", "expected --migrate-only, --plan-archive-migration or --apply-archive-migration")
+		slog.Error("invalid Agentplane app command line", "error", "expected --migrate-only, --plan-archive-migration, --apply-archive-migration or --close-legacy-archived-sessions")
 		os.Exit(1)
 	}
 	config, err := settings.Load()
@@ -38,6 +38,13 @@ func main() {
 		os.Exit(1)
 	}
 	configureLogLevels(config.LogLevels)
+	if archiveMigration && os.Args[1] == "--close-legacy-archived-sessions" {
+		if err := server.RunCloseLegacyArchivedSessions(ctx, config, os.Stdout); err != nil {
+			slog.Error("close legacy archived Sessions", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if archiveMigration {
 		if err := server.RunArchiveMigration(ctx, config, os.Args[1] == "--apply-archive-migration", os.Stdout); err != nil {
 			slog.Error("archive migration failed", "error", err)

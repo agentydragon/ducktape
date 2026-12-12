@@ -18,13 +18,14 @@ migrate it. Preserve the App database, Session records, retained History and que
   finished every in-flight operation.
 - Resolve missing Dispatcher Sessions and retained-History-only Threads explicitly. The migration
   refuses missing Sessions; it never deletes their App metadata or History.
-- Close the legacy-archived Sessions through the App-authorized Dispatcher control path. The current
-  App hides runtime controls for archived Threads; if using the UI, temporarily unarchive, close,
-  then restore the archive flag and verify it is set. Retain the inventory so a failed rearchive is
-  visible. Inspect and resolve active,
-  unknown or in-flight work; closing may request an interrupt and holds queued commands. Do not
-  assume a close response proves a turn stopped. This migration refuses to initiate a close of an
-  open Session.
+- With operator authorization to interrupt active turns, run the App binary as the App service
+  identity with `--close-legacy-archived-sessions`. It locks App Thread metadata against writers,
+  calls Dispatcher CloseSession for each archived Thread and emits one JSON line per result. It
+  reports missing Sessions for reconciliation without deleting metadata or History. Close is
+  idempotent, so rerun after a partial failure; this command can temporarily block App metadata
+  writes. Inspect and resolve active, unknown or in-flight work afterward. Closing requests an
+  interrupt for an observed turn and holds queued commands; its response does not prove a turn
+  stopped. The archive import itself refuses to initiate a close of an open Session.
 
 ## Maintenance window
 
