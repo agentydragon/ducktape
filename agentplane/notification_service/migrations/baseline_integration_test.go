@@ -1,22 +1,18 @@
 package migrations
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-
-	"github.com/pressly/goose/v3"
-
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -67,7 +63,7 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 15)
-	if err := applyBaseline(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 13).Up(t.Context(), db); err != nil {
 		t.Fatal("previous binary baseline provider on expanded schema:", err)
 	}
 }
@@ -145,19 +141,4 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 		}
 	}
 	t.Fatalf("Goose version %d is not applied", version)
-}
-
-// applyBaseline isolates the current baseline's adoption guard from later additive migrations.
-func applyBaseline(ctx context.Context, db *sql.DB) error {
-	script, err := scripts.ReadFile("notifications/00013_baseline.sql")
-	if err != nil {
-		return err
-	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fstest.MapFS{"00013_baseline.sql": &fstest.MapFile{Data: script}},
-		goose.WithTableName("notification_service_goose_version"), goose.WithDisableGlobalRegistry(true))
-	if err != nil {
-		return err
-	}
-	_, err = provider.Up(ctx)
-	return err
 }
