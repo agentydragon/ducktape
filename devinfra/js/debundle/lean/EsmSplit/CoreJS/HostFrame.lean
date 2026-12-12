@@ -475,9 +475,7 @@ theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value :
       (.model s!"a property of host value {owner} is written")
   intro s
   unfold writeHostProperty
-  cases W.hostSet owner key value s.world.state with
-  | none => rfl
-  | some result => cases result; rfl
+  rfl
 
 theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
     ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
@@ -487,9 +485,7 @@ theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : 
       (.model s!"an object is written to a property of host value {owner}")
   intro s
   unfold writeHostHandle
-  cases W.hostSetHandle owner key handle callable s.world.state with
-  | none => rfl
-  | some result => cases result; rfl
+  rfl
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
@@ -499,10 +495,7 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
       (.model s!"unsupported host typeof {name}")
   intro s
   unfold observeGlobalTypeof
-  cases W.observeBindingType name s.world.state with
-  | none => rfl
-  | some result =>
-    cases result; rfl
+  rfl
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
