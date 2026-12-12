@@ -34,10 +34,20 @@ const result = vm.runInContext(
   function replace() { return this.service = {}; }
   const replacement = replace.call(globalThis);
   const fresh = service;
+  Object.defineProperty(globalThis, "install", {
+    set(value) { this.service = value; throw "changed"; },
+    configurable: true,
+  });
+  const next = {};
+  let completion = "returned";
+  try { install = next; } catch (err) { completion = String(err); }
+  const after = service;
   [a,b,c,d,e,f,g,h,i,present,j,String(del),k,l,
-    String(saved === original), String(saved === fresh), String(fresh === replacement)];
+    String(saved === original), String(saved === fresh), String(fresh === replacement),
+    completion, String(fresh === after), String(after === next)];
 `,
   context
 );
 const model = execFileSync(process.env.GLOBAL_ENV_TEST, { encoding: "utf8" }).trimEnd().split("\n");
+assert.deepEqual(Array.from(result).slice(-3), ["changed", "false", "true"]);
 assert.deepEqual(model, Array.from(result));

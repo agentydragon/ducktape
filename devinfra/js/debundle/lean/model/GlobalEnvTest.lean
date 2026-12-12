@@ -78,8 +78,17 @@ private def scenario : M World.probe (List String) := do
     [.ret (.assign (.member .this (.str "service")) (.obj []))])
   let replacement ← call replace (.obj globalObject) []
   let fresh ← read "service"
+  -- A setter can replace the binding even though the assignment throws.
+  let setter ← makeFunc env (.mk (.fixed "set") .method false ["value"]
+    [.expr (.assign (.member .this (.str "service")) (.var "value")), .throw (.str "changed")])
+  defineOwn globalObject (.str "install") { set := some setter, configurable := some true }
+  let next ← evalExpr 10 env (.obj [])
+  let completion ← attempt (write "install" next)
+  let after ← read "service"
   pure [a, b, c, d, e, f, g, h, i, present, j, toString del, k, l,
-    toString (saved == original), toString (saved == fresh), toString (fresh == replacement)]
+    toString (saved == original), toString (saved == fresh), toString (fresh == replacement),
+    (match completion with | .error v => showVal v | .ok _ => "returned"),
+    toString (fresh == after), toString (after == next)]
 
 def main : IO Unit := do
   let s := { initialState World.probe 1 [] with region := 1 }
