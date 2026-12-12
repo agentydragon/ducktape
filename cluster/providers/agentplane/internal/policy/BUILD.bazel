@@ -4,6 +4,7 @@ go_library(
     name = "policy",
     srcs = [
         "kubernetes_intents.go",
+        "references.go",
         "service.go",
         "standing_workloads.go",
     ],
@@ -27,7 +28,10 @@ go_library(
 
 go_test(
     name = "policy_test",
-    srcs = ["policy_test.go"],
+    srcs = [
+        "policy_test.go",
+        "references_test.go",
+    ],
     embed = [":policy"],
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
@@ -37,5 +41,6 @@ go_test(
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
     ],
 )
