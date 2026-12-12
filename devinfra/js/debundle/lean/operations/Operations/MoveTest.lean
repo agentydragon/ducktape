@@ -441,15 +441,42 @@ private def reachRegistration (p : Program) : IO (ReachedRegistration p) := do
     | _ => throw (IO.userError "expected two initializers")
   else throw (IO.userError "link did not finish at root")
 
-private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO ProvenCoreJS := do
-  let text := "function off() { return false; } function on() { return true; } " ++
-    "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
-    "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
-    "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
+private def privateSource (text : String) : IO ProvenCoreJS := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
   let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
   IO.ofExcept (initialDecoded [] decoded)
+
+private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO ProvenCoreJS :=
+  privateSource <| "function off() { return false; } function on() { return true; } " ++
+    "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
+    "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
+    "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
+
+private def testNumericChain : IO Unit := do
+  let program := fun flag arg => privateSource <|
+    "function id(x) { return x; } const hidden = " ++ flag ++
+    "; export const result = id(" ++ arg ++ "); throw result;"
+  let p := (← program "false" "2").baseline
+  for (arg, expected) in [("1 + 1", Val.num 2), ("1 + 2", Val.num 3)] do
+    let input ← program "true" arg
+    let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [0]))
+    let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.baseline moved.program)))
+    let pair ← IO.ofExcept (checkProbePair p input.baseline)
+    match PrivatePrefix.check pair.before pair.after .numeric with
+    | some e =>
+      unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
+      if ok : PrivateChain.eligible e World.probe [] [] then
+        have _runs := PrivateChain.runs e links.orderedLinks ok 95
+        pure ()
+      else throw (IO.userError "rejected isolated numeric chain")
+    | none =>
+      if expected == .num 2 then throw (IO.userError "missed equal numeric inputs")
+    for (actual, value) in [(p, Val.num 2), (moved.program, expected)] do
+      let some [("result", cell)] := exports World.probe actual | throw (IO.userError "missing result")
+      let .throw v final := runProgram World.probe [] 100 actual | throw (IO.userError "lost suffix")
+      unless v == value && (final.cellAt cell).bind Binding.value == some value do
+        throw (IO.userError "wrong moved numeric result")
 
 private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
   let suffix := if throwSuffix then "throw result;" else "const seen = result;"
@@ -721,6 +748,7 @@ def test : IO Unit := do
   testPrivateChain false true false
   testPrivateChain false false true
   testPrivateChain true false false
+  testNumericChain
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead
