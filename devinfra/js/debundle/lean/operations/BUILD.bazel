@@ -1198,6 +1198,46 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_ordered_publication",
+    testonly = False,
+    srcs = ["Operations/OrderedPublication.lean"],
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+    ],
+)
+
+lean_proof_test(
+    name = "ordered_publication_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.OrderedPublication",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.orderedLinks",
+        "EsmSplit.Approaches.Operations.GraphState.orderedPublication",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_ordered_publication",
+    ],
+)
+
+executable_test(
+    name = "operations_ordered_publication_test",
+    src = "Operations/OrderedPublicationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_publication",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_initializer_output",
     testonly = False,
     srcs = ["Operations/InitializerOutput.lean"],
