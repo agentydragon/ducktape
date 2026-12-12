@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +19,25 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+// The sampler caches instruments on first use. Install the reader before any
+// test can initialize them and compare per-sample deltas below.
+var terminalMetricsReader = sdkmetric.NewManualReader()
+
+func TestMain(m *testing.M) {
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(terminalMetricsReader))
+	otel.SetMeterProvider(provider)
+	code := m.Run()
+	if err := provider.Shutdown(context.Background()); err != nil {
+		code = 1
+	}
+	os.Exit(code)
+}
 
 func testToolSurface(encoding protocol.ExecEncoding) protocol.ToolSurface {
 	description := "Execute JavaScript source."
@@ -202,6 +221,93 @@ func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
 	if response != nil || !errors.As(err, &transient) {
 		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
 	}
+}
+
+func TestTerminalCompletionMetrics(t *testing.T) {
+	const created = "data: {\"type\":\"response.created\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	commitErr := errors.New("commit failed")
+	progressErr := errors.New("progress failed")
+	for _, tc := range []struct {
+		name      string
+		chunks    []string
+		wantReads int64
+		wantErr   error
+	}{
+		{"shared read", []string{created + done}, 1, nil},
+		{"partial next frame and split delimiter", []string{
+			": ping\r\n\r\n", created + "data: {\"type\":\r\n",
+			"data: \"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\r\n\r", "\n",
+		}, 3, nil},
+		{"separate reads", []string{created, done}, 1, nil},
+		{"failed parsed commit", []string{done}, 0, commitErr},
+		{"progress failed after commit", []string{done}, 1, progressErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parts []io.Reader
+			for _, chunk := range tc.chunks {
+				parts = append(parts, strings.NewReader(chunk))
+			}
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(parts...))}, nil
+			})}
+			sink := &providertest.EvidenceRecorder{}
+			var hooks protocol.ProviderHooks
+			switch tc.wantErr {
+			case commitErr:
+				sink.Fail = func(e protocol.ProviderEvidence) error {
+					if _, ok := e.(streamEvent); ok {
+						return commitErr
+					}
+					return nil
+				}
+			case progressErr:
+				hooks.Progress = func() error { return progressErr }
+			}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, hooks)
+			if !errors.Is(err, tc.wantErr) || string(sink.Wire) != strings.Join(tc.chunks, "") {
+				t.Fatalf("sample error %v, recorded wire %q", err, sink.Wire)
+			}
+			after := terminalMetrics(t)
+			want := uint64(1)
+			if tc.wantReads == 0 {
+				want = 0
+			}
+			if after.readCount-before.readCount != want || after.readSum-before.readSum != tc.wantReads ||
+				after.timeCount-before.timeCount != want || (want == 1 && after.seconds <= before.seconds) {
+				t.Fatalf("before %+v, after %+v, want %d samples and %d reads", before, after, want, tc.wantReads)
+			}
+		})
+	}
+}
+
+type terminalTotals struct {
+	readCount, timeCount uint64
+	readSum              int64
+	seconds              float64
+}
+
+func terminalMetrics(t *testing.T) terminalTotals {
+	t.Helper()
+	var data metricdata.ResourceMetrics
+	if err := terminalMetricsReader.Collect(t.Context(), &data); err != nil {
+		t.Fatal(err)
+	}
+	var totals terminalTotals
+	for _, scope := range data.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			switch m.Name {
+			case "sampler_terminal_wire_reads":
+				p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
+				totals.readCount, totals.readSum = p.Count, p.Sum
+			case "sampler_terminal_first_read_to_commit_seconds":
+				p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+				totals.timeCount, totals.seconds = p.Count, p.Sum
+			}
+		}
+	}
+	return totals
 }
 
 func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T) {
