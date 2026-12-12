@@ -506,6 +506,7 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 }
 
 func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
+	logs := captureLogs(t)
 	r := newRoute(t, nil)
 
 	atLimit := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit))
@@ -514,6 +515,13 @@ func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
 	over := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit+1))
 	over.signature = sign([]byte("a body that was not sent"))
 	over.post(t, r.URL).expect(t, http.StatusRequestEntityTooLarge, refusal{Detail: "GitHub payload exceeds configured limit"})
+	records := logs.rejections(t)
+	if len(records) != 1 || records[0]["reason"] != "body_too_large" || records[0]["status"] != float64(http.StatusRequestEntityTooLarge) || records[0]["delivery_id"] != over.id {
+		t.Fatalf("oversized webhook log: %v", records)
+	}
+	if strings.Contains(logs.String(), over.signature) || strings.Contains(logs.String(), string(over.body)) {
+		t.Fatal("sensitive request data in rejection log")
+	}
 	if count := r.stored(t, over.id); count != 0 {
 		t.Errorf("%d deliveries stored", count)
 	}

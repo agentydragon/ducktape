@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // connectPassthrough authenticates the outer hop, then carries opaque service
@@ -85,11 +89,12 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	}
 	subject := policySubject(caller.subject)
-	ctx, stop, ok := p.track(request.Context(), func(bool) bool {
+	ctx, stop, trackReason := p.trackWithReason(request.Context(), func(bool) bool {
 		return p.options.Policy.Rules.KnowsIdentity(subject)
 	}, client.abort)
-	if !ok {
-		logFailure("track_identity", caller, request.Context().Err())
+	if trackReason != "" {
+		countTrackFailure(request.Context(), trackReason)
+		slog.WarnContext(request.Context(), "egress passthrough CONNECT failed", "stage", "track_identity", "reason", trackReason, "host", host, "port", port, "connection_id", client.id, "identity", caller.subject.Identity.Name)
 		setConnectDetail(&detail, diagnostics.IdentityCheck, diagnostics.Unavailable)
 		denyWithDetail(w, decision.Unavailable, detail)
 		return
@@ -171,5 +176,24 @@ func connectCause(err error) string {
 			return diagnostics.TimedOut
 		}
 		return diagnostics.Failed
+	}
+}
+
+var (
+	trackFailureOnce    sync.Once
+	trackFailureCounter metric.Int64Counter
+)
+
+func countTrackFailure(ctx context.Context, reason string) {
+	trackFailureOnce.Do(func() {
+		var err error
+		trackFailureCounter, err = otel.Meter("agentplane/egress").Int64Counter(
+			"agentplane_egress_identity_tracking_failures_total", metric.WithDescription("Passthrough identity tracking failures by fixed reason"))
+		if err != nil {
+			slog.Warn("cannot create identity tracking failure metric", "error", err)
+		}
+	})
+	if trackFailureCounter != nil {
+		trackFailureCounter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("reason", reason)))
 	}
 }

@@ -236,6 +236,11 @@ not subscription-controlled destinations, and do not alter egress authorization.
 
 ## GitHub webhook troubleshooting
 
+Webhook failures log a bounded event header, a parsed delivery UUID when valid, HTTP status, and a fixed reason.
+The `agentplane_notifications_github_webhook_failures_total` counter has only the fixed `reason` attribute.
+Failures before signature validation (including `body_too_large`, `body_timeout`, and `ingress_busy`) can carry
+untrusted headers. Backend errors use `ingest_unavailable` or `ingest_failed` without logging the payload or error text.
+
 HTTP 400/401 rejection logs include a parsed delivery UUID (or null for a malformed/missing ID),
 a JSON-escaped event header capped at 64 characters, and a stable reason: `invalid_delivery_id`,
 `invalid_signature`, `unsupported_event`, `missing_repository`, `payload_validation`, or the

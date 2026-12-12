@@ -826,6 +826,8 @@ class Egress(Construct):
             env_variables={
                 Settings.database_url_env: self.database_url,
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+                "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+                "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
                 **self.container_env,
             },
             extra_ports=extra_ports,
