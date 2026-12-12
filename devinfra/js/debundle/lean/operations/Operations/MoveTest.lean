@@ -466,10 +466,11 @@ private def testNumericChain : IO Unit := do
     match PrivatePrefix.check pair.before pair.after .numeric with
     | some e =>
       unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
-      if ok : PrivateChain.eligible e World.probe [] [] then
-        have _runs := PrivateChain.runs e links.orderedLinks ok 95
-        pure ()
-      else throw (IO.userError "rejected isolated numeric chain")
+      let actual ← IO.ofExcept (checkProbePair p moved.program)
+      let some checked := PrivateChain.check e actual World.probe []
+        | throw (IO.userError "rejected isolated numeric chain")
+      have _runs := checked.exports links.orderedLinks 95
+      pure ()
     | none =>
       if expected == .num 2 then throw (IO.userError "missed equal numeric inputs")
     for (actual, value) in [(p, Val.num 2), (moved.program, expected)] do
@@ -487,9 +488,10 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
     | throw (IO.userError "failed to derive the one-cell prefix")
   let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
   let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.baseline moved.program)))
-  if eligible : PrivateChain.eligible e World.probe [] [] then
+  let actual ← IO.ofExcept (checkProbePair p moved.program)
+  if let some checked := PrivateChain.check e actual World.probe [] then
     if expose then throw (IO.userError "accepted a capturing callback")
-    have _runs := PrivateChain.runs e links.orderedLinks eligible 96
+    have _runs := checked.exports links.orderedLinks 96
     pure ()
   else unless expose do throw (IO.userError "rejected an isolated callback")
   for (program, flag) in [(p, false), (moved.program, true)] do
@@ -506,6 +508,24 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
     unless final.cellAt cell == some ⟨result, false⟩ &&
         (final.cellAt e.cell).bind Binding.value == some (.bool flag) do
       throw (IO.userError "wrong public or private result")
+
+private def testPrivateAlias : IO Unit := do
+  let alias := "export { hidden as leaked };"
+  let p := (← privateProgram "false" false false alias).baseline
+  let input ← privateProgram "true" false false alias
+  let pair ← IO.ofExcept (checkProbePair p input.baseline)
+  let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
+  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
+  let actual ← IO.ofExcept (checkProbePair p moved.program)
+  unless PrivateChain.eligible e World.probe [] [] do throw (IO.userError "expected result-only guard to pass")
+  if (PrivateChain.check e actual World.probe []).isSome then
+    throw (IO.userError "accepted alias for private cell")
+  for (program, flag) in [(p, false), (moved.program, true)] do
+    let some names := exports World.probe program | throw (IO.userError "missing exports")
+    let some leaked := names.lookup "leaked" | throw (IO.userError "missing alias")
+    let .ok () final := runProgram World.probe [] 100 program | throw (IO.userError "alias case stopped")
+    unless leaked == e.cell && (final.cellAt leaked).bind Binding.value == some (.bool flag) do
+      throw (IO.userError "alias did not expose the difference")
 
 open SyntaxMatch in
 private def sameRest : MatchEq (List LinkedUnit) :=
@@ -749,6 +769,7 @@ def test : IO Unit := do
   testPrivateChain false false true
   testPrivateChain true false false
   testNumericChain
+  testPrivateAlias
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead
