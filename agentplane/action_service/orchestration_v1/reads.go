@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -305,7 +306,7 @@ func timeOf(timestamp *timestamppb.Timestamp) *time.Time {
 // readError is a failed read as the attempt's outcome. A read has no effect, so its outcome is never unknown: it
 // failed, and the caller may ask again.
 func readError(service string, err error) error {
-	return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the %s: %v", service, err)
+	return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the %s: %v", service, err)
 }
 
 // sessionForRead ties both authorities' evidence to the live Sandbox incarnation before reading history.
@@ -332,7 +333,7 @@ func (e *Executor) sessionForRead(ctx context.Context, backend backendClients, r
 		tied = append(tied, *written.Uid)
 	}
 	if len(tied) == 0 || slices.ContainsFunc(tied, func(uid string) bool { return uid != string(ref.UID) }) {
-		return nil, nil, nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "no Session %s of Sandbox %q incarnation %s is known",
+		return nil, nil, nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "no Session %s of Sandbox %q incarnation %s is known",
 			sessionID, ref.Name, ref.UID)
 	}
 	return environment, session, summary, nil

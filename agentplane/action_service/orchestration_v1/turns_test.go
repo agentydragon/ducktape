@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
@@ -337,8 +338,8 @@ func TestWaitKeepsAuthorizationCallerAndBackendFailures(t *testing.T) {
 				},
 			}
 			_, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 30})
-			var refused *refusal
-			if !errors.As(err, &refused) || refused.kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+			var refused *serviceexec.Refusal
+			if !errors.As(err, &refused) || refused.Kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 				t.Fatalf("wait failure = %v; want read_failed", err)
 			}
 		})
