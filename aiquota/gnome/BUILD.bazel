@@ -71,7 +71,6 @@ py_test(
     data = [
         ":aiquota_zip",
         ":fake_daemon",
-        "//aiquota/testing:fixtures",
     ],
     env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath :aiquota_zip)"},
     requires_docker = True,
