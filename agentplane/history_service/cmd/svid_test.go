@@ -90,47 +90,17 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 		}
 	}
 	t.Cleanup(func() { _ = stop() })
-	readerSecurity, err := ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.HistoryIngressURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	readerConnection, err := grpc.NewClient(rpcListener.Addr().String(), grpc.WithTransportCredentials(readerSecurity))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = readerConnection.Close() })
-	runnerConnection, err := ca.Issue(t, workload.URI).ClientCredentials(peertls.HistoryIngressURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ingressConnection, err := grpc.NewClient(rpcListener.Addr().String(), grpc.WithTransportCredentials(runnerConnection))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ingressConnection.Close() })
+	address := rpcListener.Addr().String()
+	readerConnection := ca.Connect(t, address, peertls.AppURI, peertls.HistoryIngressURI)
+	ingressConnection := ca.Connect(t, address, workload.URI, peertls.HistoryIngressURI)
 	return running{
-		rpcAddress: rpcListener.Addr().String(),
+		rpcAddress: address,
 		reads:      historypb.NewHistoryServiceClient(readerConnection),
 		health:     healthpb.NewHealthClient(readerConnection),
 		ingress:    session_ingresspb.NewSessionJournalIngressClient(ingressConnection),
 		runner:     &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)},
 		stop:       stop,
 	}
-}
-
-// svidConnection dials service presenting a certificate for a workload URI.
-func svidConnection(t *testing.T, ca *peertlstesting.CA, service running, uri string) *grpc.ClientConn {
-	t.Helper()
-	security, err := ca.Issue(t, uri).ClientCredentials(peertls.HistoryIngressURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	return conn
 }
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
@@ -147,7 +117,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("backend reader: %v", err)
 	}
-	conn := svidConnection(t, ca, service, workload.URI)
+	conn := ca.Connect(t, service.rpcAddress, workload.URI, peertls.HistoryIngressURI)
 	_, err = historypb.NewHistoryServiceClient(conn).GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("an Identity SVID read outside its retained Sessions: %v", err)
@@ -264,7 +234,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
 	runner := newRunner(t, policy)
 	service := startWithIdentities(t, ca, policy, runner, policy.View(), nil)
-	firstConnection := svidConnection(t, ca, service, first.URI)
+	firstConnection := ca.Connect(t, service.rpcAddress, first.URI, peertls.HistoryIngressURI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 
@@ -300,7 +270,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	if err := read(firstConnection); err != nil {
 		t.Fatalf("an Identity could not read the Session it executed: %v", err)
 	}
-	if err := read(svidConnection(t, ca, service, other.URI)); status.Code(err) != codes.NotFound {
+	if err := read(ca.Connect(t, service.rpcAddress, other.URI, peertls.HistoryIngressURI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("another Identity read the Session: %v", err)
 	}
 
@@ -308,7 +278,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	successor := successorIdentity
 	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
-	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {
+	if err := read(ca.Connect(t, service.rpcAddress, successorWorkload.URI, peertls.HistoryIngressURI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
 	}
 }

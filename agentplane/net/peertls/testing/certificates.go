@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"google.golang.org/grpc"
 )
 
 // CA is a test certificate authority whose own certificate is written to RootFile.
@@ -100,6 +101,22 @@ func newCA(t *testing.T, parent *CA, notBefore, notAfter time.Time) *CA {
 func (ca *CA) Issue(t *testing.T, uri string) peertls.Config {
 	t.Helper()
 	return ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
+}
+
+// Connect presents a fresh certificate for clientURI, pins the peer to serverURI,
+// and closes the gRPC connection at test cleanup.
+func (ca *CA) Connect(t *testing.T, address, clientURI, serverURI string, options ...grpc.DialOption) *grpc.ClientConn {
+	t.Helper()
+	creds, err := ca.Issue(t, clientURI).ClientCredentials(serverURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := grpc.NewClient(address, append(options, grpc.WithTransportCredentials(creds))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
 }
 
 // IssueWithUsage creates a certificate with explicit extended key usages. It
