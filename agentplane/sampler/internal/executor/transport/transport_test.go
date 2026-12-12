@@ -285,8 +285,12 @@ func recordOpens(client *executorfake.Client) func() []*executorpb.OpenSessionRe
 
 func TestReadRetryReusesRequestIdentity(t *testing.T) {
 	client := &executorfake.Client{}
+	const attempt = time.Second
 	var reads []*executorpb.ReadProcessRequest
-	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+	client.OnReadProcess = func(ctx context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > attempt {
+			t.Fatalf("read attempt %d lost its page deadline: %v", len(reads)+1, deadline)
+		}
 		reads = append(reads, proto.CloneOf(request))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "fake reply lost after dispatch")
@@ -297,13 +301,19 @@ func TestReadRetryReusesRequestIdentity(t *testing.T) {
 		}, nil
 	}
 	opens := recordOpens(client)
-	transport, _ := newTestTransport(client, nil, "", transportOptions{})
+	transport, journal := newTestTransport(client, nil, "", transportOptions{rpcTimeout: time.Minute})
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(7)
-	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536})
+	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536, AttemptTimeout: attempt})
 	if err != nil || operation.Outcome != Completed {
 		t.Fatalf("read operation=%+v error=%v", operation, err)
+	}
+	journal.mu.Lock()
+	params, err := json.Marshal(journal.requests[operation.IntentID]["params"])
+	journal.mu.Unlock()
+	if err != nil || string(params) != `{"afterSeq":7,"maxBytes":65536,"processId":"fake-existing-process","waitMs":0}` {
+		t.Fatalf("journaled read params = %s, %v", params, err)
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) {
 		t.Fatalf("cursor read changed on retry: %+v", reads)

@@ -18,64 +18,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type executorEnvPolicy struct {
-	Inherit               string            `json:"inherit"`
-	IgnoreDefaultExcludes bool              `json:"ignoreDefaultExcludes"`
-	Exclude               []string          `json:"exclude"`
-	Set                   map[string]string `json:"set"`
-	IncludeOnly           []string          `json:"includeOnly"`
-}
-type executorStart struct {
-	ProcessID string             `json:"processId"`
-	Argv      []string           `json:"argv"`
-	Cwd       string             `json:"cwd"`
-	EnvPolicy *executorEnvPolicy `json:"envPolicy,omitempty"`
-	Env       map[string]string  `json:"env"`
-	TTY       bool               `json:"tty"`
-	PipeStdin bool               `json:"pipeStdin,omitempty"`
-	Arg0      *string            `json:"arg0,omitempty"`
-}
-type executorRead struct {
-	ProcessID      string               `json:"processId"`
-	AfterSeq       *uint64              `json:"afterSeq"`
-	MaxBytes       int                  `json:"maxBytes"`
-	WaitMS         int                  `json:"waitMs"`
-	ObservedOutput *outputbuffer.Buffer `json:"-"`
-}
-type executorWrite struct {
-	ProcessID string `json:"processId"`
-	Chunk     []byte `json:"chunk"`
-	WriteID   string `json:"writeId"`
-}
-type executorSignal struct {
-	ProcessID string `json:"processId"`
-	Signal    string `json:"signal"`
-}
-type executorTerminate struct {
-	ProcessID string `json:"processId"`
-}
-type executorFSGetMetadata struct {
-	Path string `json:"path"`
-}
-type executorFSOpen struct {
-	HandleID string `json:"handleId"`
-	Path     string `json:"path"`
-	Mode     string `json:"mode"`
-}
-type executorFSReadBlock struct {
-	HandleID string `json:"handleId"`
-	Offset   uint64 `json:"offset"`
-	Len      int    `json:"len"`
-}
-type executorFSClose struct {
-	HandleID string `json:"handleId"`
-}
-
 func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operation[json.RawMessage], error) {
 	e.rpcMu.Lock()
 	defer e.rpcMu.Unlock()
 	var operation Operation[json.RawMessage]
-	if err := e.ensureSessionLocked(ctx, method, executorProcessID(params)); err != nil {
+	processID := executorProcessID(params)
+	read, isRead := params.(ReadRequest)
+	if err := e.ensureSessionLocked(ctx, method, processID); err != nil {
 		failure := failureFromError(err)
 		if failure == nil {
 			return operation, err
@@ -104,7 +53,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		finishErr := e.finishNested(ctx, intent, map[string]any{"outcome": NotDispatched, "request_id": intent, "method": method, "reason": err.Error()})
 		return operation, errors.Join(err, finishErr)
 	}
-	response, err := e.callWithReadDeadline(ctx, method, request)
+	response, err := e.call(ctx, method, request, read.AttemptTimeout)
 	readRetried := false
 	if err != nil {
 		remoteOutcome := NotDispatched
@@ -114,8 +63,8 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			remoteOutcome = Unknown
 		}
 		scope := executionScopeFromContext(ctx, e.ScopeSnapshot())
-		if fence := e.incarnationFenceError(err, scope, method, intent, executorProcessID(params), e.sessionID, nil, nil, remoteOutcome); fence != nil {
-			if read, ok := params.(executorRead); ok && method == MethodProcessRead {
+		if fence := e.incarnationFenceError(err, scope, method, intent, processID, e.sessionID, nil, nil, remoteOutcome); fence != nil {
+			if isRead {
 				fence.AfterSequence, fence.Output = read.AfterSeq, read.ObservedOutput
 			}
 			e.setReconnectRequired(true)
@@ -137,9 +86,9 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			e.setReconnectRequired(true)
 		}
 		if transport.Kind == FailureTransport && method == MethodProcessRead && ctx.Err() == nil {
-			if reconnectErr := e.reconnectLocked(ctx, executorProcessID(params)); reconnectErr == nil {
+			if reconnectErr := e.reconnectLocked(ctx, processID); reconnectErr == nil {
 				readRetried = true
-				response, err = e.callWithReadDeadline(ctx, method, request)
+				response, err = e.call(ctx, method, request, read.AttemptTimeout)
 			} else if !isExecutorConnectionFailure(reconnectErr) {
 				_, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
 				return operation, fmt.Errorf("resume executor state after %v: %w", transport, errors.Join(reconnectErr, finishErr))
@@ -152,9 +101,9 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		var failure *Failure
 		if failure = failureFromError(err); failure != nil && failure.Kind == FailureEnvironment {
 			failure.IntentID = intent
-			failure.ProcessID = executorProcessID(params)
+			failure.ProcessID = processID
 			failure.ExecutionSessionID = e.sessionID
-			if read, ok := params.(executorRead); ok {
+			if isRead {
 				failure.AfterSequence = read.AfterSeq
 				failure.Output = read.ObservedOutput
 				// A failed read cannot establish whether the already-started process exited.
@@ -170,7 +119,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			return failureOperation[json.RawMessage](failure), nil
 		}
 		if transport = failureFromError(err); transport != nil && transport.Kind == FailureTransport {
-			transport.IntentID, transport.ProcessID = intent, executorProcessID(params)
+			transport.IntentID, transport.ProcessID = intent, processID
 			transport.ExecutionSessionID = e.retainedSessionID(ctx)
 			e.setReconnectRequired(true)
 			evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
@@ -201,9 +150,9 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 	if statusValue.Outcome == executorpb.ExecutionStatus_OUTCOME_UNKNOWN {
 		if method == MethodProcessRead && !readRetried && ctx.Err() == nil && frameErr == nil {
 			e.setReconnectRequired(true)
-			if reconnectErr := e.reconnectLocked(ctx, executorProcessID(params)); reconnectErr == nil {
+			if reconnectErr := e.reconnectLocked(ctx, processID); reconnectErr == nil {
 				readRetried = true
-				response, err = e.callWithReadDeadline(ctx, method, request)
+				response, err = e.call(ctx, method, request, read.AttemptTimeout)
 				if err == nil {
 					statusValue = executionStatus(response)
 					frames = executionFrames(response)
@@ -217,7 +166,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 					statusValue.Message = errors.Join(errors.New(statusValue.Message), err).Error()
 				}
 			} else if !isExecutorConnectionFailure(reconnectErr) {
-				transport := &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: executorProcessID(params), ExecutionSessionID: e.sessionID, Cause: errors.New(statusValue.Message)}
+				transport := &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: processID, ExecutionSessionID: e.sessionID, Cause: errors.New(statusValue.Message)}
 				_, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
 				return operation, fmt.Errorf("resume executor state after %v: %w", transport, errors.Join(reconnectErr, finishErr))
 			} else if statusValue.Message == "" {
@@ -241,14 +190,10 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		if finishErr != nil {
 			return operation, fmt.Errorf("record rejected typed execution %s result: %w", method, finishErr)
 		}
-		var afterSequence *uint64
-		if read, ok := params.(executorRead); ok {
-			afterSequence = read.AfterSeq
-		}
 		failure := &Failure{
 			Kind: FailureRejected, Method: method, RejectionCode: int(statusValue.GetUpstreamCode()), RejectionMessage: message,
-			IntentID: intent, ProcessID: executorProcessID(params), ExecutionSessionID: e.sessionID,
-			AfterSequence: afterSequence, Recorded: true, RemoteOutcome: Rejected,
+			IntentID: intent, ProcessID: processID, ExecutionSessionID: e.sessionID,
+			AfterSequence: read.AfterSeq, Recorded: true, RemoteOutcome: Rejected,
 			RequestOutcome: new(Rejected),
 		}
 		failure.Evidence = evidenceJSON
@@ -259,7 +204,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		if message == "" {
 			message = "remote execution outcome is unknown; operation was not replayed"
 		}
-		transport = &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: executorProcessID(params), ExecutionSessionID: e.sessionID, Cause: errors.New(message)}
+		transport = &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: processID, ExecutionSessionID: e.sessionID, Cause: errors.New(message)}
 		evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
 		if finishErr != nil {
 			return operation, fmt.Errorf("record unknown typed execution outcome after %v: %w", transport, errors.Join(frameJournalErr, finishErr))
@@ -303,26 +248,6 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		return operation, frameJournalErr
 	}
 	return Operation[json.RawMessage]{Outcome: Completed, IntentID: intent, ExecutionSessionID: e.sessionID, Evidence: evidenceJSON, Value: encoded}, nil
-}
-
-type executorReadAttemptTimeoutKey struct{}
-
-func (e *Transport) callWithReadDeadline(ctx context.Context, method Method, request proto.Message) (proto.Message, error) {
-	if method != MethodProcessRead {
-		return e.call(ctx, method, request)
-	}
-	attemptTimeout := e.rpcTimeout
-	if pageTimeout, ok := ctx.Value(executorReadAttemptTimeoutKey{}).(time.Duration); ok {
-		if attemptTimeout <= 0 || pageTimeout < attemptTimeout {
-			attemptTimeout = pageTimeout
-		}
-	}
-	if attemptTimeout <= 0 {
-		return e.call(ctx, method, request)
-	}
-	readCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
-	defer cancel()
-	return e.call(readCtx, method, request)
 }
 
 func addTimeout(base, extra time.Duration) time.Duration {
@@ -390,15 +315,15 @@ func isDefinitiveLostExecutorSession(rejected *Failure, expectedSession string) 
 
 func executorProcessID(params any) string {
 	switch v := params.(type) {
-	case executorStart:
+	case StartRequest:
 		return v.ProcessID
-	case executorRead:
+	case ReadRequest:
 		return v.ProcessID
-	case executorWrite:
+	case WriteRequest:
 		return v.ProcessID
-	case executorSignal:
+	case SignalRequest:
 		return v.ProcessID
-	case executorTerminate:
+	case TerminateRequest:
 		return v.ProcessID
 	}
 	return ""
@@ -424,55 +349,63 @@ func (e *Transport) finishOperation(ctx context.Context, intent string, evidence
 }
 
 func (e *Transport) typedRequest(ctx context.Context, method Method, params any, id string) (proto.Message, error) {
-	base := func() (*executorpb.ExecutionScope, string, string) {
-		return executionScopeFromContext(ctx, e.ScopeSnapshot()), e.sessionID, id
-	}
-	scope, sid, rid := base()
+	scope := executionScopeFromContext(ctx, e.ScopeSnapshot())
+	sid := e.sessionID
 	switch method {
 	case MethodProcessStart:
-		p := params.(executorStart)
+		p := params.(StartRequest)
 		policy := p.EnvPolicy
 		var env *executorpb.ExecutionEnvironmentPolicy
 		if policy != nil {
 			env = &executorpb.ExecutionEnvironmentPolicy{Inherit: policy.Inherit, IgnoreDefaultExcludes: policy.IgnoreDefaultExcludes, Exclude: policy.Exclude, Set: policy.Set, IncludeOnly: policy.IncludeOnly}
 		}
-		return &executorpb.StartProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, ProcessId: p.ProcessID, Argv: p.Argv, Cwd: p.Cwd, EnvironmentPolicy: env, Environment: p.Env, Tty: p.TTY, PipeStdin: p.PipeStdin, Arg0: p.Arg0}, nil
+		return &executorpb.StartProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, ProcessId: p.ProcessID, Argv: p.Argv, Cwd: p.Cwd, EnvironmentPolicy: env, Environment: p.Env, Tty: p.TTY, PipeStdin: p.PipeStdin, Arg0: p.Arg0}, nil
 	case MethodProcessRead:
-		p := params.(executorRead)
-		return &executorpb.ReadProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, ProcessId: p.ProcessID, AfterSeq: p.AfterSeq, MaxBytes: uint32(p.MaxBytes), WaitMs: uint32(p.WaitMS)}, nil
+		p := params.(ReadRequest)
+		return &executorpb.ReadProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, ProcessId: p.ProcessID, AfterSeq: p.AfterSeq, MaxBytes: uint32(p.MaxBytes), WaitMs: uint32(p.WaitMS)}, nil
 	case MethodProcessWrite:
-		p := params.(executorWrite)
-		return &executorpb.WriteProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, ProcessId: p.ProcessID, Data: p.Chunk, WriteId: p.WriteID}, nil
+		p := params.(WriteRequest)
+		return &executorpb.WriteProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, ProcessId: p.ProcessID, Data: p.Chunk, WriteId: p.WriteID}, nil
 	case MethodProcessSignal:
-		p := params.(executorSignal)
-		return &executorpb.SignalProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, ProcessId: p.ProcessID, Signal: p.Signal}, nil
+		p := params.(SignalRequest)
+		return &executorpb.SignalProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, ProcessId: p.ProcessID, Signal: p.Signal}, nil
 	case MethodProcessTerminate:
-		p := params.(executorTerminate)
-		return &executorpb.TerminateProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, ProcessId: p.ProcessID}, nil
+		p := params.(TerminateRequest)
+		return &executorpb.TerminateProcessRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, ProcessId: p.ProcessID}, nil
 	case MethodFSGetMetadata:
-		p := params.(executorFSGetMetadata)
-		return &executorpb.GetFileMetadataRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, Path: p.Path}, nil
+		p := params.(GetMetadataRequest)
+		return &executorpb.GetFileMetadataRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, Path: p.Path}, nil
 	case MethodFSOpen:
-		p := params.(executorFSOpen)
-		return &executorpb.OpenFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, HandleId: p.HandleID, Path: p.Path}, nil
+		p := params.(OpenFileRequest)
+		return &executorpb.OpenFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, HandleId: p.HandleID, Path: p.Path}, nil
 	case MethodFSReadBlock:
-		p := params.(executorFSReadBlock)
-		return &executorpb.ReadFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, HandleId: p.HandleID, Offset: p.Offset, Length: uint32(p.Len)}, nil
+		p := params.(ReadBlockRequest)
+		return &executorpb.ReadFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, HandleId: p.HandleID, Offset: p.Offset, Length: uint32(p.Len)}, nil
 	case MethodFSClose:
-		p := params.(executorFSClose)
-		return &executorpb.CloseFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: rid, HandleId: p.HandleID}, nil
+		p := params.(CloseFileRequest)
+		return &executorpb.CloseFileRequest{Scope: scope, ExecutionSessionId: sid, RequestId: id, HandleId: p.HandleID}, nil
 	default:
 		return nil, fmt.Errorf("unsupported typed execution method %q", method)
 	}
 }
 
-func (e *Transport) call(ctx context.Context, method Method, request proto.Message) (proto.Message, error) {
+func (e *Transport) call(ctx context.Context, method Method, request proto.Message, pageTimeout time.Duration) (proto.Message, error) {
 	var response proto.Message
 	var err error
 	switch method {
 	case MethodProcessStart:
 		response, err = e.client.StartProcess(ctx, request.(*executorpb.StartProcessRequest))
 	case MethodProcessRead:
+		// A resumed read gets a fresh attempt within the original recovery budget.
+		timeout := e.rpcTimeout
+		if pageTimeout > 0 && (timeout <= 0 || pageTimeout < timeout) {
+			timeout = pageTimeout
+		}
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
 		response, err = e.client.ReadProcess(ctx, request.(*executorpb.ReadProcessRequest))
 	case MethodProcessWrite:
 		response, err = e.client.WriteProcess(ctx, request.(*executorpb.WriteProcessRequest))

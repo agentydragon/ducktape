@@ -10,23 +10,24 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 )
 
+// Request JSON is the durable executor intent. Keep local read state out of it.
 type EnvironmentPolicy struct {
-	Inherit               string
-	IgnoreDefaultExcludes bool
-	Exclude               []string
-	Set                   map[string]string
-	IncludeOnly           []string
+	Inherit               string            `json:"inherit"`
+	IgnoreDefaultExcludes bool              `json:"ignoreDefaultExcludes"`
+	Exclude               []string          `json:"exclude"`
+	Set                   map[string]string `json:"set"`
+	IncludeOnly           []string          `json:"includeOnly"`
 }
 
 type StartRequest struct {
-	ProcessID string
-	Argv      []string
-	Cwd       string
-	EnvPolicy *EnvironmentPolicy
-	Env       map[string]string
-	TTY       bool
-	PipeStdin bool
-	Arg0      *string
+	ProcessID string             `json:"processId"`
+	Argv      []string           `json:"argv"`
+	Cwd       string             `json:"cwd"`
+	EnvPolicy *EnvironmentPolicy `json:"envPolicy,omitempty"`
+	Env       map[string]string  `json:"env"`
+	TTY       bool               `json:"tty"`
+	PipeStdin bool               `json:"pipeStdin,omitempty"`
+	Arg0      *string            `json:"arg0,omitempty"`
 }
 
 type Started struct {
@@ -34,12 +35,12 @@ type Started struct {
 }
 
 type ReadRequest struct {
-	ProcessID      string
-	AfterSeq       *uint64
-	MaxBytes       int
-	WaitMS         int
-	AttemptTimeout time.Duration
-	ObservedOutput *outputbuffer.Buffer
+	ProcessID      string               `json:"processId"`
+	AfterSeq       *uint64              `json:"afterSeq"`
+	MaxBytes       int                  `json:"maxBytes"`
+	WaitMS         int                  `json:"waitMs"`
+	AttemptTimeout time.Duration        `json:"-"`
+	ObservedOutput *outputbuffer.Buffer `json:"-"`
 }
 
 type Chunk struct {
@@ -58,9 +59,9 @@ type ReadResult struct {
 }
 
 type WriteRequest struct {
-	ProcessID string
-	Chunk     []byte
-	WriteID   string
+	ProcessID string `json:"processId"`
+	Chunk     []byte `json:"chunk"`
+	WriteID   string `json:"writeId"`
 }
 
 type WriteResult struct {
@@ -68,17 +69,21 @@ type WriteResult struct {
 }
 
 type SignalRequest struct {
-	ProcessID string
-	Signal    string
+	ProcessID string `json:"processId"`
+	Signal    string `json:"signal"`
 }
 
-type TerminateRequest struct{ ProcessID string }
+type TerminateRequest struct {
+	ProcessID string `json:"processId"`
+}
 
 type Terminated struct {
 	Running bool `json:"running"`
 }
 
-type GetMetadataRequest struct{ Path string }
+type GetMetadataRequest struct {
+	Path string `json:"path"`
+}
 
 type Metadata struct {
 	IsDirectory bool   `json:"isDirectory"`
@@ -88,9 +93,9 @@ type Metadata struct {
 }
 
 type OpenFileRequest struct {
-	HandleID string
-	Path     string
-	Mode     string
+	HandleID string `json:"handleId"`
+	Path     string `json:"path"`
+	Mode     string `json:"mode"`
 }
 
 type OpenedFile struct {
@@ -98,9 +103,9 @@ type OpenedFile struct {
 }
 
 type ReadBlockRequest struct {
-	HandleID string
-	Offset   uint64
-	Len      int
+	HandleID string `json:"handleId"`
+	Offset   uint64 `json:"offset"`
+	Len      int    `json:"len"`
 }
 
 type Block struct {
@@ -108,7 +113,9 @@ type Block struct {
 	EOF   bool   `json:"eof"`
 }
 
-type CloseFileRequest struct{ HandleID string }
+type CloseFileRequest struct {
+	HandleID string `json:"handleId"`
+}
 
 func (t *Transport) EnsureSession(ctx context.Context) (Operation[struct{}], error) {
 	t.rpcMu.Lock()
@@ -124,55 +131,39 @@ func (t *Transport) EnsureSession(ctx context.Context) (Operation[struct{}], err
 }
 
 func (t *Transport) Start(ctx context.Context, request StartRequest) (Operation[Started], error) {
-	var policy *executorEnvPolicy
-	if request.EnvPolicy != nil {
-		policy = &executorEnvPolicy{
-			Inherit: request.EnvPolicy.Inherit, IgnoreDefaultExcludes: request.EnvPolicy.IgnoreDefaultExcludes,
-			Exclude: request.EnvPolicy.Exclude, Set: request.EnvPolicy.Set, IncludeOnly: request.EnvPolicy.IncludeOnly,
-		}
-	}
-	return callTyped[Started](t, ctx, MethodProcessStart, executorStart{
-		ProcessID: request.ProcessID, Argv: request.Argv, Cwd: request.Cwd, EnvPolicy: policy,
-		Env: request.Env, TTY: request.TTY, PipeStdin: request.PipeStdin, Arg0: request.Arg0,
-	})
+	return callTyped[Started](t, ctx, MethodProcessStart, request)
 }
 
 func (t *Transport) Read(ctx context.Context, request ReadRequest) (Operation[ReadResult], error) {
-	if request.AttemptTimeout > 0 {
-		ctx = context.WithValue(ctx, executorReadAttemptTimeoutKey{}, request.AttemptTimeout)
-	}
-	return callTyped[ReadResult](t, ctx, MethodProcessRead, executorRead{
-		ProcessID: request.ProcessID, AfterSeq: request.AfterSeq, MaxBytes: request.MaxBytes,
-		WaitMS: request.WaitMS, ObservedOutput: request.ObservedOutput,
-	})
+	return callTyped[ReadResult](t, ctx, MethodProcessRead, request)
 }
 
 func (t *Transport) Write(ctx context.Context, request WriteRequest) (Operation[WriteResult], error) {
-	return callTyped[WriteResult](t, ctx, MethodProcessWrite, executorWrite{ProcessID: request.ProcessID, Chunk: request.Chunk, WriteID: request.WriteID})
+	return callTyped[WriteResult](t, ctx, MethodProcessWrite, request)
 }
 
 func (t *Transport) Signal(ctx context.Context, request SignalRequest) (Operation[struct{}], error) {
-	return callTyped[struct{}](t, ctx, MethodProcessSignal, executorSignal{ProcessID: request.ProcessID, Signal: request.Signal})
+	return callTyped[struct{}](t, ctx, MethodProcessSignal, request)
 }
 
 func (t *Transport) Terminate(ctx context.Context, request TerminateRequest) (Operation[Terminated], error) {
-	return callTyped[Terminated](t, ctx, MethodProcessTerminate, executorTerminate{ProcessID: request.ProcessID})
+	return callTyped[Terminated](t, ctx, MethodProcessTerminate, request)
 }
 
 func (t *Transport) GetMetadata(ctx context.Context, request GetMetadataRequest) (Operation[Metadata], error) {
-	return callTyped[Metadata](t, ctx, MethodFSGetMetadata, executorFSGetMetadata{Path: request.Path})
+	return callTyped[Metadata](t, ctx, MethodFSGetMetadata, request)
 }
 
 func (t *Transport) OpenFile(ctx context.Context, request OpenFileRequest) (Operation[OpenedFile], error) {
-	return callTyped[OpenedFile](t, ctx, MethodFSOpen, executorFSOpen{HandleID: request.HandleID, Path: request.Path, Mode: request.Mode})
+	return callTyped[OpenedFile](t, ctx, MethodFSOpen, request)
 }
 
 func (t *Transport) ReadBlock(ctx context.Context, request ReadBlockRequest) (Operation[Block], error) {
-	return callTyped[Block](t, ctx, MethodFSReadBlock, executorFSReadBlock{HandleID: request.HandleID, Offset: request.Offset, Len: request.Len})
+	return callTyped[Block](t, ctx, MethodFSReadBlock, request)
 }
 
 func (t *Transport) CloseFile(ctx context.Context, request CloseFileRequest) (Operation[struct{}], error) {
-	return callTyped[struct{}](t, ctx, MethodFSClose, executorFSClose{HandleID: request.HandleID})
+	return callTyped[struct{}](t, ctx, MethodFSClose, request)
 }
 
 func callTyped[T any](t *Transport, ctx context.Context, method Method, request any) (Operation[T], error) {
