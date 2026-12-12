@@ -1,8 +1,11 @@
+module
+
 import Operations.Discover
 import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ReadArgumentFrame
 import EsmSplit.CoreJS.UndefinedCall
+
 
 open CoreJS EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
 
@@ -68,7 +71,7 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   unless accepted == expected do
     throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
 
-def main (args : List String) : IO Unit := do
+public def main (args : List String) : IO Unit := do
   let [dir, runtime, mode] := args | throw (IO.userError "expected directory, runtime filename and test case")
   let root : System.FilePath := ⟨dir⟩
   let parsed ← loadModule (root / "field.mjs")

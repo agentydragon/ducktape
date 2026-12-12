@@ -1,7 +1,12 @@
-import Operations.Graph
-import Operations.UnitTrace
-import EsmSplit.CoreJS.ThrowEquivalent
-import EsmSplit.Lower
+module
+
+public import Operations.Graph
+public import Operations.UnitTrace
+public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.Lower
+
+public section
+
 
 /-! A pure trace of a linked Operations graph, with each completed or failing
 unit resolved back to its source node. Editor-specific worlds and reporting
@@ -127,3 +132,5 @@ def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace
   return { completed := completed.toArray, failed }
 
 end EsmSplit.Approaches.Operations
+
+end

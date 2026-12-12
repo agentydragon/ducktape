@@ -1,7 +1,12 @@
-import EditorInit.RegistrationWorld
-import NativeJs.ConstructorSites
-import Operations.GraphTrace
-import Operations.Reference
+module
+
+public import EditorInit.RegistrationWorld
+public import NativeJs.ConstructorSites
+public import Operations.GraphTrace
+public import Operations.Reference
+
+public section
+
 
 open CoreJS EsmSplit.Approaches.Operations
 open Lean (Json)
@@ -96,3 +101,5 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
     ("nextOrdinal", Lean.toJson (report.failed.map (·.ordinal.toNat)))]
 
 end EditorInit.Registration
+
+end

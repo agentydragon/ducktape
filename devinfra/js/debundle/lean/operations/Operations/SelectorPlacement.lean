@@ -3,7 +3,7 @@ module
 public import Operations.Placement
 public import Selector.Export
 
-@[expose] public section
+public section
 
 /-! Bridge in-memory selector ownership into the Operations placement model. -/
 namespace EsmSplit.Approaches.Operations.Resolved
@@ -26,3 +26,5 @@ def Placement.fromSelector (placement : Selector.Export.Placement) : Placement :
   }
 
 end EsmSplit.Approaches.Operations.Resolved
+
+end

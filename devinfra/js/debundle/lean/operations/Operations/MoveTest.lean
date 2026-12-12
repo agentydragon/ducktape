@@ -1,3 +1,5 @@
+module
+
 import Operations.Move
 import Operations.HostBranch
 import Operations.GraphTrace
@@ -7,6 +9,7 @@ import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
+
 
 namespace EsmSplit.Approaches.Operations
 
@@ -476,5 +479,5 @@ def test : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit :=
+public def main : IO Unit :=
   EsmSplit.Approaches.Operations.test
