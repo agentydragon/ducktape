@@ -3837,6 +3837,7 @@ flowchart LR
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
+    IDENTITY_SUBJECT_AUDIT[Unscheduled: find operations that assume a Sandbox caller]
     POLICY_SUBJECTS_IDENTITY_ONLY[Unscheduled decision: retire Sandbox-scoped grants and ServiceAccount subjects]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
@@ -3949,10 +3950,11 @@ the name references to switch, one PR each:
 - **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
   the CLI accepts names and shows the UIDs it resolved.
 
-**Open:** whether each Git declaration resolves its name once or on every reconcile (Crossplane's
-`IfNotPresent` or `Always`). The operator, 2026-12-05: "i think Always sounds _tentatively_ good but
-i'm not 100% sure about that". Following a name decides whether a grant reaches a recreated record,
-so settle it with the deletion rules in `RECORD_COLOCATION_DESIGN` and `POLICY_DELETE_REFERENCED`.
+**Operator direction, 2026-12-11.** Let Crossplane declarations choose `IfNotPresent`
+or `Always` per reference. Prefer `Always` for Ducktape declarations where Git manages
+both ends and intends to follow replacements. Otherwise pin once. A grant can reactivate
+when a reconciler writes the replacement UID. A stored reference never follows a name on
+its own.
 
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.
@@ -4105,6 +4107,20 @@ issues the certificates and whether receivers accept JWT-SVIDs alongside X.509.
 `ENVIRONMENT_ATTACHMENT_AUTH`; settle behavior while the watch is partitioned under
 `POLICY_WATCH_FRESHNESS`.
 [Review question](service_and_storage_boundaries.md#can-certificates-and-revocation-replace-the-per-request-lookup)
+
+### `IDENTITY_SUBJECT_AUDIT` — find operations that assume a Sandbox caller
+
+**Unscheduled, operator direction 2026-12-11.** Start with
+[mailbox senders, recipient checks, History writers and launcher grants](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox).
+Trace caller authentication, policy checks, storage constraints, receipts, CLI and app displays.
+Classify each Sandbox dependency as principal, target, execution provenance or lifetime owner.
+Track concrete replacements wherever the authenticated Identity should be the principal.
+
+For mail, allow an authorized Identity without a Sandbox to send and recover its receipt.
+Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
+optional authenticated Sandbox provenance, including the original on retry. Cover a sender
+without a Sandbox, two Sandboxes sharing one Identity, same-name replacement, spoofed
+attribution and foreign-Identity denial. Keep recipient authorization separate.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
@@ -4285,11 +4301,12 @@ with its implementation slices.
 
 ### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
 
-Inbox ownership and History workload reads now use the recorded Session Identity. Notification's
-same-Identity send path also passes without a grant. Cross-Identity sends still require
-`session_inbox_access` (`notification_service/internal/rpc/messages.go`), whose current binding is on
-the sender and whose targets are Sandboxes/tags; component senders and their ServiceAccount
-provenance remain supported. The target/group model and grant lifetime remain unresolved under
+Inbox ownership and History workload reads use the recorded Session Identity. The
+[Dispatcher](../session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
+a recipient grant. Cross-Identity sends require `session_inbox_access` bound to the sender
+and targeting the recipient's Sandbox or tags. Track the
+[sender's Sandbox requirement](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
+separately. The target/group model and grant lifetime remain unresolved under
 [`SESSION_ACCESS_GROUPING_DESIGN`](#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 Preserve the current enforcement while that design is reviewed. Broader cross-principal History
 reads remain held by `THREAD_READ_POLICY_DESIGN`. **Exit:** resolve target/group ownership, target

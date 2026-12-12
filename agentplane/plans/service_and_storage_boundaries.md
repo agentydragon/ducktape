@@ -390,6 +390,33 @@ Either live-use rule fits. Under refuse, the Identity is deactivated once its us
 revoke, at once. Attribution links then resolve to the deactivated record instead of to nothing.
 Environments could keep deactivated records the same way once theirs move to the database.
 
+### Which operations assume the caller runs in a Sandbox?
+
+**Direction, December 11.** Identify a message sender by the authenticated Identity UID.
+A Sandbox can tell the recipient where the sender ran. It should be optional provenance.
+Two Sandboxes can share one Identity, and an Identity can act without either. Never infer
+an old sender UID from a current name or let a caller supply its own verified provenance.
+
+Audit these assumptions separately.
+
+- **Sender.** [Dispatcher admission](../session_dispatcher/dispatcher/mailbox.go) requires
+  a Sandbox controller owner even for same-Identity messages. The service append path,
+  [store](../session_dispatcher/internal/store/mailbox.go) and
+  [mailbox schema](../session_dispatcher/migrations/dispatcher/00036_session_mailbox.sql)
+  also require a Sandbox name. [#23558](https://github.com/agentydragon/ducktape/pull/23558)
+  records which incarnation sent a message when known. It does not settle sender eligibility.
+- **Recipient.** Cross-Identity delivery checks the recipient's current Sandbox UID and
+  inbox tags. Decide how to target an unattached Session without widening existing grants.
+  The sender's Identity and the recipient's placement answer different questions.
+- **Writer.** [History ingress](../history_service/internal/ingress/ingress.go) requires a
+  Sandbox owner for a workload pushing a journal. Determine what proves authority over
+  that journal when attachments change. An Identity alone may own multiple writers.
+- **Grant owner.** Check [launcher grants](../policy_controller/internal/rpc/launcher.go)
+  for places where the Sandbox controls cleanup, is the resource being accessed, or stands
+  in for a principal. Preserve lifetime and target checks when changing the subject.
+
+[Follow-up inventory](task_dag.md#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
+
 ### What has to survive a mailbox append retry?
 
 The Dispatcher can commit a mailbox entry and lose the reply before Notifications records its
@@ -950,9 +977,8 @@ has at most one answer.
 - **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
   provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
   [staging data preservation](../docs/staging_data_preservation.md) procedure.
-- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The operator,
-  December 5: "i think Always sounds _tentatively_ good but i'm not 100% sure about that". The
-  planned Crossplane kinds can resolve a name before calling the API. Crossplane's standard
+- **Git declarations still use names.** Have the provider resolve names before calling the API.
+  Let the declaration choose when to resolve. Crossplane's standard
   cross-resource references make this an explicit choice per reference: resolve once
   (`IfNotPresent`, the default) or on every reconcile (`Always`). Following a reused name becomes a
   visible property of the declaration, not of the stored record. A successor is adopted on the
