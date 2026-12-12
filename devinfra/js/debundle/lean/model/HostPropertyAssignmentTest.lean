@@ -45,6 +45,14 @@ private def randomWorld (available : Bool) (reply : HostResult) : World where
       if available then some (.identity IntrinsicName.mathRandom, state) else none
     | _, _ => none
 
+private def fallbackWorld : World where
+  σ := List HostRef
+  init := []
+  step := fun _ _ _ state => (.unknown "unexpected host function", state)
+  talk := fun _ state => (.unknown "unexpected opaque code", state)
+  hostGetValue := fun owner key state =>
+    some (.prim .undef, state ++ [.property owner key])
+
 private def container := Expr.prim (.globalRef "container") []
 
 private def get (key : String) : Expr := .get container (.str key)
@@ -97,6 +105,20 @@ private def checkStops : IO Unit := do
       throw (IO.userError "a throwing setter changed the host slot")
   | _ => throw (IO.userError "the world did not receive the callable object metadata")
 
+private def checkReplyRoutes : IO Unit := do
+  let world := fallbackWorld
+  let initial := initialState world 1 []
+  match readObservedRef (.binding "missing") initial with
+  | .unknown (.unansweredHostRef (.binding "missing")) state =>
+    unless (show List HostRef from state.world.state).isEmpty do
+      throw (IO.userError "a property fallback answered a binding read")
+  | _ => throw (IO.userError "a property fallback was accepted for a binding read")
+  match readObservedRef (.property "ambient" "value") initial with
+  | .ok .undef state =>
+    unless (show List HostRef from state.world.state) == [.property "ambient" "value"] do
+      throw (IO.userError "a legal property fallback lost its state update")
+  | _ => throw (IO.userError "a legal property fallback was not accepted")
+
 private def checkReadReplies : IO Unit := do
   let target : Expr := .obj []
   let random := Expr.callMethod (.prim (.globalRef "Math") []) (.str "random") []
@@ -133,6 +155,7 @@ private def checkReadReplies : IO Unit := do
 def main : IO Unit := do
   checkRoundTrip
   checkStops
+  checkReplyRoutes
   checkReadReplies
 
 end
