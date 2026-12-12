@@ -1367,6 +1367,33 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_retained_witness",
+    srcs = ["Operations/RetainedWitness.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+    ],
+)
+
+lean_proof_test(
+    name = "retained_witness_axioms_test",
+    modules = ["Operations.RetainedWitness"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedWitness.reached",
+        "EsmSplit.Approaches.Operations.RetainedWitness.runs",
+    ],
+    deps = [":operations_retained_witness"],
+)
+
+executable_test(
+    name = "operations_retained_witness_test",
+    src = "Operations/RetainedWitnessTest.lean",
+    module_system = True,
+    deps = [":operations_retained_witness"],
+)
+
+lean_library(
     name = "operations_host_branch",
     srcs = ["Operations/HostBranch.lean"],
     module_system = True,
