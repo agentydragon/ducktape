@@ -19,6 +19,7 @@ py_library(
         "//finance/plaid/db:products",
         "//finance/plaid/db:secret_store",
         "//finance/plaid/db:sync",
+        "//util:async_cleanup",
         "//util:oidc_login",
         "@pypi//fastapi",
         "@pypi//pydantic",

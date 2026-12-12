@@ -113,6 +113,7 @@ py_library(
     srcs = ["asgi.py"],
     visibility = ["//visibility:public"],
     deps = [
+        "//util:async_cleanup",
         "//util:net",
         "@pypi//starlette",
         "@pypi//uvicorn",
