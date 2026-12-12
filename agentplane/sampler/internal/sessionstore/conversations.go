@@ -70,11 +70,15 @@ func (s *Store) ProviderMetadata(ctx context.Context, owner Owner) (protocol.Ses
 	if err := s.db.QueryRowContext(ctx, `SELECT id,active_turn FROM sampler_session WHERE conversation_id=$1`, owner.ConversationID).Scan(&sessionID, &activeTurn); err != nil {
 		return protocol.SessionAttribution{}, err
 	}
+	return providerAttribution(sessionID, activeTurn), nil
+}
+
+func providerAttribution(sessionID string, activeTurn sql.NullString) protocol.SessionAttribution {
 	turn := sessionID
 	if activeTurn.Valid {
 		turn = activeTurn.String
 	}
-	return protocol.SessionAttribution{SessionID: sessionID, ThreadID: sessionID, TurnID: turn}, nil
+	return protocol.SessionAttribution{SessionID: sessionID, ThreadID: sessionID, TurnID: turn}
 }
 
 func (s *Store) pgError(err error) error {

@@ -187,24 +187,31 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if frontier == nil {
 		// TODO: Codex rust-v0.162.1 keeps notify() outputs and user input in one arrival-ordered pending
 		// queue; this records a step's notify() outputs before its steering input (SPEC.md deviation).
-		drained, err := r.store.DrainNotifications(ctx, owner)
-		if err != nil {
-			return "", err
-		}
-		if drained {
-			return sessionstore.TurnNotification, nil
+		// ReadAdvance checks both queues after locking the session. Later arrivals
+		// join the next step. Keep the final drain before closing a completed turn.
+		complete := conversation.Transcript.TurnComplete()
+		if state.NotificationsQueued || complete {
+			drained, err := r.store.DrainNotifications(ctx, owner)
+			if err != nil {
+				return "", err
+			}
+			if drained {
+				return sessionstore.TurnNotification, nil
+			}
 		}
 		// TODO: Codex's InstantInterrupt also cuts an in-flight provider stream for new input. Steering
 		// input waits for the prepared provider step (including retries) to settle; cutting that
 		// step to prepare a new steering context remains a separate scheduling change.
-		steered, err := r.store.DrainSteeringInput(ctx, owner, session.ID)
-		if err != nil {
-			return "", err
+		if state.CommandsQueued || complete {
+			steered, err := r.store.DrainSteeringInput(ctx, owner, session.ID)
+			if err != nil {
+				return "", err
+			}
+			if steered {
+				return sessionstore.TurnSteer, nil
+			}
 		}
-		if steered {
-			return sessionstore.TurnSteer, nil
-		}
-		if conversation.Transcript.TurnComplete() {
+		if complete {
 			return sessionstore.TurnDone, nil
 		}
 	}
@@ -226,9 +233,13 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		}
 	}
 
-	metadata, err := r.store.ProviderMetadata(ctx, owner)
-	if err != nil {
-		return "", err
+	metadata := state.Attribution
+	if frontier != nil {
+		// Recovery may have changed the session since ReadAdvance.
+		metadata, err = r.store.ProviderMetadata(ctx, owner)
+		if err != nil {
+			return "", err
+		}
 	}
 	connection, err := r.settings.Connection(session.Model)
 	if err != nil {
