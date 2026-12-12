@@ -533,9 +533,9 @@ resource "gitlab_group_membership" "haku_agentydragon" {
   access_level = "owner"
 }
 
-# Seed from Forgejo without an unrelated initial commit. Keep CI and MRs off
-# until the isolated runner and the validate, image, linkcheck and lint gates
-# in tf/gitops/haku-state are available on GitLab.
+# Seed from Forgejo without an unrelated initial commit. Keep MRs off until the
+# validate, image, linkcheck and lint gates in tf/gitops/haku-state pass on GitLab.
+# CI runs only on the project's own runner (cluster/cdk8s/haku_gitlab_ci).
 resource "gitlab_project" "haku_state" {
   # checkov:skip=CKV_GLB_1:Required approvals are Premium. Merge requests are disabled during staging.
   # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the state repository private.
@@ -545,9 +545,13 @@ resource "gitlab_project" "haku_state" {
   visibility_level                = "private"
   initialize_with_readme          = false
   repository_access_level         = "private"
-  builds_access_level             = "disabled"
+  builds_access_level             = "private"
   merge_requests_access_level     = "disabled"
   container_registry_access_level = "disabled"
+  shared_runners_enabled          = false
+  group_runners_enabled           = false
+  # Pipelines take no caller-supplied variables, so a trigger cannot reshape a job.
+  ci_pipeline_variables_minimum_override_role = "no_one_allowed"
 
   lifecycle {
     prevent_destroy = true
@@ -602,5 +606,37 @@ resource "kubernetes_secret_v1" "haku_state" {
     username = "oauth2"
     password = each.value.token
     repo_url = gitlab_project.haku_state.http_url_to_repo
+  }
+}
+
+# Haku-authored jobs run only here, never on another project's runner. Branch
+# pipelines need it too, so it is not limited to protected refs.
+resource "gitlab_user_runner" "haku_state" {
+  runner_type     = "project_type"
+  project_id      = tonumber(gitlab_project.haku_state.id)
+  description     = "haku-state in-cluster runner"
+  locked          = true
+  access_level    = "not_protected"
+  untagged        = false
+  tag_list        = ["haku-ci"]
+  maximum_timeout = 3600
+}
+
+# Reflected into the runner namespace, which cluster/cdk8s/haku_gitlab_ci owns.
+resource "kubernetes_secret_v1" "haku_state_runner" {
+  metadata {
+    name      = "haku-gitlab-runner"
+    namespace = "gitlab"
+    annotations = {
+      "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "haku-gitlab-ci"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "haku-gitlab-ci"
+    }
+  }
+
+  data = {
+    "runner-token"              = gitlab_user_runner.haku_state.token
+    "runner-registration-token" = ""
   }
 }
