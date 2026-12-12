@@ -91,9 +91,11 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
-  const [confirmingDelete, setConfirmingDelete] = useState<{ target: EnvironmentTarget; identityName: string } | null>(
-    null
-  );
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    target: EnvironmentTarget;
+    identityName: string;
+    identityUid?: string;
+  } | null>(null);
   const live = useRequiredSandboxesLive();
   const fresh = sandboxInventoryFresh(live);
   const rows = live.snapshot ?? [];
@@ -216,6 +218,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
+          identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => setConfirmingDelete(null)}
         />
@@ -408,6 +411,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                             setConfirmingDelete({
                               target: clone(EnvironmentTargetSchema, row.target!),
                               identityName: row.identityName ?? "",
+                              identityUid: row.identityUid,
                             })
                           }
                         >
