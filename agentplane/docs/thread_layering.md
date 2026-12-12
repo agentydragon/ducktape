@@ -159,13 +159,13 @@ history while a runner is unreachable and after its Sandbox has gone away.
 
 ### Command protocol: intent, admission, then outcome
 
-| Fact                | Evidence                                                                                                             | Meaning                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Local submission    | Browser retains the exact command and id                                                                             | Awaiting durable Dispatcher confirmation                    |
-| Dispatcher queued   | Committed Dispatcher record returned as a `Dispatch`                                                                 | Sender intent is durable; runner admission is not implied   |
-| Runner admitted     | Durable runner journal and `CommandAdmitted`, which includes the full `Command`                                      | Runner owns processing; no native effect is implied         |
-| Effect              | Causal `HarnessUserMessageConfirmed`, `ModelChanged`, interrupted `TurnCompleted`, or command-caused `HarnessExited` | The specifically evidenced operation took effect            |
-| Terminal non-effect | `CommandFailed` or `CommandNoop`, with reason                                                                        | The command will not subsequently take effect in that scope |
+| Fact                | Evidence                                                                                                      | Meaning                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Local submission    | Browser retains the exact command and id                                                                      | Awaiting durable Dispatcher confirmation                    |
+| Dispatcher queued   | Committed Dispatcher record returned as a `Dispatch`                                                          | Sender intent is durable; runner admission is not implied   |
+| Runner admitted     | Durable runner journal and `CommandAdmitted`, which includes the full `Command`                               | Runner owns processing; no native effect is implied         |
+| Effect              | Causal `HarnessUserMessageConfirmed`, `ModelChanged`, `ReasoningEffortChanged` or interrupted `TurnCompleted` | The specifically evidenced operation took effect            |
+| Terminal non-effect | `CommandFailed` or `CommandNoop`, with reason                                                                 | The command will not subsequently take effect in that scope |
 
 For a submit-input command, a later `CommandFailed` with reason `session blocked by unresolved effects` does not reverse an earlier `HarnessUserMessageConfirmed`. The confirmed effect remains the command outcome, and both observations remain evidence; other contradictory outcomes remain errors.
 
@@ -349,8 +349,8 @@ the runner; network arrival order across app replicas is not a global order.
 Effects can occur in a different order. If a client needs model selection before its
 next input, it must establish admission order, not race independent requests.
 
-The app must not withhold that input until `ModelChanged`: Codex's effect depends on the
-next `turn/start`. The runner scheduler handles native dependencies. An interrupt targets the
+Keep input enabled while a setting is pending. See [Runtime commands and effects](../env/runtime/docs/session_protocol.md#commands-and-effects)
+for model and reasoning-effort confirmation on each harness. An interrupt targets the
 clicked turn and must not wait for queued inputs to finish. The Session Dispatcher owns sender
 delivery and ordering; the app does not maintain a second command queue.
 
