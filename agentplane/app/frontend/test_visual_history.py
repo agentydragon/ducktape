@@ -187,7 +187,8 @@ async def test_single_tool_expansion_reserves_height(view: VisualPage, app: Agen
     ).first
     await expect(control).to_contain_text("git branch -d stale")
     await control.scroll_into_view_if_needed()
-    await view.capture(name="single-tool-collapsed")
+    # The running Thread overview already shows this collapsed tool on both viewports.
+    await view.check(context="collapsed tool before expansion")
     before = await row.bounding_box()
     assert before is not None
     await control.click()
@@ -1189,7 +1190,7 @@ async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture()
 
 
-@DESKTOP_AND_MOBILE
+@MOBILE_ONLY
 async def test_recovery_tool_lower_states(recovery_tools: VisualPage) -> None:
     view = recovery_tools
     page = view.page
@@ -1199,13 +1200,17 @@ async def test_recovery_tool_lower_states(recovery_tools: VisualPage) -> None:
 
 
 @DESKTOP_AND_MOBILE
-async def test_revised_recovery_tool_output(recovery_tools: VisualPage) -> None:
+async def test_revised_recovery_tool_output(recovery_tools: VisualPage, viewport: Viewport) -> None:
     view = recovery_tools
     page = view.page
     output = page.locator(".agentplane-output-label").filter(has_text="Continuation output")
     # The label is sticky: scroll its content into view from the content's natural position.
     await _focus(page, page.get_by_text("aborted", exact=True))
     await _in_viewport(output)
+    if viewport == DESKTOP:
+        # The lower states fit alongside the continuation on desktop. Phones need another scroll position.
+        await _in_viewport(page.get_by_text("Failed, still in context", exact=True))
+        await _in_viewport(page.locator('[aria-label="Retention unknown"]').last)
     await view.capture()
 
 
@@ -1495,10 +1500,13 @@ async def test_bash_evidence_button_reveals_on_tap(
     await expect(owner).to_have_attribute("data-inspection-revealed", "")
     button = owner.locator(".transcript-step-inspect > .transcript-inspection-toggle")
     await expect(button).to_have_css("opacity", "1")
+    # The panel itself is covered by test_bash_evidence_panel. Show the newly revealed control here.
+    await _in_viewport(button)
+    await view.capture(target=owner)
     await button.tap()
     await expect(button).to_have_attribute("aria-expanded", "true")
     await expect(owner.locator("[data-evidence-observation]").first).to_be_visible()
-    await view.capture(target=owner)
+    await view.check(context="touch opened Bash evidence")
 
 
 @pytest.mark.parametrize(
