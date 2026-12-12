@@ -222,7 +222,8 @@ about expired deletion coverage remains after recovery.
 
 The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header carries a red badge on its lower-right corner.
 The badge shows a memory stick for low memory and a disk for low space or inodes when the Environments service reports resource pressure.
-Hover or open the icon to see which resources are affected and the latest available percentages. The Sandbox list also spells out the warnings beside status. The Status tab shows
+Hover or open the icon to see which resources are affected and a table of current usage. Memory, disk space, and inodes all show the percentage used.
+The Sandbox list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
 expired sample has no gauge or warning. Without a container memory limit the row shows usage
 without a percentage. Launcher and backing filesystem readings do not describe free guest
