@@ -81,6 +81,9 @@ private def scenario : M World.probe (List Bool) := do
         (.wellKnownSymbol .iterator, .accessor (.obj pairTrap) .undef true true)] }
   let genericPairMap ← newMap [← newArray [.obj genericPair]]
   let shortPairMap ← newMap [← newArray [← newArray [.str "short"]]]
+  let rerouted ← newMap []
+  discard (setMap rerouted (.str "entry") (.num 42))
+  setProp (callFn 30) rerouted (.str "get") (← getProp (callFn 30) rerouted (.str "has"))
   pure [shortcut != empty,
     (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
     (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Map%",
@@ -107,7 +110,8 @@ private def scenario : M World.probe (List Bool) := do
     (← hasMap empty []) == .bool false, badHasReceiver,
     (← lookupMap genericPairMap (.str "generic")) == .str "pair",
     (← hasMap shortPairMap [.str "short"]) == .bool true,
-    (← lookupMap shortPairMap (.str "short")) == .undef]
+    (← lookupMap shortPairMap (.str "short")) == .undef,
+    (← lookupMap rerouted (.str "entry")) == .bool true]
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
@@ -162,5 +166,20 @@ def main : IO Unit := do
   match hasObjectKey state with
   | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
   | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
+  let getObjectKey : M World.probe Val := do
+    lookupMap (← newMap []) (← newArray [])
+  match getObjectKey state with
+  | .unknown (.model "Map.get requires a represented primitive key") _ => pure ()
+  | _ => throw (IO.userError "Map.get must refuse unrepresented object keys locally")
+  let opaqueReceiver : M World.probe Val := do
+    let method ← getProp (callFn 30) (← newMap []) (.str "get")
+    callFn 30 method (.host "opaque") [.str "key"]
+  let unsupportedMethod : M World.probe Val := do
+    let map ← newMap []
+    callFn 30 (← getProp (callFn 30) map (.str "delete")) map [.str "key"]
+  match opaqueReceiver state, unsupportedMethod state with
+  | .unknown (.world "host function Map.prototype.get is called") _,
+    .unknown (.world "host function Map.prototype.delete is called") _ => pure ()
+  | _, _ => throw (IO.userError "opaque Map receivers and unmodeled methods must reach the world")
 
 end

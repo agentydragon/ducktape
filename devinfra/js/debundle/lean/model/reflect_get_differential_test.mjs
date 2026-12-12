@@ -29,31 +29,65 @@ const source = `"use strict";
     Reflect.get(inherited, "self", undefined) === undefined,
     Reflect.get(targetWithProxyPrototype, "missing", receiver) === receiver,
     Reflect.get(shadowingTarget, "answer") === 7,
+    new Proxy(shadowingTarget, {}).answer === 7,
     getterThrowPropagated,
     targetIsTypeError && keyCoercions === 0,
   );`;
 
-const node = [];
-vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
-const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_get_"));
-const astFile = path.join(work, "source.jsonl");
-writeFileSync(
-  astFile,
-  JSON.stringify({
-    ...dump(source, { includeOpaqueCaptures: true }),
-    hostBindings: ["Reflect", "Proxy"],
-    hostMembers: [["Reflect", "get"]],
-  }) + "\n"
-);
-const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
-try {
+function evaluate(source) {
+  const node = [];
+  vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
+  const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_get_"));
+  try {
+    const astFile = path.join(work, "source.jsonl");
+    writeFileSync(
+      astFile,
+      JSON.stringify({
+        ...dump(source, { includeOpaqueCaptures: true }),
+        hostBindings: ["Reflect", "Proxy"],
+        hostMembers: [["Reflect", "get"]],
+      }) + "\n"
+    );
+    const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
+    return { node, model };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+function checkReads(source, expected) {
+  const { node, model } = evaluate(source);
+  assert.deepEqual(node, expected);
   assert.equal(model.end, "normal", JSON.stringify(model));
   assert.equal(model.detail, "");
   assert.equal(model.world, "");
   assert.equal(model.left, 0);
   assert.equal(model.hostLeft, 0);
   assert.deepEqual(model.out, node, JSON.stringify(model));
-  assert.deepEqual(node, ["true true true true true true true"]);
-} finally {
-  rmSync(work, { recursive: true, force: true });
+}
+
+checkReads(source, ["true true true true true true true true"]);
+
+// A missing or null trap forwards the original receiver. GetMethod instead
+// reads "get" with the handler as receiver, then invokes the trap on it.
+for (const body of [
+  `const proto = new Proxy({}, { get(target, key, owner) { return owner; } });
+   const wrapper = new Proxy(Object.create(proto), {});
+   console.log(wrapper.answer === wrapper);`,
+  `const proto = new Proxy({}, { get(target, key, owner) { return owner; } });
+   const wrapper = new Proxy(Object.create(proto), { get: null });
+   console.log(Reflect.get(wrapper, "answer", receiver) === receiver);`,
+  `let lookups = 0;
+   const handler = Object.create(new Proxy({}, {
+     get(target, key, owner) {
+       lookups++;
+       if (key !== "get" || owner !== handler) throw "wrong handler lookup";
+       return function (target, key, actual) {
+         return this === handler && key === "answer" && actual === receiver;
+       };
+     },
+   }));
+   console.log(Reflect.get(new Proxy({}, handler), "answer", receiver) && lookups === 1);`,
+]) {
+  checkReads(`"use strict"; const receiver = {}; ${body}`, ["true"]);
 }

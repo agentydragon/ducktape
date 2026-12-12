@@ -215,13 +215,13 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 		if !ok {
 			return nil, errors.New("the Action caller is not an Identity")
 		}
-		if descriptor.GetIdentityName() != caller.Identity.Name {
+		if descriptor.GetIdentityName() != caller.Identity.Name || descriptor.GetIdentityUid() != caller.Identity.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
 		}
 		return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
 	}
 	name := descriptor.GetIdentityName()
-	if name == "" || descriptor.GetObservedState().GetDeletionRequestedAt() != nil {
+	if name == "" || descriptor.GetIdentityUid() == "" || descriptor.GetObservedState().GetDeletionRequestedAt() != nil {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
 	response, err := p.Identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: name})
@@ -233,7 +233,7 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 	}
 	identity := response.GetIdentity()
 	record := identity.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() == "" {
+	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() != descriptor.GetIdentityUid() {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil

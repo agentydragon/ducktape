@@ -200,8 +200,8 @@ type ServiceAccount policyapi.ServiceAccountRef
 //
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
 // same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
-// become an unowned, name-following grant. A declarative binding without Identity ownership follows
-// the subject name.
+// become an unowned, name-following grant. A subject UID fences declarative bindings independently of ownership.
+// Legacy bindings without either pin still follow the name during migration.
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
@@ -255,8 +255,9 @@ func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 	var granted []Grant[R]
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
-		for _, setName := range i.bindings[name].Spec.PolicySets {
-			if set, ok := i.catalog.Get(setName); ok && len(set.Rules) > 0 {
+		spec := i.bindings[name].Spec
+		for _, set := range i.catalog.ResolvePinned(spec.PolicySets, spec.PolicySetUIDs).Sets {
+			if len(set.Rules) > 0 {
 				sets = append(sets, set)
 			}
 		}
@@ -284,7 +285,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
-		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.Resolve(binding.Spec.PolicySets)})
+		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.ResolvePinned(binding.Spec.PolicySets, binding.Spec.PolicySetUIDs)})
 	}
 	return found
 }
@@ -309,7 +310,8 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 	case ServiceAccount:
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
-		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
+		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) ||
+			bound.Identity.UID != "" && bound.Identity.UID != string(subject.UID) {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale

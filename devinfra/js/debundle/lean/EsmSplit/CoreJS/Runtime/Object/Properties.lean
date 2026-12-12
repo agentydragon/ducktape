@@ -333,19 +333,37 @@ def proxyCheckGet (target : Addr) (key : PropertyKey) (result : Val) : M W Val :
   let allowed ← lift (checkProxyGetInvariant desc shown result)
   if allowed then pure result else throwErr .type "Proxy get violates target property invariants"
 
-/-- At the first proxy in a property walk, use the trap's handler as its
-receiver and keep the original receiver when forwarding the property read. -/
-abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (call : Val → Val → List Val → m Val) (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
+/-- One Proxy dispatch. Both GetMethod and forwarding use the supplied
+read operation, with different receivers. -/
+def getFromStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) (read : Addr → Val → PropertyKey → m Val)
+    (a : Addr) (receiver : Val) (key : PropertyKey) : m Val := do
   match ← sync (inspectProxyLookup a key) with
   | none => getOrdinaryFromWith sync call a receiver key
   | some proxy =>
-    let trap ← getOrdinaryFromWith sync call proxy.handler (.obj proxy.handler) (.str "get")
+    let trap ← read proxy.handler (.obj proxy.handler) (.str "get")
     match trap with
-    | .null | .undef => getOrdinaryFromWith sync call proxy.target receiver key
+    | .null | .undef => read proxy.target receiver key
     | _ =>
       let result ← call trap (.obj proxy.handler) [.obj proxy.target, key.val, receiver]
       sync (proxyCheckGet proxy.target key result)
+
+/-- Bound nested Proxy dispatches independently of ordinary prototype walks.
+At depth zero ordinary lookup still rejects any Proxy it encounters. -/
+def getFromWithFuel {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) : Nat → Addr → Val → PropertyKey → m Val
+  | 0 => fun a receiver key => do
+    match ← sync (inspectProxyLookup a key) with
+    | none => getOrdinaryFromWith sync call a receiver key
+    | some _ => sync (unknown "Proxy get dispatch limit exceeded")
+  | depth + 1 => getFromStep sync call (getFromWithFuel sync call depth)
+
+/-- Limit the depth of Proxy dispatch on each path, as for Proxy `[[Set]]`. -/
+def proxyGetDispatchLimit : Nat := 32
+
+abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) : Addr → Val → PropertyKey → m Val :=
+  getFromWithFuel sync call proxyGetDispatchLimit
 
 /-- Forward an ordinary call when the handler has no apply trap. Other apply
 handlers stay outside this model. Descriptor lookup never invokes an accessor
@@ -364,6 +382,12 @@ def proxyCallTarget (callee : Val) : M W Val := do
 /-- State-only instantiation of the shared read rule. -/
 def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
   getFromWith (fun x => x) call a base k
+
+theorem getFrom_of_noProxy (call : Call W) {a : Addr} (base : Val) {key : PropertyKey} {s : State W}
+    (noProxy : proxyLookup s a key = none) :
+    getFrom call a base key s = getOrdinaryFromWith (fun x => x) call a base key s := by
+  rw [getFrom, getFromWith, proxyGetDispatchLimit, getFromWithFuel, getFromStep]
+  simp only [M.bind_apply, inspectProxyLookup, noProxy]
 
 /-- The Boolean normal completion of `[[Set]]`, retaining the reason used by strict
 assignment diagnostics. A setter's abrupt completion stays in the evaluator monad. -/

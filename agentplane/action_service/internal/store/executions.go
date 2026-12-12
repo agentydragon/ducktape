@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
@@ -51,25 +52,8 @@ func (l executionLock) ownedBy(lease Lease) bool { return l.Lease != nil && *l.L
 
 // PendingDispatches returns the requests whose Execution awaits dispatch, oldest first.
 func (s *Store) PendingDispatches(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return postgres.QueryColumn[uuid.UUID](ctx, s.db,
 		`SELECT request_id FROM action_execution WHERE state = $1 ORDER BY created_at, request_id`, ExecutionPendingDispatch)
-	if err != nil {
-		return nil, err
-	}
-	return scanIDs(rows)
-}
-
-func scanIDs(rows *sql.Rows) ([]uuid.UUID, error) {
-	defer rows.Close()
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 // ClaimExecution reserves the one dispatch of an allowed request for the executor and grants its first lease
@@ -240,13 +224,9 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 	var expired []uuid.UUID
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
-		rows, err := tx.QueryContext(ctx, `
+		candidates, err := postgres.QueryColumn[uuid.UUID](ctx, tx, `
 			SELECT request_id FROM action_execution
 			WHERE state IN ('dispatching', 'running') AND lease_expires_at < $1 ORDER BY request_id`, at)
-		if err != nil {
-			return err
-		}
-		candidates, err := scanIDs(rows)
 		if err != nil {
 			return err
 		}

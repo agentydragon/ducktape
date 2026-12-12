@@ -35,7 +35,7 @@ v2.8+) is ahead of mainline and still iterating.
 ## Can atlas use it?
 
 atlas runs Proxmox VE 9.1.7 on kernel `7.0.14-17-pve` (checked 2026-11-17; see
-`debug/kernel_6_18_amd_kvm_stall.md`). This note was written against `6.17.13-2-pve`.
+`debug/kvm_stalls/2026_03_atlas_guests.md`). This note was written against `6.17.13-2-pve`.
 Reaching MT7927 support from here:
 
 - **Stock pve kernel — no.** WiFi needs mainline `v7.2` (still `-rc` when this note was updated);

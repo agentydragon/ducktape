@@ -52,8 +52,8 @@ func (c *SessionClient) CreateSession(
 		return nil, fmt.Errorf("setup script exceeds %d characters", MaxSetupScriptCharacters)
 	}
 	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID.String(), Spec: proto.Clone(spec).(*sessionpb.SessionSpec),
-		Identity: proto.Clone(identity).(*identitypb.Identity),
+		SessionId: sessionID.String(), Spec: proto.CloneOf(spec),
+		Identity: proto.CloneOf(identity),
 	}
 	target := sessionplacement.Target(spec.GetPlacement())
 	if target.GetName() != sandbox || target.GetUid() != sandboxUID {
@@ -84,7 +84,7 @@ func ParseSessionSpec(defaults *sessionpb.SessionSpec, fields map[string]any) (*
 	if defaults == nil {
 		defaults = &sessionpb.SessionSpec{}
 	}
-	merged := proto.Clone(defaults).(*sessionpb.SessionSpec)
+	merged := proto.CloneOf(defaults)
 	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return nil, &MalformedMessageError{Cause: err}

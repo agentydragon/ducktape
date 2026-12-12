@@ -204,6 +204,8 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
+	sandbox.Spec.Identity.UID = identity.UID
+	recordstoretesting.Record(t, db, sandbox)
 	identities := policy.View()
 	observed := &observedIdentities{inner: identities}
 	if setup.afterLookup != nil {
@@ -407,7 +409,8 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 	for _, change := range []string{"replace target", "delete target", "replace Identity", "delete Identity", "remove Identity binding"} {
 		t.Run(change, func(t *testing.T) {
 			f := newWatchFixture(t)
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+			target := &identitypb.EnvironmentTarget{Name: f.target.GetName(), Uid: f.target.GetUid()}
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: target})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,7 +744,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	}
 	other := sandboxObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
-	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName}
+	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {

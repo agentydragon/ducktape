@@ -39,6 +39,9 @@ const node = Array.from(
       get [Symbol.iterator]() { return pairTrap(); } };
     const genericPairMap = new Map([genericPair]);
     const shortPairMap = new Map([["short"]]);
+    const rerouted = new Map();
+    rerouted.set("entry", 42);
+    rerouted.get = rerouted.has;
     [shortcut !== empty, Object.getPrototypeOf(shortcut) === prototype, prototype.constructor === Map,
       shortcut.get("z") === "last", shortcut.get("y") === "KeyY", shortcut.get("x") === undefined,
       shortcut.get(NaN) === null, shortcut.get(0) === "zero", empty.get("z") === undefined,
@@ -51,7 +54,7 @@ const node = Array.from(
       shortcut.has("z"), !shortcut.has("x"), shortcut.has(NaN), shortcut.has(0),
       undefinedKey.has(), !empty.has(), badHasReceiver,
       genericPairMap.get("generic") === "pair", shortPairMap.has("short"),
-      shortPairMap.get("short") === undefined];
+      shortPairMap.get("short") === undefined, rerouted.get("entry") === true];
   `)
 ).map(String);
 const model = execFileSync(process.env.PRIMITIVE_MAP_TEST, { encoding: "utf8" }).trimEnd().split("\n");

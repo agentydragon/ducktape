@@ -6,6 +6,7 @@ go_library(
     name = "content",
     srcs = ["content.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/content",
+    deps = ["//agentplane/sampler/internal/jsonwire"],
 )
 
 go_test(

@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/google/uuid"
 )
 
 func TestLegacyGitHubFactMigrationKeepsReceiptAndBody(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
-	applyUpTo(t.Context(), t, db, "00033_")
+	migratetest.UpTo(t, db, schema, 32)
 
 	const repositoryID = int64(44)
 	deliveryID := uuid.New()

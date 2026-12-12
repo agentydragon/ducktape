@@ -26,4 +26,5 @@ go_test(
     srcs = ["process_test.go"],
     embed = [":codemode"],
     race = "on",
+    deps = ["//agentplane/testing/eventually"],
 )

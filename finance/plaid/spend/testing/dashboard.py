@@ -195,10 +195,16 @@ class Scenario:
 
 
 def scenario(
-    warmup: bool = False, estimate_period_id: EstimatePeriodId | None = None, *, monthly_minor_units: int = 70000
+    warmup: bool = False,
+    estimate_period_id: EstimatePeriodId | None = None,
+    *,
+    monthly_minor_units: int = 70000,
+    transaction_ids: set[str] | None = None,
 ) -> Scenario:
     configuration = spend_configuration(warmup=warmup, monthly_minor_units=monthly_minor_units)
     transactions = ledger.transactions()
+    if transaction_ids is not None:
+        transactions = [tx for tx in transactions if tx.transaction_id in transaction_ids]
     decisions: list[TransactionDecision] = []
     assert configuration.allowance is not None
     allowance = allowance_view(

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.AllocatingInitializer
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+
+@[expose] public section
 
 namespace CoreJS.FreezeInitializer
 

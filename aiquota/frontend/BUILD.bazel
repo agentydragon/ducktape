@@ -253,6 +253,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":app",
+        ":board",
         ":board_css",
         ":dashboard",
         ":fixtures",
@@ -285,7 +286,7 @@ esbuild(
 # Peak-burn hours and credit expiries render in the viewer's zone; the sweep's browser context is UTC.
 py_visual_test(
     name = "screenshots",
-    # medium: 13 shots, each on a browser of its own, measured 22s.
+    # medium: fixture states, multi-provider layouts, and focused behavior captures.
     size = "medium",
     assets = [
         ":scenes_json",

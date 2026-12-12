@@ -6,6 +6,8 @@ import { createContext, type JSX, type ReactNode, useContext, useCallback, useEf
 import {
   ResourceStatus,
   EnvironmentResourceWarning_Reason,
+  type EnvironmentResourceSummary,
+  type EnvironmentResources,
   type ResourceReading,
   type EnvironmentResourceWarning,
 } from "../../../environments/v1/environment_service_pb";
@@ -16,8 +18,11 @@ import { TimeAgo } from "../ui/time_ago";
 
 const REFRESH_MS = 30_000;
 
-function useResourceRead<T>(key: string, read: (signal: AbortSignal) => Promise<T>): T | null | undefined {
-  const [result, setResult] = useState<{ key: string; value: T | null }>();
+function useResourcePoll<T>(
+  key: string,
+  read: (signal: AbortSignal) => Promise<T>,
+  receive: (value: T | null) => void
+) {
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
@@ -25,7 +30,7 @@ function useResourceRead<T>(key: string, read: (signal: AbortSignal) => Promise<
     const tick = async (): Promise<void> => {
       const value = await read(controller.signal).catch(() => null);
       if (controller.signal.aborted) return;
-      setResult({ key, value });
+      receive(value);
       timeout = setTimeout(() => void tick(), REFRESH_MS);
     };
     void tick();
@@ -33,13 +38,28 @@ function useResourceRead<T>(key: string, read: (signal: AbortSignal) => Promise<
       controller.abort();
       clearTimeout(timeout);
     };
-  }, [key, read]);
-  return key && result?.key === key ? result.value : undefined;
+  }, [key, read, receive]);
 }
 
-const ResourceWarningsContext = createContext<ReadonlyMap<string, EnvironmentResourceWarning[]>>(new Map());
+type WarningObservation = { warning: EnvironmentResourceWarning; stale: boolean };
+const ResourceWarningsContext = createContext<ReadonlyMap<string, WarningObservation[]>>(new Map());
 
-export function useResourceWarnings(): ReadonlyMap<string, EnvironmentResourceWarning[]> {
+export function nextWarnings(
+  previous: WarningObservation[],
+  item: EnvironmentResourceSummary | undefined
+): WarningObservation[] {
+  if (item?.status === ResourceStatus.NOT_FOUND || item?.status === ResourceStatus.NOT_CONFIGURED) return [];
+  const warnings = item?.status === ResourceStatus.AVAILABLE ? item.warnings : [];
+  const sampled = new Set(item?.status === ResourceStatus.AVAILABLE ? item.sampledResourceIds : []);
+  for (const warning of warnings) sampled.add(warning.resourceId);
+  return [
+    ...warnings.map((warning) => ({ warning, stale: false })),
+    ...previous
+      .filter(({ warning }) => !sampled.has(warning.resourceId))
+      .map(({ warning }) => ({ warning, stale: true })),
+  ];
+}
+export function useResourceWarnings(): ReadonlyMap<string, WarningObservation[]> {
   return useContext(ResourceWarningsContext);
 }
 
@@ -61,10 +81,30 @@ export function ResourceWarningsProvider({
     },
     [key]
   );
-  const items = useResourceRead(key === "[]" ? "" : key, read);
-  const warnings = new Map(
-    items?.flatMap(({ target, warnings }) => (target?.uid ? [[target.uid, warnings] as const] : []))
+  const [warnings, setWarnings] = useState(new Map<string, WarningObservation[]>());
+  const receive = useCallback(
+    (items: EnvironmentResourceSummary[] | null) => {
+      const handles: [string, string, string][] = JSON.parse(key);
+      const byUid = new Map(items?.map((item) => [item.target?.uid, item]));
+      setWarnings(
+        (previous) =>
+          new Map(
+            handles.map(([namespace, name, uid]) => {
+              const item = byUid.get(uid);
+              return [
+                uid,
+                nextWarnings(
+                  previous.get(uid) ?? [],
+                  item?.target?.namespace === namespace && item.target.name === name ? item : undefined
+                ),
+              ];
+            })
+          )
+      );
+    },
+    [key]
   );
+  useResourcePoll(key === "[]" ? "" : key, read, receive);
   return <ResourceWarningsContext.Provider value={warnings}>{children}</ResourceWarningsContext.Provider>;
 }
 
@@ -87,17 +127,21 @@ export function warningPresentation(reason: EnvironmentResourceWarning_Reason): 
 export function ResourceWarningBadge({
   warning,
   scoped = false,
+  stale = false,
 }: {
   warning: EnvironmentResourceWarning;
   scoped?: boolean;
+  stale?: boolean;
 }): JSX.Element {
   const { text, Icon } = warningPresentation(warning.reason);
   return (
     <Badge
       color={warning.critical ? "red" : "orange"}
-      title={`${text} · ${warning.label}`}
+      style={{ opacity: stale ? 0.55 : undefined }}
+      title={`${stale ? "Last seen: " : ""}${text} · ${warning.label}`}
       leftSection={<Icon size={14} aria-hidden="true" />}
     >
+      {stale ? "Last seen: " : ""}
       {text}
       {scoped ? ` · ${warning.label}` : ""}
     </Badge>
@@ -193,54 +237,148 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
 
 function useSandboxResources(target: EnvironmentTarget, active: boolean) {
   const read = useCallback((signal: AbortSignal) => getEnvironmentResources(target, signal), [target]);
-  return useResourceRead(active ? target.uid : "", read);
+  const [state, setState] = useState<{ uid: string; resources: EnvironmentResources | null; stale: Set<string> }>();
+  const receive = useCallback(
+    (value: EnvironmentResources | null) => {
+      setState((old) => {
+        const prior = old?.uid === target.uid ? (old.resources?.readings ?? []) : [];
+        const terminal = value?.status === ResourceStatus.NOT_FOUND || value?.status === ResourceStatus.NOT_CONFIGURED;
+        const current = value?.readings ?? [];
+        const sampled = new Set(current.filter((r) => r.sampledAt).map((r) => r.id));
+        const retained = terminal ? [] : prior.filter((r) => r.sampledAt && !sampled.has(r.id));
+        const stale = new Set(retained.map((r) => r.id));
+        const base = value ?? (old?.uid === target.uid ? old.resources : null);
+        return {
+          uid: target.uid,
+          resources: base
+            ? {
+                ...base,
+                status: value?.status ?? ResourceStatus.UNAVAILABLE,
+                readings: [...current.filter((r) => !stale.has(r.id)), ...retained],
+              }
+            : null,
+          stale,
+        };
+      });
+    },
+    [target.uid]
+  );
+  useResourcePoll(active ? target.uid : "", read, receive);
+  return state?.uid === target.uid && active ? state : undefined;
 }
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 
-export function ResourcePercentages({ target }: { target: EnvironmentTarget }): JSX.Element | null {
-  const resources = useSandboxResources(target, true);
-  const rows = resources?.readings.flatMap((reading) => {
-    const { resource } = reading;
-    const values = [{ id: reading.id, label: reading.label, fraction: resourceUsedFraction(reading) }];
-    if (
-      reading.warning?.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
-      (resource.case === "backingFilesystem" || resource.case === "guestFilesystem")
-    ) {
-      values.push({
-        id: reading.id + "/inodes",
-        label: reading.label + " (inodes)",
-        fraction: usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal),
-      });
-    }
-    return values.flatMap(({ id, label, fraction }) =>
-      fraction === null
-        ? []
-        : [
-            <Table.Tr key={id}>
-              <Table.Td>{label}</Table.Td>
-              <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {percent.format(fraction)}
-              </Table.Td>
-            </Table.Tr>,
-          ]
+export function ResourcePreview({
+  target,
+  warnings,
+}: {
+  target: EnvironmentTarget;
+  warnings: WarningObservation[];
+}): JSX.Element | null {
+  const observation = useSandboxResources(target, true);
+  const resources = observation?.resources;
+  const readings = resources?.readings ?? [];
+  const known = new Map(warnings.map((entry) => [entry.warning.resourceId, entry]));
+  if (resources?.status === ResourceStatus.NOT_FOUND || resources?.status === ResourceStatus.NOT_CONFIGURED)
+    known.clear();
+  for (const reading of readings) {
+    if (!reading.sampledAt) continue;
+    if (reading.warning)
+      known.set(reading.id, { warning: reading.warning, stale: observation?.stale.has(reading.id) ?? false });
+    else if (!observation?.stale.has(reading.id)) known.delete(reading.id);
+  }
+  const sorted = [...known.values()].sort((a, b) => Number(b.warning.critical) - Number(a.warning.critical));
+  const rows = sorted
+    .slice(0, 2)
+    .map<{ id: string; label: string; fraction: number | null; reason?: EnvironmentResourceWarning_Reason }>(
+      ({ warning, stale }) => {
+        const reading = readings.find(({ id }) => id === warning.resourceId);
+        const resource = reading?.resource;
+        const fraction =
+          warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
+          (resource?.case === "guestFilesystem" || resource?.case === "backingFilesystem")
+            ? usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal)
+            : reading
+              ? resourceUsedFraction(reading)
+              : null;
+        return {
+          id: warning.resourceId,
+          label:
+            (stale ? "Last seen: " : "") +
+            (warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES
+              ? `${warning.label} (inodes)`
+              : warning.label),
+          reason: warning.reason,
+          fraction,
+        };
+      }
     );
-  });
-  return rows?.length ? (
-    <Table aria-label="Resource usage" my="xs" fz="xs" verticalSpacing={1} horizontalSpacing="xs">
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Resource</Table.Th>
-          <Table.Th ta="right">Used</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>{rows}</Table.Tbody>
-    </Table>
-  ) : null;
+  if (!rows.length) {
+    const workspace =
+      readings.find(({ id }) => id === "guest/fs/state/workspaces") ??
+      readings.find(({ id }) => id === "volume/workspace");
+    const fraction = workspace ? resourceUsedFraction(workspace) : null;
+    if (workspace && fraction !== null)
+      rows.push({
+        id: workspace.id,
+        label: (observation?.stale.has(workspace.id) ? "Last seen: " : "") + workspace.label,
+        fraction,
+      });
+    else if (resources === null || resources?.status === ResourceStatus.UNAVAILABLE)
+      return (
+        <Text size="xs" c="dimmed">
+          Resource readings unavailable
+        </Text>
+      );
+    else return null;
+  }
+  return (
+    <>
+      <Table aria-label="Resource usage" fz="xs" verticalSpacing={1} horizontalSpacing={0}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Resource</Table.Th>
+            <Table.Th ta="right">Used</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.map(({ id, label, fraction, reason }) => {
+            const warning = reason === undefined ? null : warningPresentation(reason);
+            return (
+              <Table.Tr key={id}>
+                <Table.Td>
+                  <Group gap={4} wrap="nowrap">
+                    {warning && (
+                      <warning.Icon
+                        size={14}
+                        color="var(--mantine-color-red-6)"
+                        style={{ flexShrink: 0 }}
+                        role="img"
+                        aria-label={warning.text}
+                      />
+                    )}
+                    <Text size="xs" lineClamp={2}>
+                      {label}
+                    </Text>
+                  </Group>
+                </Table.Td>
+                <Table.Td ta="right" pl="xs" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {fraction === null ? "—" : percent.format(fraction)}
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+      {sorted.length > 2 && <Text size="xs">+{sorted.length - 2} more warnings</Text>}
+    </>
+  );
 }
 
 export function SandboxResources({ target, active }: { target: EnvironmentTarget; active: boolean }): JSX.Element {
-  const resources = useSandboxResources(target, active);
+  const observation = useSandboxResources(target, active);
+  const resources = observation?.resources;
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
@@ -257,7 +395,10 @@ export function SandboxResources({ target, active }: { target: EnvironmentTarget
               Guest, Kubernetes container, and backing filesystem readings are measured separately.
             </Text>
             {resources.readings.map((reading) => (
-              <Reading key={reading.id} reading={reading} />
+              <div key={reading.id} style={{ opacity: observation?.stale.has(reading.id) ? 0.6 : undefined }}>
+                {observation?.stale.has(reading.id) && <Text size="xs">Last seen · reading unavailable</Text>}
+                <Reading reading={reading} />
+              </div>
             ))}
           </>
         ) : (

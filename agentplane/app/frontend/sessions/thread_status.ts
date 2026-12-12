@@ -83,6 +83,20 @@ export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: 
   };
 }
 
+/** Display only. Controls must use the current observation, never the last-seen mark. */
+export function threadDisplayStatus(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
+  if (thread?.historical || (thread && fresh)) return threadStatusFromSnapshot(thread, fresh);
+  if (!thread?.session?.status?.activity)
+    return { kind: "unobserved", label: "Waiting for Session activity", tabLabel: "Waiting" };
+  const last = threadStatusFromSnapshot(thread, true);
+  return {
+    ...last,
+    stale: true,
+    label: `Last seen: ${last.label} · waiting for current Session activity`,
+    tabLabel: `Last seen: ${last.tabLabel}`,
+  };
+}
+
 function threadActivityFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
   if (!fresh) return unknown("Dispatcher watch is not current");
   if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };

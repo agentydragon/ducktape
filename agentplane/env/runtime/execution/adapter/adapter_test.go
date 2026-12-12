@@ -128,11 +128,8 @@ func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return accept(ctx)
+	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
 		acquireErr, acquireGate, acquireWait := p.acquireErr, p.acquireGate, p.acquireWait
@@ -476,7 +473,7 @@ func TestRejectedCallAndValidation(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unsupported signal err=%v", err)
 	}
-	other := proto.Clone(scope).(*executorpb.ExecutionScope)
+	other := proto.CloneOf(scope)
 	other.SessionId = "other-session"
 	_, err = client.TerminateProcess(t.Context(), &executorpb.TerminateProcessRequest{Scope: other, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "cross-scope", ProcessId: "p"})
 	if status.Code(err) != codes.PermissionDenied {
@@ -563,9 +560,15 @@ func TestLostNativeReplyIsUnknownWithoutRetry(t *testing.T) {
 	}
 }
 
-func TestBinaryNativeFrameRejectsAndPreservesEvidence(t *testing.T) {
+func TestOpenSessionDrainsNotificationsBeforeBinaryFailureEvidence(t *testing.T) {
+	notifications := [][]byte{[]byte(`{"method":"first"}`), []byte(`{"method":"second"}`)}
 	binaryFrame := []byte{0, 255, 1, 2}
 	p := &peer{handle: func(ctx context.Context, ws *websocket.Conn, r nativeRequest) bool {
+		for _, payload := range notifications {
+			if err := ws.Write(ctx, websocket.MessageText, payload); err != nil {
+				return false
+			}
+		}
 		return ws.Write(ctx, websocket.MessageBinary, binaryFrame) == nil
 	}}
 	_, client := fixture(t, p)
@@ -590,9 +593,15 @@ func TestBinaryNativeFrameRejectsAndPreservesEvidence(t *testing.T) {
 	if len(result.NativeFrames) != 1 || result.NativeFrames[0].Direction != "request" {
 		t.Fatalf("unary evidence included a non-reply native frame: %v", result.NativeFrames)
 	}
-	terminal, err := stream.Recv()
-	if err != nil || terminal.Status != nil || terminal.ExecutionSessionId != opened.ExecutionSessionId || len(terminal.NativeFrames) != 1 || terminal.NativeFrames[0].Direction != "notification" || !bytes.Equal(terminal.NativeFrames[0].Payload, binaryFrame) {
-		t.Fatalf("binary terminal evidence=%v err=%v", terminal, err)
+	for i, want := range append(notifications, binaryFrame) {
+		response, err := stream.Recv()
+		if err != nil || response.Status != nil || response.ExecutionSessionId != opened.ExecutionSessionId || len(response.NativeFrames) != 1 {
+			t.Fatalf("notification %d: response=%v err=%v", i, response, err)
+		}
+		frame := response.NativeFrames[0]
+		if frame.Direction != "notification" || !bytes.Equal(frame.Payload, want) {
+			t.Fatalf("notification %d: got %v, want payload %q", i, frame, want)
+		}
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "non-text WebSocket frame") {
 		t.Fatalf("binary terminal cause=%v", err)
@@ -719,8 +728,8 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	defer server.Close()
 	adapter, err := New(Config{
 		Context: context.Background(),
-		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-			return accept(ctx)
+		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+			return nil
 		},
 		Acquire: func(context.Context) (string, error) { return "ws" + strings.TrimPrefix(server.URL, "http"), nil },
 	})

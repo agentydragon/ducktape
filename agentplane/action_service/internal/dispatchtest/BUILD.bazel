@@ -1,0 +1,21 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "dispatchtest",
+    testonly = True,
+    srcs = [
+        "requests.go",
+        "run.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest",
+    visibility = [
+        "//agentplane/action_service/cmd:__pkg__",
+        "//agentplane/action_service/internal/mcpexec:__pkg__",
+        "//agentplane/action_service/internal/worker:__pkg__",
+    ],
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/internal/store",
+        "@com_github_google_uuid//:uuid",
+    ],
+)

@@ -63,14 +63,21 @@ func policyNotFound(err error) bool {
 	return apierrors.IsNotFound(err) || errors.Is(err, identitystore.ErrPolicyNotFound)
 }
 
-func expireBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding, now time.Time) (time.Duration, bool, error) {
-	if binding.Spec.ExpiresAt == nil {
-		return 0, false, nil
+func updatePolicyObject(tx *identitystore.PolicyTx, record *identitystore.PolicyRecord, obj metav1.Object) error {
+	var err error
+	record.Object, err = json.Marshal(obj)
+	if err != nil {
+		return err
 	}
-	if delay := binding.Spec.ExpiresAt.Sub(now); delay > 0 {
-		return delay, false, nil
-	}
-	err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+	return tx.Update(record)
+}
+
+// withCurrentBinding accepts intervening status updates but rejects a new incarnation
+// or spec. Always write against the latest conditions under the policy transaction.
+func withCurrentBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding,
+	apply func(*identitystore.PolicyTx, identitystore.PolicyRecord, *policyapi.PolicyBinding) error,
+) error {
+	return store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Binding, binding.Name)
 		if errors.Is(err, identitystore.ErrPolicyNotFound) {
 			return nil
@@ -85,6 +92,18 @@ func expireBinding(ctx context.Context, store *identitystore.Store, binding *pol
 		if binding.UID != current.UID || binding.Generation != current.Generation {
 			return identitystore.ErrPolicyChanged
 		}
+		return apply(tx, record, &current)
+	})
+}
+
+func expireBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding, now time.Time) (time.Duration, bool, error) {
+	if binding.Spec.ExpiresAt == nil {
+		return 0, false, nil
+	}
+	if delay := binding.Spec.ExpiresAt.Sub(now); delay > 0 {
+		return delay, false, nil
+	}
+	err := withCurrentBinding(ctx, store, binding, func(tx *identitystore.PolicyTx, record identitystore.PolicyRecord, _ *policyapi.PolicyBinding) error {
 		return tx.Delete(record)
 	})
 	return 0, err == nil, err
@@ -138,32 +157,14 @@ func expireCatalogBindings(ctx context.Context, store *identitystore.Store, swee
 }
 
 func (r *Reconciler) databaseBindingStatus(ctx context.Context, binding *policyapi.PolicyBinding, e expansion) error {
-	return r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Binding, binding.Name)
-		if errors.Is(err, identitystore.ErrPolicyNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var current policyapi.PolicyBinding
-		if err := record.Decode(&current); err != nil {
-			return err
-		}
-		if current.UID != binding.UID || current.Generation != binding.Generation {
-			return identitystore.ErrPolicyChanged
-		}
+	return withCurrentBinding(ctx, r.Policies, binding, func(tx *identitystore.PolicyTx, record identitystore.PolicyRecord, current *policyapi.PolicyBinding) error {
 		condition := e.condition()
 		condition.ObservedGeneration = current.Generation
 		if !apimeta.SetStatusCondition(&current.Status.Conditions, condition) && slices.Equal(current.Status.MissingRoles, e.missingRoles) {
 			return nil
 		}
 		current.Status.MissingRoles = e.missingRoles
-		record.Object, err = json.Marshal(&current)
-		if err != nil {
-			return err
-		}
-		return tx.Update(&record)
+		return updatePolicyObject(tx, &record, current)
 	})
 }
 
@@ -256,7 +257,7 @@ func (q databasePolicyQueue) refresh(ctx context.Context, previous map[string]st
 				if err != nil {
 					return err
 				}
-				if prior.UID == current.UID && prior.Revision == current.Revision {
+				if sameRecord(prior, current) {
 					if err := tx.Delete(current); err != nil {
 						return err
 					}

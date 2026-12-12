@@ -299,50 +299,6 @@ py_library(
     ],
 )
 
-py_library(
-    name = "gateway_fixtures",
-    srcs = ["gateway_fixtures.py"],
-    visibility = [
-        "//agentplane/app:__pkg__",
-        "//agentplane/app/browser:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
-    ],
-    deps = [
-        "//agentplane:subjects",
-        "//agentplane/history_service/testing:go_service",
-        "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//testing:postgres",
-        "@pypi//pytest",
-    ],
-)
-
-py_library(
-    name = "runtime_fixtures",
-    srcs = ["runtime_fixtures.py"],
-    visibility = [
-        "//agentplane/app:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
-    ],
-    deps = [
-        "//agentplane/env/e2e/testing:config",
-        "//agentplane/env/e2e/testing:failure_journal",
-        "//agentplane/env/e2e/testing:fixtures",
-        "//agentplane/env/e2e/testing:gateway",
-        "//agentplane/env/e2e/testing:process",
-        "//agentplane/env/e2e/testing:runtime_with_history",
-        "//agentplane/history_service/testing:go_service",
-        "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher/testing:dispatcher_process",
-        "@pypi//pytest",
-    ],
-)
-
 py_test(
     name = "test_http2_proxy",
     size = "medium",
@@ -399,7 +355,6 @@ py_library(
     srcs = ["integration_fixtures.py"],
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess fixture migration
     deps = [
-        ":gateway_fixtures",
         ":history",
         ":replication_process",
         ":thread_test_support",
@@ -414,6 +369,7 @@ py_library(
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:native_gateway_fixtures",
         "//agentplane/testing:sandbox_fixtures",
         "//testing:postgres",
         "//testing:postgres_fixtures",

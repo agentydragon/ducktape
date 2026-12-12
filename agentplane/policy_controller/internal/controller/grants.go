@@ -33,6 +33,10 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 		if err != nil {
 			return expansion{}, err
 		}
+		if pins := spec.RoleSetUIDs; pins != nil && (pins[name] == "" || pins[name] != record.UID.String()) {
+			missing.names = append(missing.names, name)
+			continue
+		}
 		for _, rule := range set.Spec.Rules {
 			scoped, err := roleSetScopes(rule)
 			if err != nil {

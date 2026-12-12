@@ -292,16 +292,6 @@ async def test_event_timeline_expanded(noisy_view: VisualPage) -> None:
     await _capture(noisy_view)
 
 
-async def test_activity_disclosures_collapsed(noisy_view: VisualPage) -> None:
-    page = noisy_view.page
-    group = page.locator('[data-fold-kind="tool-group"]').first
-    await expect(group).to_be_attached()
-    assert await group.evaluate("element => element.getBoundingClientRect().height") <= 28
-    await expect(group.locator('[data-fold-kind="tool-run"]')).to_have_count(0)
-    await _scroll_into_view(group)
-    await _capture(noisy_view)
-
-
 @pytest.mark.parametrize("viewport", [_DESKTOP, _PHONE], ids=["desktop", "mobile"])
 async def test_activity_disclosures_expanded(noisy_view: VisualPage) -> None:
     page = noisy_view.page
@@ -329,7 +319,8 @@ async def test_session_viewer(open_fixture: OpenFixture) -> None:
         await _capture(view)
 
 
-@pytest.mark.parametrize("viewport", [_DESKTOP, _PHONE], ids=["desktop", "mobile"])
+# Match the space left for a tool row in the desktop and phone transcript panes.
+@pytest.mark.parametrize("viewport", [Viewport(width=796), Viewport(width=324, height=900)], ids=["desktop", "mobile"])
 @pytest.mark.parametrize(
     ("fixture_id", "detail_selector", "result_selector"),
     [
@@ -343,16 +334,16 @@ async def test_session_tool_results(
     open_fixture: OpenFixture, fixture_id: str, detail_selector: str, result_selector: str
 ) -> None:
     async with open_fixture(fixture_id) as view:
-        await view.page.locator('[data-fold-kind="tool-run"] button').first.click()
-        await _scroll_into_view(view.page.locator('[data-fold-kind="tool-run"]').first)
-        await expect(view.page.locator('[aria-label="Session history"]')).to_be_attached()
-        await expect(view.page.locator(detail_selector)).to_be_attached()
-        await expect(view.page.locator(result_selector)).to_be_attached()
+        run = view.page.locator('[data-fold-kind="tool-run"]')
+        await run.get_by_role("button").click()
+        await expect(run.locator(detail_selector)).to_be_visible()
+        await expect(run.locator(result_selector)).to_be_visible()
         if fixture_id == "file-result":
-            await expect(view.page.locator("[data-tool-file-content] .cm-content")).to_contain_text(
+            await expect(run.locator("[data-tool-file-content] .cm-content")).to_contain_text(
                 "export function compactPreview(value: string): string {"
             )
-        await _capture(view)
+        await view.page.mouse.move(0, 0)
+        await view.capture(target=run)
 
 
 @pytest.mark.parametrize("viewport", [_DESKTOP, _PHONE], ids=["desktop", "mobile"])

@@ -9,31 +9,39 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policyview"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-// GetActionPolicy answers what a workload Identity's or ServiceAccount's bindings auto-decide, or the named
-// ServiceAccount's when supplied. An operator must name a ServiceAccount, and is also shown each binding's
-// diagnostics.
 func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
-	var own reader.Subject
+	var subject reader.Subject
 	viewer := policyview.Workload
 	switch principal := grpcgate.Admitted(ctx).Principal.(type) {
 	case store.Owner:
-		own = policySubject(principal)
+		subject = policySubject(principal)
 	case store.OperatorPrincipal:
 		viewer = policyview.Operator
 	}
-	subject := own
-	switch named := request.GetSubject(); {
-	case named == nil && own == nil:
-		return nil, invalidRequest("an operator has no account of its own: name the subject")
-	case named == nil:
-	case named.GetNamespace() == "" || named.GetName() == "":
-		return nil, invalidRequest("subject must set both namespace and name")
-	default:
-		subject = reader.ServiceAccount{Namespace: named.GetNamespace(), Name: named.GetName()}
+	account, identity := request.GetSubject(), request.GetIdentity()
+	switch {
+	case account != nil && identity != nil:
+		return nil, invalidRequest("set only one of subject (ServiceAccount) and identity")
+	case account != nil:
+		if len(validation.IsDNS1123Label(account.GetNamespace())) != 0 || len(validation.IsDNS1123Subdomain(account.GetName())) != 0 {
+			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
+		}
+		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
+	case identity != nil:
+		uid, err := uuid.Parse(identity.GetUid())
+		if len(validation.IsDNS1123Subdomain(identity.GetName())) != 0 || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
+			return nil, invalidRequest("identity must set a valid name and UID (canonical UUID)")
+		}
+		subject = reader.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}
+	case subject == nil:
+		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}
 	return &action_servicepb.GetActionPolicyResponse{ActionPolicy: policyview.View(s.policy, subject, viewer)}, nil
 }

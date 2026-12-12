@@ -47,17 +47,13 @@ The service applies Goose migrations before opening listeners or starting worker
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Version 10 creates the typed schema for a fresh database or adopts a completed version 9
-schema without rewriting data. Older and incomplete schemas are rejected; existing Goose history
-remains intact. A database created at version 10 requires a version-10-aware rollback image or a
-coordinated restore.
+roll. The version 23 baseline creates the schema on an empty database. Staging already records
+version 23, so Goose leaves its receipts and history untouched. Complete older installations
+with the previous image before upgrading.
 
-Version 12 adds nullable delegated actor snapshots and typed Session or Connection/grant UUID
-columns. It does not backfill or refuse existing receipts. Absence denotes a direct call or an
-admitting writer that predates attribution recording, including older replicas writing NULL during a
-roll; readers never infer missing proof. The migration runs at ordinary service startup. Rollback
-uses the prior image against the additive schema and preserves the new columns and receipts; older
-writers continue inserting NULL. No schema downgrade or data deletion is needed.
+Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
+attribution. Absence denotes a direct call or an admitting writer that predates attribution
+recording. Readers never infer missing proof.
 
 ## Built-in input contracts
 
@@ -266,16 +262,19 @@ description and evidence. A reason code this release does not name reads as `REA
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
 request is observable as pending only while it waits for a human.
 
-A caller can read an effective policy: the bindings admission would resolve now for its own
-subject, or for a ServiceAccount it names, the sets that resolved, and the auto-approve entries
-in evaluation order, each entry named as a Decision's evidence names the matching policy. The read
-and the Decision come from one resolution, so they cannot disagree; the answer says whose it is; a
-subject the service does not watch reads as no bindings; and it carries `synced`, which is false
-until the watch has synced -- then nothing auto-decides
-and every request takes the human path, whatever the objects say. A set that is missing or
-refused contributes nothing and is simply absent from the caller's view; verdicts, validation
-reports and labels are shown only to the operator, who can read the same resolution for any
-named subject.
+An admitted workload can read its own effective policy by omitting the selector in `GetActionPolicy`.
+Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
+Identity incarnation in the policy namespace by name and UID (`identity`). The UID is a canonical UUID. An operator
+must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
+Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
+or `identity.name` and `identity.uid`.
+
+The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
+entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
+the matching policy as Decision evidence does. A subject with no matching bindings has an empty policy.
+This includes an unknown or retired Identity incarnation, even if a same-name successor has bindings.
+While `synced` is false every request takes the human path. Verdicts, validation reports and labels
+are only visible to operators. The workload view omits missing and refused sets.
 
 `WatchActionPolicy` uses the same subject and viewer rules as `GetActionPolicy`. It sends the current
 policy followed by changed snapshots, including changes in the index's availability; intermediate

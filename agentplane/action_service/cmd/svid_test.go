@@ -65,7 +65,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		}
 	})
 	waitReady(t, service)
-	_, err := service.store.Submit(t.Context(), store.CallerPrincipal{
+	_, err := service.Store.Submit(t.Context(), store.CallerPrincipal{
 		Account: store.ServiceAccount(owner.Principal.Account), ServiceAccountUID: owner.Principal.ServiceAccountUID,
 	}, store.ActionRequestInput{
 		IdempotencyKey: "svid-own-request", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
@@ -204,7 +204,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		return h.GetState() == action_servicepb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE
 	})
 	// A ServiceAccount's request, which no Identity reads.
-	if _, err := service.store.Submit(t.Context(), store.CallerPrincipal{
+	if _, err := service.Store.Submit(t.Context(), store.CallerPrincipal{
 		Account: store.ServiceAccount{Namespace: policyNamespace, Name: "test-identity-neighbour"}, ServiceAccountUID: "test-neighbour-uid",
 	}, store.ActionRequestInput{
 		IdempotencyKey: "test-neighbour", Action: store.ActionIdentity{Group: "test-mcp", Name: "test_echo"},
@@ -273,7 +273,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			}
 			// A read through another Connection of the same Identity returns the original admission,
 			// rather than attributing the receipt to the current reader's metadata.
-			readEnvelope := proto.Clone(envelope).(*delegationpb.Delegation)
+			readEnvelope := proto.CloneOf(envelope)
 			readEnvelope.GetConnection().ConnectionId = uuid.NewString()
 			readEnvelope.GetConnection().GrantId = uuid.NewString()
 			readProof, err := auth.MarshalDelegation(readEnvelope)

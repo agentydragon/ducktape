@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
@@ -210,14 +211,20 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 		}
 		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
 	}
-	result, err := readStream(ctx, io.LimitReader(reader, protocol.MaxProviderStreamBytes), evidence, hooks)
+	var stream *samplermetrics.Stream
+	if evidence != nil {
+		stream = samplermetrics.NewStream(ctx, response.Body)
+		defer stream.Close()
+		reader.Reader = stream
+	}
+	result, err := readStream(ctx, io.LimitReader(reader, protocol.MaxProviderStreamBytes), evidence, hooks, stream)
 	if err != nil {
 		return nil, providerio.ProviderContextError(ctx, err)
 	}
 	return result, nil
 }
 
-func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
+func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks, stream *samplermetrics.Stream) (*Response, error) {
 	result := &Response{}
 	lineReader := bufio.NewReader(reader)
 	var dataLines []string
@@ -231,6 +238,13 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		dataLines = nil
 		if err != nil {
 			return err
+		}
+		if stream != nil {
+			var terminal json.RawMessage
+			if event.Type == EventCompleted {
+				terminal = event.ResponseRaw
+			}
+			stream.Parsed(terminal)
 		}
 		var observations []*eventpb.Event
 		var payload streamEvent
@@ -291,6 +305,9 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		if evidence != nil {
 			if err := protocol.RecordProviderEvidence(ctx, evidence, payload, semanticProgress, observations...); err != nil {
 				return err
+			}
+			if stream != nil {
+				stream.Persisted(len(observations) > 0)
 			}
 			if semanticProgress && hooks.Progress != nil {
 				if err := hooks.Progress(); err != nil {

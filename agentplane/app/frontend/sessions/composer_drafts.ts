@@ -1,10 +1,16 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { fetchJson } from "../transport/client";
+import { fetchJson, HttpError } from "../transport/client";
 import { Listeners } from "../transport/listeners";
+import { Operation } from "../../../proto/command_pb";
+import { MAX_DISPATCH_BATCH } from "./client";
+import { readDispatchReceipts } from "./dispatch_workset";
+import type { LocalCommandSnapshot } from "./local_commands";
+
+import { useDraftPresence } from "./draft_presence";
 
 interface Draft {
   revisionId: string;
@@ -24,13 +30,51 @@ interface Snapshot {
   pendingSync: "local" | "unconfirmed-local" | null;
 }
 
+export function countUnsentDrafts(drafts: readonly Draft[], editor: Draft | null): number {
+  return drafts.filter((draft) => draft.revisionId !== editor?.revisionId && draft.text.trim() !== "").length;
+}
+
 const EMPTY: Snapshot = { drafts: [], editor: null, notice: null, problem: null, pendingSync: null };
 const SYNC_DELAY = 450;
 const ACCOUNT_HINT = "agentplane:drafts:last-verified-account";
 const OFFLINE_SELECTION = "agentplane:drafts:unverified:";
 const OFFLINE_EDITS = "agentplane:drafts:unverified-edits:";
 
-class ComposerDrafts extends Listeners {
+// UUIDv8 leaves 90 random bits for each live composer and 32 for its edits.
+// A restored tab only replays stored IDs. It never resumes another writer's counter.
+function writerPrefix(): string {
+  const id = crypto.randomUUID();
+  return id.slice(0, 14) + "8" + id.slice(15, -8);
+}
+
+// Storage order need not match ancestry. Coalesce only adjacent parent/child
+// edges with consecutive counters. Gaps and other writers may be independent.
+function sequences(ordered: Edit[]): Edit[][] {
+  const runs: Edit[][] = [];
+  for (const edit of ordered) {
+    const run = runs.at(-1);
+    const parent = run?.at(-1);
+    if (
+      run &&
+      parent?.text &&
+      edit.text &&
+      edit.baseRevisionId === parent.revisionId &&
+      edit.revisionId[14] === "8" &&
+      edit.revisionId.slice(0, -8) === parent.revisionId.slice(0, -8) &&
+      parseInt(edit.revisionId.slice(-8), 16) === parseInt(parent.revisionId.slice(-8), 16) + 1
+    ) {
+      run.push(edit);
+    } else runs.push([edit]);
+  }
+  return runs;
+}
+
+export class ComposerDrafts extends Listeners {
+  private writer = writerPrefix();
+  private ordinal = 0;
+  private submitted = new Set<string>();
+  private recoverReceipts = true;
+  private checkingReceipts = false;
   private account = "";
   private shared: Draft[] = [];
   private pending = new Map<string, Edit>();
@@ -41,8 +85,27 @@ class ComposerDrafts extends Listeners {
   private selectionChanged = false;
   private storageFailed = false;
 
-  constructor(private readonly threadId: string) {
+  constructor(
+    private readonly threadId: string,
+    private readonly presence: ReturnType<typeof useDraftPresence> = null
+  ) {
     super();
+    const account = presence?.verifiedAccount(threadId);
+    if (account) {
+      try {
+        this.restorePartition(account);
+      } catch {
+        this.storageFailed = true;
+      }
+    }
+  }
+
+  private restorePartition(account: string): void {
+    this.account = account;
+    this.restoreEditor();
+    this.restoreCachedList();
+    this.readPending();
+    this.publish();
   }
 
   restoreOffline = (): void => {
@@ -52,10 +115,8 @@ class ComposerDrafts extends Listeners {
       if (account && !navigator.onLine) {
         // The same tab last verified this partition. Do not write to the server until a new
         // authenticated listing succeeds. A different account invalidates the restored view.
-        this.account = account;
-        this.restoreEditor();
-        this.restoreCachedList();
-        this.readPending();
+        this.restorePartition(account);
+        return;
       } else {
         const raw = sessionStorage.getItem(OFFLINE_SELECTION + this.threadId);
         if (raw) this.snapshot = { ...this.snapshot, editor: JSON.parse(raw) as Draft };
@@ -109,6 +170,7 @@ class ComposerDrafts extends Listeners {
     return `agentplane:drafts:${this.account}:${this.threadId}:`;
   }
 
+  getAccount = (): string => this.account;
   getSnapshot = (): Snapshot => this.snapshot;
 
   private publish(patch: Partial<Snapshot> = {}): void {
@@ -160,12 +222,21 @@ class ComposerDrafts extends Listeners {
   sent = (): void => {
     const editor = this.snapshot.editor;
     if (!editor) return;
-    this.record(editor.revisionId, "");
+    // Send has persisted only the local outbox. Keep the picker copy until
+    // Dispatcher returns the same original under this revision's command ID.
+    this.submitted.add(editor.revisionId);
     this.setEditor(null, { notice: null });
+    this.schedule();
   };
 
   private record(baseRevisionId: string, text: string): Edit {
-    const edit = { baseRevisionId, revisionId: crypto.randomUUID(), text, updatedAt: Date.now() };
+    if (this.ordinal > 0xffffffff) {
+      this.writer = writerPrefix();
+      this.ordinal = 0;
+    }
+    // Empty edits retire a base without creating their own revision.
+    const revisionId = text ? this.writer + (this.ordinal++).toString(16).padStart(8, "0") : crypto.randomUUID();
+    const edit = { baseRevisionId, revisionId, text, updatedAt: Date.now() };
     this.pending.set(edit.revisionId, edit);
     this.persist(edit);
     this.schedule();
@@ -235,12 +306,15 @@ class ComposerDrafts extends Listeners {
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
+      this.submitted.clear();
+      this.recoverReceipts = true;
       this.snapshot = EMPTY;
       this.selectionChanged = false;
     }
     const starting = !this.account || this.account !== payload.accountKey;
     const unverified = !this.account ? this.snapshot.editor : null;
     this.account = payload.accountKey;
+    this.presence?.verifyThread(this.threadId, this.account);
     try {
       sessionStorage.setItem(ACCOUNT_HINT, this.account);
     } catch {
@@ -274,15 +348,20 @@ class ComposerDrafts extends Listeners {
     void this.sync();
   };
 
-  private async drain(): Promise<void> {
-    // Refresh inside the lock: a sibling may have retired and removed pending operations.
-    this.readPending();
-    this.publish();
-    let wrote = false;
-    for (const edit of this.ordered()) {
-      const { revisionId, baseRevisionId, text } = edit;
-      const body: JsonValue = { revisionId, baseRevisionId, text, accountKey: this.account };
-      const result = fromJson(
+  private async write(run: Edit[]): Promise<void> {
+    const first = run[0];
+    const last = run[run.length - 1];
+    const body: JsonValue = {
+      accountKey: this.account,
+      baseRevisionId: first.baseRevisionId,
+      text: last.text,
+      ...(run.length === 1
+        ? { revisionId: last.revisionId }
+        : { sequence: { firstRevisionId: first.revisionId, lastRevisionId: last.revisionId } }),
+    };
+    let result;
+    try {
+      result = fromJson(
         WriteThreadDraftResponseSchema,
         await fetchJson(this.path, {
           method: "POST",
@@ -290,16 +369,30 @@ class ComposerDrafts extends Listeners {
           body: JSON.stringify(body),
         })
       );
-      // Keep the picker current even if the next request fails.
-      this.shared = this.shared.filter((draft) => draft.revisionId !== baseRevisionId);
-      if (text) this.shared = [edit, ...this.shared.filter((draft) => draft.revisionId !== revisionId)];
-      this.forget(revisionId);
-      wrote = true;
-      if (result.separated && this.ownsEditorDescendant(revisionId)) {
-        this.publish({ notice: "Saved as a separate draft" });
-      }
+    } catch (error) {
+      // An old replica rejects sequences (422). An overlapping drain, including
+      // a lost response, can have saved any prefix (409). Replay the original
+      // operations so the server preserves each revision's fork decision.
+      if (run.length === 1 || !(error instanceof HttpError) || (error.status !== 422 && error.status !== 409))
+        throw error;
+      for (const edit of run) await this.write([edit]);
+      return;
     }
-    if (wrote) {
+    const separated = result.separated && this.ownsEditorDescendant(first.revisionId);
+    // Keep the picker current even if the next request fails.
+    this.shared = this.shared.filter((draft) => draft.revisionId !== first.baseRevisionId);
+    if (last.text) this.shared = [last, ...this.shared.filter((draft) => draft.revisionId !== last.revisionId)];
+    for (const edit of run) this.forget(edit.revisionId);
+    if (separated) this.publish({ notice: "Saved as a separate draft" });
+  }
+
+  private async drain(): Promise<void> {
+    // Refresh inside the lock: a sibling may have retired and removed pending operations.
+    this.readPending();
+    this.publish();
+    const runs = sequences(this.ordered());
+    for (const run of runs) await this.write(run);
+    if (runs.length > 0) {
       // Acknowledged changes no longer need an indicator even while the list refreshes.
       this.publish();
       await this.list();
@@ -315,6 +408,53 @@ class ComposerDrafts extends Listeners {
     return false;
   }
 
+  observeOutbox(local: LocalCommandSnapshot): void {
+    for (const { command } of local.commands) {
+      if (command.operation.case === "submitInput") this.submitted.add(command.commandId);
+    }
+  }
+
+  private async checkReceipts(): Promise<void> {
+    if (this.checkingReceipts) return;
+    // A reload can outlive the local command and its echo. Reconcile saved
+    // drafts once at startup, then check only inputs this tab knows were sent.
+    const account = this.account;
+    const candidates = this.shared.filter((draft) => this.recoverReceipts || this.submitted.has(draft.revisionId));
+    this.checkingReceipts = true;
+    try {
+      for (let offset = 0; offset < candidates.length; offset += MAX_DISPATCH_BATCH) {
+        const batch = candidates.slice(offset, offset + MAX_DISPATCH_BATCH);
+        const rows = await readDispatchReceipts(
+          this.threadId,
+          batch.map((draft) => draft.revisionId),
+          new AbortController().signal
+        );
+        if (this.account !== account) return;
+        for (const [index, { result }] of rows.entries()) {
+          if (result.case !== "dispatch") continue;
+          const receipt = result.value;
+          const command = receipt.command;
+          const draft = batch[index];
+          if (
+            receipt.operation === Operation.SUBMIT_INPUT &&
+            command?.commandId === draft.revisionId &&
+            command.operation.case === "submitInput" &&
+            command.operation.value.text === draft.text
+          ) {
+            this.record(draft.revisionId, "");
+            this.submitted.delete(draft.revisionId);
+          }
+        }
+      }
+      this.recoverReceipts = false;
+    } catch (error) {
+      // A receipt outage must not block saving drafts. Retry on the next sync.
+      console.warn("Could not verify submitted drafts", error);
+    } finally {
+      this.checkingReceipts = false;
+    }
+  }
+
   private async sync(): Promise<void> {
     if (this.syncing) {
       this.again = true;
@@ -325,6 +465,7 @@ class ComposerDrafts extends Listeners {
       await this.list();
       if (navigator.locks) await navigator.locks.request(this.prefix, () => this.drain());
       else await this.drain();
+      void this.checkReceipts();
       this.publish({ problem: this.storageFailed ? "Couldn’t save the draft on this device." : null });
     } catch {
       this.publish({
@@ -345,30 +486,53 @@ class ComposerDrafts extends Listeners {
 }
 
 export interface ComposerDraftState extends Snapshot {
+  pickerOpen: boolean;
+  setPickerOpen: (opened: boolean) => void;
   open: (draft: Draft | null) => void;
   change: (text: string) => void;
   sent: () => void;
 }
 
-export function useComposerDrafts(threadId: string): ComposerDraftState {
-  const store = useMemo(() => new ComposerDrafts(threadId), [threadId]);
+export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot): ComposerDraftState {
+  // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const presence = useDraftPresence();
+  const store = useMemo(() => new ComposerDrafts(threadId, presence), [threadId, presence]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  useEffect(() => store.observeOutbox(local), [store, local]);
   useEffect(() => {
+    const publish = () => {
+      const { drafts, editor, pendingSync } = store.getSnapshot();
+      const account = store.getAccount();
+      if (!account) return;
+      presence?.observe(threadId, {
+        account,
+        any: countUnsentDrafts(drafts, null) > 0,
+        other: countUnsentDrafts(drafts, editor) > 0,
+        pending: pendingSync !== null,
+      });
+    };
+    const unsubscribe = store.subscribe(publish);
     store.restoreOffline();
+    publish(); // A revisited Thread already has a selection on its first render.
     store.refresh();
     window.addEventListener("storage", store.externalUpdate);
     window.addEventListener("focus", store.refresh);
     window.addEventListener("online", store.refresh);
     const timer = window.setInterval(store.refresh, 15_000);
     return () => {
+      unsubscribe();
+      presence?.leave(threadId);
       window.removeEventListener("storage", store.externalUpdate);
       window.removeEventListener("focus", store.refresh);
       window.removeEventListener("online", store.refresh);
       window.clearInterval(timer);
     };
-  }, [store]);
+  }, [store, presence, threadId]);
   return {
     ...snapshot,
+    pickerOpen,
+    setPickerOpen,
     open: store.open,
     change: store.change,
     sent: store.sent,

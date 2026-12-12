@@ -338,6 +338,9 @@ func (c *Coordinator) readPending(ctx context.Context, tx transaction.Tx, record
 	var pending page
 	for _, read := range []func() (page, error){
 		func() (page, error) {
+			return c.readBranchHead(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
+		},
+		func() (page, error) {
 			return c.readMergeability(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
 		},
 		func() (page, error) {

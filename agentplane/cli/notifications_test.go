@@ -5,16 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -36,7 +33,7 @@ func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 	if code := cli.run("notifications", "subscribe", "create", "--request-file", "-"); code != 0 {
 		t.Fatalf("create: exit %d: %s", code, cli.stderr.String())
 	}
-	requests := received[*notificationspb.CreateSubscriptionRequest](server)
+	requests := received[*notificationspb.CreateSubscriptionRequest](&server.unaryLog)
 	if len(requests) != 1 || requests[0].GetSessionId() != "session-1" || requests[0].GetIdempotencyKey() != "follow-1" || requests[0].GetSource().GetActions().GetRequestId() != "action-1" || requests[0].GetSource().GetActions().GetAfterSequence() != 7 {
 		t.Fatalf("create requests: %v", requests)
 	}
@@ -53,63 +50,36 @@ type notificationsServer struct {
 	renewErr     error
 	list         func(*notificationspb.ListSubscriptionsRequest) []*notificationspb.Subscription
 
-	mu            sync.Mutex
-	calls         []proto.Message
-	authorization []string
+	unaryLog
 }
 
-func (s *notificationsServer) record(ctx context.Context, request proto.Message) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.calls = append(s.calls, request)
-	s.authorization = append(s.authorization, metadata.ValueFromIncomingContext(ctx, "authorization")...)
-}
-
-// received are the recorded requests of type T, oldest first.
-func received[T proto.Message](s *notificationsServer) []T {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var matching []T
-	for _, call := range s.calls {
-		if request, ok := call.(T); ok {
-			matching = append(matching, request)
-		}
-	}
-	return matching
-}
-
-func (s *notificationsServer) CreateSubscription(ctx context.Context, request *notificationspb.CreateSubscriptionRequest) (*notificationspb.CreateSubscriptionResponse, error) {
-	s.record(ctx, request)
+func (s *notificationsServer) CreateSubscription(_ context.Context, request *notificationspb.CreateSubscriptionRequest) (*notificationspb.CreateSubscriptionResponse, error) {
 	return &notificationspb.CreateSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
-func (s *notificationsServer) ListSubscriptions(ctx context.Context, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
-	s.record(ctx, request)
+func (s *notificationsServer) ListSubscriptions(_ context.Context, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
 	if s.list != nil {
 		return &notificationspb.ListSubscriptionsResponse{Subscriptions: s.list(request)}, nil
 	}
 	return &notificationspb.ListSubscriptionsResponse{Subscriptions: []*notificationspb.Subscription{s.subscription}}, s.err
 }
 
-func (s *notificationsServer) GetSubscription(ctx context.Context, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
-	s.record(ctx, request)
+func (s *notificationsServer) GetSubscription(_ context.Context, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
 	return &notificationspb.GetSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
-func (s *notificationsServer) RenewSubscription(ctx context.Context, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
-	s.record(ctx, request)
+func (s *notificationsServer) RenewSubscription(_ context.Context, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
 	return &notificationspb.RenewSubscriptionResponse{Subscription: s.renewed}, s.renewErr
 }
 
-func (s *notificationsServer) CancelSubscription(ctx context.Context, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
-	s.record(ctx, request)
+func (s *notificationsServer) CancelSubscription(_ context.Context, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
 	return &notificationspb.CancelSubscriptionResponse{Subscription: s.subscription}, s.err
 }
 
 // serveNotifications runs the Notification gRPC servicer.
 func serveNotifications(t *testing.T, servicer *notificationsServer) string {
 	t.Helper()
-	server := grpc.NewServer()
+	server := servicer.newServer()
 	notificationspb.RegisterNotificationsServer(server, servicer)
 	address := grpcserver.Serve(t, server)
 	return "http://" + address
@@ -135,7 +105,7 @@ func subscribeArgs(extra ...string) []string {
 func TestSubscribeToAPullRequest(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
-	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
+	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["id"] != subscriptionID {
 		t.Fatalf("exit %d, %d creations, stdout %q, stderr %q", code, len(sent), stdout, stderr)
 	}
@@ -150,8 +120,8 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 	if len(github.GetEvents()) != 0 || got.LifetimeDays != nil || got.GetIdempotencyKey() == "" {
 		t.Errorf("events %v, lifetime %v, key %q; want default events and lifetime and a derived key", github.GetEvents(), got.LifetimeDays, got.GetIdempotencyKey())
 	}
-	if !slices.Equal(servicer.authorization, []string{"Bearer " + testCredential}) {
-		t.Errorf("authorization = %v, want the configured placeholder as a bearer", servicer.authorization)
+	if !slices.Equal(servicer.authorization(), []string{"Bearer " + testCredential}) {
+		t.Errorf("authorization = %v, want the configured placeholder as a bearer", servicer.authorization())
 	}
 }
 
@@ -169,7 +139,7 @@ func TestSubscribeDerivesItsKeyFromTheSource(t *testing.T) {
 		invoke(env, args...)
 	}
 	var keys []string
-	for _, sent := range received[*notificationspb.CreateSubscriptionRequest](servicer) {
+	for _, sent := range received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog) {
 		keys = append(keys, sent.GetIdempotencyKey())
 	}
 	if len(keys) != 6 {
@@ -186,7 +156,7 @@ func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs(
 		"--event", "pull_request_review", "--event", "check_run:completed,requested", "--event", "pull_request_review", "--lifetime-days", "14",
 	)...)
-	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
+	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if len(sent) != 1 {
 		t.Fatalf("%d creations, want 1", len(sent))
 	}
@@ -203,7 +173,7 @@ func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 func TestSubscribeOnlyToMergeabilityReplacesTheDefaultEvents(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs("--event", "mergeability_changed")...)
-	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
+	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if len(sent) != 1 {
 		t.Fatalf("%d creations, want 1", len(sent))
 	}
@@ -221,7 +191,7 @@ func TestSubscribeSessionFlagWinsOverTheEnvironment(t *testing.T) {
 	delete(env, "AGENTPLANE_SESSION_ID")
 	invoke(env, subscribeArgs("--session", flag)...)
 	code, _, _ := invoke(env, subscribeArgs()...)
-	sent := received[*notificationspb.CreateSubscriptionRequest](servicer)
+	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if len(sent) != 2 || sent[0].GetSessionId() != "from-flag" || sent[1].GetSessionId() != "from-flag" || code != 2 {
 		t.Errorf("%d creations; want the flag used with or without the variable, and exit 2 without either (got %d)", len(sent), code)
 	}
@@ -271,8 +241,8 @@ func TestRenewPatchesWithTheVersionJustRead(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(4, false)}
 	servicer.renewed = pullRequestSubscription(5, false)
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "renew", subscriptionID, "--lifetime-days", "30", "--json")
-	renewals := received[*notificationspb.RenewSubscriptionRequest](servicer)
-	if code != 0 || len(renewals) != 1 || len(received[*notificationspb.GetSubscriptionRequest](servicer)) != 1 {
+	renewals := received[*notificationspb.RenewSubscriptionRequest](&servicer.unaryLog)
+	if code != 0 || len(renewals) != 1 || len(received[*notificationspb.GetSubscriptionRequest](&servicer.unaryLog)) != 1 {
 		t.Fatalf("exit %d, %d renewals, stdout %q", code, len(renewals), stdout)
 	}
 	if got := renewals[0]; got.GetSubscriptionId() != subscriptionID || got.GetVersion() != 4 || got.GetLifetimeDays() != 30 {
@@ -295,7 +265,7 @@ func TestRenewOfAStaleVersionExitsConflict(t *testing.T) {
 func TestCancelSubscriptionDeletesIt(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(2, true)}
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "cancel", subscriptionID, "--json")
-	cancelled := received[*notificationspb.CancelSubscriptionRequest](servicer)
+	cancelled := received[*notificationspb.CancelSubscriptionRequest](&servicer.unaryLog)
 	if code != 0 || len(cancelled) != 1 || cancelled[0].GetSubscriptionId() != subscriptionID || decodeObject(t, stdout)["cancelled"] != true {
 		t.Errorf("exit %d, cancellations %v, stdout %q", code, cancelled, stdout)
 	}
@@ -384,7 +354,7 @@ func TestSubscribeRequiresSessionID(t *testing.T) {
 	if code, stdout, _ := invoke(env, subscribeArgs()...); code != 2 || stdout != "" {
 		t.Errorf("exit %d, stdout %q; want exit 2 without AGENTPLANE_SESSION_ID", code, stdout)
 	}
-	if sent := received[*notificationspb.CreateSubscriptionRequest](servicer); len(sent) != 0 {
+	if sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog); len(sent) != 0 {
 		t.Errorf("%d creations after bad destinations, want none", len(sent))
 	}
 }
@@ -425,7 +395,7 @@ func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("subscriptions: exit %d: %s", code, stderr)
 	}
-	if len(servicer.authorization) != 0 {
-		t.Fatalf("authorization = %v; want no bearer when the gRPC credential is unset", servicer.authorization)
+	if len(servicer.authorization()) != 0 {
+		t.Fatalf("authorization = %v; want no bearer when the gRPC credential is unset", servicer.authorization())
 	}
 }

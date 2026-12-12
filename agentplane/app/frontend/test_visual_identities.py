@@ -253,7 +253,7 @@ async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: Ag
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity removed-identity too")).to_be_disabled()
-    await expect(dialog.get_by_text("The named identity is no longer present")).to_be_visible()
+    await expect(dialog.get_by_text("The bound Identity incarnation is unavailable.")).to_be_visible()
     await view.check(context="Sandbox deletion explains missing Identity without blocking Sandbox deletion")
     await view.capture(target=dialog)
 

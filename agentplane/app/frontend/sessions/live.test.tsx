@@ -141,6 +141,31 @@ it("updates watched summaries without fetching metadata again", async () => {
   expect(listThreadMetadata).toHaveBeenCalledTimes(1);
 });
 
+it("replaces selected attachment fields together and clears missing values", async () => {
+  const { probe, sendSummary, value } = await liveThread((live) => {
+    const summary = live.snapshot?.threads[0]?.summary;
+    return [summary?.projectionEpoch, summary?.attached?.spec?.model, summary?.attached?.spec?.reasoningEffort].join(
+      "/"
+    );
+  });
+  const sessionId = value.summary.sessionId;
+  await sendSummary({
+    case: "summaryUpdate",
+    value: {
+      summary: { sessionId, projectionEpoch: "epoch", attached: { spec: { model: "first", reasoningEffort: "high" } } },
+      changedFields: ["projection_epoch", "attached"],
+    },
+  });
+  expect(probe.textContent).toBe("epoch/first/high");
+  await sendSummary({
+    case: "summaryUpdate",
+    value: { summary: { sessionId, attached: { spec: { model: "second" } } }, changedFields: ["attached"] },
+  });
+  expect(probe.textContent).toBe("epoch/second/");
+  await sendSummary({ case: "summaryUpdate", value: { summary: { sessionId }, changedFields: ["attached"] } });
+  expect(probe.textContent).toBe("epoch//");
+});
+
 it("joins historical catalog rows without requiring a Dispatcher Session", async () => {
   const id = "10000000-0000-4000-8000-000000000012";
   const { probe } = await liveThread(
@@ -314,10 +339,32 @@ it("watches activity only for the open Thread and switches it when navigation ch
 });
 
 it("marks Dispatcher activity stale when the inventory watch reconnects", async () => {
-  const { probe, inventory } = await liveThread((live) => String(live.snapshot?.activity_current));
-  expect(probe.textContent).toBe("true");
+  const { probe, inventory, value } = await liveThread((live) =>
+    [
+      live.snapshot?.activity_current,
+      live.snapshot?.threads[0]?.session?.identity?.name ??
+        (live.snapshot?.threads[0]?.session ? "original" : "missing"),
+    ].join(":")
+  );
+  expect(probe.textContent).toBe("true:original");
   await act(async () =>
     inventory.onConnection({ phase: "reconnecting", since: 0, attempt: 1, lastError: "disconnected" })
   );
-  expect(probe.textContent).toBe("false");
+  expect(probe.textContent).toBe("false:original");
+  await act(async () => {
+    inventory.onOpen(true);
+    inventory.onConnection({ phase: "live", since: 1 });
+  });
+  await act(async () =>
+    inventory.onFrame(
+      create(WatchSessionsResponseSchema, {
+        frame: { case: "session", value: { sessionId: value.metadata.threadId, identity: { name: "updated" } } },
+      })
+    )
+  );
+  expect(probe.textContent).toBe("false:original");
+  await act(async () =>
+    inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+  );
+  expect(probe.textContent).toBe("true:updated");
 });

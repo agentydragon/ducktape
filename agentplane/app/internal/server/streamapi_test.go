@@ -302,6 +302,37 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 	}
 }
 
+func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
+	authentication := testauth.New(t)
+	server := newHTTPServer(authentication.Auth)
+	upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, _ context.Context, path, _ string) error {
+		t.Fatalf("unexpected forwarding to %s", path)
+		return nil
+	}}
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstream})
+	handler := server.Handler(authentication.Auth)
+	for _, test := range []struct {
+		method, path string
+		status       int
+	}{
+		// Reject unversioned paths even when the backend is unavailable.
+		{http.MethodGet, "/upstream/history/internal", http.StatusNotFound},
+		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
+		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
+		// A valid bearer token can watch Environments, but resource reads require a browser session.
+		{http.MethodGet, "/upstream/environments/v1/environments/team-a/demo:resources", http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments/v1/environments:batchGetResourceSummaries", http.StatusForbidden},
+	} {
+		request := httptest.NewRequest(test.method, test.path, nil)
+		authentication.Authorize(request)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != test.status {
+			t.Errorf("%s %s = %d %s, want %d", test.method, test.path, response.Code, response.Body.String(), test.status)
+		}
+	}
+}
+
 func TestEnvironmentGeneratedFacadeRejectsUnknownAndDispatcherRoutes(t *testing.T) {
 	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)

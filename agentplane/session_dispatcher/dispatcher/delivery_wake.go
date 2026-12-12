@@ -399,8 +399,8 @@ func assessmentFor(
 		TargetGeneration: proto.Int64(sandbox.WakeGeneration), Error: errStatus,
 	}
 	if previous != nil {
-		old := proto.Clone(previous).(*environmentpb.WakeAssessment)
-		newValue := proto.Clone(assessment).(*environmentpb.WakeAssessment)
+		old := proto.CloneOf(previous)
+		newValue := proto.CloneOf(assessment)
 		old.ObservedAt, newValue.ObservedAt = nil, nil
 		if proto.Equal(old, newValue) {
 			return previous
@@ -416,7 +416,7 @@ func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environm
 	if assessment.GetObservedAt() != nil && assessment.TargetGeneration != nil {
 		return assessment
 	}
-	result := proto.Clone(assessment).(*environmentpb.WakeAssessment)
+	result := proto.CloneOf(assessment)
 	if result.GetObservedAt() == nil {
 		result.ObservedAt = timestamppb.Now()
 	}
@@ -430,8 +430,8 @@ func preserveObservationTime(previous, current *environmentpb.WakeAssessment) *e
 	if previous == nil || current == nil {
 		return current
 	}
-	old := proto.Clone(previous).(*environmentpb.WakeAssessment)
-	newValue := proto.Clone(current).(*environmentpb.WakeAssessment)
+	old := proto.CloneOf(previous)
+	newValue := proto.CloneOf(current)
 	old.ObservedAt, newValue.ObservedAt = nil, nil
 	if proto.Equal(old, newValue) {
 		return previous

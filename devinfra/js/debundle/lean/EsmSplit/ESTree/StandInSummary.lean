@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.ESTree.Decode
 public import EsmSplit.ESTree.Node
 
 @[expose] public section
@@ -8,8 +7,6 @@ public import EsmSplit.ESTree.Node
 /-! An opaque module's interface, collected from a resolved program without lowering its body. -/
 
 namespace ESTree.StandInSummary
-
-open Lean
 
 inductive HoistKind where
   | ordinary
@@ -34,44 +31,6 @@ structure Summary where
   sourceText : String
   /-- Resolved declaration units for a possible esbuild field-helper provider. -/
   helperProgram : Option Program := none
-
-def declKind : String → Except String VariableKind
-  | "var" => pure .var
-  | "let" => pure .let_
-  | "const" => pure .const
-  | other => throw s!"unsupported stand-in declaration kind {other}"
-
-def hoistKind : String → Except String HoistKind
-  | "ordinary" => pure .ordinary
-  | "async" => pure .async
-  | "generator" => pure .generator
-  | "asyncGenerator" => pure .asyncGenerator
-  | other => throw s!"unsupported stand-in function kind {other}"
-
-def pairs (j : Json) (key : String) : Except String (List (String × String)) := do
-  (← j.getObjValAs? (List Json) key).mapM fun pair => do
-    let #[a, b] ← pair.getArr? | throw s!"expected pairs in {key}"
-    return (← a.getStr?, ← b.getStr?)
-
-/-- Decode the Acorn wire format at the frontend boundary. -/
-def Summary.fromAcorn (name : String) (j : Json) : Except String Summary := do
-  let sourceText ← j.getObjValAs? String "sourceText"
-  let imports ← (← j.getObjValAs? (List Json) "imports").mapM fun item => do
-    let .import_ decl := (← Decode.topLevel item).item | throw s!"{name}: expected an import declaration"
-    pure decl
-  let decls ← (← pairs j "decls").mapM fun (x, kind) => return (x, ← declKind kind)
-  let funs ← (← j.getObjValAs? (List Json) "funs").mapM fun f => do
-    let name ← f.getObjValAs? String "name"
-    let length ← f.getObjValAs? Nat "length"
-    let kind ← hoistKind (← f.getObjValAs? String "kind")
-    return ({ name, length, kind } : Hoist)
-  let free ← j.getObjValAs? (List String) "free"
-  let exports ← pairs j "exports"
-  let writtenImports ← j.getObjValAs? (List String) "writtenImports"
-  let dynamicImports ← j.getObjValAs? (List String) "dynamicImports"
-  let dependent ← j.getObjValAs? Bool "dependent"
-  let helperProgram ← (j.getObjVal? "helperProgram").toOption.mapM Decode.program
-  return { imports, exports, decls, funs, free, writtenImports, dependent, dynamicImports, sourceText, helperProgram }
 
 partial def bindingNames (p : Pattern) : Array String :=
   match p with

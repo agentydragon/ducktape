@@ -179,8 +179,7 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 	if err != nil {
 		return err
 	}
-	if known.Encoding != call.Encoding || known.Name != call.Name || known.Input != call.Input ||
-		(call.SourceRecord != 0 && known.SourceRecord != call.SourceRecord) {
+	if !call.MatchesRecord(known) {
 		return fmt.Errorf("tool invocation provenance changed for %q: %w", call.CallID, protocol.ErrInvalid)
 	}
 	outputType := ItemFunctionOutput
@@ -272,8 +271,8 @@ func validateItem(item Item) error {
 // Repeated outputs are retained and accepted for asynchronous tool notifications.
 func pendingCalls(items []Item) ([]protocol.ToolInvocation, error) {
 	seen := make(map[string]protocol.ToolInvocation)
-	completed := make(map[string]struct{})
-	var calls []protocol.ToolInvocation
+	answered := make(map[string]bool)
+	calls := []protocol.ToolInvocation{}
 	for index, item := range items {
 		if call, ok := item.ToolCall(); ok {
 			call.SourceRecord = index + 1
@@ -298,15 +297,9 @@ func pendingCalls(items []Item) ([]protocol.ToolInvocation, error) {
 		if item.Type != want {
 			return nil, &protocol.UnknownEffectError{Reason: fmt.Sprintf("tool output %s does not match %s call %s", item.Type, call.Encoding, item.CallID)}
 		}
-		completed[item.CallID] = struct{}{}
+		answered[item.CallID] = true
 	}
-	pending := make([]protocol.ToolInvocation, 0, len(calls))
-	for _, call := range calls {
-		if _, done := completed[call.CallID]; !done {
-			pending = append(pending, call)
-		}
-	}
-	return pending, nil
+	return protocol.DeleteAnsweredCalls(calls, answered), nil
 }
 
 var _ protocol.Context = (*Context)(nil)

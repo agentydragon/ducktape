@@ -51,7 +51,7 @@ func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.Raw
 	if err := validateStoredItem(payload); err != nil {
 		return nil, err
 	}
-	return payload, nil
+	return slices.Clone(payload), nil
 }
 
 func validateStoredItem(record json.RawMessage) error {
@@ -86,15 +86,7 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 		}
 		records = append(records, id)
 	}
-	toolRecords := make([]json.RawMessage, 0, len(request.Tools))
-	for index, tool := range request.Tools {
-		raw, marshalErr := json.Marshal(tool)
-		if marshalErr != nil {
-			return "", nil, fmt.Errorf("encode request tool %d: %w", index, marshalErr)
-		}
-		toolRecords = append(toolRecords, raw)
-	}
-	profile, err = storeRequestProfile(writer, request, toolRecords)
+	profile, err = storeRequestProfile(writer, request)
 	if err != nil {
 		return "", nil, err
 	}
@@ -104,48 +96,28 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 // ContentReferences returns a request profile's shared instructions and tools.
 // Native items and tool definitions are leaves; their provider fields are not references.
 func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
-	var refs []content.ContentID
-	add := func(id content.ContentID) error {
-		if id == "" {
-			return fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
-		}
-		refs = append(refs, id)
-		return nil
+	if kind != ContentOpenAIRequest {
+		return nil, nil
 	}
-
-	switch kind {
-	case ContentOpenAIRequest:
-		var stored storedRequestProfile
-		if err := json.Unmarshal(payload, &stored); err != nil {
-			return nil, fmt.Errorf("decode stored Responses request references: %w", err)
-		}
-		if err := add(stored.Instructions); err != nil {
-			return nil, err
-		}
-		for _, id := range stored.Tools {
-			if err := add(id); err != nil {
-				return nil, err
-			}
-		}
+	var stored storedRequestProfile
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		return nil, fmt.Errorf("decode stored Responses request references: %w", err)
+	}
+	refs := append([]content.ContentID{stored.Instructions}, stored.Tools...)
+	if slices.Contains(refs, "") {
+		return nil, fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
 	}
 	return refs, nil
 }
 
-func storeRequestProfile(
-	writer content.ContentWriter,
-	request Request,
-	toolRecords []json.RawMessage,
-) (content.ContentID, error) {
+func storeRequestProfile(writer content.ContentWriter, request Request) (content.ContentID, error) {
 	instructionID, err := content.PutJSON(writer, content.ContentText, request.Instructions)
 	if err != nil {
 		return "", fmt.Errorf("store request instructions: %w", err)
 	}
-	toolIDs := make([]content.ContentID, 0, len(toolRecords))
-	for index, tool := range toolRecords {
-		if _, err := rawObject(tool); err != nil {
-			return "", fmt.Errorf("request tool %d: %w", index, err)
-		}
-		id, err := writer.PutContent(ContentOpenAITool, tool)
+	toolIDs := make([]content.ContentID, 0, len(request.Tools))
+	for index, tool := range request.Tools {
+		id, err := content.PutJSON(writer, ContentOpenAITool, tool)
 		if err != nil {
 			return "", fmt.Errorf("store request tool %d: %w", index, err)
 		}
@@ -181,24 +153,25 @@ func RestoreRequest(reader content.ContentReader, profile content.ContentID, rec
 		if err != nil {
 			return nil, fmt.Errorf("restore request tool %d: %w", index, err)
 		}
-		if _, err := rawObject(toolPayload); err != nil {
+		if err := validateObject(toolPayload); err != nil {
 			return nil, fmt.Errorf("decode stored request tool %d: %w", index, err)
 		}
-		tools = append(tools, slices.Clone(toolPayload))
+		tools = append(tools, toolPayload)
 	}
-	input := make([]json.RawMessage, 0, len(records))
+	if records == nil {
+		records = []json.RawMessage{}
+	}
 	for index, record := range records {
-		if _, err := rawObject(record); err != nil {
+		if err := validateObject(record); err != nil {
 			return nil, fmt.Errorf("request input %d: %w", index, err)
 		}
-		input = append(input, slices.Clone(record))
 	}
 	request := Request{
 		Model: stored.Model, Instructions: instructions, Stream: stored.Stream, Store: stored.Store,
 		Include: stored.Include, PromptCacheKey: stored.PromptCacheKey, ClientMetadata: stored.ClientMetadata,
 		Reasoning: stored.Reasoning, ParallelToolCalls: stored.ParallelToolCall,
 	}
-	return json.Marshal(requestWithTools{Request: request, Input: input, Tools: tools})
+	return json.Marshal(requestWithTools{Request: request, Input: records, Tools: tools})
 }
 
 type requestWithTools struct {
@@ -230,22 +203,18 @@ func getPayload(reader content.ContentReader, id content.ContentID, kind content
 	if content.ID != id || content.Kind != kind {
 		return nil, fmt.Errorf("stored content %s has unexpected kind or identity: %w", id, protocol.ErrInvalid)
 	}
-	return slices.Clone(content.Payload), nil
+	return content.Payload, nil
 }
 
-func rawObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
+func validateObject(raw json.RawMessage) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
+		return fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
-		return nil, fmt.Errorf("decode JSON object: %w", err)
+	if err := json.Unmarshal(trimmed, &struct{}{}); err != nil {
+		return fmt.Errorf("decode JSON object: %w", err)
 	}
-	if fields == nil {
-		return nil, fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
-	}
-	return fields, nil
+	return nil
 }
 
 // ProjectRecords renders only newly appended records. Earlier outputs establish

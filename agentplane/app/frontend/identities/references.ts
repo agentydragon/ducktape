@@ -34,13 +34,13 @@ export function remainingIdentityReferences(
   sessions: readonly Session[],
   deleting: EnvironmentTarget | null
 ): string[] {
-  const name = identity.identity?.name;
-  if (!name) return ["Identity name is unavailable"];
+  const { name, uid } = identity.identity ?? {};
+  if (!name || !uid) return ["an incomplete Identity reference"];
   const references = identityBindings(identity, bindings).referencing.map(
     (binding) => `PolicyBinding ${binding.identity?.name ?? "(unnamed)"}`
   );
   for (const sandbox of sandboxes) {
-    if (sandbox.identityName !== name) continue;
+    if (sandbox.identityUid ? sandbox.identityUid !== uid : sandbox.identityName !== name) continue;
     const target = sandbox.target;
     if (!target?.namespace || !target.name || !target.uid) {
       references.push("A Sandbox with an incomplete identity");
@@ -50,13 +50,19 @@ export function remainingIdentityReferences(
       target.name !== deleting.name ||
       target.uid !== deleting.uid
     ) {
-      references.push(`Sandbox ${target.namespace}/${target.name}`);
+      references.push(
+        `Sandbox ${target.namespace}/${target.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`
+      );
     }
   }
   // Dispatcher retains Sessions independently of Sandbox deletion. Even a Session placed on the
   // selected Sandbox remains a reference, so a cleanup choice is withheld until it is retired.
   for (const session of sessions) {
-    if (session.identity?.name === name) references.push(`Session ${session.sessionId}`);
+    if (session.identity?.uid === uid) {
+      references.push(`Session ${session.sessionId}`);
+    } else if (!session.identity?.uid && session.identity?.name === name) {
+      references.push(`Session ${session.sessionId} (unknown Identity UID)`);
+    }
   }
   return references;
 }

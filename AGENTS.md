@@ -108,6 +108,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Localize breakages with `bbapi target history` (`buildbuddy` skill), not bisect.
 - Syrupy snapshots: `uses_syrupy = True`, `.ambr` in `data`; <devinfra/docs/syrupy_snapshots.md>.
 - **Visual tests** exist to publish screenshots to the PR for review; one that captures the intended state and succeeds is valid without behavioral assertions. Add readiness checks so the capture isn't a loading state. All captures go through `deterministic_browser_context` + `VisualPage.capture()` (<testing/frontend_visual/README.md> § One way in; publication: <devinfra/pr_visuals/README.md>). Keep shared render-health checks; a pass doesn't mean the image is right — review the published images.
+  - For state variants, mount the production component at a realistic width. If the interaction needs the app, capture the relevant region and check for sticky headers obscuring it. Keep full views for overviews and cross-component interactions. Avoid repeating identical screenshots when assertions can cover the extra steps.
 - **Live OpenAI tests:** `live_openai_py_test` (`//openai_utils/testing:testing.bzl`) makes `.mock`/`.live` targets; mark `@pytest.mark.live_openai_api` (CI excludes the tag). Run non-Docker `.live` targets with `bazelisk test` for host credentials.
 
 ## JavaScript / TypeScript

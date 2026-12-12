@@ -84,6 +84,9 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 			case codes.OK:
 				summary.Status = details.Status
 				for _, reading := range details.Readings {
+					if reading.SampledAt != nil {
+						summary.SampledResourceIds = append(summary.SampledResourceIds, reading.Id)
+					}
 					if reading.Warning != nil {
 						summary.Warnings = append(summary.Warnings, reading.Warning)
 					}

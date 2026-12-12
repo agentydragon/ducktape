@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
-const editor = readFileSync(path.join(bundle, "chunk-PN7KOLDJ.js"), "utf8");
-const units = topLevelStatements(parseModule(editor, acorn.parse).ast);
+const editor = parseModule(path.join(bundle, "chunk-PN7KOLDJ.js"));
+const units = topLevelStatements(editor);
 const [ctor, field, alias] = units.slice(1247, 1250).map(({ node }) => node);
 const [receiver, key, value] = field.expression.arguments;
 assert.equal(ctor.declarations[0].init.type, "ClassExpression");
@@ -20,7 +20,7 @@ assert.equal(alias.declarations[0].init.name, receiver.name);
 const helper = units.find(({ node }) => node.specifiers?.some((sp) => sp.local.name === field.expression.callee.name));
 const runtime = helper.node.source.value;
 copyFileSync(path.join(bundle, runtime), path.join(tmp, runtime));
-for (const node of parseModule(readFileSync(path.join(bundle, runtime), "utf8"), acorn.parse).ast.body) {
+for (const node of parseModule(path.join(bundle, runtime)).body) {
   if (node.type === "ImportDeclaration")
     copyFileSync(path.join(bundle, node.source.value), path.join(tmp, node.source.value));
 }
@@ -28,15 +28,15 @@ writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 
 const declarator = (node) => {
   const { start, end } = node.declarations[0];
-  return `${node.kind} ${editor.slice(start, end)};`;
+  return `${node.kind} ${editor.sourceText.slice(start, end)};`;
 };
 const entry = path.join(tmp, "entry.mjs");
 const before = `console.log("own before", Object.hasOwn(${receiver.name}, "boundsCache"));`;
-const write = editor.slice(field.start, field.end);
+const write = editor.sourceText.slice(field.start, field.end);
 const check = `const desc = Object.getOwnPropertyDescriptor(${alias.declarations[0].id.name}, "boundsCache");
 console.log("own after", desc.value instanceof WeakMap, desc.writable, desc.enumerable, desc.configurable);`;
 const program = (middle) =>
-  [editor.slice(helper.start, helper.end), declarator(ctor), ...middle, declarator(alias), check].join("\n");
+  [editor.sourceText.slice(helper.start, helper.end), declarator(ctor), ...middle, declarator(alias), check].join("\n");
 writeFileSync(entry, program([before, write]));
 
 function split(name, ordinals) {
@@ -111,7 +111,7 @@ assert.deepEqual(observeModule(independentEntry, host), { output: "", error: "Ra
 
 // Exercise the production stand-in and the live imported function in CoreJS.
 // The shim can stop execution between the defineProperty read and the exported arrow.
-const evaluateHelper = (mode, init, frontend = "native") => {
+const evaluateHelper = (mode, init) => {
   writeFileSync(
     path.join(tmp, "field.mjs"),
     `import { d as field } from "${runtime}";
@@ -120,17 +120,11 @@ if (field(receiver, "boundsCache", 42) !== 42 || receiver.boundsCache !== 42) th
   );
   const run = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], {
     encoding: "utf8",
-    env: {
-      ...process.env,
-      DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend,
-      DEBUNDLE_LEAN_MODULE_IO: path.resolve(process.env.MODULE_IO),
-    },
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
 };
 evaluateHelper("absent", "{}");
-evaluateHelper("absent", "{}", "acorn");
 evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
 evaluateHelper("shim", "{}");
 const fieldFile = path.join(tmp, "field.mjs");
@@ -142,7 +136,7 @@ function checkField(mode) {
 
 writeFileSync(
   fieldFile,
-  [editor.slice(helper.start, helper.end), declarator(ctor), write, declarator(alias)].join("\n")
+  [editor.sourceText.slice(helper.start, helper.end), declarator(ctor), write, declarator(alias)].join("\n")
 );
 checkField("pinned-alias");
 
@@ -221,7 +215,10 @@ Object.defineProperty = function (target, key, descriptor) {
 const boundsHost = boundsCallbackHost("early-type", '{ get type() { throw new RangeError("early type read"); } }');
 const coords = declarator(units[1250].node);
 const fromPoints = declarator(units[1257].node);
-const prefix = [editor.slice(helper.start, helper.end), ...[616, 617, 1247].map((i) => declarator(units[i].node))];
+const prefix = [
+  editor.sourceText.slice(helper.start, helper.end),
+  ...[616, 617, 1247].map((i) => declarator(units[i].node)),
+];
 function observeBoundsWindow(middle, preload = boundsHost) {
   writeFileSync(entry, [...prefix, ...middle].join("\n"));
   return observeModule(entry, preload);

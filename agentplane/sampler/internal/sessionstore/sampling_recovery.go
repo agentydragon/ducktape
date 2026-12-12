@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 )
@@ -49,24 +51,8 @@ func samplingReconciliationFromProjection(ctx context.Context, tx *sql.Tx, inten
 	slices.Sort(sources)
 	sources = slices.Compact(sources)
 
-	rows, err = tx.QueryContext(ctx, `SELECT item_id FROM sampler_intent_started_item WHERE intent_id=$1`, intentID)
+	itemIDs, err := postgres.QueryColumn[string](ctx, tx, `SELECT item_id FROM sampler_intent_started_item WHERE intent_id=$1`, intentID)
 	if err != nil {
-		return nil, err
-	}
-	var itemIDs []string
-	for rows.Next() {
-		var itemID string
-		if err := rows.Scan(&itemID); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		itemIDs = append(itemIDs, itemID)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
 		return nil, err
 	}
 	slices.Sort(itemIDs)

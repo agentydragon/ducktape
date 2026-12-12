@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import grpc
 from google.protobuf.json_format import ParseDict
+from google.protobuf.message import Message
 
 from agentplane.grpc.calls import ServiceError, call_unary
 from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
@@ -23,6 +24,15 @@ class PolicyClient:
         )
         self._timeout_s = timeout_s
 
+    async def _allow_missing[T](self, call: Callable[..., Awaitable[T]], request: Message) -> T | None:
+        """Optional reads and idempotent deletes tolerate only NOT_FOUND."""
+        try:
+            return await call_unary(call, request, timeout_s=self._timeout_s)
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+            return None
+
     async def create_egress_credential(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
     ) -> policy_service_pb2.EgressCredential:
@@ -34,28 +44,17 @@ class PolicyClient:
     async def get_egress_credential(
         self, name: str, *, create_idempotency_key: str = ""
     ) -> policy_service_pb2.EgressCredential | None:
-        try:
-            response = await call_unary(
-                self._service.GetEgressCredential,
-                policy_service_pb2.GetEgressCredentialRequest(name=name, create_idempotency_key=create_idempotency_key),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return None
-            raise
-        return response.record
+        response = await self._allow_missing(
+            self._service.GetEgressCredential,
+            policy_service_pb2.GetEgressCredentialRequest(name=name, create_idempotency_key=create_idempotency_key),
+        )
+        return response.record if response is not None else None
 
     async def delete_egress_credential(self, name: str, *, record_uid: str) -> None:
-        try:
-            await call_unary(
-                self._service.DeleteEgressCredential,
-                policy_service_pb2.DeleteEgressCredentialRequest(name=name, record_uid=record_uid),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+        await self._allow_missing(
+            self._service.DeleteEgressCredential,
+            policy_service_pb2.DeleteEgressCredentialRequest(name=name, record_uid=record_uid),
+        )
 
     async def create_managed_service_account(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
@@ -70,30 +69,19 @@ class PolicyClient:
     async def get_managed_service_account(
         self, name: str, *, create_idempotency_key: str = ""
     ) -> policy_service_pb2.ManagedServiceAccount | None:
-        try:
-            response = await call_unary(
-                self._service.GetManagedServiceAccount,
-                policy_service_pb2.GetManagedServiceAccountRequest(
-                    name=name, create_idempotency_key=create_idempotency_key
-                ),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return None
-            raise
-        return response.record
+        response = await self._allow_missing(
+            self._service.GetManagedServiceAccount,
+            policy_service_pb2.GetManagedServiceAccountRequest(
+                name=name, create_idempotency_key=create_idempotency_key
+            ),
+        )
+        return response.record if response is not None else None
 
     async def delete_managed_service_account(self, name: str, *, record_uid: str) -> None:
-        try:
-            await call_unary(
-                self._service.DeleteManagedServiceAccount,
-                policy_service_pb2.DeleteManagedServiceAccountRequest(name=name, record_uid=record_uid),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+        await self._allow_missing(
+            self._service.DeleteManagedServiceAccount,
+            policy_service_pb2.DeleteManagedServiceAccountRequest(name=name, record_uid=record_uid),
+        )
 
     async def create_policy_set(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
@@ -114,32 +102,20 @@ class PolicyClient:
     async def get_policy_set(
         self, name: str, *, create_idempotency_key: str = ""
     ) -> policy_service_pb2.PolicySet | None:
-        try:
-            response = await call_unary(
-                self._service.GetPolicySet,
-                policy_service_pb2.GetPolicySetRequest(name=name, create_idempotency_key=create_idempotency_key),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return None
-            raise
-        return response.policy_set
+        response = await self._allow_missing(
+            self._service.GetPolicySet,
+            policy_service_pb2.GetPolicySetRequest(name=name, create_idempotency_key=create_idempotency_key),
+        )
+        return response.policy_set if response is not None else None
 
     async def get_policy_binding(
         self, name: str, *, create_idempotency_key: str = ""
     ) -> policy_service_pb2.PolicyBinding | None:
-        try:
-            response = await call_unary(
-                self._service.GetPolicyBinding,
-                policy_service_pb2.GetPolicyBindingRequest(name=name, create_idempotency_key=create_idempotency_key),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return None
-            raise
-        return response.binding
+        response = await self._allow_missing(
+            self._service.GetPolicyBinding,
+            policy_service_pb2.GetPolicyBindingRequest(name=name, create_idempotency_key=create_idempotency_key),
+        )
+        return response.binding if response is not None else None
 
     async def update_policy_binding(
         self, name: str, record_uid: str, spec: Mapping[str, Any]
@@ -149,35 +125,20 @@ class PolicyClient:
         response = await call_unary(self._service.UpdatePolicyBinding, request, timeout_s=self._timeout_s)
         return response.binding
 
-    async def delete_policy_set(self, name: str, *, record_uid: str | None = None) -> None:
-        if record_uid is None:
-            if (found := await self.get_policy_set(name)) is None:
-                return
-            record_uid = found.identity.uid
-        try:
-            await call_unary(
-                self._service.DeletePolicySet,
-                policy_service_pb2.DeletePolicySetRequest(name=name, record_uid=record_uid),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+    async def delete_policy_set(self, name: str, *, record_uid: str) -> None:
+        await self._allow_missing(
+            self._service.DeletePolicySet, policy_service_pb2.DeletePolicySetRequest(name=name, record_uid=record_uid)
+        )
 
     async def delete_policy_binding(self, name: str, *, record_uid: str | None = None) -> None:
         if record_uid is None:
             if (found := await self.get_policy_binding(name)) is None:
                 return
             record_uid = found.identity.uid
-        try:
-            await call_unary(
-                self._service.DeletePolicyBinding,
-                policy_service_pb2.DeletePolicyBindingRequest(name=name, record_uid=record_uid),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+        await self._allow_missing(
+            self._service.DeletePolicyBinding,
+            policy_service_pb2.DeletePolicyBindingRequest(name=name, record_uid=record_uid),
+        )
 
     async def bindings_for_identity(self, name: str) -> list[policy_service_pb2.PolicyBinding]:
         frames = self._service.WatchPolicyBindings(
@@ -204,15 +165,10 @@ class PolicyClient:
 
     async def get_identity(self, name: str) -> policy_service_pb2.Identity | None:
         """The Identity `name`, or None when there is none."""
-        try:
-            response = await call_unary(
-                self._service.GetIdentity, policy_service_pb2.GetIdentityRequest(name=name), timeout_s=self._timeout_s
-            )
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return None
-            raise
-        return response.identity
+        response = await self._allow_missing(
+            self._service.GetIdentity, policy_service_pb2.GetIdentityRequest(name=name)
+        )
+        return response.identity if response is not None else None
 
     async def ensure_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """The Identity `name`, created when absent; safe when another caller creates it first."""
@@ -244,17 +200,12 @@ class PolicyClient:
 
     async def delete_identity(self, identity: policy_service_pb2.Identity) -> None:
         """Delete this incarnation of `identity`; an Identity already gone is not an error."""
-        try:
-            await call_unary(
-                self._service.DeleteIdentity,
-                policy_service_pb2.DeleteIdentityRequest(
-                    namespace=identity.identity.namespace, name=identity.identity.name, uid=identity.identity.uid
-                ),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+        await self._allow_missing(
+            self._service.DeleteIdentity,
+            policy_service_pb2.DeleteIdentityRequest(
+                namespace=identity.identity.namespace, name=identity.identity.name, uid=identity.identity.uid
+            ),
+        )
 
     async def ensure_workload_registration(
         self, request: policy_service_pb2.EnsureWorkloadRegistrationRequest
@@ -264,16 +215,10 @@ class PolicyClient:
     async def inspect_workload_registration(
         self, owner: policy_service_pb2.WorkloadRegistrationOwner
     ) -> policy_service_pb2.InspectWorkloadRegistrationResponse | None:
-        try:
-            return await call_unary(
-                self._service.InspectWorkloadRegistration,
-                policy_service_pb2.InspectWorkloadRegistrationRequest(owner=owner),
-                timeout_s=self._timeout_s,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
-            return None
+        return await self._allow_missing(
+            self._service.InspectWorkloadRegistration,
+            policy_service_pb2.InspectWorkloadRegistrationRequest(owner=owner),
+        )
 
     async def revoke_workload_registration(
         self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, record_uid: str

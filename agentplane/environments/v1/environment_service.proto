@@ -29,8 +29,16 @@ service EnvironmentService {
   rpc WatchEnvironments(google.protobuf.Empty) returns (stream WatchEnvironmentsResponse) {
     option (google.api.http) = {get: "/v1/environments:watch"};
   }
+  // The target's namespace may be omitted for an exact name and UID.
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
-    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}"};
+    option (google.api.http) = {
+      get: "/v1/environments/{target.namespace}/{target.name}"
+      additional_bindings {get: "/v1/environments/{target.name}"}
+    };
+  }
+  // Discovers a live, caller-visible Environment by name. Use the returned target for exact requests.
+  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (EnvironmentDescriptor) {
+    option (google.api.http) = {get: "/v1/environments:lookup"};
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
@@ -44,17 +52,27 @@ service EnvironmentService {
     option (google.api.http) = {post: "/v1/environments:batchGetResourceSummaries" body: "*"};
   }
   // Reports only the currently retained Sandbox-owned WorkloadCredential. Prior records are
-  // revoked on stop and cannot provide a complete identity history.
+  // revoked on stop and cannot provide a complete identity history. The namespace may be omitted.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
-    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:identity-record"};
+    option (google.api.http) = {
+      get: "/v1/environments/{target.namespace}/{target.name}:identity-record"
+      additional_bindings {get: "/v1/environments/{target.name}:identity-record"}
+    };
   }
   // Sends the current snapshot, then updated snapshots of the exact target. Intermediate
   // states may be coalesced; reconnecting starts a fresh observation without an event cursor.
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse) {
-    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:watch"};
+    option (google.api.http) = {
+      get: "/v1/environments/{target.namespace}/{target.name}:watch"
+      additional_bindings {get: "/v1/environments/{target.name}:watch"}
+    };
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
-    option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:resume" body: "*"};
+    option (google.api.http) = {
+      post: "/v1/environments/{target.namespace}/{target.name}:resume"
+      body: "*"
+      additional_bindings {post: "/v1/environments/{target.name}:resume" body: "*"}
+    };
   }
   // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
   // executor (the Session Dispatcher). Applies the requester's automatic-wake policy and advances the
@@ -91,9 +109,11 @@ message CreateEnvironmentRequest {
   reserved 3, 4, 5, 6, 8;
   reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults", "policy_sets";
   string bootstrap = 7;
-  // The Identity the Environment acts as, by name; it must exist. A launch creates the Identity and
+  // The Identity the Environment acts as; it must exist. A launch creates the Identity and
   // grants it PolicySets before this call (PolicyService CreateIdentity, GrantIdentityPolicyBinding).
   string identity = 14;
+  // The caller's observed Identity incarnation. When present, creation requires this exact UID.
+  string identity_uid = 15;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
@@ -137,6 +157,8 @@ message SetEnvironmentIdentityRequest {
   agentplane.proto.EnvironmentTarget target = 1;
   // Empty clears spec.identity. The Identity is resolved by name in the Sandbox namespace.
   string identity_name = 2;
+  // When present, the named Identity must still have this UID.
+  string identity_uid = 3;
 }
 
 message ListEnvironmentsRequest {
@@ -168,8 +190,12 @@ message EnvironmentChunk {
 }
 
 message GetEnvironmentRequest {
-  // All three fields are required. A same-name replacement is not the requested target.
+  // Name and UID identify the exact Environment. Individual methods specify when namespace may be omitted.
   agentplane.proto.EnvironmentTarget target = 1;
+}
+
+message GetEnvironmentByNameRequest {
+  string name = 1;
 }
 
 message GetRuntimeDiagnosticsRequest {
@@ -200,6 +226,8 @@ message EnvironmentResourceSummary {
   agentplane.proto.EnvironmentTarget target = 1;
   ResourceStatus status = 2;
   repeated EnvironmentResourceWarning warnings = 3;
+  // Only a fresh sample for this resource can clear its previous pressure warning.
+  repeated string sampled_resource_ids = 4;
 }
 
 message EnvironmentResources {
@@ -280,7 +308,7 @@ message EnvironmentIdentityRecord {
 }
 
 message WatchEnvironmentRequest {
-  // All three fields are required. A same-name replacement is not the requested target.
+  // Name and UID are required. An omitted namespace selects the service's environment namespace.
   agentplane.proto.EnvironmentTarget target = 1;
 }
 
@@ -413,10 +441,12 @@ message EnvironmentDescriptor {
   KubernetesDiagnostics kubernetes_diagnostics = 31;
   // The optional Identity named by Sandbox.spec.identity; this is a requested binding, not usage proof.
   optional string identity_name = 32;
+  // The exact bound incarnation, absent while a legacy binding cannot be verified.
+  optional string identity_uid = 33;
 }
 
 message ResumeEnvironmentRequest {
-  // All three fields identify one Sandbox; a replacement is not the requested target.
+  // Name and UID are required. An omitted namespace selects the service's environment namespace.
   agentplane.proto.EnvironmentTarget target = 1;
   // Opaque precondition for the target UID and wake generation observed by Discovery. Required
   // for ordinary callers. A trusted direct Pod-bound operator broker may omit it to express a new

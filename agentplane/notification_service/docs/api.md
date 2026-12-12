@@ -192,10 +192,27 @@ Association evidence may predate the subscription, but delivered receipts must f
 boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.
 Payload SHA, not mailbox order, identifies the revision involved.
 
+An active branch subscription selecting `push`, `create` or `delete` also receives an Agentplane
+`branch_head_observation` snapshot on its first successful read and when the observed current head changes.
+The service refreshes watched branches at `github.freshness_seconds` (default ten minutes), retries failures,
+and repairs idle subscriptions left by older replicas. Concurrent followers share the subject read. Each
+snapshot's `observation:<app>:<repository>:branch_head:<version>` source key is stable across append retries;
+the per-subscription checkpoint is advanced only after an idempotent mailbox append. The payload contains
+`repository`, `branch`, nullable `headSha` and `previousHeadSha`, `observedAt`, and nullable `webhookSeen`.
+A null head means GitHub reported the branch absent; following the name continues across recreation.
+`webhookSeen` reports whether a matching push was received since the previous successful poll at the moment
+the change was observed; null means a first observation or repository rename. A late webhook can still arrive,
+so false is not proof of permanent webhook loss. Real webhooks remain separate and can accompany a snapshot.
+
+This converges to the latest head while the subscription remains active and GitHub and the service recover;
+it does not reconstruct pushes, pusher details or transient changes between polls. Delivery can be delayed by
+rate limits, unavailability, backoff, or an unavailable Session, and retention and acknowledgement still apply.
+Branch CI and fixed-commit subscriptions do not get periodic CI fact repair from this feature.
+
 The service reads current check-run and commit-status facts for followed PR heads when subscription
 creation/renewal, an ingested webhook, or a specific failed/pending job triggers work. Success leaves the
-subscription idle. `github.freshness_seconds` bounds cached state reused by that work; it does not schedule
-periodic repair. Rate limits and transient failures retain explicit retry deadlines. Missed webhooks require
+subscription idle. For PRs, `github.freshness_seconds` bounds cached state reused by that work; it does not schedule
+periodic repair. Rate limits and transient failures retain explicit retry deadlines. Missed PR webhooks require
 redelivery or a later source trigger; current-state catch-up does not recover a complete action history.
 The existing PR defaults report completed check-run facts and all commit statuses. An explicitly unfiltered
 `check_run` filter follows all observed states. Explicit `check_run:created` and `check_run:completed` filters

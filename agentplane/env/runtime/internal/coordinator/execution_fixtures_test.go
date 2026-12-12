@@ -72,8 +72,8 @@ func executionRuntimeConfig(t *testing.T, url string, acquire func(context.Conte
 		if acquire != nil {
 			client = &delayedExecutorClient{ExecutorClient: client, acquire: acquire}
 		}
-		localAdapter, err := typedproxy.New(context.Background(), client, func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-			return accept(ctx)
+		localAdapter, err := typedproxy.New(context.Background(), client, func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+			return nil
 		})
 		if err != nil {
 			return nil, err

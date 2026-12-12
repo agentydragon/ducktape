@@ -115,6 +115,39 @@ test("startup phases infer both binding imports and effect-only predecessors", (
   assert.equal(existsSync(reversed.out), false);
 });
 
+test("extracting a reader before its provider leaves the reader's phase missing an import", () => {
+  const source = "pipeline.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    "const seed = 7; const offset = 1; const value = seed * 6; export const result = value + offset;"
+  );
+  const setup = { source, target: "data.mjs", units: [0, 1] };
+  const reader = { op: "phases", source, phases: [{ target: "reader.mjs", units: [2] }] };
+  const provider = { op: "phases", source: "data.mjs", phases: [{ target: "seed.mjs", units: [0] }] };
+
+  // Both extractions work from the same layout. Moving seed first lets the
+  // reader infer its final provider while offset keeps data.mjs live.
+  function accepted(name, ...steps) {
+    const { out, status, verdict } = split(name, [setup, ...steps], input);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(observe(path.join(out, source)), observe(input));
+    return out;
+  }
+  accepted("provider-only", provider);
+  const alone = accepted("reader-only", reader);
+  assert.match(readFileSync(path.join(alone, "reader.mjs"), "utf8"), /from "\.\/data\.mjs"/);
+  const both = accepted("provider-first", provider, reader);
+  assert.match(readFileSync(path.join(both, "reader.mjs"), "utf8"), /from "\.\/seed\.mjs"/);
+
+  // The later phase cannot silently extend the earlier reader's import list.
+  const { out, status, verdict } = split("reader-first", [setup, reader, provider], input);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.refusal.operation, 3);
+  assert.equal(verdict.refusal.reason, "reader.mjs: imports: missing seed.mjs (read by units [2])");
+  assert.equal(existsSync(out), false);
+});
+
 test("a phase preserves the current order even for otherwise exchangeable literals", () => {
   const input = path.join(tmp, "literals.mjs");
   writeFileSync(input, "const a = 1; const b = 2; export const sum = a + b;");

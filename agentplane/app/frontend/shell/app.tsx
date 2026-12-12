@@ -23,6 +23,7 @@ import { Sidebar } from "./sidebar";
 import { SystemStatus } from "../system/system";
 import { ConnectionIndicator } from "../transport/stream_status";
 import { threadSync } from "../sessions/electric/sync";
+import { DraftPresenceProvider } from "../sessions/draft_presence";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { appDocumentTitle } from "./tab_metadata";
@@ -210,7 +211,9 @@ export default function App(): JSX.Element {
         <HashRouter>
           <RoutedThreadsLiveProvider>
             <SandboxesLiveProvider>
-              <AppRoutes />
+              <DraftPresenceProvider>
+                <AppRoutes />
+              </DraftPresenceProvider>
             </SandboxesLiveProvider>
           </RoutedThreadsLiveProvider>
         </HashRouter>

@@ -3,6 +3,7 @@ package policy
 
 import (
 	"context"
+	"fmt"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -13,6 +14,7 @@ import (
 )
 
 type PolicyService interface {
+	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
 	GetPolicySet(context.Context, *policypb.GetPolicySetRequest, ...grpc.CallOption) (*policypb.GetPolicySetResponse, error)
 	CreatePolicySet(context.Context, *policypb.CreatePolicySetRequest, ...grpc.CallOption) (*policypb.CreatePolicySetResponse, error)
 	UpdatePolicySet(context.Context, *policypb.UpdatePolicySetRequest, ...grpc.CallOption) (*policypb.UpdatePolicySetResponse, error)
@@ -21,17 +23,163 @@ type PolicyService interface {
 	CreatePolicyBinding(context.Context, *policypb.CreatePolicyBindingRequest, ...grpc.CallOption) (*policypb.CreatePolicyBindingResponse, error)
 	UpdatePolicyBinding(context.Context, *policypb.UpdatePolicyBindingRequest, ...grpc.CallOption) (*policypb.UpdatePolicyBindingResponse, error)
 	DeletePolicyBinding(context.Context, *policypb.DeletePolicyBindingRequest, ...grpc.CallOption) (*policypb.DeletePolicyBindingResponse, error)
+	GetEgressCredential(context.Context, *policypb.GetEgressCredentialRequest, ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error)
+	GetKubernetesRoleSet(context.Context, *policypb.GetKubernetesRoleSetRequest, ...grpc.CallOption) (*policypb.GetKubernetesRoleSetResponse, error)
 }
 
 func keyOf(identity *policypb.PolicyResourceIdentity) records.Key {
 	return records.Key{Name: identity.GetName(), UID: identity.GetUid()}
 }
 
+func requireReferenceIdentity(kind, name string, identity *policypb.PolicyResourceIdentity) (string, error) {
+	if identity.GetName() != name || identity.GetUid() == "" {
+		return "", fmt.Errorf("PolicyService returned an incomplete %s reference for %q", kind, name)
+	}
+	return identity.GetUid(), nil
+}
+
+func identityUID(service PolicyService) getReferenceUID {
+	return func(ctx context.Context, name string) (string, error) {
+		response, err := service.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: name})
+		if err != nil {
+			return "", err
+		}
+		return requireReferenceIdentity("Identity", name, response.GetIdentity().GetIdentity())
+	}
+}
+
+func policySetUID(service PolicyService) getReferenceUID {
+	return func(ctx context.Context, name string) (string, error) {
+		response, err := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name})
+		if err != nil {
+			return "", err
+		}
+		return requireReferenceIdentity("PolicySet", name, response.GetPolicySet().GetIdentity())
+	}
+}
+
+func egressCredentialUID(service PolicyService) getReferenceUID {
+	return func(ctx context.Context, name string) (string, error) {
+		response, err := service.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: name})
+		if err != nil {
+			return "", err
+		}
+		return requireReferenceIdentity("EgressCredential", name, response.GetRecord().GetIdentity())
+	}
+}
+
+func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
+	spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+	if err != nil {
+		return nil, err
+	}
+	configured := cr.Spec.ReferencePolicies
+	var credentialPolicies map[string]v1alpha1.ReferencePolicy
+	if configured != nil {
+		credentialPolicies = configured.Credentials
+	}
+	credentialNames, explicitUIDs, err := credentialReferences(spec)
+	if err != nil {
+		return nil, err
+	}
+	_, previousUIDs, err := credentialReferences(previous)
+	if err != nil {
+		return nil, fmt.Errorf("read stored credential references: %w", err)
+	}
+	resolved, err := resolveNamedUIDs(
+		ctx, credentialNames, previousUIDs, explicitUIDs, credentialPolicies, "credentials", egressCredentialUID(service),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, rule := range spec.GetRules() {
+		if credential := rule.GetCredentialRef(); credential != nil {
+			credential.Uid = resolved[credential.GetName()]
+		}
+	}
+	return spec, nil
+}
+
+func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]string, error) {
+	names := make([]string, 0)
+	uids := make(map[string]string)
+	pinned := make(map[string]bool)
+	for _, rule := range spec.GetRules() {
+		credential := rule.GetCredentialRef()
+		if credential == nil {
+			continue
+		}
+		name, uid := credential.GetName(), credential.GetUid()
+		names = append(names, name)
+		if uid != "" {
+			if pinned[name] && uids[name] != uid {
+				return nil, nil, fmt.Errorf("PolicySet names EgressCredential %q with inconsistent UIDs", name)
+			}
+			pinned[name] = true
+			uids[name] = uid
+		}
+	}
+	return names, uids, nil
+}
+
+func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
+	spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+	if err != nil {
+		return nil, err
+	}
+	configured := cr.Spec.ReferencePolicies
+	var setPolicies map[string]v1alpha1.ReferencePolicy
+	var identityPolicy v1alpha1.ReferencePolicy
+	if configured != nil {
+		setPolicies = configured.PolicySets
+		if configured.Identity != nil {
+			identityPolicy = *configured.Identity
+		}
+	}
+	sets, err := resolveNamedUIDs(
+		ctx, spec.GetPolicySets(), previous.GetPolicySetUids(), spec.GetPolicySetUids(), setPolicies, "policySets", policySetUID(service),
+	)
+	if err != nil {
+		return nil, err
+	}
+	spec.PolicySetUids = sets
+	identity := spec.GetSubject().GetIdentity()
+	if identity == nil {
+		if configured != nil && configured.Identity != nil {
+			return nil, fmt.Errorf("referencePolicies.identity requires forProvider.subject.identity")
+		}
+		return spec, nil
+	}
+	previousIdentity := previous.GetSubject().GetIdentity()
+	previousUID, previousPresent := "", false
+	if previousIdentity != nil && previousIdentity.GetName() == identity.GetName() {
+		previousUID, previousPresent = previousIdentity.GetUid(), true
+	}
+	if identity.GetUid() != "" {
+		always, err := resolvesAlways(identityPolicy)
+		if err != nil {
+			return nil, fmt.Errorf("referencePolicies.identity: %w", err)
+		}
+		if always {
+			return nil, fmt.Errorf("referencePolicies.identity cannot use Always with an explicit UID")
+		}
+		previousUID, previousPresent = identity.GetUid(), true
+	}
+	identity.Uid, err = resolveReferenceUID(
+		ctx, identity.GetName(), previousUID, previousPresent, identityPolicy, identityUID(service),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Identity %q: %w", identity.GetName(), err)
+	}
+	return spec, nil
+}
+
 func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
 	return records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec]{
-		Kind: v1alpha1.PolicySetGroupVersionKind,
-		Desired: func(cr *v1alpha1.PolicySet) (*resourcepb.PolicySetSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+		Kind:                    v1alpha1.PolicySetGroupVersionKind,
+		ResolvePreviousOnUpdate: true,
+		Desired: func(ctx context.Context, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
+			return policySetDesired(ctx, service, cr, previous)
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicySetSpec], error) {
 			response, err := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name, CreateIdempotencyKey: createKey})
@@ -55,9 +203,10 @@ func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resour
 
 func bindings(service PolicyService) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
 	return records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec]{
-		Kind: v1alpha1.PolicyBindingGroupVersionKind,
-		Desired: func(cr *v1alpha1.PolicyBinding) (*resourcepb.PolicyBindingSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+		Kind:                    v1alpha1.PolicyBindingGroupVersionKind,
+		ResolvePreviousOnUpdate: true,
+		Desired: func(ctx context.Context, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
+			return bindingDesired(ctx, service, cr, previous)
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicyBindingSpec], error) {
 			response, err := service.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name, CreateIdempotencyKey: createKey})
