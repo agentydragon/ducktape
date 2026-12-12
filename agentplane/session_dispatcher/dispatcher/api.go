@@ -149,7 +149,7 @@ func Methods(rule auth.Rule) auth.Methods {
 }
 
 func identityKey(id *identitypb.Identity) reader.Identity {
-	return reader.Identity{Name: id.GetName(), UID: types.UID(id.GetUid())}
+	return reader.Identity{Name: id.GetName(), UID: id.GetUid()}
 }
 
 // sessionCaller augments the row filter for this operation only. The caller
@@ -164,7 +164,7 @@ func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Pe
 	scope := sessionaccess.Resolve(s.SessionRules, self)
 	for target := range scope {
 		if target != self && scope.Allows(target, permission) {
-			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Name: target.Name, Uid: string(target.UID)})
+			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Name: target.Name, Uid: target.UID})
 		}
 	}
 	// Resume token digests must be stable across map iteration orders.
@@ -258,7 +258,7 @@ func (s *Service) authorizeIdentityPlacement(
 		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
-	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}
+	policyCaller := identityKey(caller.Identity)
 	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
 	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
 		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(identityKey(identity), sessionaccess.Create) {

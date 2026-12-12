@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -188,7 +189,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	grant := func(op string) {
-		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: identityKey(ownerIdentity).UID}}}}})
+		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}}}}})
 	}
 	bind := func() {
 		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"sessions"}}})

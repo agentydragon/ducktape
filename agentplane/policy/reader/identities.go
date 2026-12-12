@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // followView updates each rule index from the shared Identity cache before marking the view current.
@@ -35,9 +34,9 @@ func followView(w *Watches, view *identitycache.Cache, replace *[]func([]auth.Id
 
 // replaceIdentities makes identities the live Identities.
 func (i *Index[R]) replaceIdentities(identities []auth.Identity, current bool) {
-	live := make(map[string]types.UID, len(identities))
+	live := make(map[string]string, len(identities))
 	for _, identity := range identities {
-		live[identity.Name] = types.UID(identity.UID)
+		live[identity.Name] = identity.UID
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()

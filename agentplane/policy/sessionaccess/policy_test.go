@@ -9,13 +9,14 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityGrants(t *testing.T) {
 	caller := reader.Identity{Name: "parent", UID: "parent-uid"}
 	worker := reader.Identity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}
 	index := NewIndex()
-	index.PutIdentity(auth.Identity{Name: caller.Name, UID: string(caller.UID)})
+	index.PutIdentity(auth.Identity(caller))
 	check := func(want Permission) {
 		t.Helper()
 		scope := Resolve(index, caller)
@@ -27,7 +28,7 @@ func TestIdentityGrants(t *testing.T) {
 	bind := func(op string) {
 		meta := metav1.ObjectMeta{Name: op, Namespace: "test"}
 		index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: meta, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: worker.UID}},
+			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: types.UID(worker.UID)}},
 		}}})
 		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: meta, Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{op},

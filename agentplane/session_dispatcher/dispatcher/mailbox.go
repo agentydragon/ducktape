@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -227,7 +226,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if !found || snapshot.UID != session.SandboxUID || target.GetUid() != session.SandboxUID {
 		return store.ErrNotFound
 	}
-	grantee := reader.Identity{Name: sender.GetName(), UID: types.UID(sender.GetUid())}
+	grantee := identityKey(sender)
 	recipient := inboxaccess.Recipient{
 		Name: target.GetName(), UID: types.UID(target.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
 	}

@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const proxyAuthorization = "Proxy-Authorization"
@@ -165,12 +164,12 @@ func (p *Proxy) authenticate(ctx context.Context, client *connection, supplied b
 // policySubject is whose bindings decide: an Identity's only while the live Identity of its name
 // still has the UID its credential named.
 func policySubject(subject auth.IdentityPrincipal) reader.Identity {
-	return reader.Identity{Name: subject.Identity.Name, UID: types.UID(subject.Identity.UID)}
+	return reader.Identity(subject.Identity)
 }
 
 // decisionSubject is the caller as history records it: the authenticated name and UID.
 func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
-	return decision.Identity{Name: subject.Identity.Name, UID: string(subject.Identity.UID)}
+	return decision.Identity(subject.Identity)
 }
 
 // podUID is the Pod the caller's credential was accepted for; empty for a standing workload, which

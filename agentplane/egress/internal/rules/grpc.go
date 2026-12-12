@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // Service projects the admitted caller's effective egress rules.
@@ -37,7 +36,7 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 	response := &egressrulespb.GetRulesResponse{}
 	if admitted, ok := admission.(auth.IdentityAdmission); ok {
 		identity := admitted.Caller.Identity
-		subject = reader.Identity{Name: identity.Name, UID: types.UID(identity.UID)}
+		subject = reader.Identity(identity)
 		response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	} else {
 		principal, err := auth.Caller(ctx)

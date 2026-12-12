@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
@@ -324,7 +325,7 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules := sessionaccess.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: id.Name, UID: id.Uid})
-	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: identityKey(id).UID}}}}})
+	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: types.UID(id.GetUid())}}}}})
 	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: id.Name}}, PolicySets: []string{"create"}}})
 	return rules
 }

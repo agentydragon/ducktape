@@ -46,7 +46,7 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 	case reader.ServiceAccount:
 		view.Subject = &identitypb.ServiceAccount{Namespace: subject.Namespace, Name: subject.Name}
 	case reader.Identity:
-		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: string(subject.UID)}
+		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	default:
 		panic(fmt.Sprintf("unknown policy subject %T", subject))
 	}

@@ -12,7 +12,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -57,20 +56,19 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	})
 	f.start()
 
-	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
-	subject := reader.Identity{Name: bound.Name, UID: types.UID(bound.UID)}
+	subject := reader.Identity(bound)
 	f.eventually("the index to sync", f.available)
-	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available || len(f.index.ResolveBindings(subject)) != 1 {
+	if ok, available := f.index.AdmitsIdentity(bound); !ok || !available || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")
 	}
 
 	f.index.Health.RecordFailure(reader.PolicySets, errors.New("PolicySet stream unavailable"))
-	if ok, available := f.index.AdmitsIdentity(admitted); ok || available || f.index.ResolveBindings(subject) != nil {
+	if ok, available := f.index.AdmitsIdentity(bound); ok || available || f.index.ResolveBindings(subject) != nil {
 		t.Error("an unavailable index admits an Identity, resolves its bindings, or does not say it is unavailable")
 	}
 
 	f.index.Health.RecordSuccess(reader.PolicySets)
-	if ok, available := f.index.AdmitsIdentity(admitted); !ok || !available {
+	if ok, available := f.index.AdmitsIdentity(bound); !ok || !available {
 		t.Error("the recovered index does not admit the Identity")
 	}
 }
@@ -91,14 +89,13 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	f.seed(binding)
 	f.start()
 
-	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
 	f.eventually("the bound Identity to be admitted", func() bool {
-		ok, _ := f.index.AdmitsIdentity(admitted)
+		ok, _ := f.index.AdmitsIdentity(bound)
 		return ok
 	})
 	for name, refused := range map[string]auth.Identity{
 		"another incarnation": {Name: bound.Name, UID: "test-stale-uid"},
-		"an unbound Identity": {Name: unbound.Name, UID: string(unbound.UID)},
+		"an unbound Identity": unbound,
 	} {
 		if ok, available := f.index.AdmitsIdentity(refused); ok || !available {
 			t.Errorf("%s is admitted, or refused as though the index were unavailable", name)
@@ -107,7 +104,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 
 	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
 	f.eventually("the unbound Identity to be refused", func() bool {
-		ok, _ := f.index.AdmitsIdentity(admitted)
+		ok, _ := f.index.AdmitsIdentity(bound)
 		return !ok
 	})
 }
