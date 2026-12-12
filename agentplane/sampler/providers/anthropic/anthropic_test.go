@@ -374,20 +374,33 @@ func TestAnthropicPendingEffortRestoresAfterNewUserAndPreservesSignedPrefix(t *t
 	if restored.PendingEffort == nil || *restored.PendingEffort != "high" {
 		t.Fatalf("pending effort was not persisted: %s", wire)
 	}
-	if err := restored.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "new turn"}}, protocol.RecordOrigin{}); err != nil {
+	environment := protocol.RecordOrigin{Kind: protocol.RecordOriginEnvironment, ObjectID: "env"}
+	if err := restored.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: "workspace changed"}}, true, environment); err != nil {
 		t.Fatal(err)
 	}
-	if restored.PendingEffort != nil || len(restored.messages) != 3 {
-		t.Fatalf("restoration did not activate after the user message: %+v", restored)
-	}
-	var prefix map[string]json.RawMessage
-	if err := json.Unmarshal(restored.messages[0].Native, &prefix); err != nil {
+	if err := restored.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "recovered"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(prefix["content"], []byte(`"signature":"sig_fixture"`)) ||
-		!bytes.Contains(prefix["content"], []byte(`"unknown_block_field":{"keep":true}`)) ||
-		!bytes.Contains(restored.messages[0].Native, []byte(`"unknown_usage":17`)) ||
-		!bytes.Contains(restored.messages[0].Native, []byte(`"provider_unknown":{"keep":"yes"}`)) {
+	if restored.RecordCount() != 3 || restored.PendingEffort == nil || restored.OriginAt(1) != environment {
+		t.Fatalf("environment or notice consumed deferred effort: %+v", restored)
+	}
+	explicit := restored.Clone().(*Context)
+	if err := explicit.ChangeEffort("low"); err != nil {
+		t.Fatal(err)
+	}
+	user := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "next"}
+	for _, state := range []*Context{explicit, &restored} {
+		if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "new turn"}}, user); err != nil {
+			t.Fatal(err)
+		}
+		if state.PendingEffort != nil || state.RecordCount() != 5 {
+			t.Fatalf("expected exactly one effort control: %+v", state)
+		}
+	}
+	if explicit.OriginAt(4) != user || !bytes.Contains(explicit.messages[3].Native, []byte(`"effort":"low"`)) || restored.OriginAt(3) != user {
+		t.Fatalf("effort override or input order changed: explicit=%s restored=%s", wiretest.MustMarshalJSON(t, explicit), wiretest.MustMarshalJSON(t, &restored))
+	}
+	if !bytes.Equal(restored.messages[0].Native, message) {
 		t.Fatalf("signed prefix or provider metadata changed: %s", restored.messages[0].Native)
 	}
 	var control struct {
@@ -397,7 +410,7 @@ func TestAnthropicPendingEffortRestoresAfterNewUserAndPreservesSignedPrefix(t *t
 			Effort string `json:"effort"`
 		} `json:"output_config"`
 	}
-	if err := json.Unmarshal(restored.messages[2].Native, &control); err != nil {
+	if err := json.Unmarshal(restored.messages[4].Native, &control); err != nil {
 		t.Fatal(err)
 	}
 	if control.Role != "system" || len(control.Content) != 0 || control.OutputConfig.Effort != "high" {
@@ -599,6 +612,11 @@ func TestAnthropicRejectsUnsupportedOutputBlocks(t *testing.T) {
 }
 
 func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
+	original := &Context{}
+	if err := original.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("original ", 50)}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	plan := &CompactionPlan{original: original, cut: 1}
 	for name, block := range map[string]string{
 		"missing content":   `{"type":"compaction","signature":"sig_fixture"}`,
 		"missing signature": `{"type":"compaction","content":"summary"}`,
@@ -615,6 +633,10 @@ func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
 			var known *protocol.KnownFailureError
 			if response != nil || !errors.As(err, &known) {
 				t.Fatalf("invalid compaction outcome=%+v err=%v; want known rejection", response, err)
+			}
+			record := json.RawMessage(fmt.Sprintf(`{"role":"assistant","content":[%s],"stop_reason":"compaction"}`, block))
+			if replacement, err := plan.Apply([]json.RawMessage{record}, nil, nil, "compaction"); replacement != nil || !errors.As(err, &known) {
+				t.Fatalf("replayed compaction outcome=%+v err=%v; want known rejection", replacement, err)
 			}
 		})
 	}

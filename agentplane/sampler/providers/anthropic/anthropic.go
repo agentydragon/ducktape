@@ -19,7 +19,9 @@ import (
 
 func messageFields(record json.RawMessage) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(record, &fields)
+	if err := json.Unmarshal(record, &fields); err != nil {
+		return nil
+	}
 	return fields
 }
 

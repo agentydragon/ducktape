@@ -29,20 +29,7 @@ func (c *Context) Clone() protocol.Context {
 func (c *Context) Records() ([]json.RawMessage, error) { return c.RecordsFrom(0) }
 
 func (c *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
-	if c == nil {
-		return nil, errors.New("nil Anthropic context")
-	}
-	if start < 0 || start > len(c.messages) {
-		return nil, protocol.ErrInvalid
-	}
-	result := make([]json.RawMessage, len(c.messages)-start)
-	for i, record := range c.messages[start:] {
-		if err := validateAnthropicMessage(record.Native); err != nil {
-			return nil, fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
-		result[i] = slices.Clone(record.Native)
-	}
-	return result, nil
+	return c.recordsFrom(start, false)
 }
 
 // WireMessages removes response-envelope metadata that belongs only in storage while preserving
@@ -52,24 +39,41 @@ func (c *Context) WireMessages() ([]json.RawMessage, error) {
 }
 
 func (c *Context) ProjectRecords(start int) ([]json.RawMessage, error) {
-	records, err := c.RecordsFrom(start)
+	records, err := c.recordsFrom(start, true)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := c.PendingCalls(); err != nil {
 		return nil, err
 	}
-	wire := make([]json.RawMessage, 0, len(records))
-	for index, record := range records {
-		fields := messageFields(record)
+	return records, nil
+}
+
+func (c *Context) recordsFrom(start int, project bool) ([]json.RawMessage, error) {
+	if c == nil {
+		return nil, errors.New("nil Anthropic context")
+	}
+	if start < 0 || start > len(c.messages) {
+		return nil, protocol.ErrInvalid
+	}
+	result := make([]json.RawMessage, len(c.messages)-start)
+	for i, record := range c.messages[start:] {
+		fields := messageFields(record.Native)
+		if err := validateAnthropicMessage(fields); err != nil {
+			return nil, fmt.Errorf("Anthropic record %d: %w", i+1, err)
+		}
+		if !project {
+			result[i] = slices.Clone(record.Native)
+			continue
+		}
 		message := wireMessage{Role: fields["role"], Content: fields["content"], OutputConfig: fields["output_config"]}
 		encoded, err := json.Marshal(message)
 		if err != nil {
-			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", index+1, err)
+			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", i+1, err)
 		}
-		wire = append(wire, encoded)
+		result[i] = encoded
 	}
-	return wire, nil
+	return result, nil
 }
 
 func (c *Context) OriginAt(i int) protocol.RecordOrigin {
@@ -87,10 +91,8 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
-	for i, record := range records {
-		if err := validateAnthropicMessage(record.Native); err != nil {
-			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
+	if err := validateRecords(records); err != nil {
+		return err
 	}
 	for _, record := range records {
 		record.Native = slices.Clone(record.Native)
@@ -100,32 +102,21 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 }
 
 func (c *Context) AppendUser(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	if c == nil {
-		return errors.New("nil Anthropic context")
-	}
-	blocks, err := anthropicParts(parts)
-	if err != nil {
-		return err
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
-	if err != nil {
-		return err
-	}
-	if err := c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}}); err != nil {
+	if err := c.appendUserMessage(parts, origin); err != nil {
 		return err
 	}
 	if c.PendingEffort != nil {
-		if err := c.appendEffortControl(*c.PendingEffort); err != nil {
-			return err
-		}
-		c.PendingEffort = nil
+		return c.ChangeEffort(*c.PendingEffort)
 	}
 	return nil
 }
 
-// AppendNotice adds server-generated context as a native user message without activating a
-// deferred effort restoration. Recovery notices are not new user input.
+// Recovery notices use the user role but leave deferred effort for the next authored input.
 func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	return c.appendUserMessage(parts, origin)
+}
+
+func (c *Context) appendUserMessage(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
@@ -133,7 +124,11 @@ func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.Rec
 	if err != nil {
 		return err
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: blocks}, origin)
+}
+
+func (c *Context) appendInput(message inputMessage, origin protocol.RecordOrigin) error {
+	record, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -177,11 +172,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		text := "Asynchronous output from exec call " + call.CallID + ":\n" + string(encoded)
 		return c.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: text}}, origin)
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}})
-	if err != nil {
-		return err
-	}
-	return c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
 }
 
 func (c *Context) ChangeEffort(effort string) error {
@@ -191,23 +182,13 @@ func (c *Context) ChangeEffort(effort string) error {
 	if strings.TrimSpace(effort) == "" {
 		return errors.New("Anthropic effort must be non-empty")
 	}
-	if err := c.appendEffortControl(effort); err != nil {
+	control := inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}}
+	if err := c.appendInput(control, protocol.RecordOrigin{}); err != nil {
 		return err
 	}
 	// An explicit effort change supersedes any compaction restoration not yet activated.
 	c.PendingEffort = nil
 	return nil
-}
-
-func (c *Context) appendEffortControl(effort string) error {
-	if strings.TrimSpace(effort) == "" {
-		return errors.New("Anthropic effort must be non-empty")
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}})
-	if err != nil {
-		return err
-	}
-	return c.AppendRecords([]json.RawMessage{record})
 }
 
 func anthropicContentBlocks(raw json.RawMessage) ([]json.RawMessage, error) {
@@ -406,18 +387,25 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 		}
 		pending = &effort
 	}
-	for i, record := range messages {
-		if err := validateAnthropicMessage(record); err != nil {
-			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
+	records := protocol.ContextRecords(messages, protocol.RecordOrigin{})
+	if err := validateRecords(records); err != nil {
+		return err
 	}
-	*c = Context{messages: protocol.ContextRecords(messages, protocol.RecordOrigin{}), PendingEffort: pending}
+	*c = Context{messages: records, PendingEffort: pending}
 	return nil
 }
 
-func validateAnthropicMessage(raw json.RawMessage) error {
-	var fields map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+func validateRecords(records []protocol.ContextRecord) error {
+	for i, record := range records {
+		if err := validateAnthropicMessage(messageFields(record.Native)); err != nil {
+			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func validateAnthropicMessage(fields map[string]json.RawMessage) error {
+	if fields == nil {
 		return errors.New("message must be an object")
 	}
 	var role Role
