@@ -105,6 +105,8 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		want   codes.Code
 	}{
 		{name: "placement", want: codes.OK},
+		{name: "explicitly empty setup", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("") }, want: codes.OK},
+		{name: "setup script", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("echo setup") }, want: codes.OK},
 		{name: "missing placement", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.Spec.Placement = nil }, want: codes.InvalidArgument},
 		{name: "missing executor", mutate: func(r *harnesshostpb.CreateSessionRequest) {
 			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment = nil
@@ -133,6 +135,9 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 				t.Fatal("caller request mutated")
 			}
 			if tc.want == codes.OK {
+				if (configuration.SetupScript == nil) != (request.SetupScript == nil) || configuration.GetSetupScript() != request.GetSetupScript() {
+					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
+				}
 				destination := configuration.GetExecutor()
 				if destination.GetTarget().GetNamespace() != "fixture" || destination.GetTarget().GetName() != "executor" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner().GetNamespace() != "fixture" || destination.GetOwner().GetName() != "executor" || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)

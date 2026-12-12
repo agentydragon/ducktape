@@ -20,7 +20,6 @@ go_library(
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:event_log_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/internal/residentruntime",

@@ -1992,6 +1992,16 @@ func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, 
 	return request, nil
 }
 
+func TestDescribeRejectsMissingStoredSpec(t *testing.T) {
+	wire, err := proto.Marshal(&sessionconfig.Configuration{ExecutionIdentity: fixtureExecutionIdentity()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Describe(&Session{Configuration: wire}); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("description without stored spec: %v", err)
+	}
+}
+
 func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	store := newTestStore(t)
 	spec := &sessionpb.SessionSpec{
@@ -2443,29 +2453,42 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 }
 
 func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
-	launch := &samplerpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}, ExecutionIdentity: fixtureExecutionIdentity(),
-	}
-	wire, err := proto.Marshal(launch)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := uuid.NewString()
+	identity := fixtureExecutionIdentity()
+	spec := &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}
 	destination := &identitypb.SandboxDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "sandbox-uid"},
 		Owner:  &identitypb.ServiceAccount{Namespace: "legacy", Name: "executor"},
 	}
-	executor, err := proto.Marshal(destination)
-	if err != nil {
-		t.Fatal(err)
+	// Encode the former Sampler CreateSessionRequest field numbers independently
+	// of today's Configuration and HarnessHost request. An explicit empty setup
+	// script must remain distinguishable from an omitted one on retry.
+	wire := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), id)
+	appendMessage := func(number protowire.Number, message proto.Message) {
+		t.Helper()
+		data, err := proto.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire = protowire.AppendBytes(protowire.AppendTag(wire, number, protowire.BytesType), data)
 	}
-	// Fields 3 and 4 belonged to CreateSessionRequest before the API contraction.
-	wire = protowire.AppendBytes(protowire.AppendTag(wire, 3, protowire.BytesType), executor)
+	appendMessage(2, spec)
+	appendMessage(3, destination)
 	wire = protowire.AppendString(protowire.AppendTag(wire, 4, protowire.BytesType), "legacy-incarnation")
-	described, err := Describe(&Session{ID: launch.SessionId, Configuration: wire, Model: "test-model"})
+	wire = protowire.AppendString(protowire.AppendTag(wire, 5, protowire.BytesType), "")
+	appendMessage(7, identity)
+	var retained sessionconfig.Configuration
+	if err := proto.Unmarshal(wire, &retained); err != nil {
+		t.Fatal(err)
+	}
+	if retained.GetSessionId() != id || retained.SetupScript == nil || retained.GetSetupScript() != "" {
+		t.Fatalf("legacy launch fields lost: %v", &retained)
+	}
+	described, err := Describe(&Session{ID: id, Configuration: wire, Model: "test-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(described.GetExecutor(), destination) || described.GetExpectedIncarnationUid() != "legacy-incarnation" || described.GetAttached().GetIncarnationUid() != "legacy-incarnation" || !proto.Equal(described.GetAttached().GetExecutionIdentity(), launch.ExecutionIdentity) {
+	if !proto.Equal(described.GetExecutor(), destination) || described.GetExpectedIncarnationUid() != "legacy-incarnation" || described.GetAttached().GetIncarnationUid() != "legacy-incarnation" || !proto.Equal(described.GetAttached().GetExecutionIdentity(), identity) || !proto.Equal(described.GetAttached().GetSpec(), spec) {
 		t.Fatalf("legacy binding lost: %v", described)
 	}
 }

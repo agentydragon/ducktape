@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -26,7 +25,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 type Sampler struct {
@@ -164,28 +162,17 @@ func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.Crea
 	return &harnesshostpb.CreateSessionResponse{Attached: description.GetAttached()}, nil
 }
 
-// sessionConfiguration separates caller compatibility fields from the retained executor binding.
-// The stored wire shape stays readable by the supported rollback image.
 func (s *Sampler) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if environment.GetName() == "" || environment.GetUid() == "" {
+	configuration, err := sessionstore.NewConfiguration(request, s.Settings.EnvironmentNamespace)
+	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
 	}
-	namespace := s.Settings.EnvironmentNamespace
-	executor := &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()},
-		Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()},
-	}
 	if s.Settings.GatewayTarget != "" {
-		if _, err := s.Settings.GatewayAddress(namespace, environment.GetName()); err != nil {
+		target := configuration.GetExecutor().GetTarget()
+		if _, err := s.Settings.GatewayAddress(target.GetNamespace(), target.GetName()); err != nil {
 			return nil, status.Error(codes.InvalidArgument, "invalid executor destination")
 		}
 	}
-	configuration := &sessionconfig.Configuration{
-		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
-		Executor: executor, SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
-	}
-	// Only a successful first Executor OpenSession establishes a new Session's incarnation fence.
 	return configuration, nil
 }
 
