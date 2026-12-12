@@ -73,8 +73,30 @@ _PKI_INSTALL_MANIFESTS = {
     "CERT_MANAGER_INSTALL_RLOCATION": "@cert_manager_v1_21_3_release//file",
     "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
 }
-PKI_INSTALL_DATA = _PKI_INSTALL_MANIFESTS.values()
-PKI_INSTALL_ENV = {key: "$(rlocationpath {})".format(label) for key, label in _PKI_INSTALL_MANIFESTS.items()}
+_KUBEVIRT_INSTALL_MANIFESTS = {
+    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_operator_bundle//file",
+    "KYVERNO_INSTALL_RLOCATION": "@kyverno_install//file",
+}
+
+def _runfiles(labels):
+    return struct(
+        data = labels.values(),
+        env = {key: "$(rlocationpath {})".format(label) for key, label in labels.items()},
+    )
+
+KUBEVIRT_INSTALL = _runfiles(_KUBEVIRT_INSTALL_MANIFESTS)
+RELEASE_MANIFESTS = _runfiles(_PKI_INSTALL_MANIFESTS | _KUBEVIRT_INSTALL_MANIFESTS)
+
+def k3s_fixture(*, manifests, images, kubevirt = False):
+    """Pair the rendered fixture with its image inventory for py_test.data and py_test.env."""
+    labels = _PKI_INSTALL_MANIFESTS | {
+        "K3S_BINARY_RLOCATION": K3S_BINARY,
+        "K3S_IMAGE_MANIFEST_RLOCATION": images,
+        "K3S_FIXTURE_RLOCATION": manifests,
+    }
+    if kubevirt:
+        labels |= _KUBEVIRT_INSTALL_MANIFESTS
+    return _runfiles(labels)
 
 # Each entry is an OCI image target mapped to the reference used when importing it into k3s.
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
@@ -154,10 +176,12 @@ GENERIC_DEVICE_PLUGIN_IMAGE = {
     "@generic_device_plugin_linux_amd64": GENERIC_DEVICE_PLUGIN_REFERENCE,
 }
 
+_IMAGE_GROUPS = ["fixture", "pki", "vm", "guest"]
+
 def _image_manifest_impl(ctx):
     groups = {}
     runfiles = ctx.runfiles()
-    for name in ["fixture", "pki", "vm", "guest"]:
+    for name in _IMAGE_GROUPS:
         references = {}
         for image, reference in getattr(ctx.attr, name).items():
             files = image[DefaultInfo].files.to_list()
@@ -175,7 +199,7 @@ def _image_manifest_impl(ctx):
 
 image_manifest = rule(
     implementation = _image_manifest_impl,
-    attrs = {name: attr.label_keyed_string_dict(allow_files = True) for name in ["fixture", "pki", "vm", "guest"]},
+    attrs = {name: attr.label_keyed_string_dict(allow_files = True) for name in _IMAGE_GROUPS},
     doc = "Write grouped image references and OCI layout runfiles paths to one JSON manifest.",
 )
 

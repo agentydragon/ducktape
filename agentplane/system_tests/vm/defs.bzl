@@ -1,6 +1,6 @@
 """VM Sandbox scenarios on hosted KVM or managed QEMU emulation."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "k3s_fixture", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def vm_test(
@@ -62,6 +62,7 @@ def vm_test(
             "test.runner-recycling-key": k3s_recycling_key(vm = True),
         }
 
+    fixture = k3s_fixture(manifests = manifests, images = image_manifest, kubevirt = True)
     py_test(
         name = name,
         size = "enormous",
@@ -71,19 +72,8 @@ def vm_test(
             "junit_duration_report=call",
             "--durations=0",
         ],
-        data = PKI_INSTALL_DATA + [
-            K3S_BINARY,
-            image_manifest,
-            manifests,
-            "@kubevirt_operator_bundle//file",
-            "@kyverno_install//file",
-        ] + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
-        env = PKI_INSTALL_ENV | {
-            "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-            "K3S_FIXTURE_RLOCATION": "$(rlocationpath %s)" % manifests,
-            "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath %s)" % image_manifest,
-            "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
-            "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
+        data = fixture.data + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
+        env = fixture.env | {
             "AGENTPLANE_K3S_REQUIRE_KVM": "1" if pool else "0",
             "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
             "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",

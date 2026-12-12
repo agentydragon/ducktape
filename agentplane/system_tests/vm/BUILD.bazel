@@ -14,6 +14,7 @@ load(
     "K3S_BINARY_RLOCATION",
     "K3S_EXEC_PROPERTIES",
     "K3S_TAGS",
+    "KUBEVIRT_INSTALL",
     "k3s_tcg_vm_image_manifest",
 )
 load("//devinfra/erofs:defs.bzl", "erofs_image")
@@ -395,14 +396,10 @@ py_test(
         "//agentplane/system_tests/vm/guest:cgroup_pilot_probe",
         "//agentplane/system_tests/vm/guest:pilot.slice",
         "//agentplane/system_tests/vm/guest:stress.slice",
-        "@kubevirt_operator_bundle//file",
-        "@kyverno_install//file",
-    ],
-    env = {
+    ] + KUBEVIRT_INSTALL.data,
+    env = KUBEVIRT_INSTALL.env | {
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :test_tcg_vmi_shutdown_image_manifest)",
-        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
-        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
         "TCG_VMI_POLICY_RLOCATION": "$(rlocationpath :tcg_vmi_shutdown_policy_manifest)",
         "AGENTPLANE_K3S_REQUIRE_KVM": "0",
     },
