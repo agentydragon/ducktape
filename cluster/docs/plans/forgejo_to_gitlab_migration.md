@@ -285,3 +285,9 @@ establish a retention period; and remove controllers/dependencies in a separatel
 or Flux prune from deleting resources or credentials still in use. Retire the SeaweedFS CSI Git PVC only after its data
 and the old service's recovery obligations are satisfied. Do not delete volume replicas to resolve prior index
 inconsistencies without separate evidence.
+
+## Decisions deferred beyond repository cutover
+
+Before migrating OCI, decide how to group registry projects and handle mirrors. Before service retirement,
+agree on outage and data-loss objectives and whether to retain a read-only Forgejo instance. Evaluate any
+change to Gitaly's storage backend separately for production readiness, licensing and SeaweedFS compatibility.
