@@ -104,8 +104,17 @@ private theorem getFromStep_le {call call' : Call W} (h : Call.le call call')
     refine M.le_bind (reads proxy.handler (.obj proxy.handler) (.str "get")) ?_
     intro trap
     have forward := reads proxy.target base k
-    have trapped := M.le_bind (h trap (.obj proxy.handler) [.obj proxy.target, k.val, base])
-      (fun result => M.le_refl (proxyCheckGet proxy.target k result))
+    have check (result : Val) : proxyCheckGetWith (fun x => x) read proxy.target k result ⊑
+        proxyCheckGetWith (fun x => x) read' proxy.target k result := by
+      unfold proxyCheckGetWith
+      refine M.le_bind (M.le_refl _) ?_
+      intro slot
+      cases slot with
+      | none => exact M.le_refl _
+      | some inner =>
+        exact M.le_bind (reads inner.handler (.obj inner.handler) (.str "getOwnPropertyDescriptor"))
+          (fun _ => M.le_refl _)
+    have trapped := M.le_bind (h trap (.obj proxy.handler) [.obj proxy.target, k.val, base]) check
     cases trap <;> first | exact forward | exact trapped
 
 private theorem getFromWithFuel_le {call call' : Call W} (h : Call.le call call') (depth : Nat)
