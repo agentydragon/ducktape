@@ -20,6 +20,12 @@ bazelisk build //aiquota/gnome:aiquota_zip
 # bazel-bin/aiquota/gnome/aiquota.zip
 ```
 
+Each extension's `metadata.json` owns its UUID. The devkit reads it at
+build time and the render tests read it from the unpacked ZIP. Home Manager
+needs the UUID during Nix evaluation, so the package reads the checkout's
+metadata and checks the pinned ZIP against it during installation. A release
+can lag the checkout as long as both declare the same UUID.
+
 ## Local iteration: nested devkit shell
 
 Run either extension in a nested shell using its Bazel-built ZIP:
