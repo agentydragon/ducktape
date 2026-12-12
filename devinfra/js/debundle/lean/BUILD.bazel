@@ -761,6 +761,40 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_nested_callback",
+    srcs = ["EsmSplit/CoreJS/NestedCallback.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_callback_initialization",
+        ":corejs_visible_callback",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_nested_callback_axioms_test",
+    modules = ["EsmSplit.CoreJS.NestedCallback"],
+    required_theorems = [
+        "CoreJS.NestedCallback.call_wrapper",
+        "CoreJS.NestedCallback.caught",
+        "CoreJS.NestedCallback.dialogue",
+        "CoreJS.NestedCallback.nested",
+        "CoreJS.NestedCallback.registration",
+        "CoreJS.NestedCallback.saved",
+    ],
+    deps = [":corejs_nested_callback"],
+)
+
+executable_test(
+    name = "corejs_nested_callback_test",
+    src = "NestedCallbackTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_nested_callback",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
     name = "corejs_callback_initialization",
     srcs = ["EsmSplit/CoreJS/CallbackInitialization.lean"],
     module_system = True,
