@@ -212,7 +212,7 @@ class CentralSampler(Construct):
         egress = [
             cilium.dns_egress(),
             EgressRule.to_entities(Entity.KUBE_APISERVER),
-            database.egress(namespace),
+            database.egress(self.env),
             environment_service.environments_service(namespace).egress(),
             history_service.service(namespace).egress(),
             llm_ingress.service(namespace).egress(),

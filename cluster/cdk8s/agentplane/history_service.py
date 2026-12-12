@@ -162,10 +162,6 @@ class HistoryService(Construct):
                     else []
                 ),
             ],
-            egress=[
-                cilium.dns_egress(),
-                database.egress(env.namespace),
-                policy_controller.tls_service(env.namespace).egress(),
-            ],
+            egress=[cilium.dns_egress(), database.egress(env), policy_controller.tls_service(env.namespace).egress()],
         )
         egress.add_runner_egress_network_policy(self, policy=EGRESS_POLICY, endpoint=endpoint)
