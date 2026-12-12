@@ -1318,18 +1318,18 @@ async def test_thread_evidence_panel(
         assert abs(panel_box["x"] - owner_box["x"]) <= 1
         assert abs(panel_box["width"] - owner_box["width"]) <= 1
     await button.blur()
-    await _capture_evidence(view, owner)
+    await _capture_evidence(view, view.page.get_by_test_id("history-row-frame"))
 
 
-async def _capture_evidence(view: VisualPage, owner: Locator) -> None:
-    frames = owner.locator("[data-evidence-observation]").first
+async def _capture_evidence(view: VisualPage, target: Locator) -> None:
+    frames = target.locator("[data-evidence-observation]").first
     await expect(frames).to_be_visible()
     await view.page.mouse.move(0, 0)
-    await view.capture(target=owner)
+    await view.capture(target=target)
     await frames.get_by_role("button", name=re.compile("Observation .* raw frames")).click()
     await expect(frames.locator(".ui-code-block")).to_be_visible()
     await view.page.mouse.move(0, 0)
-    await view.capture(name="raw_frames", target=owner)
+    await view.capture(name="raw_frames", target=target)
 
 
 @DESKTOP_AND_MOBILE
