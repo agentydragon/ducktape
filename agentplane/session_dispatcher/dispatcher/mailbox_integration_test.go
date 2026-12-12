@@ -234,8 +234,8 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-dispatcher-mailbox-send"
 	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
-	sender := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
+	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}

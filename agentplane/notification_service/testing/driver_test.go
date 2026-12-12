@@ -105,7 +105,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
 		t, apiServer, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
 	)
-	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, policy, testNamespace, "notification-owner")
+	workload := workloadauthtesting.NewWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 
 	ca := peertlstesting.NewCA(t)
 	serverTLS := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)

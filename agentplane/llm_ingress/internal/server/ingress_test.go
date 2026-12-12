@@ -110,7 +110,7 @@ type ingressTestServer struct {
 
 func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString()).Workload
+	return workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString())
 }
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
@@ -700,7 +700,7 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString()).Workload
+	foreign := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString())
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	ingress := newIngressTestServer(t, backendServer.URL)

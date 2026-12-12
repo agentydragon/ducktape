@@ -24,8 +24,8 @@ import (
 
 func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
 	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
+	other := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	service := start(t, func(c *config) {
@@ -42,7 +42,7 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 		t.Fatal(err)
 	}
 
-	for i, caller := range []workloadauthtesting.IdentityWorkload{workload, other} {
+	for i, caller := range []workloadauthtesting.Workload{workload, other} {
 		conn := ca.Connect(t, service.rpcAddress, caller.URI, peertls.NotificationsURI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
@@ -64,7 +64,7 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 			t.Fatalf("caller %s sees %d subscriptions, want %d", caller.Sandbox.Name, len(response.GetSubscriptions()), want)
 		}
 		if i == 0 {
-			caller.Workload.Revoke(t)
+			caller.Revoke(t)
 			denied, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			_, err = notificationspb.NewNotificationsClient(conn).ListSubscriptions(denied, &notificationspb.ListSubscriptionsRequest{})
 			cancel()

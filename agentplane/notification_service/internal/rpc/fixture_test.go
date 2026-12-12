@@ -228,16 +228,16 @@ type testServer struct {
 	openings      *fakeSessions
 	identity      *identitypb.Identity
 	methods       auth.Methods
-	workload      *workloadauthtesting.IdentityWorkload
-	otherWorkload *workloadauthtesting.IdentityWorkload
+	workload      *workloadauthtesting.Workload
+	otherWorkload *workloadauthtesting.Workload
 	ca            *transporttesting.CA
 }
 
 // newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
 // on its own database.
-func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.IdentityWorkload {
+func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	return workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, name)
 }
 
 func (s testServer) connect(t *testing.T, address, uri string) *grpc.ClientConn {
@@ -389,7 +389,7 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 // recreateSandbox deletes the test Sandbox and creates another under its name, whose UID becomes successorUID.
 func (s testServer) recreateSandbox(t *testing.T) notificationspb.NotificationsClient {
 	t.Helper()
-	s.workload.Workload.Revoke(t)
+	s.workload.Revoke(t)
 	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, s.workload.Policy, testNamespace, sandboxName, s.workload.Identity)
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID

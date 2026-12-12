@@ -101,12 +101,12 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegation-policies"
 	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.ActionsURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
+	owner := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-other-identity")
+	other := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-other-identity")
 	inventory := identitySandboxes{}
 	environmentRules := access.NewIndex()
-	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
+	for _, workload := range []workloadauthtesting.Workload{owner, other} {
 		sandbox := dispatcher.SandboxSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
 		environment := &environmentpb.EnvironmentDescriptor{

@@ -24,8 +24,8 @@ import (
 func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	namespace := "history-svid-" + uuid.NewString()
 	policy := defaultPolicyOf(t)
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "first-writer").Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "other-writer").Workload
+	first := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "first-writer")
+	other := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "other-writer")
 	ca := transporttesting.NewCA(t)
 	svids := policy.SVIDResolver(t, []string{namespace}, policy.View())
 	service, _ := newService(t, time.Hour)
@@ -168,10 +168,10 @@ func readsAs(t *testing.T, history *storage.Store, identity auth.Identity, sessi
 func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
 	policy := defaultPolicyOf(t)
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-first-sandbox")
+	first := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-first-sandbox")
 	sibling := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-sibling-sandbox", first.Identity)
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-other-sandbox")
-	account := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-account-sandbox")
+	other := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-other-sandbox")
+
 	service, _ := newService(t, testSilenceLimit)
 	connect := serveSVIDIngress(t, service, namespace, policy)
 
@@ -183,9 +183,8 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		t.Fatal("an Identity-run Session reads by exactly its execution Identity")
 	}
 	for name, workload := range map[string]workloadauthtesting.Workload{
-		"the same Identity in another Sandbox": sibling.Workload,
-		"another Identity":                     other.Workload,
-		"an Identity without writer authority": account,
+		"the same Identity in another Sandbox": sibling,
+		"another Identity":                     other,
 	} {
 		refused := connect(workload.URI).open(t, "")
 		refused.send(announce(session, 1, ""))

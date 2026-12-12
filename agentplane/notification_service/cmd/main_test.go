@@ -58,8 +58,8 @@ const (
 )
 
 type acceptanceWorkloadSet struct {
-	sandbox *workloadauthtesting.IdentityWorkload
-	other   *workloadauthtesting.IdentityWorkload
+	sandbox *workloadauthtesting.Workload
+	other   *workloadauthtesting.Workload
 }
 
 var acceptanceWorkloads *acceptanceWorkloadSet
@@ -154,9 +154,9 @@ func policyForTest(t *testing.T) *policyservice.Fixture {
 }
 
 // newIdentityWorkload creates a workload running as a new Identity of the test's PolicyService.
-func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policyForTest(t), testNamespace, name)
+	return workloadauthtesting.NewWorkload(t, kube, policyForTest(t), testNamespace, name)
 }
 
 func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
@@ -164,7 +164,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	if acceptanceWorkloads != nil {
 		return acceptanceWorkloads
 	}
-	create := func(name string) *workloadauthtesting.IdentityWorkload {
+	create := func(name string) *workloadauthtesting.Workload {
 		result := newIdentityWorkload(t, name)
 		return &result
 	}

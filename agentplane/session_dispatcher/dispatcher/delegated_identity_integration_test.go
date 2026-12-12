@@ -41,8 +41,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegated-identity-policies"
 	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
-	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
+	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}

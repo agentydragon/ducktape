@@ -48,8 +48,8 @@ func TestEmbeddingDoesNotRequireInferenceConfigOrModelKeyWhenDisabled(t *testing
 
 func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, testPolicyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, []string{testNamespace})
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, testNamespace, "embedded-current").Workload
-	outside := workloadauthtesting.NewIdentityWorkload(t, api, policy, "embedded-outside", "embedded-other").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policy, testNamespace, "embedded-current")
+	outside := workloadauthtesting.NewWorkload(t, api, policy, "embedded-outside", "embedded-other")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

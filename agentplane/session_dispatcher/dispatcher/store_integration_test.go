@@ -1914,7 +1914,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "interrupt-recheck-policies"
 	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
+	workload := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
 	svids := workload.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	ctx := captureAdmission(t, auth.AnySubject(svids), workload.URI)
 	queueStore := testStore(t, 3)

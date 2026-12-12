@@ -58,6 +58,7 @@ func PolicyWithWorkloadReader(t *testing.T, api *kubeapiserver.Server, policyNam
 // through policy. Principal is the separate ServiceAccount identity a TokenReview of that Pod proves. No
 // controller, issuer or kubelet runs.
 func NewWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) Workload {
+	t.Helper()
 	return newWorkload(t, api, policy, namespace, name, nil)
 }
 
@@ -157,25 +158,14 @@ func (w Workload) SVIDResolver(t *testing.T, namespaces []string, identities aut
 	return w.Policy.SVIDResolver(t, namespaces, identities)
 }
 
-// IdentityWorkload is a Workload whose record names an Identity in the policy namespace. Its
-// Principal is still what a TokenReview of its Pod's token proves.
-type IdentityWorkload struct{ Workload }
-
-// NewIdentityWorkload creates a Sandbox and, through policy, a new Identity named name in policy's namespace,
-// with its credential pinned to that Identity incarnation.
-func NewIdentityWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) IdentityWorkload {
-	t.Helper()
-	return IdentityWorkload{Workload: newWorkload(t, api, policy, namespace, name, nil)}
-}
-
 // NewWorkloadForIdentity creates a Sandbox credential in policy for an explicitly supplied existing Identity. It
 // preserves that Identity when creating another Sandbox incarnation under the same name.
-func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity auth.Identity) IdentityWorkload {
+func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity auth.Identity) Workload {
 	t.Helper()
 	if identity.Name == "" || identity.UID == "" {
 		t.Fatal("an existing Identity incarnation is required")
 	}
-	return IdentityWorkload{Workload: newWorkload(t, api, policy, namespace, name, &identity)}
+	return newWorkload(t, api, policy, namespace, name, &identity)
 }
 
 func identitySubject(workload Workload) auth.IdentityPrincipal {

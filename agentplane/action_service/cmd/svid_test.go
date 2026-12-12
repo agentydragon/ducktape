@@ -35,8 +35,8 @@ import (
 
 func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	policy := actionsPolicyForTest(t)
-	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
+	owner := workloadauthtesting.NewWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString())
+	other := workloadauthtesting.NewWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
 	policy.SeedPolicies(t, &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
@@ -166,8 +166,8 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 // and owns what it submits as that Identity.
 func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	policyFixture := actionsPolicyForTest(t)
-	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
-	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
+	bound := workloadauthtesting.NewWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
+	unbound := workloadauthtesting.NewWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
 	policyFixture.SeedPolicies(
 		t,
@@ -212,7 +212,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	}, store.Admission{RequestID: uuid.New()}); err != nil {
 		t.Fatal(err)
 	}
-	connect := func(workload workloadauthtesting.IdentityWorkload) action_servicepb.ActionServiceClient {
+	connect := func(workload workloadauthtesting.Workload) action_servicepb.ActionServiceClient {
 		return action_servicepb.NewActionServiceClient(dialServiceAs(t, service.address, ca, workload.URI))
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
@@ -483,9 +483,9 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 
 // newWorkloadCaller creates a live Identity SVID workload and an empty PolicyBinding grant. Create it before the
 // service starts: the service follows Identities through PolicyService and a test cannot wait on that view.
-func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
+func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, actionsPolicyForTest(t), policyNamespace, "caller-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, kube, actionsPolicyForTest(t), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
 	actionsPolicyForTest(t).SeedPolicies(
 		t,
@@ -496,7 +496,7 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 }
 
 // connectAs connects to the service with workload's Identity SVID.
-func (r running) connectAs(t *testing.T, workload workloadauthtesting.IdentityWorkload) action_servicepb.ActionServiceClient {
+func (r running) connectAs(t *testing.T, workload workloadauthtesting.Workload) action_servicepb.ActionServiceClient {
 	t.Helper()
 	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI))
 }

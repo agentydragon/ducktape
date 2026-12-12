@@ -153,7 +153,7 @@ type samplerExportFixture struct {
 	target    string
 	tls       *transport.ClientTLS
 	// identity is a live Identity the sampler may act for; ingress records how each push was admitted.
-	identity workloadauthtesting.IdentityWorkload
+	identity workloadauthtesting.Workload
 	// policy serves the Identity view the ingress resolves through.
 	policy  *policyservice.Fixture
 	ingress *samplerExportIngressServer
@@ -200,7 +200,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
 	// SVID that may delegate the live Identity a Session executes as.
 	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
-	named := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
+	named := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
 	identities := policy.View()
 	svids := policy.SVIDResolver(t, []string{testNamespace}, identities)
 	pushRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{transport.CentralSamplerURI})

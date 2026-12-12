@@ -83,7 +83,7 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 // Identity is the incarnation the record names.
 func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	policy := policyservice.NewFromConfig(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != workload.Subject {
@@ -165,7 +165,7 @@ func mustURL(t *testing.T, raw string) *url.URL {
 func svidWorkload(t *testing.T) (*policyservice.Fixture, workloadauthtesting.Workload, *x509.Certificate) {
 	t.Helper()
 	policy := policyservice.NewFromConfig(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString()).Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	return policy, workload, leaf
 }
