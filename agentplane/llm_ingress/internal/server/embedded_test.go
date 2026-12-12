@@ -57,11 +57,10 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 	ca := transporttesting.NewCA(t)
 	cert := ca.Issue(t, peertls.LLMIngressURI)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	service := &EmbeddedService{config: config{
 		AllowedServiceAccountNamespaces: []string{testNamespace},
-		LiteLLMURL:                      backendServer.URL,
+		LiteLLMURL:                      backend.URL,
 		LiteLLMKey:                      testBackendKey,
 		Attribution:                     defaultAttribution(),
 		RPC: listener.Config{

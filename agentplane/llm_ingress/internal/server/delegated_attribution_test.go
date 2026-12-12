@@ -44,14 +44,13 @@ func sessionProvenance(sessionID string) *delegationpb.Delegation {
 // A service actor proves only its own service identity. Attribution comes from the
 // live effective Identity and Session envelope; the actor supplies no Pod claims.
 func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	const policyNamespace = "test-service-ingress-policies"
 	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI), testNamespace, "service-sampled-owner")
 	identity := named.Identity
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
-	c := config{LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution(), CentralSamplerIdentityCallers: true, CentralSamplerServices: []string{peertls.CentralSamplerURI}}
+	c := config{LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution(), CentralSamplerIdentityCallers: true, CentralSamplerServices: []string{peertls.CentralSamplerURI}}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

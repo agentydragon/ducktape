@@ -21,10 +21,9 @@ func writeCodexCatalog(t *testing.T, contents string) string {
 
 func TestCodexCatalogIsServedAuthenticatedAndSignalledOnResponses(t *testing.T) {
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	ingress := newConfiguredIngressTestServer(t, config{
-		LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey,
+		LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey,
 		CodexModelCatalogFile: writeCodexCatalog(t, testCodexCatalog),
 	})
 	client := ingress.client(t, caller.URI)

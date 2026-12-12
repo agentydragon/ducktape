@@ -19,9 +19,8 @@ import (
 
 func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-svid")
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	serverURL, client := newWorkloadIngressTestServer(t, workload, backend.URL)
 
 	request, err := http.NewRequest(http.MethodPost, serverURL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
 	if err != nil {
@@ -75,9 +74,8 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 
 func TestWorkloadListenerDoesNotFallBackToValidBearerForStaleSVID(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-stale-svid")
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	serverURL, client := newWorkloadIngressTestServer(t, workload, backend.URL)
 
 	workload.Issue(t, "ffffffffffffffffffffffffffffffff")
 	validBearer := workloadToken(t, "llm-bearer-fallback")
