@@ -37,7 +37,8 @@ func CheckPolicyService(t *testing.T, clientURI, otherClientURI string, load fun
 	serverOnly, _, _ := strings.Cut(complete, "    cert_file:")
 	for name, block := range map[string]string{
 		"absent":                  "",
-		"no target":               strings.Replace(complete, policyTarget, "", 1),
+		"missing target":          strings.Replace(complete, fmt.Sprintf("  target: %q\n", policyTarget), "", 1),
+		"empty target":            strings.Replace(complete, policyTarget, "", 1),
 		"another caller identity": PolicyServiceSettings(otherClientURI),
 		"another server":          strings.Replace(complete, peertls.PolicyControllerURI, peertls.ActionsURI, 1),
 		"no client SVID":          serverOnly,
