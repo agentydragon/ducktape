@@ -7,21 +7,11 @@ load("//devinfra/python:defs.bzl", "py_test")
 # Browser targets select different cases from the shared test source.
 # gazelle:exclude browser_smoke_test.py
 
-lean_library(
-    name = "editor_init_deployment",
-    srcs = ["EditorInit/Deployment.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
-        "//devinfra/js/debundle/lean/operations:operations_deployment",
-    ],
-)
-
 executable_test(
     name = "editor_init_deployment_test",
     src = "EditorInit/DeploymentTest.lean",
     module_system = True,
-    deps = [":editor_init_deployment"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_deployment"],
 )
 
 lean_library(
@@ -29,8 +19,8 @@ lean_library(
     srcs = ["EditorInit/ReactRoot.lean"],
     module_system = True,
     deps = [
-        ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_runtime",
+        "//devinfra/js/debundle/lean/operations:operations_deployment",
     ],
 )
 
@@ -605,7 +595,6 @@ executable_test(
     src = "ObjectHeritageTest.lean",
     module_system = True,
     deps = [
-        ":editor_init_deployment",
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_eval",
     ],
@@ -616,7 +605,6 @@ executable_test(
     src = "PromiseSetupTest.lean",
     module_system = True,
     deps = [
-        ":editor_init_deployment",
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_eval",
     ],
@@ -675,8 +663,8 @@ lean_library(
     srcs = ["EditorInit/PageReads.lean"],
     module_system = True,
     deps = [
-        ":editor_init_deployment",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
     ],
 )
 

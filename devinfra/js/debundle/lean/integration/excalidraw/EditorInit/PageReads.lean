@@ -1,7 +1,7 @@
 module
 
-public import EditorInit.Deployment
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 
 public section
 
@@ -11,6 +11,10 @@ A missing entry leaves the read to another part of the page model. -/
 open CoreJS
 
 namespace EditorInit
+
+/-- The Chromium fixture checks these observations before importing the entry. -/
+def editorWindow : WindowEnvironment :=
+  { topWindow := some "window", devicePixelRatioBits := some 0x3ff0000000000000, outsideEvent := true }
 
 def promises : List HostPromise :=
   [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup,
