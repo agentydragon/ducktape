@@ -5,10 +5,11 @@ within the explicit budget; execution owns prices, basis and taxes.
 """
 
 from finance.augur.policy.cash_band import Invest, Raise, cash_band
-from finance.augur.sim.actions import Action, Buy, DecisionActions, LotSale, PayClaim, Sell
+from finance.augur.sim.actions import Action, Buy, DecisionActions, LotSale, Sell
 from finance.augur.sim.fixed_point import quantity_for_value
-from finance.augur.sim.ids import AccountId, LotId
+from finance.augur.sim.ids import CHECKING, LotId
 from finance.augur.sim.observations import Decision
+from finance.augur.x.payments import claim_payments
 
 
 def decide(batch: list[Decision]) -> list[DecisionActions]:
@@ -29,7 +30,7 @@ def decide(batch: list[Decision]) -> list[DecisionActions]:
                     Buy(
                         cause_id="opening-investment",
                         agent_id=observation.agent_id,
-                        cash_account_id=AccountId("checking"),
+                        cash_account_id=CHECKING,
                         holding_account_id=pool.account_id,
                         asset_id=pool.asset_id,
                         lot_id=LotId("opening-investment"),
@@ -44,21 +45,12 @@ def decide(batch: list[Decision]) -> list[DecisionActions]:
                 Sell(
                     cause_id=f"fund-{position.lot_id}",
                     agent_id=observation.agent_id,
-                    proceeds_account_id=AccountId("checking"),
+                    proceeds_account_id=CHECKING,
                     asset_id=position.asset_id,
                     lots=(LotSale(account_id=position.account_id, lot_id=position.lot_id, units=position.units),),
                 )
                 for position in positions
             )
-        actions.extend(
-            PayClaim(
-                request_id=request_id,
-                cause_id=f"pay-{claim.cause_id}",
-                claim=claim,
-                from_account=claim.from_account,
-                amount=claim.amount_due,
-            )
-            for request_id, claim in enumerate(claims)
-        )
+        actions.extend(claim_payments(claims))
         responses.append(DecisionActions(rollout_id=decision.rollout_id, month=observation.month, actions=actions))
     return responses

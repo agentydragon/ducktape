@@ -17,7 +17,7 @@ from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
 from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta, rate_to_ppb
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import HYPOTHETICAL_FLAT_TAX, flat_income_tax
 from finance.augur.sim.market_path import MarketPath, Series
@@ -59,9 +59,7 @@ def _books(
         income_sources=(ORDINARY_INCOME,),
     )
     for name, balance in ((RETIREE, retiree_cash), (WORLD, 0)):
-        world.declare_account(
-            account=AccountRef(agent_id=name, account_id=AccountId("checking")), opening_balance=balance
-        )
+        world.declare_account(account=AccountRef(agent_id=name, account_id=CHECKING), opening_balance=balance)
     return world
 
 
@@ -170,8 +168,8 @@ def test_post_cashflow_review_and_ordered_claim_prefix_are_explicit() -> None:
         world.declare_flow(
             schedule=Once(month=0),
             cause_id="current-income",
-            from_account=AccountRef(agent_id=WORLD, account_id=AccountId("checking")),
-            to_account=AccountRef(agent_id=RETIREE, account_id=AccountId("checking")),
+            from_account=AccountRef(agent_id=WORLD, account_id=CHECKING),
+            to_account=AccountRef(agent_id=RETIREE, account_id=CHECKING),
             amount=10_000,
             income_category=None,
             deduction_category=None,
@@ -181,8 +179,8 @@ def test_post_cashflow_review_and_ordered_claim_prefix_are_explicit() -> None:
                 schedule=Once(month=0),
                 obligation_id="due-bill",
                 obligation_type=ObligationType.OUTSIDE_RENT,
-                from_account=AccountRef(agent_id=RETIREE, account_id=AccountId("checking")),
-                to_account=AccountRef(agent_id=WORLD, account_id=AccountId("checking")),
+                from_account=AccountRef(agent_id=RETIREE, account_id=CHECKING),
+                to_account=AccountRef(agent_id=WORLD, account_id=CHECKING),
                 amount_due=3_000,
                 property_id=None,
                 deduction_category=None,
