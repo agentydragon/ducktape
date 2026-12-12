@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, async_playwright
@@ -41,7 +41,7 @@ from agentplane.history_service.testing.electric_service import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -348,8 +348,8 @@ def browser_app(
 
 
 @pytest.fixture
-def thread_source() -> ReplicationSource:
-    source = ReplicationSource()
+def thread_source(sandbox: SandboxCluster) -> ReplicationSource:
+    source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-browser-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(
@@ -366,6 +366,18 @@ def thread_source() -> ReplicationSource:
         event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text="Test retained prefix"))
     )
     return source
+
+
+async def create_browser_session(
+    dispatcher: SessionDispatcherClient, thread_id: UUID, source: ReplicationSource, sandbox: SandboxCluster
+) -> None:
+    """Submit the scripted source's spec. Only tests with a running peer wait for acceptance."""
+    await dispatcher.unary(
+        dispatcher.stub.CreateSession,
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=str(thread_id), spec=source.attached.spec, identity=sandbox.execution_identity
+        ),
+    )
 
 
 @pytest.fixture
@@ -403,20 +415,7 @@ def thread_browser_session(
             thread_source.ingesting(history),
             browser_app as (app, ingress),
         ):
-            exact_spec = session_pb2.SessionSpec()
-            thread_source.attached.spec.placement.environment_hosted.environment.name = SANDBOX
-            thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
-            exact_spec.CopyFrom(thread_source.attached.spec)
-            await session_dispatcher.unary(
-                session_dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(thread_id),
-                    spec=exact_spec,
-                    identity=identity_pb2.Identity(
-                        name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                    ),
-                ),
-            )
+            await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
             await accepted_session(session_dispatcher, thread_id)
             # The operator session the app's relay of the Dispatcher's watch requires.
             record("login_start")
