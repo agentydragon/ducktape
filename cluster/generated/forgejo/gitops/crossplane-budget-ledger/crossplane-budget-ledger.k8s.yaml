@@ -49,23 +49,6 @@ rules:
       - secrets
     verbs:
       - get
-  - apiGroups:
-      - ""
-    resourceNames:
-      - budget-ledger-git-creds
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
