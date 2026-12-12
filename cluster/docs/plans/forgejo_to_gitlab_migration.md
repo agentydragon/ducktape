@@ -2,9 +2,9 @@
 
 ## Status on 2026-12-12
 
-GitLab is authoritative for the five repositories below. Their Forgejo originals have been deleted.
-The checkboxes track repository cutover. Remaining workload checks are listed separately.
-**Haku is paused on Forgejo.** Leave `haku/ducktape` in place. `agentydragon/ducktape` and
+GitLab is authoritative for the six repositories below. The first five Forgejo originals have been deleted;
+`haku/haku-state` is archived on Forgejo. The checkboxes track repository cutover. Remaining workload checks are
+listed separately. Leave `haku/ducktape` in place. `agentydragon/ducktape` and
 `agentydragon/gaffer-private` will not move to GitLab (operator, 2026-12-12). Before Forgejo retires, move
 any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape flake input moves to GitHub in
 [gaffer-private#1727](https://github.com/agentydragon/gaffer-private/pull/1727). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
@@ -36,7 +36,19 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
       The CPAP writer fetched a blob through a partial clone and passed a push dry run. #23610 and #23611
       retired the Ledger and CPAP sources. #23629 and #23634 removed their old Secret write permissions.
 
+- [x] **haku-state** — [haku/haku-state](https://gitlab.allegedly.works/haku/haku-state) took over on
+      December 12 at `743a38d2`, which held haku-state #173. Every Forgejo branch, tag and `refs/pull/*` (as
+      `refs/forgejo-pull/*`) carried over, except the `ci-logs` publisher branch. Flux reads and image
+      automation writes GitLab (#23675), and the UI, Anki and Jupyter clone from it. Haku acts as the
+      `haku-agent` service account (#23668, #23681). Pipeline 6 passed on the project runner, which
+      prefers `hil-ovh` nodes (#23745). The Forgejo repository is archived.
+
 ## Outstanding checks
+
+- **haku-state** — #23789 made GitLab CI the image publisher. Verify that a GitLab `main` pipeline
+  publishes images and that Flux deploys them. Verify Haku's first run end to end: clone, direct content push,
+  and a code merge request that auto-merges only after a green pipeline. Retire `haku-ci` (the Forgejo runner)
+  and the Forgejo credentials Haku no longer uses.
 
 - **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
   Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.
@@ -45,41 +57,6 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
   gaffer-private's GitHub Actions are blocked on billing. Flux rolled the CronJob onto it. Verify its first
   scheduled Monday run.
 - **Personal Git access** — keep SSH on port 2223. Consider HTTPS with OAuth later.
-
-## Resume haku/haku-state
-
-[Provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) merged. Flux applied the revision and
-Crossplane reconciled it. Verified the private project, protected `main` with Developer pushes and no force
-pushes, and all five Secrets staged in the GitLab namespace.
-No data or consumers moved during provisioning.
-
-On December 12 the staged credentials were tested over HTTPS with Git configuration isolated from local
-credential helpers. The runtime, Agentplane and Flux writer tokens created and deleted a branch. The Flux reader
-and Claude tokens were refused with HTTP 403 and anonymous access with 401. The runtime token's force push to
-`main` was rejected. A rehearsal seed then pushed all 110 branches and two tags over the owner's SSH key, without
-`--mirror`, with `main` first so it became the default branch. All 170 Forgejo `refs/pull/*` refs were pushed as
-`refs/forgejo-pull/*`; 51 of them hold 118 commits unreachable from any branch or tag. A fresh GitLab mirror clone
-matched every ref and all 45,777 reachable objects at `main` `ab69b7db` and passed `git fsck --full`. Forgejo
-remains authoritative, so the GitLab copy drifts until the final sync.
-
-1. Run the ported `.gitlab-ci.yml` on the project runner in `haku-gitlab-ci`
-   ([README](../../cdk8s/haku_gitlab_ci/README.md)). Validate, image, linkcheck and lint must pass, including
-   the Forgejo registry push from `main`. Exercise concurrent and long builds, cancellation, a manager
-   rollout during a build and denied egress. Keep private data off external CI and BuildBuddy.
-   Open a merge request with Haku's push options as `haku-agent` and confirm auto-merge waits for and
-   needs a green pipeline (`only_allow_merge_if_pipeline_succeeds` in `tf/gitops/gitlab`).
-2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
-   `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
-   GitLab-owned refs. Pre-existing open haku-state PRs are not recreated (operator, 2026-12-12): their branches
-   and pull refs carry over, so a merge request can be opened later. Historical review metadata is outside scope. Compare refs and reachable objects from a fresh clone again.
-3. Prepare both sides of the switch. In Ducktape, update Flux's read source and Git push webhook, Secret delivery,
-   Agentplane thread setup, egress policies and credential injection. Preserve the registry package webhook.
-   In Haku, update the Flux image automation write source, UI, Anki, Jupyter, scan jobs, scripts and repository
-   links. Check existing clones and active sessions. Port `cli/ci_wait.py` and audit other Forgejo API callers.
-   Git repository tokens alone cannot query pipeline status. Preserve existing access when mapping API permissions.
-4. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
-   defined in Haku itself so automation cannot write to the old origin. Verify an application write, CI,
-   image publication, Flux image commit and deployment before considering source retirement.
 
 ## Backup status
 
