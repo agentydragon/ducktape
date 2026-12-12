@@ -312,8 +312,14 @@ func (s *Session) halt(ctx context.Context, reason stopReason) {
 			zap.L().Warn("teardown interrupt failed", zap.String("session", s.id), zap.Error(err))
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		for s.Session().ActiveTurnID == turn && process.Running() {
-			if err := s.journal.WaitBeyond(waitCtx, s.journal.RecoveryState().ThroughCursor); err != nil {
+		for waitCtx.Err() == nil && process.Running() {
+			// Read the turn and cursor from one committed checkpoint. A
+			// completion can be durable before apply clears s.activeTurn.
+			checkpoint := s.journal.RecoveryState()
+			if checkpoint.ActiveTurnID != turn || s.journal.SealState() != nil {
+				break
+			}
+			if err := s.journal.WaitBeyond(waitCtx, checkpoint.ThroughCursor); err != nil {
 				break
 			}
 		}
