@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -14,11 +13,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -27,7 +25,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -48,8 +45,7 @@ type certificateConnectionKey struct{}
 type certificateConnections struct {
 	transports  map[string]credentials.TransportCredentials
 	connections map[string]*grpc.ClientConn
-	records     map[string]*workloadapi.WorkloadCredential
-	policy      *policyservicetesting.Fixture
+	workloads   map[string]workloadid.ID
 }
 
 func (c *certificateConnections) connection(ctx context.Context) (*grpc.ClientConn, error) {
@@ -90,7 +86,11 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.connections = &certificateConnections{transports: map[string]credentials.TransportCredentials{"": bare}, connections: map[string]*grpc.ClientConn{}, records: map[string]*workloadapi.WorkloadCredential{}, policy: s.namespace.identities}
+	s.connections = &certificateConnections{
+		transports:  map[string]credentials.TransportCredentials{"": bare},
+		connections: map[string]*grpc.ClientConn{},
+		workloads:   map[string]workloadid.ID{},
+	}
 	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", policyapi.PolicySetSpec{Rules: []policyapi.Rule{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
 		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
@@ -100,12 +100,11 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		} else {
 			s.otherCaller = owner
 		}
-		record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "action-" + uuid.NewString()}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: name, UID: types.UID(identity.UID)}}}}
-		id := strings.ReplaceAll(uuid.NewString(), "-", "")
-		uri := fmt.Sprintf("spiffe://agentplane/%s/%s/%s", record.Namespace, record.Name, id)
-		record.Status = workloadapi.WorkloadCredentialStatus{CredentialID: id, URI: uri, SecretName: "svid-" + record.Name, Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", Message: "test issued", LastTransitionTime: metav1.Now(), ObservedGeneration: 1}}}
-		s.namespace.identities.RegisterWorkload(t, record)
-		s.connections.records[selector] = record
+		id := workloadid.ID{
+			Namespace: testNamespace, Name: "action-" + uuid.NewString(), CredentialID: strings.ReplaceAll(uuid.NewString(), "-", ""),
+		}
+		uri := s.namespace.identities.RegisterStandingWorkload(t, identity, id)
+		s.connections.workloads[selector] = id
 		issued := ca.Issue(t, uri)
 		s.connections.transports[selector], err = issued.ClientCredentials(peertls.ActionsURI)
 		if err != nil {
@@ -169,8 +168,8 @@ func (s *served) facadeURL(selector string) string {
 
 func (s *served) revokeCertificate(t *testing.T, selector string) {
 	t.Helper()
-	record := s.connections.records[selector]
-	s.connections.policy.RevokeWorkload(t, record.Namespace, record.Name)
+	id := s.connections.workloads[selector]
+	s.namespace.identities.RevokeWorkload(t, id.Namespace, id.Name)
 }
 
 func (s *served) removeCallerBinding(t *testing.T) {
