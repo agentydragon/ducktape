@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 )
 
 func TestHostCloseKillsProcessGroupDescendants(t *testing.T) {
@@ -26,13 +28,23 @@ func TestHostCloseKillsProcessGroupDescendants(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Close() })
-	childPIDText := waitForFile(t, marker)
+	// The shell creates the marker before printf finishes writing it.
+	select {
+	case <-host.Done():
+		if err := host.Wait(); err != nil {
+			t.Fatalf("host leader exited with error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("host leader did not exit")
+	}
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childPIDText := string(data)
 	childPID, err := strconv.Atoi(strings.TrimSpace(childPIDText))
 	if err != nil {
 		t.Fatalf("parse child PID %q: %v", childPIDText, err)
-	}
-	if err := host.Wait(); err != nil {
-		t.Fatalf("host leader exited with error: %v", err)
 	}
 	if !processGroupMemberRunning(childPID) {
 		t.Fatal("test descendant exited before host cleanup")
@@ -41,30 +53,9 @@ func TestHostCloseKillsProcessGroupDescendants(t *testing.T) {
 	if err := host.Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for processGroupMemberRunning(childPID) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if processGroupMemberRunning(childPID) {
-		t.Fatalf("descendant process %d survived host process-group kill", childPID)
-	}
-}
-
-func waitForFile(t *testing.T, path string) string {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return string(data)
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("host did not create %s", path)
-	return ""
+	eventually.Within(t, 2*time.Second, func() (bool, string) {
+		return !processGroupMemberRunning(childPID), fmt.Sprintf("descendant process %d survived host process-group kill", childPID)
+	})
 }
 
 func processGroupMemberRunning(pid int) bool {

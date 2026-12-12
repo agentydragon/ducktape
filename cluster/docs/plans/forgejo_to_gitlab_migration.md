@@ -1,9 +1,15 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Augur and Thrive moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Ledger.
-Historical issues and pull requests are out of scope. Inventory non-Git data and consumers before retiring Forgejo.
+## Status on 2026-12-12
 
-## Repositories to migrate
+GitLab is authoritative for the five repositories below. Their Forgejo originals have been deleted.
+The checkboxes track repository cutover. Remaining workload checks are listed separately.
+**Haku is paused on Forgejo.** Leave `haku/ducktape` in place. `agentydragon/ducktape` and
+`agentydragon/gaffer-private` will not move to GitLab (operator, 2026-12-12). Before Forgejo retires, move
+any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape flake input moves to GitHub in
+[gaffer-private#1727](https://github.com/agentydragon/gaffer-private/pull/1727). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
+
+## Completed repository cutovers
 
 - [x] **augur-evidence** — use the private [datasets/augur-evidence](https://gitlab.allegedly.works/datasets/augur-evidence)
       project for future writes. Crossplane provisioned it in #23493 and #23515. After the SSH push, a fresh GitLab
@@ -11,18 +17,72 @@ Historical issues and pull requests are out of scope. Inventory non-Git data and
       only `main` at `eb4bd7d6661c205a92640344a6c1b5d1eb3f116b`, with no tags or LFS objects.
       Deleted the Forgejo repository after rechecking all refs. Keep the old Forgejo provisioning parked.
       Provision GitLab credentials and switch consumers before resuming the scraper.
-- [ ] **thrive-scrape** — [datasets/thrive-scrape](https://gitlab.allegedly.works/datasets/thrive-scrape)
+- [x] **thrive-scrape** — [datasets/thrive-scrape](https://gitlab.allegedly.works/datasets/thrive-scrape)
       matched all 2,894 reachable objects across 34 commits. Both sides had only `main` at
       `84084f5a11a7addbccb7e163811998f61d672fa4`, with no tags or LFS objects. Flux switched the weekly
-      writer to GitLab. Both reader tokens fetched the tip and received HTTP 403 on push. The writer passed
-      a dry run. Verify a real scrape updates protected `main`, confirm the push rejection fix ships,
-      and check Forgejo retirement before removing temporary controller permissions.
-- [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
+      writer to GitLab. Both reader tokens fetched the tip and received HTTP 403 on push. A manual scrape
+      authenticated through Platform Sessions and pushed `dd40ab5c` to protected `main`.
+- [x] **finance-agent** — [agentydragon/finance-agent](https://gitlab.allegedly.works/agentydragon/finance-agent)
+      contains all 14 original branch histories and all 4,264 reachable Forgejo objects, including objects from
+      six closed pull requests. No tags or LFS objects. Flux applied the newer GitLab revision after #23586 and
+      GitLab recorded a successful webhook delivery. Agentplane and Haku use separate project tokens (#23587).
+      The operator tested a new Agentplane session and the local checkout now uses GitLab SSH.
+      Crossplane retired the Forgejo repository in #23600.
+- [x] **ledger** — [agentydragon/ledger](https://gitlab.allegedly.works/agentydragon/ledger)
+      matched all 198 objects and 66 commits at `53bd5bc7`. Keep Claude and Haku readers. The exporter and Fava
+      are parked. Update their Git configuration before any restart.
+- [x] **cpap-data** — [datasets/cpap-data](https://gitlab.allegedly.works/datasets/cpap-data)
+      matched all 2,428 objects and 58 commits at `e8ee789c`. #23606 distributed the Ledger and CPAP credentials.
+      The CPAP writer fetched a blob through a partial clone and passed a push dry run. #23610 and #23611
+      retired the Ledger and CPAP sources. #23629 and #23634 removed their old Secret write permissions.
 
-For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
-compare the copied refs and data; switch readers and writers with a single authoritative destination; and verify the
-result and rollback path. Preserve existing data unless its disposition is explicitly decided. Use the phases below as
-a checklist where they apply; the broader Forgejo migration is not currently selected.
+## Outstanding checks
+
+- **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
+  Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.
+- **Thrive** — the image with the push rejection handling (gaffer-private #1723),
+  `thrive-scrape:main-20261212103010-15fdf43`, was built and pushed by hand on December 12 because
+  gaffer-private's GitHub Actions are blocked on billing. Flux rolled the CronJob onto it. Verify its first
+  scheduled Monday run.
+- **Personal Git access** — keep SSH on port 2223. Consider HTTPS with OAuth later.
+
+## Resume haku/haku-state
+
+[Provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) merged. Flux applied the revision and
+Crossplane reconciled it. Verified the private project, protected `main` with Developer pushes and no force
+pushes, and all five Secrets staged in the GitLab namespace.
+No data or consumers moved during provisioning.
+
+On December 12 the staged credentials were tested over HTTPS with Git configuration isolated from local
+credential helpers. The runtime, Agentplane and Flux writer tokens created and deleted a branch. The Flux reader
+and Claude tokens were refused with HTTP 403 and anonymous access with 401. The runtime token's force push to
+`main` was rejected. A rehearsal seed then pushed all 110 branches and two tags over the owner's SSH key, without
+`--mirror`, with `main` first so it became the default branch. All 170 Forgejo `refs/pull/*` refs were pushed as
+`refs/forgejo-pull/*`; 51 of them hold 118 commits unreachable from any branch or tag. A fresh GitLab mirror clone
+matched every ref and all 45,777 reachable objects at `main` `ab69b7db` and passed `git fsck --full`. Forgejo
+remains authoritative, so the GitLab copy drifts until the final sync.
+
+1. Run the ported `.gitlab-ci.yml` on the project runner in `haku-gitlab-ci`
+   ([README](../../cdk8s/haku_gitlab_ci/README.md)). Validate, image, linkcheck and lint must pass, including
+   the Forgejo registry push from `main`. Exercise concurrent and long builds, cancellation, a manager
+   rollout during a build and denied egress. Keep private data off external CI and BuildBuddy.
+   Open a merge request with Haku's push options as `haku-agent` and confirm auto-merge waits for and
+   needs a green pipeline (`only_allow_merge_if_pipeline_succeeds` in `tf/gitops/gitlab`).
+2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
+   `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
+   GitLab-owned refs. Pre-existing open haku-state PRs are not recreated (operator, 2026-12-12): their branches
+   and pull refs carry over, so a merge request can be opened later. Historical review metadata is outside scope. Compare refs and reachable objects from a fresh clone again.
+3. Prepare both sides of the switch. In Ducktape, update Flux's read source and Git push webhook, Secret delivery,
+   Agentplane thread setup, egress policies and credential injection. Preserve the registry package webhook.
+   In Haku, update the Flux image automation write source, UI, Anki, Jupyter, scan jobs, scripts and repository
+   links. Check existing clones and active sessions. Port `cli/ci_wait.py` and audit other Forgejo API callers.
+   Git repository tokens alone cannot query pipeline status. Preserve existing access when mapping API permissions.
+4. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
+   defined in Haku itself so automation cannot write to the old origin. Set `HAKU_IMAGE_PUBLISH` to `"true"`
+   in `tf/gitops/gitlab` so GitLab becomes the image publisher. Verify an application write, CI,
+   image publication, Flux image commit and deployment before considering source retirement.
+
+## Backup status
 
 The new instance has passed synthetic Git, SSH, replicated Gitaly and CI-to-registry-to-Flux checks. An initial GitLab
 archive and PostgreSQL base backup were verified, and Rails and SSH recovery keys were escrowed with SOPS. The backup
@@ -32,8 +92,8 @@ chose not to require a restore rehearsal as a migration gate.
 ## Starting point and architecture
 
 - The evaluation instance and its disposable data were retired. A fresh `gitlab` release runs at
-  `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. Keep the existing Forgejo instance
-  authoritative until repository migration and consumer cutover. The [production rollout](../../cdk8s/gitlab/README.md)
+  `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. Keep Forgejo authoritative for
+  each remaining repository until its consumer cutover. The [production rollout](../../cdk8s/gitlab/README.md)
   describes the installation order and verification.
 - Production Gitaly uses three independent 50 GiB local SSD volumes, one per OVH control-plane node, with
   replication factor three at the application layer. The evaluation used local HDDs on three OVH workers.
@@ -103,7 +163,7 @@ The remaining per-consumer dispositions, off-cluster clients and final cutover r
 2. Inventory registry images by OCI repository, full tag set, manifest digest, platform/index, signatures/referrers
    where relevant, producers, deployed digest references, GitOps and rollback history, dormant configurations and
    external users. Record live Flux ImageRepositories, ImagePolicies, pull secrets, namespace secret stores, receivers,
-   and writers. Current snapshot: nine private repositories were discoverable with the Forgejo admin API, and all nine
+   and writers. Historical snapshot: nine private repositories were discoverable with the Forgejo admin API, and all nine
    advertised refs; 69 Flux ImageRepositories reference `git.allegedly.works`. Three private Flux GitRepository objects
    refer to Forgejo: `ducktape-flux/finance-agent`, `flux-system/haku-state` and `haku-sandbox/haku-state-write`.
 3. Map Terraform/Crossplane ownership, secret rotation and ESO copies, Authentik identities, egress proxy credential
@@ -159,8 +219,8 @@ the most permissive rule for most settings, so test the resulting permissions ra
    cannot be assumed to work in GitLab. Prototype an appropriately scoped fork/MR or equivalent; test protected-branch
    enforcement, SSH, HTTP and injected credentials. Maintain Haku's allowed direct writes to its state while preserving
    branch protection.
-5. Implement GitHub -> GitLab mirror for each needed mirror. The observed Forgejo pull mirror is `haku/ducktape`;
-   determine the disposition of the separate `agentydragon/ducktape` copy. GitLab Free lacks built-in pull mirroring; either drop
+5. Implement GitHub -> GitLab mirror for each needed mirror. The observed Forgejo pull mirror is `haku/ducktape`.
+   The separate `agentydragon/ducktape` copy is not migrated. GitLab Free lacks built-in pull mirroring; either drop
    unused mirrors or run a narrowly credentialed, monitored fetch/push job. Define ref deletion and force-update
    behavior and prevent it from overwriting GitLab-owned refs. Native pull mirroring is Premium/Ultimate.
    [GitLab pull mirror](https://docs.gitlab.com/user/project/repository/mirror/pull/)
@@ -215,8 +275,7 @@ unauthorized access all work on the new stack without altering production owners
    event/queue checkpoint. Avoid replaying uncertain writes; reconcile exact outcomes before retries.
 3. Cut over Haku and other private state separately, explicitly identifying and fencing scan jobs, UI writes, scheduled
    agents and Flux image commits. Resume in a controlled order, then verify state updates, branch protections, CI,
-   registry publish, Flux image update, deployed application and credentials. Inventory and switch finance's private
-   Flux source separately. Verify local and outside-cluster clients.
+   registry publish, Flux image update, deployed application and credentials. Verify local and outside-cluster clients.
 4. Switch image publishers and consumers in small batches; ensure the destination contains both current and rollback
    digests before pointing workloads or Flux at it. Keep the old registry serving images while any image path or
    rollback depends on it. A separate GitLab hostname allows both services to coexist; changing `git.allegedly.works`
@@ -242,15 +301,8 @@ or Flux prune from deleting resources or credentials still in use. Retire the Se
 and the old service's recovery obligations are satisfied. Do not delete volume replicas to resolve prior index
 inconsistencies without separate evidence.
 
-## Open decisions and immediate next work
+## Decisions deferred beyond repository cutover
 
-- Proceed with in-cluster Praefect as the working topology, subject to the failure-handling and migration gates above.
-  Track the proposed object-storage backend separately until its production readiness, license, SeaweedFS compatibility
-  and migration path are established.
-- Promote the spike versus reproduce it as a production instance; whether to retain Forgejo read-only temporarily after
-  cutover; explicit outage and data-loss objectives; production Git and registry hostname layout; per-image or shared
-  registry project layout; and mirror policy.
-- First execution work: assign dispositions and destination owners from the source inventory, including off-cluster
-  clients; rehearse a real private-repo/registry migration; prototype Haku's fenced runner and review flow; then
-  sequence the resulting independent implementation PRs. Refresh source inventories under the cutover freeze. None of
-  these authorize cutover by themselves.
+Before migrating OCI, decide how to group registry projects and handle mirrors. Before service retirement,
+agree on outage and data-loss objectives and whether to retain a read-only Forgejo instance. Evaluate any
+change to Gitaly's storage backend separately for production readiness, licensing and SeaweedFS compatibility.

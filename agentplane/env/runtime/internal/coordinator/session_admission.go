@@ -50,7 +50,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	if r.isClosing() {
 		return nil, status.Error(codes.Aborted, "this Sandbox is quiesced")
 	}
-	spec := proto.Clone(request.Spec).(*sessionpb.SessionSpec)
+	spec := proto.CloneOf(request.Spec)
 	spec.Instructions = r.config.Launch.Instructions(request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
@@ -119,7 +119,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	record.ExecutionIdentity = proto.Clone(request.GetExecutionIdentity()).(*identitypb.Identity)
+	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
 		return r.withSessionAdmission(ctx, true, &expected, func() error {

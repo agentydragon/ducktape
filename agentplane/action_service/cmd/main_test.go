@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
@@ -103,9 +104,7 @@ type running struct {
 	operators operator_action_servicepb.OperatorActionServiceClient
 	linkages  linkage_servicepb.LinkageServiceClient
 	address   string
-	// store is the service's database, and updates is signalled on every Event committed to it.
-	store   *store.Store
-	updates <-chan struct{}
+	dispatchtest.Requests
 	// stop ends the service and returns what serve returned.
 	stop func() error
 }
@@ -178,7 +177,8 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),
 		operators: operator_action_servicepb.NewOperatorActionServiceClient(connection),
 		linkages:  linkage_servicepb.NewLinkageServiceClient(connection),
-		address:   rpcListener.Addr().String(), store: store.New(db), updates: updates, stop: stop,
+		address:   rpcListener.Addr().String(), stop: stop,
+		Requests: dispatchtest.Requests{Store: store.New(db), Updates: updates},
 	}
 }
 
@@ -291,55 +291,27 @@ func TestTheServiceIsNotReadyWithoutThePolicyIndex(t *testing.T) {
 	}
 }
 
-var testOperator = store.OperatorPrincipal{Issuer: "https://issuer.test.example", Subject: "test-operator"}
-
-// allow submits action as caller and allows it.
 func (r running) allow(t *testing.T, caller store.Owner, action store.ActionIdentity, arguments string) uuid.UUID {
 	t.Helper()
-	pending, err := r.store.Submit(t.Context(), caller, store.ActionRequestInput{
+	return r.SubmitAndAllow(t, caller, store.ActionRequestInput{
 		IdempotencyKey: "test-dispatched", Action: action, Arguments: json.RawMessage(arguments), Title: "test title",
-	}, store.Admission{RequestID: uuid.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := r.store.Decide(t.Context(), pending.ID, store.DecisionInput{
-		Verdict: store.VerdictAllow, ExpectedVersion: pending.Version, IdempotencyKey: "test-allow",
-	}, testOperator); err != nil {
-		t.Fatal(err)
-	}
-	return pending.ID
-}
-
-// run submits action as caller, allows it, and returns the request once its Execution has ended.
-func (r running) run(t *testing.T, caller store.ServiceAccount, action store.ActionIdentity, arguments string) store.ActionRequest {
-	t.Helper()
-	return r.ended(t, r.allow(t, store.CallerPrincipal{Account: caller, ServiceAccountUID: "test-caller-uid"}, action, arguments))
+	})
 }
 
 // ended returns the request once its Execution has ended.
 func (r running) ended(t *testing.T, id uuid.UUID) store.ActionRequest {
 	t.Helper()
-	deadline := time.After(callDeadline)
-	for {
-		request, err := r.store.Get(t.Context(), id, testOperator)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED {
-			return request
-		}
-		select {
-		case <-r.updates:
-		case <-deadline:
-			t.Fatalf("the request is %s, never ended", request.State)
-		}
-	}
+	return r.AwaitRequest(t, id, "success or failure", executionEnded)
+}
+
+func executionEnded(request store.ActionRequest) bool {
+	return request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED
 }
 
 func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 	service := start(t, kube.Config, &catalog.Catalog{})
-	request := service.run(t, store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"},
-		store.ActionIdentity{Group: "test-group", Name: "test-action"}, `{}`)
+	id := service.allow(t, dispatchtest.Caller, store.ActionIdentity{Group: "test-group", Name: "test-action"}, `{}`)
+	request := service.ended(t, id)
 	if request.State != action_servicepb.ActionState_ACTION_STATE_FAILED ||
 		request.Execution.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
 		t.Errorf("the request is %s with execution error %v", request.State, request.Execution.Error)
@@ -364,8 +336,8 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	if err := wait.PollUntilContextTimeout(t.Context(), 50*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
 		issuance.Settle(t)
 		var err error
-		request, err = service.store.Get(ctx, id, testOperator)
-		return request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED, err
+		request, err = service.Store.Get(ctx, id, dispatchtest.Operator)
+		return executionEnded(request), err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +425,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 	service := start(t, kube.Config, groups)
 	waitReady(t, service)
 
-	id := service.allow(t, store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
+	id := service.allow(t, dispatchtest.Caller,
 		store.ActionIdentity{Group: "test-mcp", Name: "test_echo"}, `{}`)
 	var failures int32
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
@@ -462,7 +434,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 	})
 	// Another attempt fails after the dispatch was committed: the request still waits.
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool { return h.GetFailures() > failures })
-	if request, err := service.store.Get(t.Context(), id, testOperator); err != nil || request.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
+	if request, err := service.Store.Get(t.Context(), id, dispatchtest.Operator); err != nil || request.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
 		t.Fatalf("while the server is down the request is %s, %v", request.State, err)
 	}
 
@@ -498,7 +470,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, err := replica.Start(t.Context(), "test-linked", nil, testOperator)
+	started, err := replica.Start(t.Context(), "test-linked", nil, dispatchtest.Operator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +494,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitMCPHealth(t, groups, "test-linked", unlinked)
-	started, err = replica.Start(t.Context(), "test-linked", nil, testOperator)
+	started, err = replica.Start(t.Context(), "test-linked", nil, dispatchtest.Operator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +526,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 
 func TestTheServiceAnswersAReadersReadsOverGRPC(t *testing.T) {
 	service := start(t, kube.Config, &catalog.Catalog{})
-	submitted, err := service.store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-agentplane", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
+	submitted, err := service.Store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-agentplane", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
 		store.ActionRequestInput{
 			IdempotencyKey: "test-read", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
 			Arguments: json.RawMessage(`{}`), Title: "test title",
@@ -644,7 +616,7 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := service.store.Get(t.Context(), id, testOperator); err != nil || stored.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING {
+	if stored, err := service.Store.Get(t.Context(), id, dispatchtest.Operator); err != nil || stored.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING {
 		t.Errorf("the submission is stored as %s, %v; want awaiting a decision", stored.State, err)
 	}
 	for group, want := range map[string]codes.Code{

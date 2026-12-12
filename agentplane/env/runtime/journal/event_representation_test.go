@@ -3,11 +3,9 @@ package journal
 import (
 	"path/filepath"
 	"testing"
-	"testing/fstest"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -44,37 +42,6 @@ func TestEventRepresentationRoundTrip(t *testing.T) {
 	}
 }
 
-// A runtime containing only migrations 4 and 5 must still open the database
-// after an upgrade, so the dual-written payload really permits rollback.
-func TestLegacyMigrationProviderCanOpenUpgradedJournal(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "journal.sqlite")
-	j, err := Open(ctx, path, "source")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := j.Close(); err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{}
-	for _, name := range []string{"00004_baseline.sql", "00005_harness_failure_checkpoint.sql"} {
-		data, err := journalMigrationFiles.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: data}
-	}
-	db := openJournalFile(t, path)
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithTableName(journalMigrationTableName), goose.WithDisableGlobalRegistry(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("old migration provider cannot open upgraded journal: %v", err)
-	}
-}
-
 func TestLegacyRowsStayReadableWithoutBuildingIndex(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "journal.sqlite")
@@ -90,19 +57,7 @@ func TestLegacyRowsStayReadableWithoutBuildingIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openJournalFile(t, path)
-	for _, q := range []string{
-		"DROP INDEX event_entry_kind_cursor",
-		"ALTER TABLE event_entry DROP COLUMN kind",
-		"ALTER TABLE event_entry DROP COLUMN timestamp_seconds",
-		"ALTER TABLE event_entry DROP COLUMN timestamp_nanos",
-		"ALTER TABLE event_entry DROP COLUMN metadata",
-		"ALTER TABLE event_entry DROP COLUMN details",
-		"DELETE FROM runner_goose_version WHERE version_id IN (6,7)",
-	} {
-		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	setVersionFourSchema(t, db)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

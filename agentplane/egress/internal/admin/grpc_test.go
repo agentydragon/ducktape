@@ -450,3 +450,15 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestExactIdentityFilter(t *testing.T) {
+	id := &identitypb.Identity{Name: "builder", Uid: "incarnation"}
+	filter := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{ExactIdentity: id}}
+	if got, err := subjectOf(filter); err != nil || got != (decision.Identity{Name: id.Name, UID: id.Uid}) {
+		t.Fatalf("exact subject: %v, %v", got, err)
+	}
+	id.Uid = ""
+	if _, err := subjectOf(filter); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing UID: %v", err)
+	}
+}

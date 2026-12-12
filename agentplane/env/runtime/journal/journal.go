@@ -656,7 +656,7 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		}
 	}
 	cursor := uint64(last + 1)
-	copyEvent := proto.Clone(event).(*eventpb.Event)
+	copyEvent := proto.CloneOf(event)
 	// Configuration and its terminal receipt share this writer transaction. Derive
 	// previous values here, including earlier changes in the same native batch.
 	var configurationCommand string
@@ -779,7 +779,7 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		}
 	}
 	batch.appended = append(batch.appended, entry)
-	return proto.Clone(entry).(*eventlogpb.EventEntry), nil
+	return proto.CloneOf(entry), nil
 }
 
 func (j *Journal) Append(ctx context.Context, event *eventpb.Event, options AppendOptions) (*eventlogpb.EventEntry, error) {
@@ -800,7 +800,7 @@ func (j *Journal) Admit(ctx context.Context, command *commandpb.Command, expecte
 	if command == nil || command.GetCommandId() == "" || command.ProtoReflect().WhichOneof(command.ProtoReflect().Descriptor().Oneofs().ByName("operation")) == nil {
 		return nil, false, errors.New("command requires command_id and operation")
 	}
-	commandCopy := proto.Clone(command).(*commandpb.Command)
+	commandCopy := proto.CloneOf(command)
 	payload, err := proto.Marshal(commandCopy)
 	if err != nil {
 		return nil, false, err

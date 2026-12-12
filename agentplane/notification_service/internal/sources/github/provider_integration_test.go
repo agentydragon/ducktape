@@ -625,7 +625,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 }
 
 func TestBranchActivityAndAFixedCommit(t *testing.T) {
-	for kind, want := range map[string]int{"branch": 3, "commit": 1} {
+	for kind, want := range map[string]int{"branch": 4, "commit": 1} {
 		t.Run(kind, func(t *testing.T) {
 			h := newHarness(t)
 			var subject githubmodel.Subject = githubmodel.BranchSubject{Name: "devel"}
@@ -691,7 +691,10 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	due := h.next(claim)
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID + 1
-	other := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	requests := h.fake.Total()
 	failure := fixture.AsError[*sources.ProviderError](t, other.Process(t.Context(), claim, due))

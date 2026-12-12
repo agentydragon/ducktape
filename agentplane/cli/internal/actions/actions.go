@@ -150,8 +150,7 @@ func (a *commands) profileCommand() *cobra.Command {
 func (a *commands) policyCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "policy",
-		Short: "Show this account's Action auto-approval policy",
-		Long:  "Calls ActionService.GetActionPolicy for the authenticated caller's ServiceAccount.",
+		Short: "Show the caller's Action auto-approval policy",
 		Args:  cobra.NoArgs,
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, _ []string) error {
 			response, err := client.GetActionPolicy(ctx, &action_servicepb.GetActionPolicyRequest{})

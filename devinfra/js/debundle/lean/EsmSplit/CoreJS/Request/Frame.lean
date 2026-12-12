@@ -249,6 +249,16 @@ theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
       · exact hs.handed b hb
       · subst b; exact safeVal_obj.1 hv
 
+theorem reachFrame_fromWList (r R cells A) (values : List WVal) :
+    ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (values.mapM fromW : M W (List Val)) :=
+  ReachFrame.mapM values fun value _ => reachFrame_fromW r R cells A value
+
+theorem reachFrame_toWList {r R cells A} (values : List Val)
+    (safe : ∀ v ∈ values, SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (values.mapM toW : M W (List WVal)) := by
+  simpa using
+    (ReachFrame.mapM values fun value member => reachFrame_toW r R cells A value (safe value member))
+
 theorem reachFrame_opaqueCell (r R cells A) (i : Nat) :
     ReachFrame G r R cells A (fun a => A (.cell a)) (opaqueCell cells i : M W Addr) := by
   cases hc : cells[i]? with

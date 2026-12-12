@@ -35,7 +35,6 @@ py_library(
     srcs = ["budget_namespace.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        ":secret_copy",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",

@@ -185,6 +185,9 @@ func mailboxEntryLine(entry *dispatcherpb.MailboxEntry) (string, error) {
 		message := content.Message
 		line := invocation.Fields(head, "message "+message.GetMessageId(),
 			"from "+message.GetSender().GetName()+" in sandbox "+message.GetSenderSandbox())
+		if uid := message.GetSenderSandboxUid(); uid != "" {
+			line += " (" + uid + ")"
+		}
 		if message.FromSession != nil {
 			line += invocation.Fields("", "session "+strconv.Quote(message.GetFromSession()))
 		}

@@ -64,7 +64,7 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 		"",
 		"",
 	}, "\n")
-	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestProviderFailureDiagnosticsKeepEvents(t *testing.T) {
 		"",
 		"",
 	}, "\n")
-	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{}, nil)
 	var known *protocol.KnownFailureError
 	if response != nil || !errors.As(err, &known) {
 		t.Fatalf("failed provider response=%+v err=%v; want a known failure", response, err)
@@ -130,7 +130,7 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stream := "data: " + `{"type":"response.created","response":{"instructions":"fixture prompt"}}` + "\n\ndata: " + test.terminal + "\n\n"
-			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{}, nil)
 			var known *protocol.KnownFailureError
 			if !errors.As(err, &known) || err.Error() != test.want {
 				t.Fatalf("error = %v, want known failure %q", err, test.want)
@@ -150,7 +150,7 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
 	} {
 		stream := "data: " + terminal + "\n\n"
-		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{}, nil)
 		var transient *protocol.ProviderTransientError
 		if !errors.As(err, &transient) {
 			t.Fatalf("terminal %s: error = %v, want transient retry", terminal, err)
@@ -197,7 +197,7 @@ func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
 }
 
 func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
-	response, err := readStream(t.Context(), strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), nil, protocol.ProviderHooks{})
+	response, err := readStream(t.Context(), strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), nil, protocol.ProviderHooks{}, nil)
 	var transient *protocol.ProviderTransientError
 	if response != nil || !errors.As(err, &transient) {
 		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
@@ -216,7 +216,7 @@ func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T
 		"",
 		"",
 	}, "\n")
-	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -930,7 +930,7 @@ data: {"type":"response.completed","response":{"status":"completed","output":[]}
 
 `
 	recorder := &streamObservations{}
-	_, err := readStream(context.Background(), strings.NewReader(stream), recorder, protocol.ProviderHooks{})
+	_, err := readStream(context.Background(), strings.NewReader(stream), recorder, protocol.ProviderHooks{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,4 @@
-"""The budget Namespace, its copy of the ledger's git credentials, and the `budget-namespace`
-Flux Kustomization owning both."""
+"""Keep the budget namespace for the parked Fava deployment."""
 
 from __future__ import annotations
 
@@ -7,7 +6,6 @@ from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
@@ -31,16 +29,6 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def git_credentials_chart(app: App) -> Chart:
-    """tf/gitops/budget-ledger's service-user credentials, for the parked Fava
-    (cluster/parked/budget) and, mirrored into augur, gaffer-private's ledger exporter."""
-    chart = Chart(app, "git-credentials", disable_resource_name_hashes=True)
-    secret_copy.secret_copy(
-        chart, "budget-ledger-git-creds", reader=secret_copy.reader(chart, _NAMESPACE), mirror_namespaces=["augur"]
-    )
-    return chart
-
-
 def budget_namespace(
     chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
 ) -> Kustomization:
@@ -51,7 +39,8 @@ def budget_namespace(
         retry_interval=None,
         wait=None,
         interval="1h",
-        prune=False,
+        # Prune the retired credential copy and reader RBAC. The Namespace opts out above.
+        prune=True,
         timeout="1m",
         depends_on=[flux_kustomization_depends_on(external_secrets_operator)],
     )

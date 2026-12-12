@@ -127,7 +127,7 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 	if identity == nil {
 		return nil, errors.New("Session Identity is required")
 	}
-	trustedIdentity := proto.Clone(identity).(*identitypb.Identity)
+	trustedIdentity := proto.CloneOf(identity)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: trustedIdentity},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: sessionID}},
@@ -154,7 +154,7 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	if err != nil {
 		return nil, err
 	}
-	response, err := s.client.service.SubmitActionRequest(callCtx, proto.Clone(request).(*action_servicepb.SubmitActionRequestRequest))
+	response, err := s.client.service.SubmitActionRequest(callCtx, proto.CloneOf(request))
 	if err != nil {
 		return nil, err
 	}

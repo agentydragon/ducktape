@@ -1,6 +1,7 @@
 import Operations.Schedule
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CommutingMoveSplit
+import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.CoreJS.LinkedInput
@@ -42,17 +43,15 @@ structure MoveOperation where
   importOrder : ImportOrder := .exact []
   deriving Repr, DecidableEq
 
-/-- `promises` are the host promises in force (`HostPromise.Worlds`); without
-any, `holds` holds in every world. -/
+/-- Each transition relates the baseline directly to the new layout. -/
 structure Transition (promises : List HostPromise) (source : Program) where
   output : Program
-  strength : Strength
-  holds : strength.Holds (HostPromise.Worlds promises) source output
+  proof : MoveProof promises source output
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 theorem Transition.preserves {promises : List HostPromise} {source : Program}
     (t : Transition promises source) : Preserves (HostPromise.Worlds promises) source t.output :=
-  t.holds.preserves
+  t.proof.holds.preserves
 
 private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
@@ -66,11 +65,16 @@ structure ProvenCoreJS where
   baseline : Program
   program : Program
   /-- What the last check established against the baseline. -/
-  strength : Strength
-  holds : strength.Holds (HostPromise.Worlds promises) baseline program
+  proof : MoveProof promises baseline program
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
   private indexed : Option (IndexedBaseline baseline) := none
   private emptyMap : Bool := false
+
+def ProvenCoreJS.strength (state : ProvenCoreJS) : Strength := state.proof.strength
+
+theorem ProvenCoreJS.holds (state : ProvenCoreJS) :
+    state.strength.Holds (HostPromise.Worlds state.promises) state.baseline state.program :=
+  state.proof.holds
 
 theorem ProvenCoreJS.preserves (state : ProvenCoreJS) :
     Preserves (HostPromise.Worlds state.promises) state.baseline state.program :=
@@ -80,8 +84,7 @@ def initial (promises : List HostPromise) (program : Program) : ProvenCoreJS :=
   { promises
     baseline := program
     program
-    strength := .runs
-    holds := Strength.Holds.refl .runs _ program }
+    proof := .behavioral .runs (Strength.Holds.refl .runs _ program) }
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -221,16 +224,14 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨strength, _, holds, allOutcomesFailure⟩ ←
-      checkMoveSchedule promises indexed.source.program output (allowInitializerSwap := orderChanged)
-    return { output, strength, holds := indexed.sourceEq ▸ holds, allOutcomesFailure }
+    let checked ← checkMoveSchedule promises indexed.source.program output (allowInitializerSwap := orderChanged)
+    return { output, proof := indexed.sourceEq ▸ checked.proof, allOutcomesFailure := checked.allOutcomesFailure }
   else
     let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
       MoveRefusal.ofReason
     return {
       output := built.program
-      strength := .runs
-      holds := fun world _ display fuel => by
+      proof := .behavioral .runs fun world _ display fuel => by
         have sourceRun := congrArg (runProgram world display fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world display fuel)] }
 
@@ -318,8 +319,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     -- schedule check adds uncaught exceptions.
     let checked ←
       checkMoveSchedule state.promises state.baseline built.program (allowInitializerSwap := true)
-    return { output := built.program, strength := checked.strength, holds := checked.holds
-             allOutcomesFailure := checked.allOutcomesFailure }
+    return { output := built.program, proof := checked.proof, allOutcomesFailure := checked.allOutcomesFailure }
   let result : Transition state.promises state.baseline ←
     match state.indexed with
     | none => denseMove ()
@@ -341,7 +341,7 @@ def apply (promises : List HostPromise) (source : Program) (operation : MoveOper
   (checkedMove (initial promises source) operation).mapError (·.reason)
 
 /-- Each check relates the next program to the baseline directly, so the new
-state carries that check's strength. -/
+state carries that check's proof. -/
 def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     Except MoveRefusal ProvenCoreJS := do
   let result ← checkedMove state operation
@@ -351,13 +351,32 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     indexed := state.indexed
     emptyMap := state.emptyMap
     program := result.output
-    strength := result.strength
-    holds := result.holds
+    proof := result.proof
     allOutcomesFailure := result.allOutcomesFailure }
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS :=
   (applyCheckedNaming state operation).mapError (·.reason)
+
+open CoreJS.HoistedFunctionLink in
+/-- An ordered move checks the cumulative layout against the original baseline.
+If that baseline reaches dispatch, the actual output reaches the identical
+call, including its live state and continuation, without a host premise. -/
+theorem applyChecked_openCall {state moved : ProvenCoreJS} {operation : MoveOperation}
+    (accepted : applyChecked state operation = .ok moved)
+    (ordered : (moved.proof matches .ordered _) = true)
+    {w : World} {display : Display} {dispatch : Nat → Call w} {n id : Nat}
+    {call : OpenCall w} {s : State w}
+    (hit : Reaches state.baseline display dispatch n id call s) :
+    Reaches moved.program display dispatch n id call s := by
+  have baseline : moved.baseline = state.baseline := by
+    unfold applyChecked applyCheckedNaming at accepted
+    cases h : checkedMove state operation <;> rw [h] at accepted <;> cases accepted
+    rfl
+  rw [← baseline] at hit
+  cases h : moved.proof with
+  | ordered links => exact links.openCall hit
+  | behavioral => simp [h] at ordered
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
     (transition : Transition state.promises state.program) :

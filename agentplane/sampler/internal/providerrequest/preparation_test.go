@@ -86,11 +86,50 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 	}
 }
 
+func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	instructions := "current instructions"
+	config := samplersettings.ModelConfig{
+		API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
+		Responses: responses.Config{Dialect: responses.DialectLite},
+	}
+	recipe, err := Prepare(memory, Snapshot{API: config.API, Instructions: &instructions}, Preparation{ModelConfig: config, Compaction: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := responses.StoreRecord(memory, json.RawMessage(`{"type":"message","role":"user","content":"history"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := append(recipe.PrefixIDs, history)
+	wire, err := Render(memory, config.API, recipe.ProfileID, append(ids, recipe.SuffixIDs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored struct {
+		Input []responses.Item `json:"input"`
+	}
+	if err := json.Unmarshal(wire, &restored); err != nil {
+		t.Fatal(err)
+	}
+	input := restored.Input
+	if len(input) != 4 || input[0].Type != responses.ItemAdditionalTools || input[1].Role != "developer" ||
+		input[2].Role != "user" || input[3].Type != responses.ItemCompactionTrigger {
+		t.Fatalf("unexpected compaction order: %s", wire)
+	}
+}
+
 func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	native := json.RawMessage(`{"role":"user","content":[{"type":"text","text":"fixture compacted context"}]}`)
 	body := &anthropic.Request{Model: "fixture-model", MaxTokens: 1024, System: "fixture system", Messages: []json.RawMessage{native}}
-	recipe, err := Prepare(memory, Snapshot{API: protocol.APIStyleAnthropicMessages}, Preparation{
+	previous, _, err := anthropic.StoreRequest(memory, anthropic.Request{
+		System: "retained system", Tools: []anthropic.Tool{{Name: "retained_tool"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := Prepare(memory, Snapshot{API: protocol.APIStyleAnthropicMessages, PreviousProfileID: previous}, Preparation{
 		ModelConfig: samplersettings.ModelConfig{API: protocol.APIStyleAnthropicMessages}, Compaction: true, AnthropicCompactionRequest: body,
 	})
 	if err != nil {
@@ -111,7 +150,10 @@ func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 	if len(restored.Messages) != 1 || !strings.Contains(string(restored.Messages[0]), "fixture compacted context") {
 		t.Fatalf("lost complete context: %s", wire)
 	}
-	if len(body.Messages) != 1 || string(body.Messages[0]) != string(native) {
+	if restored.System != "retained system" || len(restored.Tools) != 1 || restored.Tools[0].Name != "retained_tool" {
+		t.Fatalf("lost previous prefix: %s", wire)
+	}
+	if body.System != "fixture system" || len(body.Tools) != 0 || len(body.Messages) != 1 || string(body.Messages[0]) != string(native) {
 		t.Fatal("preparation mutated the compaction input")
 	}
 }

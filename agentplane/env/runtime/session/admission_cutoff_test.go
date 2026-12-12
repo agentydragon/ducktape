@@ -77,7 +77,7 @@ func TestFinalAdmissionCutoffPreservesReceiptsAndSettlesEarlierInterrupt(t *test
 	if _, err := s.Admit(ctx, cutoffInterrupt("after-seal"), true); !errors.Is(err, journal.ErrSealed) {
 		t.Fatalf("new interrupt after seal = %v, want sealed journal error", err)
 	}
-	duplicate, err := s.Admit(ctx, proto.Clone(prior).(*commandpb.Command), true)
+	duplicate, err := s.Admit(ctx, proto.CloneOf(prior), true)
 	if err != nil || !proto.Equal(duplicate, receipt) {
 		t.Fatalf("duplicate after seal = %+v, err %v; want %+v", duplicate, err, receipt)
 	}

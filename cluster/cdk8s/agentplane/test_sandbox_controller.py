@@ -253,13 +253,14 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert ACTIONS_URI not in authority.service_operators
 
 
-def test_action_service_profile_grants_read_only_environment_authority() -> None:
+@pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])
+def test_session_profile_environment_authority(action: str, needs_reader: bool) -> None:
     env = staging.ENV
     configured = replace(
         env.actions,
         execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
         environments=None,
-        sessions=ServiceActionGroupProps(action_profiles={"change_model": frozenset({"operator"})}),
+        sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
         history=None,
     )
     authority = sandbox_controller.environment_service_authority(
@@ -269,7 +270,7 @@ def test_action_service_profile_grants_read_only_environment_authority() -> None
         wake_service_callers=frozenset(),
         delegate_to_actions=False,
     )
-    assert ACTIONS_URI in authority.service_readers
+    assert (ACTIONS_URI in authority.service_readers) == needs_reader
     assert ACTIONS_URI not in authority.service_launchers
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators

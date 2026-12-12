@@ -12,6 +12,7 @@ go_library(
         "kubernetes_intent_types.go",
         "policy_binding_types.go",
         "policy_set_types.go",
+        "reference_policies.go",
         "register.go",
         "workload_registration_types.go",
     ],

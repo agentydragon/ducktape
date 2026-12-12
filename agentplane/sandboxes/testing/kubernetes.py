@@ -166,7 +166,10 @@ async def sandbox_cluster(
     identity_name = identity.identity.name
     identity_uid = identity.identity.uid
     created = await records.create(
-        namespace, name, {"template": "test-template", "running": True, "identity": {"name": identity_name}}
+        namespace,
+        name,
+        {"template": "test-template", "running": True, "identity": {"name": identity_name}},
+        identity_uid=identity_uid,
     )
     uid = created["metadata"]["uid"]
     # The Sandbox Controller runs a Sandbox's Pods as the ServiceAccount of its name.

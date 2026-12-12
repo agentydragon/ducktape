@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -14,8 +15,7 @@ import (
 
 func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	db := openMigrationDatabase(t)
-	before := schema
-	before.Files = migrationFilesThrough(t, 30)
+	before := migratetest.Through(t, schema, 30)
 	oldProvider, err := before.Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -67,13 +67,7 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 	}
 
 	priorVersions, priorFiles := snapshot(), filenodes()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 31); err != nil {
-		t.Fatal("add enum shadows:", err)
-	}
+	migratetest.UpTo(t, db, schema, 31)
 	if filenodes() != priorFiles || snapshot() != priorVersions {
 		t.Fatal("schema expansion rewrote tables or changed versions")
 	}
@@ -183,13 +177,7 @@ func TestEnumExpansionPreservesLegacyWritersAndReceiptVersions(t *testing.T) {
 
 func TestEnumExpansionMatchesPublicEnumNumbers(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 31); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 31)
 	cases := []struct {
 		function string
 		prefix   string

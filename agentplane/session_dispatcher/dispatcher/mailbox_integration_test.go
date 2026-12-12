@@ -261,11 +261,16 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	// The Session's own Identity needs no grant, and its sender comes from its credential.
 	own, err := send(owner.URI, "own")
 	if err != nil || own.GetEntry().GetMessage().GetSender().GetUid() != ownerIdentity.GetUid() ||
-		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name {
+		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name || own.GetEntry().GetMessage().GetSenderSandboxUid() != string(owner.Sandbox.UID) {
 		t.Fatalf("own Identity's message: %v %v", own, err)
 	}
 	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another Identity without a grant: %v", err)
+	}
+	if _, err := dial(owner.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
+		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderSandboxUid: string(sender.Sandbox.UID)},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("a spoofed sender Sandbox UID: %v", err)
 	}
 	// A named sender is refused: the credential is the only sender.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{

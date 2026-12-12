@@ -165,13 +165,11 @@ service ActionService {
     option (google.api.http) = {get: "/v1/execution-profiles/{profile_id}"};
   }
 
-  // What an account's bindings auto-decide, resolved as admission would resolve them now: the caller's own (an
-  // Identity caller's are its Identity incarnation's), or those of the `subject` it names. Any caller may name any
-  // ServiceAccount, in any namespace; an account no binding names reads as having none. A service reader's exception
-  // does not reach this RPC: it is refused `PERMISSION_DENIED`. An operator has no account of its own and must
-  // name one, else `INVALID_ARGUMENT`. Read it instead of submitting to find out whether a request would wait for an
-  // operator. While `synced` is false nothing auto-decides: every request takes the human path, whatever the policy
-  // objects say.
+  // What a subject's bindings auto-decide, resolved as admission would resolve them now. An admitted workload may
+  // omit the selector to read its own policy. Admitted workloads and operators may name any ServiceAccount or
+  // Identity incarnation. An operator must name a subject, else `INVALID_ARGUMENT`. A service reader receives
+  // `PERMISSION_DENIED`. A subject with no matching bindings, including an unknown or retired Identity incarnation,
+  // reads as having none. While `synced` is false every request takes the human path.
   rpc GetActionPolicy(GetActionPolicyRequest) returns (GetActionPolicyResponse) {
     option (google.api.http) = {get: "/v1/action-policy"};
   }
@@ -418,8 +416,11 @@ enum ExecutionProfileMode {
 }
 
 message GetActionPolicyRequest {
-  // The ServiceAccount whose policy to read, with both `namespace` and `name` set; absent reads the caller's own.
+  // Set at most one of `subject` and `identity`. Omit both to read the authenticated workload's policy.
+  // A ServiceAccount selector requires a namespace and name.
   agentplane.proto.ServiceAccount subject = 1;
+  // An Identity selector requires its name and exact UID (a canonical UUID) in the policy namespace.
+  agentplane.proto.Identity identity = 2;
 }
 
 message GetActionPolicyResponse {

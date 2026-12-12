@@ -1,5 +1,9 @@
-import EditorInit.Page
-import EsmSplit.CoreJS.Run
+module
+
+public import EditorInit.Page
+public import EsmSplit.CoreJS.Run
+
+public section
 
 open CoreJS
 

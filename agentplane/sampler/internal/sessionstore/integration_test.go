@@ -232,14 +232,14 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.CreateSession(t.Context(), proto.Clone(request).(*sessionconfig.Configuration), "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	reopened, err := store.CreateSession(t.Context(), proto.CloneOf(request), "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reopened.ConversationID != opened.ConversationID || !bytes.Equal(reopened.Configuration, opened.Configuration) {
 		t.Fatal("duplicate open replaced the conversation or raw opening")
 	}
-	olderRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
 	if _, err := store.CreateSession(t.Context(), olderRetry, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
@@ -255,12 +255,12 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if after.Instructions == nil || *after.Instructions != *before.Instructions || !bytes.Equal(beforeContext, afterContext) {
 		t.Fatal("duplicate open changed the frozen prompt or conversation context")
 	}
-	changed := proto.Clone(request).(*sessionconfig.Configuration)
+	changed := proto.CloneOf(request)
 	changed.Spec.Instructions = "Fixture replacement briefing."
 	if _, err := store.CreateSession(t.Context(), changed, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed caller briefing error=%v, want ErrConflict", err)
 	}
-	freshRequest := proto.Clone(request).(*sessionconfig.Configuration)
+	freshRequest := proto.CloneOf(request)
 	freshRequest.SessionId = uuid.NewString()
 	fresh, err := store.CreateSession(t.Context(), freshRequest, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
 	if err != nil {
@@ -1952,7 +1952,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSpec := proto.Clone(spec).(*sessionpb.SessionSpec)
+	wantSpec := proto.CloneOf(spec)
 	wantSpec.Model = "updated-model"
 	if !proto.Equal(response.GetAttached().GetSpec(), wantSpec) ||
 		!proto.Equal(response.GetExecutor(), executor) ||
@@ -2225,7 +2225,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	missingIdentityRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	missingIdentityRetry := proto.CloneOf(request)
 	missingIdentityRetry.ExecutionIdentity = nil
 	if _, err := store.CreateSession(t.Context(), missingIdentityRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
@@ -2257,7 +2257,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	legacyRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	legacyRetry := proto.CloneOf(request)
 	legacyRetry.ProtoReflect().SetUnknown(retiredExecutionPrincipalWire())
 	if _, err := store.CreateSession(t.Context(), legacyRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retired execution_principal retry error=%v, want conflict", err)
@@ -2288,7 +2288,7 @@ func TestStoreRetryConflictsOnRetiredSessionRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retiredRouting := proto.Clone(request).(*sessionconfig.Configuration)
+	retiredRouting := proto.CloneOf(request)
 	retiredRouting.Spec.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
 	if _, err := openStoreSession(t, store, retiredRouting, "fixture-account", protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retry with retired routing metadata error=%v, want conflict", err)
@@ -2370,7 +2370,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	}
 	// An old Dispatcher can still supply its creation-time UID; omission is also idempotent.
 	for _, expected := range []string{"", "dispatcher-incarnation"} {
-		retry := proto.Clone(request).(*sessionconfig.Configuration)
+		retry := proto.CloneOf(request)
 		retry.ExpectedIncarnationUid = expected
 		duplicate, err := store.CreateSession(t.Context(), retry, "fixture-owner-uid", protocol.APIStyleResponses, nil)
 		if err != nil || !bytes.Equal(duplicate.Configuration, retained.Configuration) {

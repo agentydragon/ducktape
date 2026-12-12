@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } fro
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parse } from "acorn";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const entry = "v3/index.js";
 const locale = "v3/locales/en.js";
@@ -40,7 +40,6 @@ const packageRoot = path.dirname(createRequire(import.meta.url).resolve("zod/pac
 const fixtureFile = (name) => fileURLToPath(new URL(`./zod_v3_static_graph/${name}`, import.meta.url));
 const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "zod-v3-"));
 const read = (root, file) => readFileSync(path.join(root, file), "utf8");
-const ast = (text) => parse(text, { ecmaVersion: "latest", sourceType: "module" });
 
 function write(root, file, bytes) {
   const dest = path.join(root, file);
@@ -53,7 +52,7 @@ function assertGraph(root, expected) {
   function visit(file) {
     if (visited.has(file)) return;
     visited.add(file);
-    const imports = ast(read(root, file))
+    const imports = parseModule(path.join(root, file))
       .body.filter(({ source }) => source)
       .map(({ source }) => source.value);
     assert.deepEqual(imports, expected[file], file);
@@ -85,7 +84,7 @@ assert.equal(
   createHash("sha256").update(code).digest("hex"),
   "51a6dcc5d4bd52a64da127c012c6c963395c1d9a343ad75d4a8eca662fc8b205"
 );
-const rows = ast(code).body;
+const rows = parseModule(path.join(original.root, locale)).body;
 assert.deepEqual(
   rows.map(({ type }) => type),
   ["ImportDeclaration", "ImportDeclaration", "VariableDeclaration", "ExportDefaultDeclaration"]
@@ -147,10 +146,13 @@ await assert.rejects(earlyRead.consume(), { name: "ReferenceError", message: /er
 // Use another real export from the same provider, under the same local name.
 // All routes and public names are unchanged, but the undefined sentinel is lost.
 const parsedTypeImport = utilImport.specifiers.find(({ local }) => local.name === "ZodParsedType");
+assert.equal(parsedTypeImport.imported.name, "ZodParsedType");
+const importText = ownerSource.slice(utilImport.start, utilImport.end);
+const wrongImport = importText.replace("ZodParsedType", "util as ZodParsedType");
+assert.notEqual(wrongImport, importText);
 const wrongCell = stage("wrong-cell", {
   ...reference,
-  [worker]:
-    ownerSource.slice(0, parsedTypeImport.start) + "util as ZodParsedType" + ownerSource.slice(parsedTypeImport.end),
+  [worker]: ownerSource.slice(0, utilImport.start) + wrongImport + ownerSource.slice(utilImport.end),
 });
 assertGraph(wrongCell.root, splitGraph);
 const wrong = await wrongCell.consume();

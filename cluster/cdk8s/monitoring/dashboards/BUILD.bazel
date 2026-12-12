@@ -295,3 +295,18 @@ grafana_dashboard(
         "@pypi//grafana_foundation_sdk",
     ],
 )
+
+grafana_dashboard(
+    name = "agentplane",
+    srcs = ["agentplane.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_dashboard_visual_test",
+    src = "test_agentplane_dashboard_visual.py",
+    dashboard = ":agentplane.json",
+)

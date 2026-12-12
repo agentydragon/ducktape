@@ -137,7 +137,7 @@ func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 		{name: "service rule cannot list caller tool", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("service")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			catalog := proto.Clone(directCatalog).(*pb.ListActionGroupsResponse)
+			catalog := proto.CloneOf(directCatalog)
 			catalog.ActionGroups[0].Actions[0].AllowedProfileIds = slices.Clone(tc.allowedProfileIDs)
 			catalog.ActionGroups[0].Actions[0].DirectToolProfileId = tc.directProfileID
 			approval := &pb.AutoApprovalCandidate{Group: "test-mcp", Name: "alpha", ExecutionProfileId: tc.policyProfileID}
@@ -207,7 +207,7 @@ func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
 }
 
 func TestInvalidDirectToolMetadataFailsWithASanitizedRetryableResponse(t *testing.T) {
-	catalog := proto.Clone(directCatalog).(*pb.ListActionGroupsResponse)
+	catalog := proto.CloneOf(directCatalog)
 	const schemaSentinel = "private-schema-sentinel"
 	schema, err := structpb.NewStruct(map[string]any{"type": "string", "description": schemaSentinel})
 	if err != nil {
@@ -237,7 +237,7 @@ func TestInvalidDirectToolMetadataFailsWithASanitizedRetryableResponse(t *testin
 }
 
 func TestUnvalidatedDirectToolUsesACompatibleSchema(t *testing.T) {
-	group := proto.Clone(directCatalog.ActionGroups[0]).(*pb.ActionGroup)
+	group := proto.CloneOf(directCatalog.ActionGroups[0])
 	group.Actions[0].InputSchema = &structpb.Struct{Fields: map[string]*structpb.Value{"type": structpb.NewStringValue("invalid")}}
 	group.Actions[0].InputSchemaValidation = &pb.InputSchemaValidation{Status: pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED, Reason: pb.InputSchemaValidationReason_INPUT_SCHEMA_VALIDATION_REASON_SCHEMA_COMPILE_FAILED, Detail: new("Agentplane cannot validate arguments")}
 	tool := (&tools{}).directTool(group, group.Actions[0])

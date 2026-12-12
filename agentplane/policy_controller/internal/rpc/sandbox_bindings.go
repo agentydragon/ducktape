@@ -61,14 +61,20 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 	meta := newPolicyMeta(binding.Namespace, name)
 	binding.Name, binding.UID, binding.Generation = meta.Name, meta.UID, meta.Generation
 	binding.CreationTimestamp = meta.CreationTimestamp
+	if err := pinBinding(tx, &binding.Spec, nil); err != nil {
+		return err
+	}
 	record, err := recordObject(binding, identitystore.Binding)
 	if err != nil {
 		return err
 	}
 	if binding.Spec.Subject.Identity != nil {
-		uid, err := tx.Identity(binding.Spec.Subject.Identity.Name, expected)
+		uid, err := parseRecordUID(binding.Spec.Subject.Identity.UID)
 		if err != nil {
 			return err
+		}
+		if expected != uuid.Nil && uid != expected {
+			return identitystore.ErrChanged
 		}
 		record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
 		record.IdentityOwned = binding.OwnedByIdentity(types.UID(uid.String()))

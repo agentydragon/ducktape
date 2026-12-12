@@ -20,6 +20,8 @@ env_exports: |
   export K8S_JWT_SOPS_PATH=secrets/haku-k8s-jwt.yaml
   export K8S_USER=haku
   export K8S_NAMESPACE=haku-sandbox
+  # HAKU_GITLAB_USERNAME/TOKEN, once bootstrap.sh has written them.
+  if [ -f "$HOME/.config/haku/gitlab.env" ]; then . "$HOME/.config/haku/gitlab.env"; fi
 
 background_commands:
   # The whole home bootstrap: materialize ~/.kube/config from the SOPS-encrypted haku JWT (the

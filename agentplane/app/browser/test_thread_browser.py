@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import grpc
 import pytest
@@ -151,6 +151,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await app.login(page)
         url = f"{ingress.url}/#/threads/{thread_id}"
         await page.goto(url)
+        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Test archived thread")
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
@@ -1156,6 +1157,28 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     async with page.expect_response(saved):
         await composer.fill("Original draft from the first tab")
 
+    # Leaving the composer makes its selected draft count. A fresh document gets the same
+    # badge from the signed-in operator's summary, without opening the draft body.
+    original_url = page.url
+    sidebar = page.locator("nav.agentplane-sidebar")
+    pencil = sidebar.get_by_role("img", name="Unsent draft", exact=True)
+    await expect(pencil).to_have_count(0)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await expect(pencil).to_be_visible()
+    # An online return to this Thread can restore this tab's selected revision even
+    # when the server cannot answer. Sync still runs when the network recovers.
+    await page.route(path, lambda route: route.abort())
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+    await page.unroute(path)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await page.reload()
+    await expect(pencil).to_be_visible()
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+
     second = await page.context.new_page()
     try:
         await second.goto(page.url)
@@ -1173,6 +1196,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
 
         await page.route(path, lambda route: route.abort())
         await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent")
         await second_composer.fill("Independent edit in the second tab")
         await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
         await drafts.click()
@@ -1180,8 +1204,12 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(composer).to_have_value("Online edit in the first tab")
         await page.keyboard.press("Escape")
         await second.unroute(path)
-        async with second.expect_response(saved):
+        async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
+        body = (await synced.value).request.post_data_json
+        assert isinstance(body, dict)
+        assert "sequence" in body
+        assert body["text"] == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
@@ -1242,6 +1270,98 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await expect(page.get_by_role("switch", name="Show archived threads", exact=True)).not_to_be_checked()
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
+
+
+async def test_archive_closes_session_and_historical_threads_keep_archive_state(
+    thread_browser: ThreadBrowser, session_dispatcher: SessionDispatcherClient
+) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    thread_id = source.session_id
+    source.attached.active_turn_id = ""
+    completed = source.append(
+        event_pb2.Event(
+            turn_completed=event_pb2.TurnCompleted(turn_id="test-browser-turn", status=event_pb2.TURN_STATUS_COMPLETED)
+        )
+    )
+    await expect_projected_cursor(page, completed.cursor)
+
+    sidebar = page.locator("nav.agentplane-sidebar")
+    archive = sidebar.get_by_role("button", name="Archive Browser thread", exact=True)
+    await expect(archive).to_be_enabled()
+    await archive.click()
+    await expect(
+        page.get_by_text(
+            "Thread archived. Showing retained thread history; sending and runtime controls are unavailable.",
+            exact=True,
+        )
+    ).to_be_visible()
+    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response.raise_for_status()
+    session = response.json()["session"]
+    assert session["status"]["archived"] is True
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+
+    rejected = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
+        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    )
+    assert rejected.status_code == 400, rejected.text
+    reopen_while_archived = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    )
+    assert reopen_while_archived.status_code == 400, reopen_while_archived.text
+
+    async with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+    ) as unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    assert (await unarchive_response.value).status == 200
+    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response.raise_for_status()
+    session = session_response.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    assert reopened.status_code == 200, reopened.text
+    session = reopened.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_OPEN"
+
+    historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
+    await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
+    await thread_browser.store.rename(historical_id, "Test historical thread")
+    archive_historical = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    )
+    assert archive_historical.status_code == 200, archive_historical.text
+    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+
+    sessions = await session_dispatcher.unary(
+        session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
+    )
+    assert str(historical_id) not in {row.session_id for row in sessions.sessions}
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
+    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
+    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
+    async with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
+        )
+    ) as historical_unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    historical_unarchive = await historical_unarchive_response.value
+    assert historical_unarchive.status == 200
+    assert (await historical_unarchive.json())["thread"]["archived"] is False
+
+    historical_threads = await session_dispatcher.unary(
+        session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
+    )
+    historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
+    assert historical.archived is False
+    assert await thread_browser.event_logs.events(historical_id, limit=100) == source.entries
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
@@ -2607,14 +2727,21 @@ async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
+    marks = page.locator(".agentplane-thread-status-mark")
+    await expect(marks).to_have_count(2)
+    last = await marks.first.get_attribute("aria-label")
+    assert last
+
     await page.context.set_offline(True)
     await thread_browser.ingress.drop_connections()
     await expect(indicator).to_be_visible(timeout=15_000)
-    await expect(page.get_by_role("img", name=re.compile(r"^Session activity unknown"))).to_have_count(2)
+    last_seen = page.get_by_role("img", name=f"Last seen: {last} · waiting for current Session activity", exact=True)
+    await expect(last_seen).to_have_count(2)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
     await page.context.set_offline(False)
     await expect(indicator).to_have_count(0, timeout=35_000)
+    await expect(last_seen).to_have_count(0)
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and reconnected")))
     await expect(page.get_by_text("Test retained prefix and reconnected", exact=True)).to_be_visible()
 

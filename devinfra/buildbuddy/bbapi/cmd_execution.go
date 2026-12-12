@@ -100,12 +100,9 @@ func executionSearchCmd() *cobra.Command {
 		Use:   "search",
 		Short: "Search remote executions across invocations",
 		RunE: withClient(func(c *client, _ []string) error {
-			var err error
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			req := &executionpb.SearchExecutionRequest{
 				Query: &executionpb.ExecutionQuery{
@@ -153,7 +150,11 @@ func executionFilesCmd() *cobra.Command {
 		RunE: withClient(func(c *client, args []string) error {
 			out := &cachepb.GetExecutionDownloadsResponse{}
 			var pageToken string
+			seen := pageTokens{}
 			for i := 0; i < 100; i++ { // bound pagination as a safety cap
+				if err := seen.check("GetExecutionDownloads", pageToken); err != nil {
+					return err
+				}
 				req := &cachepb.GetExecutionDownloadsRequest{
 					InvocationId: args[0],
 					ExecutionId:  args[1],

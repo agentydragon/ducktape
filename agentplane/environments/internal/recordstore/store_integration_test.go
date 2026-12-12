@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,10 +20,9 @@ const (
 	thirdUID      = types.UID("00000000-0000-0000-0000-000000000003")
 )
 
-func openMigrated(t *testing.T) (*Store, *sql.DB) {
+func openMigrated(t *testing.T) *Store {
 	t.Helper()
-	url := integrationDatabase.Clone(t)
-	store, err := Open(t.Context(), url, 4)
+	store, err := Open(t.Context(), integrationDatabase.Clone(t), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func openMigrated(t *testing.T) (*Store, *sql.DB) {
 			t.Error(err)
 		}
 	})
-	return store, postgres.Open(t, url)
+	return store
 }
 
 func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {
@@ -70,5 +70,91 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
 		VALUES ($1, $2, $3, $4, $5)`, sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func beforeTemplatePins(t *testing.T) *Store {
+	t.Helper()
+	store := &Store{db: postgres.Open(t, integrationDatabase.Clone(t))}
+	migratetest.UpTo(t, store.db, schema, 8)
+	postgres.Exec(t, store.db, `DROP FUNCTION pin_sandbox_template() CASCADE`)
+	postgres.Exec(t, store.db, `ALTER TABLE sandbox_record DROP COLUMN template_uid`)
+	postgres.Exec(t, store.db, `UPDATE environments_goose_version SET version_id = 7 WHERE version_id = 8`)
+	return store
+}
+
+func TestTemplatePinMigrationPreservesLegacyRowsAndFencesReuse(t *testing.T) {
+	ctx := t.Context()
+	store := beforeTemplatePins(t)
+	db := store.db
+	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := testSandbox("test-existing", firstUID, testTemplate, "1")
+	existing.Spec.Bootstrap = "before\x00after"
+	put(t, store, existing)
+	missing := testSandbox("test-missing", secondUID, "test-absent", "2")
+	put(t, store, missing)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, existing); got.Spec.TemplateUID != original.UID.String() || got.Spec.Bootstrap != existing.Spec.Bootstrap || got.ResourceVersion != "1" {
+		t.Fatalf("migrated Sandbox = %+v", got)
+	}
+	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTemplate(ctx, missing.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// An overlapping replica creates without supplying the typed UID and updates the whole document.
+	overlap := testSandbox("test-overlap", thirdUID, successor.Name, "3")
+	put(t, store, overlap)
+	postgres.Exec(t, db, `UPDATE sandbox_record SET object=$2
+		WHERE uid=$1`, existing.UID, `{"spec":{"template":"test-template","running":false}}`)
+	for _, want := range []struct {
+		sandbox *sandboxapi.Sandbox
+		uid     string
+	}{{existing, original.UID.String()}, {missing, ""}, {overlap, successor.UID.String()}} {
+		if got := get(t, store, want.sandbox).Spec.TemplateUID; got != want.uid {
+			t.Errorf("template pin for %s = %q, want %q", want.sandbox.Name, got, want.uid)
+		}
+	}
+}
+
+func TestBaselinePreservesStagingRecordsAndKeys(t *testing.T) {
+	store := beforeTemplatePins(t)
+	db := store.db
+	// Restore the deployed v5 shape and seed each table before upgrading.
+	postgres.Exec(t, db, `ALTER TABLE sandbox_record ALTER COLUMN object TYPE jsonb USING object::jsonb`)
+	postgres.Exec(t, db, `ALTER TABLE environment_template ALTER COLUMN spec TYPE jsonb USING spec::jsonb`)
+	postgres.Exec(t, db, `ALTER TABLE environment_template_create_key DROP COLUMN key_bytes`)
+	postgres.Exec(t, db, `ALTER TABLE environment_template_create_key ADD PRIMARY KEY (name, caller, key)`)
+	postgres.Exec(t, db, `UPDATE environments_goose_version SET version_id = 5 WHERE version_id = 7`)
+	put(t, store, testSandbox("sandbox", firstUID, "base", "42"))
+	postgres.Exec(t, db, `INSERT INTO environment_template (name, uid, spec) VALUES ('base', $1, '{"image":"test"}')`, secondUID)
+	postgres.Exec(t, db, `INSERT INTO environment_template_create_key (name, caller, key, digest, template_uid)
+		VALUES ('base', 'agent', 'key', 'digest', $1)`, secondUID)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if got := recorded(t, db, firstUID); got == nil || got.Name != "sandbox" {
+		t.Fatalf("upgraded sandbox = %+v", got)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM sandbox_record
+		WHERE resource_version = 42 AND pg_typeof(object) = 'json'::regtype`); n != 1 {
+		t.Fatalf("converted records with original resource version = %d, want 1", n)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM environment_template t
+		JOIN environment_template_create_key k ON k.template_uid = t.uid
+		WHERE t.spec->>'image' = 'test' AND pg_typeof(t.spec) = 'json'::regtype
+		AND k.key = 'key' AND k.key_bytes IS NULL AND k.digest = 'digest'`); n != 1 {
+		t.Fatalf("preserved templates with matching create key = %d, want 1", n)
 	}
 }

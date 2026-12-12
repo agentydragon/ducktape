@@ -7,6 +7,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -21,11 +22,17 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 	if semanticProgress && e.ProgressLease <= 0 {
 		return protocol.ErrInvalid
 	}
-	return e.Store.transaction(ctx, "sampler.record_provider_evidence", func(ctx context.Context, tx *sql.Tx) error {
+	start := time.Now()
+	var finished time.Time
+	err := e.Store.transaction(ctx, "sampler.record_provider_evidence", func(ctx context.Context, tx *sql.Tx) error {
+		samplermetrics.Phase(ctx, "begin_and_name", start)
+		step := time.Now()
 		conversation, err := lockOwnerHeader(ctx, tx, e.Owner)
 		if err != nil {
 			return err
 		}
+		samplermetrics.Phase(ctx, "owner_lock", step)
+		step = time.Now()
 		if !pendingMatches(conversation.Pending, e.IntentID, PendingIntentSampling) &&
 			!pendingMatches(conversation.Pending, e.IntentID, PendingIntentCompaction) {
 			return protocol.ErrPrecondition
@@ -58,10 +65,14 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 		if err != nil {
 			return err
 		}
+		samplermetrics.Phase(ctx, "attempt", step)
+		step = time.Now()
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
+		samplermetrics.Phase(ctx, "session", step)
+		step = time.Now()
 		sources, err := e.Store.recordEvidenceWithSources(ctx, tx, conversation, session, e.IntentID, payload.Kind(), eventpb.ExecutionProgress_PHASE_RECEIVED, payload)
 		if err != nil {
 			return err
@@ -80,6 +91,13 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 				return err
 			}
 		}
+		samplermetrics.Phase(ctx, "append", step)
+		finished = time.Now()
 		return nil
 	})
+	if !finished.IsZero() {
+		samplermetrics.Phase(ctx, "commit", finished)
+	}
+	samplermetrics.Transaction(ctx, start, err)
+	return err
 }

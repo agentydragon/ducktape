@@ -161,11 +161,20 @@ export function useThreadsLive(
 
     function reportConnections(): void {
       setConnection(
-        combinedConnection(historyConnection, metadataConnection, inventoryConnection, historicalConnection)
+        combinedConnection(
+          historyConnection,
+          metadataConnection,
+          !inventoryReady && inventoryConnection.phase === "live"
+            ? { phase: "connecting", since: inventoryConnection.since }
+            : inventoryConnection,
+          historicalConnection
+        )
       );
     }
 
     function publishActivity(): void {
+      const current = inventoryReady && inventoryConnection.phase === "live";
+      const complete = current ? new Map(sessions) : null;
       setState((previous) =>
         previous.snapshot === null
           ? previous
@@ -173,11 +182,13 @@ export function useThreadsLive(
               ...previous,
               snapshot: {
                 ...previous.snapshot,
-                activity_current: inventoryReady && inventoryConnection.phase === "live",
-                threads: previous.snapshot.threads.map((thread) => ({
-                  ...thread,
-                  session: sessions.get(thread.metadata.threadId),
-                })),
+                activity_current: current,
+                threads: !complete
+                  ? previous.snapshot.threads
+                  : previous.snapshot.threads.map((thread) => ({
+                      ...thread,
+                      session: complete.get(thread.metadata.threadId),
+                    })),
               },
             }
       );
@@ -351,6 +362,7 @@ export function useThreadsLive(
       onOpen: (snapshot) => {
         if (snapshot) sessions.clear();
         inventoryReady = false;
+        reportConnections();
         publishActivity();
       },
       onFrame: (frame) => {
@@ -360,15 +372,18 @@ export function useThreadsLive(
             break;
           case "caughtUp":
             inventoryReady = true;
+            reportConnections();
             break;
           case "reconnectRequired":
             inventoryReady = false;
+            reportConnections();
             publishActivity();
             return;
         }
         if (inventoryReady) refresh();
       },
       onConnection: (next) => {
+        if (next.phase !== "live") inventoryReady = false;
         inventoryConnection = next;
         reportConnections();
         publishActivity();

@@ -31,7 +31,10 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
 @pytest.mark.parametrize(
     ("credential", "source_namespace", "secret", "key"),
     [
+        ("finance-agent-agentplane", "gitlab", "finance-agent-agentplane", "password"),
+        ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
         ("forgejo-haku", "haku-sandbox", "haku-forgejo-git", "password"),
+        ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
         (
             clickhouse.AIQUOTA_HISTORY_CREDENTIALS,

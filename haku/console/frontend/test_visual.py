@@ -45,6 +45,11 @@ async def _shell_ready(view: VisualPage) -> None:
     await expect(view.page.frame_locator("iframe[src^='https://haku-ui.test/']").locator("main")).to_be_attached()
 
 
+async def _expect_settings_tab(view: VisualPage, tab: str, ready_text: str) -> None:
+    await expect(view.page.get_by_role("tab", name=tab)).to_have_attribute("aria-selected", "true")
+    await expect(view.page.get_by_text(ready_text, exact=True).first).to_be_visible()
+
+
 @pytest.fixture
 def console_viewport() -> Viewport:
     return Viewport(width=1200, height=800)
@@ -89,6 +94,7 @@ async def settings_view(open_fixture: OpenFixture, settings_viewport: Viewport) 
     async with open_fixture("settings", settings_viewport) as view:
         await _shell_ready(view)
         await view.page.wait_for_selector("[aria-label='Loading Agents']", state="hidden")
+        await _expect_settings_tab(view, "Agents", "Public Coder")
         yield view
 
 
@@ -99,15 +105,17 @@ async def test_settings(settings_view: VisualPage) -> None:
     await settings_view.capture()
 
 
-@pytest.mark.parametrize(
-    ("tab", "ready_text"), [("Agents", "Public Coder"), ("System", "Mixed revisions")], ids=["agents", "system"]
-)
+@pytest.mark.parametrize(("tab", "ready_text"), [("System", "Mixed revisions")], ids=["system"])
 async def test_settings_tab(settings_view: VisualPage, tab: str, ready_text: str) -> None:
-    await settings_view.page.locator(f"[role='tab']:has-text('{tab}')").click()
-    await settings_view.page.wait_for_selector(f"[role='tab'][aria-selected='true']:has-text('{tab}')", state="visible")
-    await settings_view.page.wait_for_selector(f":text('{ready_text}')", state="visible")
+    tab_locator = settings_view.page.get_by_role("tab", name=tab)
+    await tab_locator.click()
+    await _expect_settings_tab(settings_view, tab, ready_text)
     await _park_pointer(settings_view)
     await settings_view.capture()
+
+    agents_tab = settings_view.page.get_by_role("tab", name="Agents")
+    await agents_tab.click()
+    await _expect_settings_tab(settings_view, "Agents", "Public Coder")
 
 
 async def test_session_expiring(open_fixture: OpenFixture) -> None:

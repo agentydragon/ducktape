@@ -13,7 +13,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
-        "//agentplane/env/jsonrpc",
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/outputbuffer",

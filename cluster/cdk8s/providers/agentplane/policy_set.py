@@ -16,7 +16,23 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRulesRoleKind,
     PolicySetSpecForProviderRulesTargets,
     PolicySetSpecForProviderRulesType,
+    PolicySetSpecReferencePolicies,
+    PolicySetSpecReferencePoliciesCredentials,
+    PolicySetSpecReferencePoliciesCredentialsResolve,
 )
+
+
+def follow_git_credentials(*names: str) -> PolicySetSpecReferencePolicies | None:
+    if not names:
+        return None
+    return PolicySetSpecReferencePolicies(
+        credentials={
+            name: PolicySetSpecReferencePoliciesCredentials(
+                resolve=PolicySetSpecReferencePoliciesCredentialsResolve.ALWAYS
+            )
+            for name in names
+        }
+    )
 
 
 class Rule:

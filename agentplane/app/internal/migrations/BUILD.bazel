@@ -12,10 +12,16 @@ go_library(
 go_test(
     name = "migrations_test",
     size = "medium",
-    srcs = ["migrations_test.go"],
+    srcs = [
+        "legacy_drafts_test.go",
+        "migrations_test.go",
+    ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/app/internal/threads",
+        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
     ],
 )

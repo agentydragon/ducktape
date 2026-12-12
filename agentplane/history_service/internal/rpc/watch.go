@@ -150,21 +150,18 @@ func (s *Service) sendSelectedSummaries(
 	}
 	// Rows are compared and sent as reduced to the requested fields, so a change outside them sends nothing.
 	next := make(map[string]*historypb.SessionSummary, len(result.GetSummaries()))
-	snapshot := &historypb.BatchGetSessionSummariesResponse{Summaries: make([]*historypb.SessionSummary, 0, len(result.GetSummaries()))}
 	for _, row := range result.GetSummaries() {
-		reduced := fields.apply(row)
-		next[row.GetSessionId()] = reduced
-		snapshot.Summaries = append(snapshot.Summaries, reduced)
+		next[row.GetSessionId()] = fields.apply(row)
 	}
 	if previous == nil {
-		err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: snapshot}})
+		err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: result}})
 		return next, err
 	}
 	for id, row := range next {
 		if !proto.Equal(row, previous[id]) {
 			response := &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Summary{Summary: row}}
 			if request.GetFieldUpdates() && previous[id] != nil {
-				response.Observation = &historypb.WatchSessionSummariesResponse_SummaryUpdate{SummaryUpdate: fields.delta(previous[id], row)}
+				response.Observation = &historypb.WatchSessionSummariesResponse_SummaryUpdate{SummaryUpdate: summaryDelta(previous[id], row)}
 			}
 			if err := s.send(ctx, stream, response); err != nil {
 				return nil, err

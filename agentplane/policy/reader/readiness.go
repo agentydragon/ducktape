@@ -77,7 +77,7 @@ func (r *rules[R]) apply(ctx context.Context, name string) error {
 	}
 	r.index.mu.RLock()
 	binding, found := r.index.bindings[name]
-	resolved := r.index.catalog.Resolve(binding.Spec.PolicySets)
+	resolved := r.index.catalog.ResolvePinned(binding.Spec.PolicySets, binding.Spec.PolicySetUIDs)
 	r.index.mu.RUnlock()
 	if !found {
 		return nil

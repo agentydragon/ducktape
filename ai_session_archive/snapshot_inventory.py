@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -13,8 +15,7 @@ from ai_session_archive.database import ResticSnapshotRow, SessionRow, SnapshotF
 from ai_session_archive.restic import ResticChange, ResticFile, ResticRepository, ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot, SourceLocation, classify_source_path
 from ai_session_archive.statuses import (
-    CodexMetadataStatus,
-    SnapshotCaptureStatus,
+    RETRYABLE_FILES,
     SnapshotFileStatus,
     SnapshotInventoryStatus,
     SnapshotProcessingStatus,
@@ -40,6 +41,95 @@ def assert_snapshot_identity(row: ResticSnapshotRow, snapshot: ResticSnapshot) -
 def error_text(exc: Exception) -> str:
     message = str(exc).strip() or type(exc).__name__
     return f"{type(exc).__name__}: {message}"[:4000]
+
+
+@dataclass(frozen=True)
+class SnapshotFileIdentity:
+    change_kind: str
+    file_type: str
+    byte_size: int
+    modified_at: datetime | None
+    session_id: UUID | None
+
+
+@dataclass(frozen=True)
+class PendingFile:
+    """Ledger facts that must survive the unlocked Restic dump and parsing steps."""
+
+    machine_id: str
+    snapshot: ResticSnapshot
+    path: str
+    identity: SnapshotFileIdentity
+    inventory_status: str
+    comparison_snapshot_id: str | None
+
+    def recheck(self, db: DbSession, *, after: str) -> SnapshotFileRow | None:
+        locked = lock_pending_file(db, self.machine_id, self.snapshot, self.path)
+        if locked is None:
+            return None
+        current, row = locked
+        if current.identity != self.identity:
+            raise RuntimeError(f"snapshot file identity changed while {after} {self.path}")
+        # A retried inventory may have chosen another diff parent. Leave the file for the next pass.
+        if (
+            current.inventory_status != self.inventory_status
+            or current.comparison_snapshot_id != self.comparison_snapshot_id
+        ):
+            return None
+        return row
+
+
+def lock_pending_file(
+    db: DbSession, machine_id: str, snapshot: ResticSnapshot, path: str
+) -> tuple[PendingFile, SnapshotFileRow] | None:
+    ledger = db.get(ResticSnapshotRow, (machine_id, snapshot.id), with_for_update=True)
+    if ledger is None:
+        raise RuntimeError(f"snapshot row disappeared for {snapshot.id}")
+    assert_snapshot_identity(ledger, snapshot)
+    row = db.get(SnapshotFileRow, (machine_id, snapshot.id, path), with_for_update=True)
+    if row is None or row.status not in RETRYABLE_FILES:
+        return None
+    pending = PendingFile(
+        machine_id=machine_id,
+        snapshot=snapshot,
+        path=path,
+        identity=SnapshotFileIdentity(
+            change_kind=row.change_kind,
+            file_type=row.file_type,
+            byte_size=row.byte_size,
+            modified_at=row.modified_at,
+            session_id=row.session_id,
+        ),
+        inventory_status=ledger.inventory_status,
+        comparison_snapshot_id=ledger.comparison_snapshot_id,
+    )
+    return pending, row
+
+
+def _insert_snapshot(db: DbSession, machine_id: str, snapshot: ResticSnapshot) -> None:
+    db.execute(
+        pg_insert(ResticSnapshotRow)
+        .values(
+            machine_id=machine_id,
+            snapshot_id=snapshot.id,
+            captured_at=snapshot.captured_at,
+            parent_snapshot_id=snapshot.parent_id,
+            tree_id=snapshot.tree_id,
+            paths=list(snapshot.paths),
+        )
+        .on_conflict_do_nothing()
+    )
+
+
+def ensure_snapshot(db: DbSession, machine_id: str, snapshot: ResticSnapshot, *, lock: bool) -> ResticSnapshotRow:
+    key = (machine_id, snapshot.id)
+    row = db.get(ResticSnapshotRow, key, with_for_update=lock)
+    if row is None:
+        _insert_snapshot(db, machine_id, snapshot)
+        row = db.get(ResticSnapshotRow, key, with_for_update=lock)
+        if row is None:
+            raise RuntimeError(f"snapshot ledger row disappeared for {snapshot.id}")
+    return row
 
 
 class SnapshotInventory:
@@ -69,39 +159,8 @@ class SnapshotInventory:
             )
             for snapshot in snapshots:
                 if snapshot.id not in existing_ids:
-                    db.execute(
-                        pg_insert(ResticSnapshotRow)
-                        .values(
-                            machine_id=self._machine_id,
-                            snapshot_id=snapshot.id,
-                            captured_at=snapshot.captured_at,
-                            parent_snapshot_id=snapshot.parent_id,
-                            tree_id=snapshot.tree_id,
-                            paths=list(snapshot.paths),
-                            comparison_snapshot_id=None,
-                            inventory_status=SnapshotInventoryStatus.PENDING,
-                            processing_status=SnapshotProcessingStatus.PENDING,
-                            codex_metadata_status=CodexMetadataStatus.PENDING,
-                            capture_status=SnapshotCaptureStatus.UNKNOWN,
-                        )
-                        .on_conflict_do_nothing()
-                    )
+                    _insert_snapshot(db, self._machine_id, snapshot)
                     existing_ids.add(snapshot.id)
-
-    def new_snapshot_row(self, snapshot: ResticSnapshot) -> ResticSnapshotRow:
-        return ResticSnapshotRow(
-            machine_id=self._machine_id,
-            snapshot_id=snapshot.id,
-            captured_at=snapshot.captured_at,
-            parent_snapshot_id=snapshot.parent_id,
-            tree_id=snapshot.tree_id,
-            paths=list(snapshot.paths),
-            comparison_snapshot_id=None,
-            inventory_status=SnapshotInventoryStatus.PENDING,
-            processing_status=SnapshotProcessingStatus.PENDING,
-            codex_metadata_status=CodexMetadataStatus.PENDING,
-            capture_status=SnapshotCaptureStatus.UNKNOWN,
-        )
 
     def states(self, available_snapshot_ids: set[str]) -> dict[str, tuple[str, str, str]]:
         with self._session_factory() as db:
@@ -121,36 +180,18 @@ class SnapshotInventory:
             }
 
     def all_inventoried_and_processed(self, available_snapshot_ids: set[str]) -> bool:
-        with self._session_factory() as db:
-            return all(
-                row.inventory_status == SnapshotInventoryStatus.COMPLETE
-                and row.processing_status == SnapshotProcessingStatus.COMPLETE
-                for row in db.scalars(
-                    select(ResticSnapshotRow).where(
-                        ResticSnapshotRow.machine_id == self._machine_id,
-                        ResticSnapshotRow.snapshot_id.in_(available_snapshot_ids),
-                    )
-                )
-            )
+        return all(
+            inventory == SnapshotInventoryStatus.COMPLETE and processing == SnapshotProcessingStatus.COMPLETE
+            for inventory, processing, _ in self.states(available_snapshot_ids).values()
+        )
 
     def prepare(self, snapshot: ResticSnapshot, available_snapshot_ids: set[str]) -> None:
         try:
             while True:
                 with self._session_factory() as db, db.begin():
-                    row = db.scalar(
-                        select(ResticSnapshotRow)
-                        .where(
-                            ResticSnapshotRow.machine_id == self._machine_id,
-                            ResticSnapshotRow.snapshot_id == snapshot.id,
-                        )
-                        .with_for_update()
-                    )
-                    if row is None:
-                        row = self.new_snapshot_row(snapshot)
-                        db.add(row)
-                        db.flush()
-                    assert_snapshot_identity(row, snapshot)
-                    if row.inventory_status == SnapshotInventoryStatus.COMPLETE:
+                    initial = ensure_snapshot(db, self._machine_id, snapshot, lock=True)
+                    assert_snapshot_identity(initial, snapshot)
+                    if initial.inventory_status == SnapshotInventoryStatus.COMPLETE:
                         return
                     comparison_snapshot_id = self._usable_parent(db, snapshot, available_snapshot_ids)
 
@@ -161,14 +202,7 @@ class SnapshotInventory:
                     entries = self.changed_entries(changes)
 
                 with self._session_factory() as db, db.begin():
-                    row = db.scalar(
-                        select(ResticSnapshotRow)
-                        .where(
-                            ResticSnapshotRow.machine_id == self._machine_id,
-                            ResticSnapshotRow.snapshot_id == snapshot.id,
-                        )
-                        .with_for_update()
-                    )
+                    row = db.get(ResticSnapshotRow, (self._machine_id, snapshot.id), with_for_update=True)
                     if row is None:
                         raise RuntimeError(f"snapshot ledger row disappeared for {snapshot.id}")
                     assert_snapshot_identity(row, snapshot)
@@ -218,15 +252,7 @@ class SnapshotInventory:
         parent_id = snapshot.parent_id
         if parent_id is None or parent_id not in available_snapshot_ids:
             return None
-        parent = (
-            db.scalar(
-                select(ResticSnapshotRow)
-                .where(ResticSnapshotRow.machine_id == self._machine_id, ResticSnapshotRow.snapshot_id == parent_id)
-                .with_for_update()
-            )
-            if lock
-            else db.get(ResticSnapshotRow, (self._machine_id, parent_id))
-        )
+        parent = db.get(ResticSnapshotRow, (self._machine_id, parent_id), with_for_update=lock)
         if parent is None:
             # A pruned/missing diff base cannot safely seed path state. Inventory this snapshot itself.
             return None
@@ -280,14 +306,7 @@ class SnapshotInventory:
 
     def mark_failed(self, snapshot: ResticSnapshot, exc: Exception) -> None:
         with self._session_factory() as db, db.begin():
-            row = db.scalar(
-                select(ResticSnapshotRow)
-                .where(ResticSnapshotRow.machine_id == self._machine_id, ResticSnapshotRow.snapshot_id == snapshot.id)
-                .with_for_update()
-            )
-            if row is None:
-                row = self.new_snapshot_row(snapshot)
-                db.add(row)
+            row = ensure_snapshot(db, self._machine_id, snapshot, lock=True)
             if row.inventory_status == SnapshotInventoryStatus.COMPLETE:
                 return
             row.inventory_status = SnapshotInventoryStatus.FAILED

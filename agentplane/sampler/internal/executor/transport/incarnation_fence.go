@@ -40,7 +40,7 @@ func executionScopeFromContext(ctx context.Context, fallback *executorpb.Executi
 	if scope == nil {
 		scope = &executorpb.ExecutionScope{}
 	}
-	scope = proto.Clone(scope).(*executorpb.ExecutionScope)
+	scope = proto.CloneOf(scope)
 	if uid, explicit := expectedIncarnationUIDFromContext(ctx); explicit {
 		scope.ExpectedIncarnationUid = uid
 	}
@@ -68,7 +68,7 @@ func (e *Transport) ScopeSnapshot() *executorpb.ExecutionScope {
 	if e.scope == nil {
 		return &executorpb.ExecutionScope{}
 	}
-	return proto.Clone(e.scope).(*executorpb.ExecutionScope)
+	return proto.CloneOf(e.scope)
 }
 
 func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
@@ -78,7 +78,7 @@ func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
 		e.scope = &executorpb.ExecutionScope{}
 		return
 	}
-	e.scope = proto.Clone(scope).(*executorpb.ExecutionScope)
+	e.scope = proto.CloneOf(scope)
 }
 
 // incarnationFenceError accepts only authenticated SandboxIncarnationChanged details.

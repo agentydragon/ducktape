@@ -42,7 +42,7 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	caller := store.IdentityCaller{Identity: store.Identity{Name: callerIdentity.GetName(), UID: callerIdentity.GetUid()}}
 	sessionID := uuid.NewString()
 	peer := &orchestrationProfilePeer{
-		identities: map[string]string{owned.Name: owned.Name, foreign.Name: foreign.Name},
+		identities: map[string]*identitypb.Identity{owned.Name: callerIdentity, foreign.Name: f.sandboxIdentity(t, foreign)},
 		session: &dispatcherpb.Session{
 			SessionId: sessionID,
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
@@ -188,7 +188,7 @@ type orchestrationProfilePeer struct {
 
 	mu                    sync.Mutex
 	calls                 []orchestrationProfileCall
-	identities            map[string]string
+	identities            map[string]*identitypb.Identity
 	rejectEnvironmentName string
 	session               *dispatcherpb.Session
 	summary               *historypb.SessionSummary
@@ -238,12 +238,12 @@ func (p *orchestrationProfilePeer) count(suffix string) int {
 func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	p.mu.Lock()
 	rejected := request.GetTarget().GetName() == p.rejectEnvironmentName
-	identityName := p.identities[request.GetTarget().GetName()]
+	identity := p.identities[request.GetTarget().GetName()]
 	p.mu.Unlock()
 	if rejected {
 		return nil, status.Error(codes.PermissionDenied, "caller cannot read this Sandbox")
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget), IdentityName: &identityName}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String(identity.GetName()), IdentityUid: proto.String(identity.GetUid())}, nil
 }
 
 func (p *orchestrationProfilePeer) ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
@@ -262,7 +262,7 @@ func (p *orchestrationProfilePeer) CreateSession(_ context.Context, request *dis
 }
 
 func (p *orchestrationProfilePeer) GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	return &dispatcherpb.GetSessionResponse{Session: proto.Clone(p.session).(*dispatcherpb.Session)}, nil
+	return &dispatcherpb.GetSessionResponse{Session: proto.CloneOf(p.session)}, nil
 }
 
 func (p *orchestrationProfilePeer) ListDispatches(context.Context, *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
@@ -270,7 +270,7 @@ func (p *orchestrationProfilePeer) ListDispatches(context.Context, *dispatcherpb
 }
 
 func (p *orchestrationProfilePeer) GetSessionSummary(context.Context, *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	return proto.Clone(p.summary).(*historypb.SessionSummary), nil
+	return proto.CloneOf(p.summary), nil
 }
 
 func (p *orchestrationProfilePeer) FindSessions(_ context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
@@ -283,7 +283,7 @@ func (p *orchestrationProfilePeer) FindSessions(_ context.Context, request *hist
 func (p *orchestrationProfilePeer) BatchGetSessionSummaries(_ context.Context, request *historypb.BatchGetSessionSummariesRequest) (*historypb.BatchGetSessionSummariesResponse, error) {
 	for _, sessionID := range request.GetSessionIds() {
 		if sessionID == p.summary.GetSessionId() {
-			return &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{proto.Clone(p.summary).(*historypb.SessionSummary)}}, nil
+			return &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{proto.CloneOf(p.summary)}}, nil
 		}
 	}
 	return &historypb.BatchGetSessionSummariesResponse{}, nil
