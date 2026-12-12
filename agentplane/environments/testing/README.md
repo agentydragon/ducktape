@@ -1,19 +1,35 @@
-# EnvironmentService process fixture
+# EnvironmentService test fixtures
 
-`process.py` runs the production every-replica listener from `internal/serving` against a supplied
-Kubernetes API server. App integration, browser, and Runtime tests use independent Environments peers
-with the App SVID and Controller server identity. The fixture can enable the production Runtime proxy
-on those peers; it connects to each Sandbox Runtime with the `spiffe://agentplane/runtime-proxy` SVID.
-The Sessions fixture serves SessionDispatcher only, at a separate address. Each process owns its
-listener, policy watches and bounded shutdown, and reads templates from the Environments database its caller
-supplies, as in deployment; replicas of one deployment share it.
+## Python processes
 
-The test binary omits the leader-only reconcilers: these tests set Sandbox status and run scripted
-Runtime processes themselves. It implements no replacement RPC handlers or authorization. The k3s
-suites exercise the actual Controller manager and deployment composition. No fixture changes a
-production manifest or deployed identity.
+[`run_environment_service`](environment_service_process.py) starts the [production listener](../internal/serving/)
+in a [child process](serving_fixture/) against a supplied Kubernetes API server. Tests drive Sandbox state in
+place of the leader-only reconcilers. Use the [k3s stack](../../system_tests/deployment/README.md) for the
+Controller manager and deployment wiring.
 
-`servicetest.Launcher` composes the production handlers and method authorization for Actions'
-orchestration tests. It returns only the EnvironmentService wire interface and server options;
-consumers own their test transport and token reviewer without importing the serving implementation.
-It constructs explicit resume without an automatic-wake budget or execution capability.
+- Supply a [Policy Controller](../../policy_controller/testing/policy_controller_process.py) with an Environments
+  database. Replicas share its Sandbox and template records. [`SandboxRecords`](sandbox_records.py) writes the row
+  and its change notification in one transaction.
+- Set `caller_uri` for the primary client. The server presents the Sandbox Controller SVID.
+  [Reserve an endpoint](environment_service_endpoint.py) when the Policy Controller needs the peer address
+  before startup. The endpoint supplies its own CA. `restart(while_stopped=…)` retains the listener and credentials.
+- The Runtime proxy defaults on and connects to Sandboxes with its own SVID. Grant Controller and Executor
+  operations separately. `wait_for_runner` probes `list_sessions` through this peer.
+  [`run_dispatcher_with_environment`](../../session_dispatcher/testing/dispatcher_process.py) starts the Session
+  Dispatcher on a separate listener alongside it.
+- Use one [`EnvironmentInventory`](environment_inventory.py) per `WatchEnvironments` stream. It collects the
+  snapshot before publishing an inventory and checks UIDs on removals. Start fresh after reconnecting.
+
+## Go clients
+
+[`servicetest`](servicetest/) serves production handlers over TLS. Wrap the test run in
+[`RunTests`](servicetest/records.go) from `TestMain` and use `NewRecords(t)` for a private PostgreSQL clone.
+Both clients resolve Identities through the supplied PolicyService.
+
+- [`Launcher`](servicetest/launcher.go) grants Actions inventory reads and launch. It also connects PolicyService
+  to the same inventory for Sandbox checks.
+- [`Sessions`](servicetest/sessions.go) grants the Dispatcher inventory reads and wake execution.
+  `wakeServiceCallers` selects whose automatic wake requests Environments accepts.
+
+For stopped Sandboxes without a Kubernetes API server, [`inventory.Start`](inventory/) serves PostgreSQL-backed
+inventory to Actions with an empty client for Pod and ServiceAccount lookups.
