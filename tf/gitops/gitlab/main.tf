@@ -255,6 +255,7 @@ resource "gitlab_project" "augur_evidence" {
   visibility_level                = "private"
   initialize_with_readme          = false
   repository_access_level         = "private"
+  merge_requests_access_level     = "private"
   builds_access_level             = "disabled"
   container_registry_access_level = "disabled"
 }
