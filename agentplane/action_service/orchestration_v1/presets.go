@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 )
 
 // Preset is one reviewed launch preset, as the launch_sandbox and create_session fields it stands for.
@@ -55,7 +54,7 @@ func parsePresets(document json.RawMessage) (map[string]Preset, error) {
 	for _, name := range slices.Sorted(maps.Keys(presets)) {
 		preset := presets[name]
 		spec := preset.CreateSession.Spec
-		if _, known := sessionpb.Harness_value[string(spec.Harness)]; !known || spec.Harness == contract.Harness(sessionpb.Harness_HARNESS_UNSPECIFIED.String()) {
+		if _, err := spec.Harness.Proto(); err != nil {
 			return nil, fmt.Errorf("preset %s: create_session.spec.harness must name a harness", name)
 		}
 		if preset.Title == "" || preset.Launch.Template == "" || spec.Model == "" || spec.Cwd == "" {

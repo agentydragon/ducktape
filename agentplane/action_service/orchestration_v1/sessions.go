@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
@@ -26,6 +27,10 @@ import (
 // createSession asks Dispatcher to create a Session and returns its current resource state.
 // As in App creation, `{session_id}` in the working directory becomes the Session's ID.
 func (e *Executor) createSession(ctx context.Context, backend backendClients, caller store.Caller, args contract.CreateSessionArgs) (json.RawMessage, error) {
+	harness, err := args.Spec.Harness.Proto()
+	if err != nil {
+		return nil, catalog.ErrInvalidArguments
+	}
 	environment, err := e.requireSandbox(ctx, backend, args.Sandbox)
 	if err != nil {
 		return nil, err
@@ -35,7 +40,6 @@ func (e *Executor) createSession(ctx context.Context, backend backendClients, ca
 		return nil, err
 	}
 	target := &sessionpb.ExactEnvironment{Name: args.Sandbox.Name, Uid: string(args.Sandbox.UID)}
-	harness := sessionpb.Harness(sessionpb.Harness_value[string(args.Spec.Harness)])
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: args.SessionID.String(), SetupScript: args.SetupScript, Identity: identity,
 		Spec: &sessionpb.SessionSpec{
