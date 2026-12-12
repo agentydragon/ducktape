@@ -1,4 +1,4 @@
-# Forgejo SSH key for git@git.allegedly.works.
+# Per-machine SSH identity registered with both Forgejo and GitLab.
 # Decrypted from SOPS at home-manager activation time using ~/.ssh/id_ed25519.
 {
   config,
@@ -33,12 +33,18 @@ in
     # /etc/ssh/ssh_config covers the rest.
     programs.ssh.enableDefaultConfig = lib.mkDefault false;
 
-    programs.ssh.settings."git.allegedly.works" = {
-      HostName = "git.allegedly.works";
-      User = "git";
-      Port = 2222;
-      IdentityFile = "~/.ssh/agentydragon_forgejo_id_ed25519";
-      IdentitiesOnly = true;
-    };
+    programs.ssh.settings =
+      lib.mapAttrs
+        (host: port: {
+          HostName = host;
+          User = "git";
+          Port = port;
+          IdentityFile = "~/.ssh/agentydragon_forgejo_id_ed25519";
+          IdentitiesOnly = true;
+        })
+        {
+          "git.allegedly.works" = 2222;
+          "gitlab.allegedly.works" = 2223;
+        };
   };
 }

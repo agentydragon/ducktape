@@ -1,5 +1,11 @@
 # Nix Configuration TODOs
 
+## GitLab authentication
+
+- [ ] Consider HTTPS with an OAuth credential helper for interactive GitLab use
+      through Authentik. Check browser login, token refresh and keyring storage
+      on desktops, and how headless clients would authenticate before retiring SSH.
+
 ## ActivityWatch desktop capture
 
 - [ ] Consider reserved local storage for each device's ActivityWatch database,
