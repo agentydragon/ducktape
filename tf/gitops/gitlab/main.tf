@@ -245,8 +245,4 @@ resource "gitlab_project" "augur_evidence" {
   repository_access_level         = "private"
   builds_access_level             = "disabled"
   container_registry_access_level = "disabled"
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
