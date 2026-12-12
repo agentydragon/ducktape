@@ -159,7 +159,7 @@ func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http
 		return
 	}
 	defer cancel()
-	r.forwardFacade(w, request, ctx, r.deps.EnvironmentHTTP, path, "")
+	forwardUpstream(w, request, ctx, r.deps.EnvironmentHTTP, "")
 }
 
 // callerLifetime ends a browser session's stream at drain or logout, and a bearer caller's
@@ -195,13 +195,7 @@ func (r *streamingRoutes) dispatcher(w http.ResponseWriter, request *http.Reques
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Dispatcher is not configured")
 		return
 	}
-	r.forwardDispatcher(w, request, ctx)
-}
-
-func (r *streamingRoutes) forwardDispatcher(w http.ResponseWriter, request *http.Request, ctx context.Context) {
-	if err := r.deps.DispatcherHTTP.ForwardHTTP(w, request, ctx, request.PathValue("path"), ""); err != nil {
-		writeUpstreamOpenError(w, request, err)
-	}
+	forwardUpstream(w, request, ctx, r.deps.DispatcherHTTP, "")
 }
 
 func (r *streamingRoutes) actionFacade(w http.ResponseWriter, request *http.Request) {
@@ -233,7 +227,7 @@ func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Req
 		return
 	}
 	defer cancel()
-	r.forwardFacade(w, request, ctx, upstream, path, "")
+	forwardUpstream(w, request, ctx, upstream, "")
 }
 
 func (r *streamingRoutes) connectionFacade(w http.ResponseWriter, request *http.Request) {
@@ -264,7 +258,7 @@ func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Req
 		return
 	}
 	defer cancel()
-	r.forwardFacade(w, request, ctx, r.deps.HistoryHTTP, path, "")
+	forwardUpstream(w, request, ctx, r.deps.HistoryHTTP, "")
 }
 
 func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Upstream, label string) {
@@ -298,11 +292,11 @@ func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Re
 		writeFederationError(w, err)
 		return
 	}
-	r.forwardFacade(w, request, ctx, upstream, path, bearer)
+	forwardUpstream(w, request, ctx, upstream, bearer)
 }
 
-func (r *streamingRoutes) forwardFacade(w http.ResponseWriter, request *http.Request, ctx context.Context, upstream Upstream, path, bearer string) {
-	if err := upstream.ForwardHTTP(w, request, ctx, path, bearer); err != nil {
+func forwardUpstream(w http.ResponseWriter, request *http.Request, ctx context.Context, upstream Upstream, bearer string) {
+	if err := upstream.ForwardHTTP(w, request, ctx, request.PathValue("path"), bearer); err != nil {
 		writeUpstreamOpenError(w, request, err)
 	}
 }
