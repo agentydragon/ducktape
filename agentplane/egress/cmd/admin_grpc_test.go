@@ -26,7 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -106,23 +106,41 @@ func (idleHistory) Health() history.Health {
 // testRulesAuth authenticates Rules callers by SVID; a plaintext admin listener carries none.
 func testRulesAuth(t *testing.T) (*identity.Authenticator, *policy.Index) {
 	t.Helper()
-	ca := environmentruntimetransporttesting.NewCA(t)
-	return testRulesAuthWithCA(t, ca)
+	forward := testForward(t, peertesting.NewCA(t))
+	return rulesAuthenticator(t, forward, testWorkloads(t).resolver), policy.NewIndex()
 }
 
-func testRulesAuthWithCA(t *testing.T, ca *environmentruntimetransporttesting.CA) (*identity.Authenticator, *policy.Index) {
+func testForward(t *testing.T, ca *peertesting.CA) listener.Config {
 	t.Helper()
 	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
-	forward := listener.Config{
+	return listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	authentication, err := identity.NewAuthenticator(forward, testWorkloads(t).resolver)
+}
+
+func rulesAuthenticator(t *testing.T, forward listener.Config, records resolver.PeerResolver) *identity.Authenticator {
+	t.Helper()
+	authentication, err := identity.NewAuthenticator(forward, records)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return authentication, policy.NewIndex()
+	return authentication
+}
+
+func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records resolver.PeerResolver, index *policy.Index) (string, func()) {
+	t.Helper()
+	forward := testForward(t, ca)
+	server, err := newAdminServer(config{
+		Forward: forward, AdminGRPCServiceCallers: []string{caller},
+	}, admin.ServiceOptions{
+		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
+	}, rulesAuthenticator(t, forward, records), index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serveAdmin(t, server)
 }
 
 // serveAdmin exercises the production drain path, including when a test
@@ -155,13 +173,7 @@ func serveAdmin(t *testing.T, server *adminServer) (address string, shutdown fun
 }
 
 func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
-	forward := listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-	}
+	ca := peertesting.NewCA(t)
 	valid, err := api.TokenReviews().Create(t.Context(), &authenticationv1.TokenReview{
 		Spec: authenticationv1.TokenReviewSpec{Token: testToken, Audiences: []string{testAudience}},
 	}, metav1.CreateOptions{})
@@ -170,21 +182,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	}
 	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	records := policies.WorkloadResolver(t, []string{"test-ns"}, policies.View())
-	authentication, err := identity.NewAuthenticator(forward, records)
-	if err != nil {
-		t.Fatal(err)
-	}
-	index := policy.NewIndex()
-	server, err := newAdminServer(config{
-		AdminGRPCServiceCallers: []string{peertls.ActionsURI},
-		Forward:                 forward,
-	}, admin.ServiceOptions{
-		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, authentication, index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	address, _ := serveAdmin(t, server)
+	address, _ := serveAdminTLS(t, ca, peertls.ActionsURI, records, policy.NewIndex())
 
 	dial := func(t *testing.T, tlsConfig *tls.Config) *grpc.ClientConn {
 		t.Helper()
@@ -237,7 +235,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 		}
 	}
 
-	untrustedCA := environmentruntimetransporttesting.NewCA(t)
+	untrustedCA := peertesting.NewCA(t)
 	untrustedSVID := untrustedCA.Issue(t, peertls.ActionsURI)
 	untrustedLeaf, err := tls.LoadX509KeyPair(untrustedSVID.CertFile, untrustedSVID.KeyFile)
 	if err != nil {
@@ -255,24 +253,8 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 }
 
 func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
-	c := config{
-		AdminGRPCServiceCallers: []string{peertls.AppURI},
-		Forward: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-		},
-	}
-	authentication, index := testRulesAuthWithCA(t, ca)
-	server, err := newAdminServer(c, admin.ServiceOptions{
-		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, authentication, index)
-	if err != nil {
-		t.Fatal(err)
-	}
-	address, shutdown := serveAdmin(t, server)
+	ca := peertesting.NewCA(t)
+	address, shutdown := serveAdminTLS(t, ca, peertls.AppURI, testWorkloads(t).resolver, policy.NewIndex())
 
 	connection := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(connection).Check(context.Background(), &healthpb.HealthCheckRequest{})
@@ -319,27 +301,9 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 }
 
 func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
-	forward := listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-	}
+	ca := peertesting.NewCA(t)
 	workloads := testWorkloads(t)
-	workloadAuth, err := identity.NewAuthenticator(forward, workloads.resolver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := newAdminServer(config{
-		Forward: forward, AdminGRPCServiceCallers: []string{peertls.AppURI},
-	}, admin.ServiceOptions{
-		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, workloadAuth, identityRulesIndex(workloads.agent))
-	if err != nil {
-		t.Fatal(err)
-	}
-	address, shutdown := serveAdmin(t, server)
+	address, shutdown := serveAdminTLS(t, ca, peertls.AppURI, workloads.resolver, identityRulesIndex(workloads.agent))
 
 	backend := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(backend).Check(context.Background(), &healthpb.HealthCheckRequest{})
