@@ -83,7 +83,7 @@ class Docs(Construct):
             ("egress", "egress/docs/agents"),
             ("notifications", "notification_service/docs/agents"),
         ):
-            for file in (root / directory).iterdir():
+            for file in (root / directory).glob("*.md"):
                 if file.is_file():
                     key = f"{family}-{file.name}"
                     pages[key] = file.read_text(encoding="utf-8")

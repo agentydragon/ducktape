@@ -3,13 +3,12 @@ package orchestrationv1
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
@@ -112,22 +111,22 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 	service := backendClients{environment: e.environment, dispatcher: e.dispatcher, history: e.history}
 	if request.ExecutionProfile == nil || request.ExecutionProfile.Mode == executionprofile.ActionService {
 		if request.ExecutionProfile != nil && !e.SupportsExecutionProfile(request.Action.Name, executionprofile.ActionService) {
-			return nil, backendClients{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support an action_service profile")
+			return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support an action_service profile")
 		}
 		return ctx, service, nil
 	}
 	if request.ExecutionProfile.Mode != executionprofile.CallerIdentity || !e.SupportsExecutionProfile(request.Action.Name, executionprofile.CallerIdentity) {
-		return nil, backendClients{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support the selected execution profile")
+		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support the selected execution profile")
 	}
 	if e.callerEnvironment == nil || e.callerDispatcher == nil || e.callerHistory == nil {
-		return nil, backendClients{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected caller_identity profile is not configured")
+		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected caller_identity profile is not configured")
 	}
 	if request.RequestID == uuid.Nil || request.ExecutionID == uuid.Nil {
-		return nil, backendClients{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "the Action correlation identity is incomplete")
+		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "the Action correlation identity is incomplete")
 	}
 	caller, ok := request.Caller.(store.IdentityCaller)
 	if !ok || caller.Identity.Name == "" || caller.Identity.UID == "" {
-		return nil, backendClients{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "caller_identity profiles require a complete authenticated Identity caller")
+		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "caller_identity profiles require a complete authenticated Identity caller")
 	}
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}},
@@ -148,18 +147,6 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 // Actions are the Actions this executor runs, with the same input contracts it decodes.
 func (e *Executor) Actions() map[string]catalog.ActionDefinition { return e.inputs.Actions() }
 
-// refusal is an attempt refused for a reason its caller can act on, before or without any effect.
-type refusal struct {
-	kind    action_servicepb.ExecutionErrorKind
-	message string
-}
-
-func (r *refusal) Error() string { return r.message }
-
-func refuse(kind action_servicepb.ExecutionErrorKind, format string, args ...any) error {
-	return &refusal{kind: kind, message: fmt.Sprintf(format, args...)}
-}
-
 // Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few EnvironmentService,
 // PolicyService, Session Dispatcher and History Service calls, each bounded by its client.
 func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
@@ -171,26 +158,10 @@ func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, 
 // attempt is one attempt at request. A refusal is a failed Execution with its reason; only an outcome this cannot
 // characterise is an error.
 func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	ctx, backend, err := e.executionBackend(ctx, request)
-	if err != nil {
-		var refused *refusal
-		if errors.As(err, &refused) {
-			return worker.Failed(refused.kind, refused.message), nil
-		}
-		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
-	}
-	outcome, err := e.dispatch(ctx, backend, request)
-	var refused *refusal
-	switch {
-	case errors.As(err, &refused):
-		return worker.Failed(refused.kind, refused.message), nil
-	case errors.Is(err, catalog.ErrInvalidArguments):
-		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, err.Error()), nil
-	}
-	return outcome, err
+	return serviceexec.Attempt(ctx, request, e.executionBackend, e.dispatch)
 }
 
-func (e *Executor) dispatch(ctx context.Context, backend backendClients, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
+func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest, backend backendClients) (any, error) {
 	action := request.Action.Name
 	switch action {
 	case contract.ActionListLaunchPresets:
@@ -230,7 +201,7 @@ func (e *Executor) dispatch(ctx context.Context, backend backendClients, request
 			return e.waitForTurn(ctx, backend, args)
 		})
 	case contract.ActionGetSession:
-		return run(ctx, request, e.inputs.GetSession, func(ctx context.Context, args contract.GetSessionArgs) (SessionState, error) {
+		return run(ctx, request, e.inputs.GetSession, func(ctx context.Context, args contract.SessionTarget) (SessionState, error) {
 			return e.getSession(ctx, backend, args)
 		})
 	case contract.ActionListSessions:
@@ -239,17 +210,17 @@ func (e *Executor) dispatch(ctx context.Context, backend backendClients, request
 		})
 	default:
 		// The catalog admitted it, so this is a roster that grew without a branch here.
-		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, fmt.Sprintf("this executor has no %q", action)), nil
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor has no %q", action)
 	}
 }
 
 // run decodes the request's arguments with input and succeeds with what act answers for them.
 func run[Args, Result any](
 	ctx context.Context, request store.ExecutionRequest, input catalog.Input[Args], act func(context.Context, Args) (Result, error),
-) (store.ExecutionOutcome, error) {
+) (any, error) {
 	args, err := input.Decode(ctx, request.Arguments)
 	if err != nil {
-		return store.ExecutionOutcome{}, err
+		return nil, err
 	}
-	return worker.Succeeded(act(ctx, args))
+	return act(ctx, args)
 }

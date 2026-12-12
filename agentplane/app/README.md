@@ -331,6 +331,45 @@ availability gates are listed in [the acceptance record](../debug/conversation_a
 Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavailable: 0`,
 `maxSurge: 1`) and a PodDisruptionBudget of one available; testing stays at one replica.
 
+### Composer draft retention
+
+The composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
+draft until a live receipt matches the Session, command and original text. It checks saved drafts
+when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
+and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
+
+[Migration 9](internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
+successor replaces it, the operator discards it, or the browser confirms submission. The database
+retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
+writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
+restoring another tab's queued edits. Retired ranges keep retries idempotent across reloads.
+
+The browser persists every change with its own ID, including while offline. During sync it sends
+one request for each contiguous parent-to-child run from one writer, with only the final text.
+PostgreSQL stores that tip and records the skipped IDs directly as a retired range. A tab pinned
+to any skipped ID can still fork. If the first edit forks, only its ID records that decision.
+
+[The writer lock](internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
+the same composer across replicas. An overlap with an earlier write or a lost response makes the
+browser retry the original revisions individually. Older replicas reject a sequence because it
+omits the single revision ID, triggering the same fallback. The browser keeps pending operations
+until acknowledgement. This reduces requests and database writes during normal sync. Offline
+storage still grows with each input until sync succeeds.
+
+[Migration 11](internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
+UUIDv4 revisions by Thread, issuer and subject. It keeps each ID and its original fork decision.
+A random ID alone cannot distinguish a replay from a first offline save. Only rows with a
+`NULL` body move. Later UUIDv4 retirements stay in `thread_draft_revision`. Vacuum can reuse
+the deleted space without immediately shrinking the files.
+
+Deploy migration 9 and its UUIDv8 composer first to limit new UUIDv4 writes. Migration 11
+briefly blocks draft writes while installing the replay guard and moving rows atomically.
+During the roll, older App replicas can list and retire new revisions. They may reject a
+replay or an edit based on a compacted revision. The browser keeps it queued and retries.
+Keep the migrations, replay guards and a migration-11-aware App binary on rollback. If needed,
+roll back the frontend first. Verify a saved draft survives reload and editing a pinned stale
+draft leaves both branches available.
+
 ### Inventory snapshots
 
 The shared Sandbox inventory uses the generated EnvironmentService watch through

@@ -31,7 +31,7 @@ import { getSandboxForm, listSandboxPresets } from "../app_config/client";
 import type { NewSandboxDefaults, SandboxPreset } from "../../app_service_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
-import { useRequiredSandboxesLive } from "./live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
 import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
@@ -80,7 +80,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
   const { identities, error: identityError } = useIdentities();
-  const [identityOverride, setIdentityOverride] = useState<string | null>(null);
+  const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
     wake_on_send: false,
     idle_suspend_after_seconds: null,
@@ -91,10 +91,13 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
-  const [confirmingDelete, setConfirmingDelete] = useState<{ target: EnvironmentTarget; identityName: string } | null>(
-    null
-  );
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    target: EnvironmentTarget;
+    identityName: string;
+    identityUid?: string;
+  } | null>(null);
   const live = useRequiredSandboxesLive();
+  const fresh = sandboxInventoryFresh(live);
   const rows = live.snapshot ?? [];
   const resourceWarnings = useResourceWarnings();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,10 +110,18 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const suggestedIdentity = identityNames.includes(sandboxName)
     ? placeholderSandboxName(sandboxName, takenNames)
     : sandboxName;
-  const identityInput = identityOverride ?? suggestedIdentity;
+  const identityInput = identityOverride?.name ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
-  const existing = identityNames.includes(identityName);
+  const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
+  const selectedIdentityUid = identityOverride?.uid;
+  const existing = !!currentIdentity || !!selectedIdentityUid;
+  const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
   const nameError = sandboxNameError(sandboxName);
+
+  function pickIdentity(name: string): void {
+    const uid = identities?.find((item) => item.identity?.name === name)?.identity?.uid;
+    setIdentityOverride({ name, uid });
+  }
 
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
   function pickPreset(preset: SandboxPreset | null): void {
@@ -176,9 +187,11 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   }
 
   async function create(): Promise<void> {
+    if (identityChanged) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
       identity: identityName,
+      identityUid: selectedIdentityUid,
       template: form.template,
       inboxTags: form.inbox_tags,
       bootstrap: form.bootstrap,
@@ -215,6 +228,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
+          identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => setConfirmingDelete(null)}
         />
@@ -300,8 +314,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             data={identityNames}
             value={identityInput}
             placeholder={suggestedIdentity}
-            onChange={setIdentityOverride}
-            error={identityError}
+            onChange={pickIdentity}
+            onOptionSubmit={pickIdentity}
+            error={identityError ?? (identityChanged ? "Choose the current Identity again." : undefined)}
             description={
               identities === null
                 ? "Checking identities…"
@@ -331,6 +346,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             !form.template ||
             identities === null ||
             identityError !== null ||
+            identityChanged ||
             (!form.name && live.snapshot === null)
           }
         >
@@ -356,9 +372,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               <Table.Tr key={row.target!.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Stack gap={4} align="flex-start">
-                    <SandboxStatusTrigger sandbox={row} />
-                    {resourceWarnings.get(row.target!.uid)?.map((warning) => (
-                      <ResourceWarningBadge key={warning.resourceId} warning={warning} scoped />
+                    <SandboxStatusTrigger stale={!fresh} sandbox={row} />
+                    {resourceWarnings.get(row.target!.uid)?.map(({ warning, stale }) => (
+                      <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
                     ))}
                   </Stack>
                 </Table.Td>
@@ -373,26 +389,26 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                     </Text>
                     <WakeOnSendCheckbox
                       sandbox={row}
-                      disabled={deleting(row)}
+                      disabled={!fresh || deleting(row)}
                       label="Wake on message"
                       onError={setError}
                     />
                     <Group gap="xs" wrap="nowrap">
                       <Text size="sm">Suspend when idle (min)</Text>
-                      <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                      <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                     </Group>
                   </Stack>
                 </Table.Td>
                 <Table.Td visibleFrom="sm">{node}</Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <WakeOnSendCheckbox sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Group gap="xs" wrap="nowrap" justify="flex-end">
-                    <SuspendResume sandbox={row} onAct={(action) => void act(row.target!, action)} />
+                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row.target!, action)} />
                     <Menu position="bottom-end">
                       <Menu.Target>
                         <ActionIcon variant="subtle" aria-label={`More actions for ${row.target!.name}`}>
@@ -402,11 +418,12 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                       <Menu.Dropdown>
                         <Menu.Item
                           color="red"
-                          disabled={!deletable(row)}
+                          disabled={!fresh || !deletable(row)}
                           onClick={() =>
                             setConfirmingDelete({
                               target: clone(EnvironmentTargetSchema, row.target!),
                               identityName: row.identityName ?? "",
+                              identityUid: row.identityUid,
                             })
                           }
                         >

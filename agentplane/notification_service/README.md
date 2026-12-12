@@ -49,7 +49,18 @@ when the provider is enabled. The App owns the browser facade.
 An unexpectedly stopped worker ends the process and logs error types without values. Source events
 are appended to the Session's Dispatcher mailbox, which owns notices, acknowledgement and quotas.
 
+Branch-head reconciliation logs changed observations with repository, branch, previous and current head, and
+whether a matching push was visible since the previous poll. The counter
+`agentplane_notifications_github_branch_observations_total` uses only the `webhook` attribute: `seen`,
+`not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
+webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
+
 ### Rollback
+
+Migration 36 adds branch observations without changing existing tables, so an older service image can run with
+the migration still applied. If the migration is explicitly rolled down, it retains the observation version
+sequence: mailbox events can outlive the observation tables, and a later upgrade must not reuse their keys.
+Rolling down discards branch snapshots and checkpoints; a later upgrade emits fresh snapshots.
 
 [Migration 22](migrations/notifications/00022_session_inbox_key_contract.sql) drops the Sandbox key, destination and owner columns that
 images predating it read; it deletes no subscription, entry, acknowledgement or notice. An image rolled back alone
@@ -162,6 +173,21 @@ idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observati
 reused by that work. Expiry alone schedules no repair. See
 [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
 [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
+
+The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
+
+- `notification.github.subscription.reconciliation.attempts` counts each due GitHub subscription read started.
+- `notification.github.subscription.reconciliation.completed` counts finished reads with one `outcome` attribute:
+  `success`, `deferred`, `error`, `superseded` (the claim was lost), or `canceled` (the caller was canceled).
+- `notification.github.subscription.reconciliation.duration` records processing time in seconds for each finished read.
+- `notification.github.subscription.reconciliation.start_delay` records seconds from the persisted scheduled attempt
+  time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
+  subscription; it does not measure webhook delivery gaps or branch-head recovery.
+
+Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
+Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
+error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
+current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
 
 ## GitHub App setup
 

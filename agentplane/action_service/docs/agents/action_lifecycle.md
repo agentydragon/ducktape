@@ -39,7 +39,7 @@ sending (`--key` supplies your own), then prints the receipt; `--wait` follows w
 Keep the key and the returned request ID with the task state.
 
 A repeated submission key is refused, rather than replaying the original response. If the response
-is lost, use the [recovery procedure](/actions/recovery.md); do not resubmit or invent a replacement key.
+is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key.
 
 ## Wait and verify
 
@@ -57,14 +57,15 @@ Exit status is the platform's answer, never the Action's own output: `0` means t
 holds and the Action succeeded; `10` the deadline passed first (the receipt is on stdout); `11`
 denied; `12` failed without a result; `13` cancelled; `14` `execution_unknown`. A script's own exit
 code is in `execution.result` of a `succeeded` Action, so read it there. `agentplane actions --help`
-lists the rest. A short synchronous wait is reasonable for an immediately finishing operation. For approval waits,
-longer execution, or parallel work, use the shared Notification guide `agentplane guide /notifications/index.md` and subscription
-workflow. You may subscribe immediately. An already-finished Action needs a result read, not a new
-subscription. Notifications replay Action history, so completion between submit and subscribe is
+lists the rest. A short synchronous wait is reasonable for an immediately finishing operation.
+For approval waits, longer execution, or parallel work, use the shared Notification subscription
+workflow at `/notifications/subscriptions.md`. You may subscribe
+immediately. An already-finished Action needs a result read, not a new subscription. Notifications
+replay Action history, so completion between submit and subscribe is
 recoverable. A healthy subscription replaces repeated polling; always inspect the Action's own
 API before proceeding with dependent work.
 
 Report denial or failure and its observed reason. Treat `execution_unknown` as uncertain execution,
-not as permission to retry. If changing plans, read the cancellation procedure first. A wait timeout,
-disconnect, or ended agent turn does not withdraw a request. Do not decide an Action yourself or
-call operator decision routes.
+not as permission to retry. If changing plans, read `/actions/recovery.md`
+before cancelling. A wait timeout, disconnect, or ended agent turn does not withdraw a request. Do
+not decide an Action yourself or call operator decision routes.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
@@ -266,7 +267,7 @@ func TestWaitAuthorizationRetainsReadBudget(t *testing.T) {
 			return nil, status.Error(codes.DeadlineExceeded, "test follow open deadline")
 		},
 	}
-	got, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
+	got, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
 	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session.String(), 2) {
 		t.Fatalf("wait = %+v, %v", got, err)
 	}
@@ -298,7 +299,7 @@ func TestWaitDoesNotReopenAfterDeadline(t *testing.T) {
 			return &reconnectAtDeadline{ctx: ctx}, nil
 		},
 	}
-	got, err := f.executor.waitForTurn(t.Context(), f.serviceBackend(), contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
+	got, err := f.executor.waitForTurn(t.Context(), f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
 	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session.String(), 9) || calls != 1 {
 		t.Fatalf("wait = %+v, %v; follow calls = %d", got, err, calls)
 	}
@@ -336,9 +337,9 @@ func TestWaitKeepsAuthorizationCallerAndBackendFailures(t *testing.T) {
 					return nil, status.Error(codes.Unavailable, "test backend failure")
 				},
 			}
-			_, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 30})
-			var refused *refusal
-			if !errors.As(err, &refused) || refused.kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+			_, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 30})
+			var refused *serviceexec.Refusal
+			if !errors.As(err, &refused) || refused.Kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 				t.Fatalf("wait failure = %v; want read_failed", err)
 			}
 		})

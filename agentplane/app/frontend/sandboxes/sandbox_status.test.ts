@@ -20,7 +20,7 @@ import {
   sandboxOperatingMode,
   sandboxPhase,
   sandboxReady,
-  sandboxStatusDetail,
+  sandboxPreviewDetail,
   sandboxSummary,
   sandboxSuspended,
 } from "./sandbox_status";
@@ -202,13 +202,13 @@ describe("a suspended Sandbox says why it is suspended", () => {
       configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 5400n }) },
     });
     expect(sandboxSummary(idle)).toEqual({ label: "Suspended (idle)", kind: "suspended" });
-    expect(sandboxStatusDetail(idle)).toContain("Suspended because its runner was idle for 1 hour 30 minutes");
+    expect(sandboxPreviewDetail(idle)).toBe("Idle for 1 hour 30 minutes");
   });
 
   it("names a suspension a requester made", () => {
     const requested = changedSandbox(suspended, { observedState: { suspendedBy: "Requested" } });
     expect(sandboxSummary(requested)).toEqual({ label: "Suspended (on request)", kind: "suspended" });
-    expect(sandboxStatusDetail(requested)).toContain("Suspended on request");
+    expect(sandboxPreviewDetail(requested)).toBeNull();
   });
 
   it("names it while the Sandbox is still suspending, and says nothing before the controller reports", () => {

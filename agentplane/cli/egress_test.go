@@ -10,9 +10,7 @@ import (
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -111,14 +109,12 @@ func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testin
 // egressFake records the actual gRPC metadata received from the CLI.
 type egressFake struct {
 	egressrulespb.UnimplementedEgressRulesServer
-	response      *egressrulespb.GetRulesResponse
-	authorization []string
-	err           error
+	response *egressrulespb.GetRulesResponse
+	unaryLog
+	err error
 }
 
-func (f *egressFake) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
-	md, _ := metadata.FromIncomingContext(ctx)
-	f.authorization = md.Get("authorization")
+func (f *egressFake) GetRules(_ context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
 	return f.response, f.err
 }
 
@@ -127,8 +123,8 @@ func newEgressFake(t *testing.T) (*egressFake, string) {
 	for _, variable := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(variable, "")
 	}
-	server := grpc.NewServer()
 	fake := &egressFake{response: &egressrulespb.GetRulesResponse{}}
+	server := fake.newServer()
 	egressrulespb.RegisterEgressRulesServer(server, fake)
 	address := grpcserver.Serve(t, server)
 	return fake, "http://" + address
@@ -140,8 +136,8 @@ func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, output, stderr := invoke(egressEnv(endpoint), "egress", "rules", "--json")
-	if code != 0 || decodeObject(t, output)["subject"] == nil || strings.Join(fake.authorization, ",") != "Bearer "+testCredential {
-		t.Fatalf("exit %d, output %q, stderr %q, authorization %v", code, output, stderr, fake.authorization)
+	if code != 0 || decodeObject(t, output)["subject"] == nil || strings.Join(fake.authorization(), ",") != "Bearer "+testCredential {
+		t.Fatalf("exit %d, output %q, stderr %q, authorization %v", code, output, stderr, fake.authorization())
 	}
 	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules")
 	if code != 0 || !strings.Contains(output, "api.example.test") {

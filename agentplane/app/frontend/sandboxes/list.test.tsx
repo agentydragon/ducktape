@@ -13,6 +13,7 @@ import {
   type NewSandboxDefaults,
 } from "../../app_service_pb";
 import { Harness } from "../../../proto/session_pb";
+import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
@@ -21,13 +22,15 @@ import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { testSandbox } from "../testing/sandbox";
 import {
+  EnvironmentResourceSummarySchema,
+  ResourceStatus,
   SandboxPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { serveEventStreams } from "../testing/watch";
+import { latestOn, serveEventStreams } from "../testing/watch";
 
 const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
   snapshot: { environments: [] },
@@ -53,7 +56,7 @@ CREATED_INVENTORY.observedState!.phase = SandboxPhase.CREATING;
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  serveEventStreams(
+  const watches = serveEventStreams(
     (stream) => {
       if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {
         stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
@@ -96,7 +99,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     </MemoryRouter>
   );
   await choose(container, "Launch preset", "Test preset");
-  return { container, onOpen };
+  return { container, onOpen, watches };
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -259,7 +262,29 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1" }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1", identityUid: "test-preset-1" })
+  );
+});
+
+it("requires choosing an existing Identity again after its name is reused", async () => {
+  const { container, watches } = await render(UNSET_DEFAULTS, ["retained"]);
+  const identityInput = input(container, "Identity name");
+  await type(identityInput, "retained");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  expect(button.disabled).toBe(false);
+  const identityWatch = latestOn(watches, "/upstream/policy/v1/identities:watch");
+  await act(async () => identityWatch.send({ upsert: { identity: { name: "retained", uid: "replacement-uid" } } }));
+  expect(button.disabled).toBe(true);
+  expect(container.textContent).toContain("Choose the current Identity again.");
+
+  const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  await choose(container, "Identity name", "retained");
+  expect(button.disabled).toBe(false);
+  await act(async () => button.click());
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ identity: "retained", identityUid: "replacement-uid" })
+  );
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
@@ -419,4 +444,24 @@ it("puts back the stored idle suspension time and reports a refused edit", async
 
   expect(idleInput(container).value).toBe("30");
   expect(container.textContent).toContain("Test edit refused");
+});
+
+it("requires a sample of the pressured resource before declaring recovery", () => {
+  const pressure = nextWarnings(
+    [],
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, warnings: [{ resourceId: "disk" }] })
+  );
+  const offline = nextWarnings(pressure, undefined);
+  expect(offline).toEqual([{ warning: pressure[0].warning, stale: true }]);
+  const partial = nextWarnings(
+    offline,
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["memory"] })
+  );
+  expect(partial).toEqual(offline);
+  expect(
+    nextWarnings(
+      partial,
+      create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["disk"] })
+    )
+  ).toEqual([]);
 });

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
@@ -19,8 +20,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 // createSession asks Dispatcher to create a Session and returns its current resource state.
@@ -53,23 +52,23 @@ func (e *Executor) createSession(ctx context.Context, backend backendClients, ca
 	if err != nil {
 		return nil, dispatcherError(err)
 	}
-	return protoResult(response.GetSession())
+	return serviceexec.ProtoResult(response.GetSession())
 }
 
 // sandboxIdentity is the exact Identity incarnation the named Sandbox's Environment names now, which is the Identity a
 // Session created on it runs as. The Dispatcher checks the same fact again; this read only names it.
 func (e *Executor) sandboxIdentity(ctx context.Context, backend backendClients, caller store.Caller, sandbox string, environment *environmentpb.EnvironmentDescriptor) (*identitypb.Identity, error) {
-	if environment.IdentityName == nil {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Sandbox %q names no Identity to run a Session as", sandbox)
+	if environment.GetIdentityName() == "" || environment.GetIdentityUid() == "" {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Sandbox %q has no verified Identity binding", sandbox)
 	}
 	name := environment.GetIdentityName()
 	if backend.callerIdentity != nil {
-		if name != backend.callerIdentity.GetName() {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a caller_identity profile may create a Session only on a Sandbox that acts as the calling Identity")
+		if name != backend.callerIdentity.GetName() || environment.GetIdentityUid() != backend.callerIdentity.GetUid() {
+			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a caller_identity profile may create a Session only on a Sandbox that acts as the calling Identity")
 		}
 		identityCaller, ok := caller.(store.IdentityCaller)
 		if !ok || identityCaller.Identity.Name != name || identityCaller.Identity.UID != backend.callerIdentity.GetUid() {
-			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "the admitted caller Identity is incomplete or changed")
+			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, "the admitted caller Identity is incomplete or changed")
 		}
 		// Dispatcher rechecks that this exact Identity is still the Sandbox's live execution Identity and that the
 		// caller has bind_session before it accepts or materializes the new Session.
@@ -80,8 +79,8 @@ func (e *Executor) sandboxIdentity(ctx context.Context, backend backendClients, 
 		return nil, policyError("reading the Identity of Sandbox "+sandbox, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED)
 	}
 	identity := response.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || identity.GetIdentity().GetUid() == "" {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Identity %q of Sandbox %q is being deleted", name, sandbox)
+	if identity.GetDeletionTimestamp() != nil || identity.GetIdentity().GetUid() != environment.GetIdentityUid() {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the bound incarnation of Identity %q for Sandbox %q is unavailable", name, sandbox)
 	}
 	return &identitypb.Identity{Name: name, Uid: identity.GetIdentity().GetUid()}, nil
 }
@@ -91,13 +90,9 @@ func (e *Executor) submitInput(ctx context.Context, backend backendClients, args
 	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
 		return nil, err
 	}
-	response, err := backend.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
+	return dispatchResult(backend.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
 		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Text: args.Text,
-	})
-	if err != nil {
-		return nil, dispatcherError(err)
-	}
-	return protoResult(response.GetDispatch())
+	}))
 }
 
 // interruptTurn queues an exact-turn interrupt and answers with its Dispatch.
@@ -105,13 +100,9 @@ func (e *Executor) interruptTurn(ctx context.Context, backend backendClients, ar
 	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
 		return nil, err
 	}
-	answer, err := backend.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
+	return dispatchResult(backend.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
 		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), TurnId: args.TurnID,
-	})
-	if err != nil {
-		return nil, dispatcherError(err)
-	}
-	return protoResult(answer.GetDispatch())
+	}))
 }
 
 // changeModel queues a Session model change and answers with its Dispatch.
@@ -119,13 +110,9 @@ func (e *Executor) changeModel(ctx context.Context, backend backendClients, args
 	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
 		return nil, err
 	}
-	response, err := backend.dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
+	return dispatchResult(backend.dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
 		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Model: args.Model,
-	})
-	if err != nil {
-		return nil, dispatcherError(err)
-	}
-	return protoResult(response.GetDispatch())
+	}))
 }
 
 // changeReasoningEffort queues a Session reasoning-effort change and answers with its Dispatch.
@@ -133,13 +120,16 @@ func (e *Executor) changeReasoningEffort(ctx context.Context, backend backendCli
 	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
 		return nil, err
 	}
-	response, err := backend.dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
+	return dispatchResult(backend.dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
 		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Effort: args.Effort,
-	})
+	}))
+}
+
+func dispatchResult(response interface{ GetDispatch() *dispatcherpb.Dispatch }, err error) (json.RawMessage, error) {
 	if err != nil {
 		return nil, dispatcherError(err)
 	}
-	return protoResult(response.GetDispatch())
+	return serviceexec.ProtoResult(response.GetDispatch())
 }
 
 // requireSandbox reads the named incarnation through EnvironmentService, refusing a Sandbox that is gone or is another
@@ -163,9 +153,9 @@ func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, r
 	case err != nil:
 		return nil, environmentError("listing Sandboxes", err)
 	case replaced:
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_REPLACED, "Sandbox %q is no longer the incarnation %s", ref.Name, ref.UID)
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_REPLACED, "Sandbox %q is no longer the incarnation %s", ref.Name, ref.UID)
 	}
-	return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "no Sandbox named %q exists", ref.Name)
+	return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "no Sandbox named %q exists", ref.Name)
 }
 
 // environmentPage is how many Environments one ListEnvironments call asks for, the most EnvironmentService answers.
@@ -199,7 +189,7 @@ func (e *Executor) anyEnvironmentFrom(ctx context.Context, environmentClient env
 func environmentError(doing string, err error) error {
 	switch refused := status.Convert(err); refused.Code() {
 	case codes.InvalidArgument, codes.PermissionDenied, codes.Unauthenticated:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "%s: %s", doing, refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "%s: %s", doing, refused.Message())
 	}
 	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }
@@ -208,25 +198,20 @@ func environmentError(doing string, err error) error {
 // never sent, had no effect and is a refusal; any other failure leaves the outcome unknown.
 func dispatcherError(err error) error {
 	if bearer.IsTokenFileError(err) {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_UNREACHABLE, "the Session Dispatcher was not called: %v", err)
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_UNREACHABLE, "the Session Dispatcher was not called: %v", err)
 	}
 	refused := status.Convert(err)
 	switch refused.Code() {
 	case codes.NotFound:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "%s", refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "%s", refused.Message())
 	case codes.AlreadyExists:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED, "%s", refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED, "%s", refused.Message())
 	case codes.InvalidArgument:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", refused.Message())
 	case codes.FailedPrecondition:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "%s", refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "%s", refused.Message())
 	case codes.PermissionDenied, codes.Unauthenticated:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_REFUSED, "%s", refused.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_REFUSED, "%s", refused.Message())
 	}
 	return fmt.Errorf("%w: Session Dispatcher: %w", worker.ErrOutcomeUnknown, err)
-}
-
-// protoResult is message as an Action result, a JSON object with the proto field names.
-func protoResult(message proto.Message) (json.RawMessage, error) {
-	return protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
 }

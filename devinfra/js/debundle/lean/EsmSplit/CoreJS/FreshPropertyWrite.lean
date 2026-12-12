@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 namespace CoreJS.FreshPropertyWrite
 
-private def emptyObject : Obj := { proto := some objectProto, props := [] }
+def emptyObject : Obj := { proto := some objectProto, props := [] }
 
-private def withoutPrototype (o : Obj) : Obj := { o with proto := none }
+def withoutPrototype (o : Obj) : Obj := { o with proto := none }
 
 def literal : Expr := .obj [.proto .null]
 
@@ -69,7 +73,7 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
   simp only [M.bind_apply]
   cases writeObj a (insertField k v) s <;> rfl
 
-private def expression (key value : JSString) : Expr :=
+def expression (key value : JSString) : Expr :=
   .assign (.member literal (.str key)) (.str value)
 
 private def run (k : PropertyKey) (v : Val) : M w Val := do
@@ -116,7 +120,7 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]
 
-private theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)
+theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)
     (value : JSString) (r fuel : Nat) (env : Env) :
     Local r (fun _ => False) (evalExpr (W := w) fuel env (expression text value)) := by
   match fuel with
@@ -132,7 +136,7 @@ private theorem frames {text : JSString} {key : String} (decodes : text.toString
     rintro a ⟨s, t, hr, ha⟩
     exact (local_writeObj ((created ha).region.trans hr) _).bind' fun _ => local_pure _
 
-private theorem completes {text : JSString} {key : String} (decodes : text.toString? = some key)
+theorem completes {text : JSString} {key : String} (decodes : text.toString? = some key)
     (value : JSString) (n : Nat) (env : Env) (s : State w) (hs : Sized s) :
     ∃ v t, evalExpr (n + 5) env (expression text value) s = .ok v t ∧ Sized t ∧ Extends s t := by
   rw [eval_write env n decodes]

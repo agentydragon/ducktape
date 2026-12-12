@@ -153,7 +153,10 @@ jobs:
           # to the shared cache.
           upload: ${{ github.event_name != 'pull_request_target' }}
 
+      # Both Nix builds use the configured store and neither needs the other's outputs.
       - name: Check shell environment and generated command policies
+        id: policy_checks
+        background: true
         run: |
           nix build --no-link --print-out-paths \
             .#checks.x86_64-linux.agentplane-vm-shell-path \
@@ -165,6 +168,9 @@ jobs:
         run: |
           nix run .#nix-fast-build -- --no-nom --option pure-eval false --skip-cached --fail-fast \
             --flake .#atticPushTargets.x86_64-linux.public
+
+      - name: Wait for shell and policy checks
+        wait: policy_checks
 
       - name: Wait for the artifact build
         wait: artifact_build

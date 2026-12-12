@@ -9,8 +9,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -24,17 +22,14 @@ func TestCreateSessionRequiresCanonicalUUIDBeforeConnecting(t *testing.T) {
 }
 
 func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *testing.T) {
-	server := grpc.NewServer()
-	fixture := &sessionListFixture{
-		requests:       make(chan *dispatcherpb.ListSessionsRequest, 1),
-		authorizations: make(chan []string, 2),
-	}
-	dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
-	address := grpcserver.Serve(t, server)
-	env := map[string]string{
-		"AGENTPLANE_SESSIONS_URL": "http://" + address,
-	}
 	for _, asJSON := range []bool{true, false} {
+		fixture := &sessionListFixture{}
+		server := fixture.newServer()
+		dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
+		address := grpcserver.Serve(t, server)
+		env := map[string]string{
+			"AGENTPLANE_SESSIONS_URL": "http://" + address,
+		}
 		args := []string{"session-dispatcher", "list", "--limit", "1", "--after", "previous-page"}
 		if asJSON {
 			args = append([]string{"--json"}, args...)
@@ -43,8 +38,8 @@ func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *test
 		if code != 0 {
 			t.Fatalf("session-dispatcher list: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
-		request := <-fixture.requests
-		if authorization := <-fixture.authorizations; len(authorization) != 0 {
+		request := onlyRequest[*dispatcherpb.ListSessionsRequest](t, &fixture.unaryLog)
+		if authorization := fixture.authorization(); len(authorization) != 0 {
 			t.Fatalf("Authorization metadata = %v; want no bearer when Sessions credential is unset", authorization)
 		}
 		if request.GetLimit() != 1 || request.GetPageToken() != "previous-page" {
@@ -66,14 +61,10 @@ func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *test
 
 type sessionListFixture struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
-	requests       chan *dispatcherpb.ListSessionsRequest
-	authorizations chan []string
+	unaryLog
 }
 
-func (f *sessionListFixture) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
-	f.requests <- request
-	authorization, _ := metadata.FromIncomingContext(ctx)
-	f.authorizations <- authorization.Get("authorization")
+func (f *sessionListFixture) ListSessions(_ context.Context, _ *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
 	return &dispatcherpb.ListSessionsResponse{
 		Sessions: []*dispatcherpb.Session{{
 			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "queued-sandbox", Uid: "queued-sandbox-uid"}}}},
@@ -85,11 +76,10 @@ func (f *sessionListFixture) ListSessions(ctx context.Context, request *dispatch
 
 type createSessionFixture struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
-	requests chan *dispatcherpb.CreateSessionRequest
+	unaryLog
 }
 
 func (f *createSessionFixture) CreateSession(_ context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
-	f.requests <- request
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
 		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
@@ -97,8 +87,8 @@ func (f *createSessionFixture) CreateSession(_ context.Context, request *dispatc
 }
 
 func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
-	server := grpc.NewServer()
-	fixture := &createSessionFixture{requests: make(chan *dispatcherpb.CreateSessionRequest, 1)}
+	fixture := &createSessionFixture{}
+	server := fixture.newServer()
 	dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server)}
 	spec := `{"placement":{"environmentHosted":{"environment":{"name":"test-sandbox","uid":"test-sandbox-uid"}}}}`
@@ -108,7 +98,7 @@ func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if got := (<-fixture.requests).GetIdentity(); got.GetName() != "test-agent" || got.GetUid() != "test-identity-uid" {
+	if got := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &fixture.unaryLog).GetIdentity(); got.GetName() != "test-agent" || got.GetUid() != "test-identity-uid" {
 		t.Fatalf("CreateSession identity = %v; want test-agent/test-identity-uid", got)
 	}
 }

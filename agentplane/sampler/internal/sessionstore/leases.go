@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -23,20 +24,6 @@ const sessionWork = `(ss.setup_state=$2
 		OR EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
 		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL))`
 
-// scanIDs reads a one-column result of text IDs and closes rows.
-func scanIDs(rows *sql.Rows) ([]string, error) {
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 // PendingSessionIDs pages in ID order, after the given ID, through Sessions whose export to target is behind.
 func (s *Store) PendingSessionIDs(ctx context.Context, target, after string, limit int) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
@@ -44,14 +31,10 @@ func (s *Store) PendingSessionIDs(ctx context.Context, target, after string, lim
 	if limit <= 0 || limit > 4096 {
 		return nil, protocol.ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ss.id FROM sampler_session ss
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss
 		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
 		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor)
 		ORDER BY ss.id LIMIT $3`, target, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	return scanIDs(rows)
 }
 
 // RecoverableSessions lists unowned Sessions with pending work. A blocked Session is included
@@ -70,16 +53,12 @@ func (s *Store) RecoverableSessions(ctx context.Context, exclude []string, limit
 	if exclude == nil {
 		exclude = []string{}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
 		WHERE (ss.blocked=FALSE OR c.code_host_instance IS NOT NULL AND c.code_host_instance<>$5::uuid)
 		AND (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until<=clock_timestamp())
 		AND NOT (ss.id=ANY($1::varchar[])) AND `+sessionWork+`
 		ORDER BY ss.id LIMIT $4`, pq.Array(exclude), int32(sessionpb.SetupState_SETUP_STATE_RUNNING),
 		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED), limit, instanceID)
-	if err != nil {
-		return nil, err
-	}
-	return scanIDs(rows)
 }
 
 // OwnedWork returns pending work for the leases held by this runtime, including idle residents.
@@ -89,14 +68,10 @@ func (s *Store) OwnedWork(ctx context.Context, tokens []string) ([]string, error
 	if len(tokens) == 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
 		WHERE ss.blocked=FALSE AND c.owner=ANY($1::uuid[])
 		AND c.lease_until>clock_timestamp() AND `+sessionWork+` ORDER BY ss.id`, pq.Array(tokens),
 		int32(sessionpb.SetupState_SETUP_STATE_RUNNING), int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
-	if err != nil {
-		return nil, err
-	}
-	return scanIDs(rows)
 }
 
 func (s *Store) Claim(ctx context.Context, conversationID string, duration time.Duration) (Owner, error) {

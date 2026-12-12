@@ -13,14 +13,15 @@ import (
 
 func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 	credential := secretCredential("db-reader", "token", resources.PostgresPassword{})
+	credential.UID = "00000000-0000-4000-8000-000000000001"
 	rule := policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name},
+		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID},
 		Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}},
 	}
 	index := newIndex([]*policyapi.PolicySet{policySet("db", rule)}, []*policyapi.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	allowed, denial := index.EvaluatePostgres(caller, request, false)
-	if denial != "" || allowed.Credential != "db-reader" || allowed.Placeholder != resources.Placeholder("db-reader") ||
+	if denial != "" || allowed.Credential != "db-reader" || allowed.CredentialUID != credential.UID || allowed.Placeholder != resources.Placeholder("db-reader") ||
 		allowed.Password != secretValue || allowed.Port != 5432 || allowed.ClusterInternal {
 		t.Fatalf("unexpected admission: credential=%q denial=%q", allowed.Credential, denial)
 	}
@@ -40,6 +41,13 @@ func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 			t.Errorf("request %+v: expected no-rule, got %q", denied, reason)
 		}
 	}
+	successor := credential
+	successor.UID = "00000000-0000-4000-8000-000000000002"
+	index.PutCredential(successor)
+	if _, reason := index.EvaluatePostgres(caller, request, true); reason != decision.CredentialUnavailable {
+		t.Fatalf("same-name successor admission: %q", reason)
+	}
+	index.PutCredential(credential)
 	index.DeleteSecret("pat")
 	if _, reason := index.EvaluatePostgres(caller, request, false); reason != decision.CredentialUnavailable {
 		t.Fatalf("missing secret: %q", reason)

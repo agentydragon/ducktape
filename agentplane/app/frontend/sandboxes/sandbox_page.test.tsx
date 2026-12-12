@@ -36,7 +36,7 @@ import {
   testModelCatalogProtoJSON,
   testSandboxPresetsProtoJSON,
 } from "../sessions/testing/model_catalog";
-import { serveEventStreams } from "../testing/watch";
+import { serveEventStreams, type ServedWatch } from "../testing/watch";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
@@ -142,6 +142,7 @@ const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-0
 readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
+readySandbox.identityUid = "test-identity-uid";
 const policyIdentity = create(IdentitySchema, {
   identity: { namespace: "policies", name: "test-identity", uid: "test-identity-uid" },
 });
@@ -166,6 +167,8 @@ const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
+const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
+let watches: ServedWatch[] = [];
 type SessionDefaultsInit = MessageInitShape<typeof SessionDefaultsSchema>;
 const DEFAULT_PRESET_DEFAULTS: SessionDefaultsInit = {
   harness: Harness.CLAUDE,
@@ -196,6 +199,7 @@ afterEach(async () => {
   readySandbox.kubernetesDiagnostics!.sandboxStatus = readyStatus;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
+  readySandbox.identityUid = "test-identity-uid";
   readySandbox.executionAccount = undefined;
   readySandbox.target!.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
@@ -251,8 +255,14 @@ async function render(
     )
 ): Promise<ReturnType<typeof vi.fn>> {
   if (routeNavigation) inventory.snapshot.push(makeReadySandbox("other-test", "00000000-0000-4000-8000-000000000002"));
-  // The Egress log panel stays mounted behind its tab and follows a stream that these tests never feed.
-  serveEventStreams(() => undefined);
+  // The Egress log panel stays mounted behind its tab.
+  watches = serveEventStreams(
+    (stream) => {
+      if (stream.url.pathname === EGRESS_WATCH) stream.send({ snapshot: { decisions: [] } });
+    },
+    fetchMock,
+    new Set([EGRESS_WATCH])
+  );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestFromFetchInput(input, init);
     const path = new URL(request.url).pathname;
@@ -510,6 +520,29 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
   expect(container.textContent).not.toContain("stale-fallback");
   expect(container.textContent).not.toContain("Grant policy sets");
+});
+
+it("uses the Sandbox's exact Identity UID for egress, even if its name has been reused", async () => {
+  const replacedUid = "replacement-uid";
+  policyWatch.identities = [
+    create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: replacedUid } }),
+  ];
+  readySandbox.identityUid = undefined;
+  await render(async () => Response.json([]));
+  await act(async () => tab("Egress log").click());
+  const egressWatches = () => watches.filter((stream) => stream.url.pathname === EGRESS_WATCH);
+  expect(container.textContent).toContain("The egress log requires a verified Sandbox Identity binding.");
+  expect(egressWatches()).toHaveLength(0);
+
+  readySandbox.identityUid = "test-identity-uid";
+  await rerender();
+  expect(egressWatches()).toHaveLength(1);
+  expect(egressWatches()[0]?.url.searchParams.get("filter.exactIdentity.uid")).toBe("test-identity-uid");
+
+  readySandbox.identityUid = replacedUid;
+  await rerender();
+  expect(egressWatches()[0]?.signal?.aborted).toBe(true);
+  expect(egressWatches()[1]?.url.searchParams.get("filter.exactIdentity.uid")).toBe(replacedUid);
 });
 
 it("keeps the legacy ServiceAccount selector when no Identity is bound", async () => {

@@ -257,7 +257,7 @@ func TestSnapshotIsDetachedAndRejectsOversizedPayload(t *testing.T) {
 		t.Fatal("Snapshot aliases the caller's response")
 	}
 
-	oversized := proto.Clone(snapshot).(*workload.X509SVIDResponse)
+	oversized := proto.CloneOf(snapshot)
 	oversized.Crl = [][]byte{bytes.Repeat([]byte("x"), maxPayloadBytes)}
 	if err := server.Set(oversized); err == nil {
 		t.Fatal("Set accepted a response larger than 1 MiB")

@@ -113,6 +113,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	}
 	insert(identitystore.Account, account)
 	insert(identitystore.RoleSet, set)
+	grant.Spec.RoleSetUIDs = map[string]string{set.Name: string(set.UID)}
 	insert(identitystore.Grant, grant)
 	now := time.Now()
 	sweep := func() error {
@@ -163,7 +164,8 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !r.ownsAccount(&sa, account) || !identitystore.OwnsAccountUse(&credential, account) || len(credential.OwnerReferences) != 1 ||
-		len(useSet.Spec.Rules) != 1 || useSet.Spec.Rules[0].CredentialRef.Name != useName {
+		len(useSet.Spec.Rules) != 1 || useSet.Spec.Rules[0].CredentialRef.Name != useName ||
+		useSet.Spec.Rules[0].CredentialRef.UID != credentialRecord.UID.String() {
 		t.Fatalf("managed account effects do not reference the requested incarnation")
 	}
 	bindings, err := r.natives(ctx, grantOwner, grant.Name)
@@ -217,7 +219,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		record := read(kind, obj)
 		change()
 		if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-			return writeIntent(tx, &record, obj)
+			return updatePolicyObject(tx, &record, obj)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -253,6 +255,14 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	set.ObjectMeta = recordMeta(set.Name)
 	insert(identitystore.RoleSet, set)
 	mustSweep()
+	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
+		t.Fatalf("same-name replacement inherited access: %d bindings, %v", len(got), err)
+	}
+	edit(identitystore.Grant, grant, func() { grant.Spec.RoleSetUIDs[set.Name] = string(set.UID) })
+	mustSweep()
+	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 2 {
+		t.Fatalf("explicit rebind did not restore both scopes: %d bindings, %v", len(got), err)
+	}
 	blocked := &blockedReader{Reader: api, started: make(chan struct{})}
 	r.APIReader = blocked
 	workerCtx, stopWorker := context.WithCancel(ctx)

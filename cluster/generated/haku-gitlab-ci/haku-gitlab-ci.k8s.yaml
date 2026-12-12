@@ -1,0 +1,310 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/enabled: "false"
+    pod-security.kubernetes.io/enforce: baseline
+    rbac.ducktape.io/agent-readable-logs: "true"
+  name: haku-gitlab-ci
+spec: {}
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: haku-gitlab-ci-force-proxy-egress
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - cluster
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
+            - port: "3000"
+              protocol: TCP
+            - port: "5000"
+              protocol: TCP
+            - port: "8181"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: haku-ci-egress
+            k8s:io.kubernetes.pod.namespace: haku-ci
+      toPorts:
+        - ports:
+            - port: "3128"
+              protocol: TCP
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: In
+        values:
+          - haku-gitlab-ci
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: haku-gitlab-runner-api
+  namespace: haku-gitlab-ci
+spec:
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      io.cilium.k8s.policy.serviceaccount: haku-gitlab-runner
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: haku-gitlab-job
+  namespace: haku-gitlab-ci
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: forgejo-secret-reader
+  namespace: haku-gitlab-ci
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: haku-gitlab-ci-haku-forgejo-git-reader
+  namespace: forgejo
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - haku-forgejo-git
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: haku-gitlab-ci-haku-forgejo-git-reader
+  namespace: forgejo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: haku-gitlab-ci-haku-forgejo-git-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: forgejo-secret-reader
+    namespace: haku-gitlab-ci
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-haku-gitlab-ci-haku-forgejo-git-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - haku-gitlab-ci
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: forgejo-secret-reader
+      remoteNamespace: forgejo
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: haku-forgejo-git
+  namespace: haku-gitlab-ci
+spec:
+  dataFrom:
+    - extract:
+        key: haku-forgejo-git
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-haku-gitlab-ci-haku-forgejo-git-secret-store
+  target:
+    creationPolicy: Owner
+    name: haku-forgejo-git
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: gitlab-runner
+  namespace: haku-gitlab-ci
+spec:
+  interval: 24h
+  url: https://charts.gitlab.io
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: haku-gitlab-runner
+  namespace: haku-gitlab-ci
+spec:
+  chart:
+    spec:
+      chart: gitlab-runner
+      sourceRef:
+        kind: HelmRepository
+        name: gitlab-runner
+        namespace: haku-gitlab-ci
+      version: 0.95.1
+  interval: 15m
+  timeout: 10m
+  values:
+    checkInterval: 5
+    concurrent: 4
+    deploymentLifecycle:
+      preStop:
+        exec:
+          command:
+            - /bin/sh
+            - -c
+            - kill -QUIT 1; while pgrep 'gitlab.*runner' >/dev/null; do sleep 5; done
+    gitlabUrl: http://gitlab-webservice-default.gitlab.svc.cluster.local:8181
+    nodeSelector:
+      topology.kubernetes.io/zone: hil-ovh
+    rbac:
+      clusterWideAccess: false
+      create: true
+    resources:
+      limits:
+        memory: 512Mi
+      requests:
+        cpu: 50m
+        memory: 128Mi
+    runners:
+      config: |
+        [[runners]]
+        executor = "kubernetes"
+        clone_url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+        environment = [
+            "HOME=/home/ci",
+            "USER=ci",
+            "HTTP_PROXY=http://haku-ci-egress.haku-ci.svc.cluster.local:3128",
+            "HTTPS_PROXY=http://haku-ci-egress.haku-ci.svc.cluster.local:3128",
+            "NO_PROXY=127.0.0.1,localhost,*.allegedly.works,.allegedly.works,.svc.cluster.local,10.0.0.0/8",
+            "SSL_CERT_FILE=/egress-proxy-ca/ca-certificates.crt",
+            "CURL_CA_BUNDLE=/egress-proxy-ca/ca-certificates.crt",
+            "GIT_SSL_CAINFO=/egress-proxy-ca/ca-certificates.crt",
+            "REQUESTS_CA_BUNDLE=/egress-proxy-ca/ca-certificates.crt",
+            "NODE_EXTRA_CA_CERTS=/egress-proxy-ca/ca-certificates.crt",
+            "PIP_CERT=/egress-proxy-ca/ca-certificates.crt",
+            "HAKU_FORGEJO_CREDENTIALS=/run/secrets/haku-forgejo",
+        ]
+        output_limit = 16384
+
+        [runners.kubernetes]
+        namespace = "haku-gitlab-ci"
+        image = "catthehacker/ubuntu@sha256:c58e2b364da03b0c804c7d660f2ecbedf2f221a382b9baa0b344b0144780ff43"
+        privileged = false
+        service_account = "haku-gitlab-job"
+        automount_service_account_token = false
+        poll_timeout = 600
+        cpu_request = "500m"
+        cpu_limit = "3"
+        memory_request = "1Gi"
+        memory_limit = "6Gi"
+        helper_cpu_request = "50m"
+        helper_memory_request = "128Mi"
+        helper_memory_limit = "512Mi"
+        service_cpu_request = "100m"
+        service_memory_request = "256Mi"
+        service_memory_limit = "1Gi"
+
+        [runners.kubernetes.pod_labels]
+        "app.kubernetes.io/name" = "haku-gitlab-job"
+
+        [runners.kubernetes.node_tolerations]
+        "node-role.kubernetes.io/roaming=true" = "NoSchedule"
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+        weight = 100
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+        key = "topology.kubernetes.io/zone"
+        operator = "In"
+        values = [
+            "hil-ovh",
+        ]
+
+        [runners.kubernetes.pod_security_context]
+        run_as_non_root = true
+        run_as_user = 1000
+        run_as_group = 1000
+        fs_group = 1000
+
+        [runners.kubernetes.build_container_security_context]
+        allow_privilege_escalation = false
+
+        [runners.kubernetes.build_container_security_context.capabilities]
+        drop = [
+            "ALL",
+        ]
+
+        [runners.kubernetes.helper_container_security_context]
+        allow_privilege_escalation = false
+
+        [runners.kubernetes.helper_container_security_context.capabilities]
+        drop = [
+            "ALL",
+        ]
+
+        [runners.kubernetes.service_container_security_context]
+        allow_privilege_escalation = false
+
+        [runners.kubernetes.service_container_security_context.capabilities]
+        drop = [
+            "ALL",
+        ]
+
+        [runners.kubernetes.volumes]
+        config_map = [
+            { name = "agentplane-egress-ca", mount_path = "/egress-proxy-ca", read_only = true },
+        ]
+        secret = [
+            { name = "haku-forgejo-git", mount_path = "/run/secrets/haku-forgejo", read_only = true },
+        ]
+        empty_dir = [
+            { name = "home", mount_path = "/home/ci" },
+        ]
+      secret: haku-gitlab-runner
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      readOnlyRootFilesystem: false
+      runAsNonRoot: true
+    serviceAccount:
+      create: true
+      name: haku-gitlab-runner
+    terminationGracePeriodSeconds: 4200

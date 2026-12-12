@@ -139,7 +139,7 @@ func TestSessionOpeningRetryPreservesBinding(t *testing.T) {
 		t.Fatalf("opening retry: %+v %v", again, err)
 	}
 	otherUID := "00000000-0000-4000-8000-000000000002"
-	otherSpec := proto.Clone(spec).(*sessionpb.SessionSpec)
+	otherSpec := proto.CloneOf(spec)
 	otherSpec.GetPlacement().GetEnvironmentHosted().GetEnvironment().Uid = otherUID
 	if _, err := createSession(store, ctx, "session-b", "sandbox-b", otherUID, otherSpec, nil); !errors.Is(err, ErrSessionConflict) {
 		t.Fatalf("opening UID conflict: %v", err)

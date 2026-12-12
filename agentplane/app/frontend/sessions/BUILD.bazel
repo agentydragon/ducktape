@@ -357,8 +357,8 @@ ts_library(
 )
 
 ts_library(
-    name = "composer_drafts",
-    srcs = ["composer_drafts.ts"],
+    name = "draft_presence",
+    srcs = ["draft_presence.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
@@ -367,6 +367,34 @@ ts_library(
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:listeners",
+    ],
+)
+
+ts_library(
+    name = "composer_drafts",
+    srcs = ["composer_drafts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":dispatch_workset",
+        ":draft_presence",
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:listeners",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "composer_draft_retirement_test",
+    srcs = ["composer_draft_retirement.test.ts"],
+    deps = [
+        ":composer_drafts",
+        "//:node_modules/vitest",
     ],
 )
 
@@ -891,12 +919,14 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":draft_presence",
         ":thread_status_indicator_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/notifications:thread_notices",
         "//agentplane/app/frontend/ui:icon_with_badges",
+        "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",

@@ -213,10 +213,7 @@ lean_library(
     name = "estree_stand_in_summary",
     srcs = ["EsmSplit/ESTree/StandInSummary.lean"],
     module_system = True,
-    deps = [
-        ":estree_decode",
-        ":estree_node",
-    ],
+    deps = [":estree_node"],
 )
 
 lean_library(
@@ -606,6 +603,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
+    module_system = True,
     deps = [
         ":corejs_from_estree",
         ":corejs_opaque_context",
@@ -622,6 +620,23 @@ lean_library(
         ":corejs_class_origin",
         ":corejs_scope",
     ],
+)
+
+lean_library(
+    name = "corejs_window_guard",
+    srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
+    module_system = True,
+    deps = [":corejs_fuel"],
+)
+
+lean_proof_test(
+    name = "window_guard_axioms_test",
+    modules = ["EsmSplit.CoreJS.WindowGuard"],
+    required_theorems = [
+        "CoreJS.WindowGuard.probe_ok",
+        "CoreJS.WindowGuard.run_guard",
+    ],
+    deps = [":corejs_window_guard"],
 )
 
 lean_library(
@@ -645,6 +660,66 @@ lean_library(
         ":corejs_scope",
         ":plan",
     ],
+)
+
+lean_library(
+    name = "corejs_retained_callback",
+    srcs = ["EsmSplit/CoreJS/RetainedCallback.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_reachability",
+        ":corejs_split",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_retained_callback_axioms_test",
+    modules = ["EsmSplit.CoreJS.RetainedCallback"],
+    required_theorems = [
+        "CoreJS.RetainedCallback.call_reads",
+        "CoreJS.RetainedCallback.across_write",
+        "CoreJS.RetainedCallback.Observations.no_snapshot",
+        "CoreJS.RetainedCallback.ordered_hoist_host",
+        "CoreJS.RetainedCallback.ordered_hoist",
+    ],
+    deps = [":corejs_retained_callback"],
+)
+
+lean_library(
+    name = "corejs_throwing_registration",
+    srcs = ["EsmSplit/CoreJS/ThrowingRegistration.lean"],
+    module_system = True,
+    deps = [":corejs_retained_callback"],
+)
+
+lean_proof_test(
+    name = "corejs_throwing_registration_axioms_test",
+    modules = ["EsmSplit.CoreJS.ThrowingRegistration"],
+    required_theorems = [
+        "CoreJS.ThrowingRegistration.recall_saved",
+        "CoreJS.ThrowingRegistration.retained_after_throw",
+        "CoreJS.ThrowingRegistration.early_write_detected",
+    ],
+    deps = [":corejs_throwing_registration"],
+)
+
+lean_library(
+    name = "corejs_callback_reentry",
+    srcs = ["EsmSplit/CoreJS/CallbackReentry.lean"],
+    module_system = True,
+    deps = [":corejs_retained_callback"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_reentry_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackReentry"],
+    required_theorems = [
+        "CoreJS.CallbackReentry.converse_call",
+        "CoreJS.CallbackReentry.deliver",
+        "CoreJS.CallbackReentry.repeated_reads",
+        "CoreJS.CallbackReentry.early_write_detected",
+    ],
+    deps = [":corejs_callback_reentry"],
 )
 
 lean_library(
@@ -794,6 +869,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -821,6 +897,7 @@ lean_library(
 lean_library(
     name = "corejs_authenticated_source",
     srcs = ["EsmSplit/CoreJS/AuthenticatedSource.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_input",
         ":estree_units",
@@ -830,6 +907,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_input_census",
     srcs = ["EsmSplit/CoreJS/LinkedInputCensus.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":corejs_host_profile",
@@ -844,6 +922,7 @@ lean_library(
 lean_library(
     name = "corejs_constructed_output",
     srcs = ["EsmSplit/CoreJS/ConstructedOutput.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_input",
         ":corejs_plan_placement",
@@ -888,7 +967,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_primitive_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/PrimitiveCalls.lean"],
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_string_code_units"],
+    deps = [
+        ":corejs_runtime_ecmascript_string_code_units",
+        ":corejs_runtime_operators",
+    ],
 )
 
 lean_library(
@@ -1191,6 +1273,7 @@ lean_library(
 lean_library(
     name = "corejs_freeze_initializer",
     srcs = ["EsmSplit/CoreJS/FreezeInitializer.lean"],
+    module_system = True,
     deps = [":corejs_allocating_initializer"],
 )
 
@@ -1244,6 +1327,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_ready_completion",
@@ -1253,6 +1337,7 @@ lean_library(
 lean_library(
     name = "corejs_record_initializer",
     srcs = ["EsmSplit/CoreJS/RecordInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_ready_completion",
@@ -1771,6 +1856,7 @@ lean_library(
 lean_library(
     name = "corejs_indexed_source_schedule",
     srcs = ["EsmSplit/CoreJS/IndexedSourceSchedule.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_linked_input",
@@ -1942,6 +2028,53 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_open_call",
+    srcs = ["EsmSplit/CoreJS/OpenCall.lean"],
+    module_system = True,
+    deps = [":hoisted_function_link"],
+)
+
+executable_test(
+    name = "corejs_open_call_test",
+    src = "OpenCallTest.lean",
+    module_system = True,
+    deps = [":corejs_open_call"],
+)
+
+lean_proof_test(
+    name = "corejs_open_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.OpenCall"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.AfterPrefix.reaches",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.openCall",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.prefixReplies",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.terminalReplies",
+        "CoreJS.HoistedFunctionLink.Reaches.run",
+        "CoreJS.HoistedFunctionLink.Reaches.runProgram",
+        "CoreJS.HoistedFunctionLink.suspend_invoke",
+        "CoreJS.HoistedFunctionLink.terminalCall_reaches",
+    ],
+    deps = [":corejs_open_call"],
+)
+
+lean_library(
+    name = "corejs_host_dispatch",
+    srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
+    module_system = True,
+    deps = [":corejs_open_call"],
+)
+
+lean_proof_test(
+    name = "corejs_host_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.HostDispatch"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OpenCall.invoke_host",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.hostDispatch",
+    ],
+    deps = [":corejs_host_dispatch"],
+)
+
 lean_proof_test(
     name = "hoisted_function_link_axioms_test",
     allow_empty = True,
@@ -2048,6 +2181,7 @@ lean_proof_test(
     modules = [
         "Operations.Graph",
         "Operations.GraphTrace",
+        "Operations.Rename",
         "Operations.UnitTrace",
         "Operations.Schedule",
         "Operations.Move",
@@ -2064,18 +2198,28 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certified_normal_of_trace",
         "EsmSplit.Approaches.Operations.GraphState.apply",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
+        "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
+        "EsmSplit.Approaches.Operations.Checked.orderedLinks",
+        "EsmSplit.Approaches.Operations.MoveProof.holds",
+        "EsmSplit.Approaches.Operations.GraphState.rename_programs",
+        "EsmSplit.Approaches.Operations.Renames.display_set",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
+        "EsmSplit.Approaches.Operations.applyChecked_openCall",
         "EsmSplit.Approaches.Operations.checkLinkedMove",
         "EsmSplit.Approaches.Operations.checkMoveNaming",
+        "EsmSplit.Approaches.Operations.checkMoveSchedule_ordered",
     ],
     deps = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_rename",
         "//devinfra/js/debundle/lean/operations:operations_unit_trace",
     ],
 )
@@ -2119,6 +2263,7 @@ executable_test(
     deps = [
         ":corejs_stand_in",
         ":estree_stand_in_summary",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
@@ -2790,6 +2935,7 @@ lean_library(
 lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":corejs_fragment",
@@ -2818,6 +2964,35 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_callback_handle",
+    srcs = ["EsmSplit/CoreJS/CallbackHandle.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_host"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_handle_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackHandle"],
+    required_theorems = [
+        "CoreJS.CallbackHandle.handoff",
+        "CoreJS.CallbackHandle.Holds.lookup",
+        "CoreJS.CallbackHandle.Holds.resolve",
+        "CoreJS.CallbackHandle.Holds.resend",
+        "CoreJS.CallbackHandle.Holds.after_handoff",
+        "CoreJS.CallbackHandle.Holds.after_talk",
+        "CoreJS.CallbackHandle.Holds.distinct",
+    ],
+    deps = [":corejs_callback_handle"],
+)
+
+executable_test(
+    name = "corejs_callback_handle_test",
+    src = "CallbackHandleTest.lean",
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
 executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
@@ -2828,6 +3003,7 @@ executable_test(
 lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
+    module_system = True,
     deps = [
         ":corejs_decode",
         ":corejs_eval",
@@ -2886,6 +3062,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_modules",
     srcs = ["EsmSplit/CoreJSMain.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":corejs_fragment",
@@ -3020,8 +3197,11 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_fromWList",
+        "CoreJS.reachFrame_toWList",
         "CoreJS.reachFrame_replayArraySort",
         "CoreJS.reachFrame_sortDistinctStringRecords",
+        "CoreJS.reachFrame_sortNumericTuples",
         "CoreJS.reachFrame_observeGlobalTypeof",
         "CoreJS.reachFrame_readHostRef",
         "CoreJS.NativeRecord.initial_heap",
@@ -3764,6 +3944,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_inline_plan",
     srcs = ["EsmSplit/CoreJS/IndexedInlinePlan.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_indexed_input_checks",
@@ -3789,6 +3970,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_placement_constructor",
     srcs = ["EsmSplit/CoreJS/PlacementConstructor.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_indexed_checked_split",
@@ -3970,6 +4152,7 @@ lean_proof_test(
 test_runner(
     name = "retrier_pending_runner",
     src = "RetrierPendingTest.lean",
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
         ":corejs_authenticated_source",

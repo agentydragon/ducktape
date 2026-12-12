@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn } from "../../frontend/parser.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const input = path.resolve(process.argv[2], "dist/retrier.js");
 const inputBytes = readFileSync(input);
@@ -13,7 +13,8 @@ assert.equal(
 );
 const text = inputBytes.toString("utf8");
 const root = process.env.TEST_TMPDIR;
-const original = acorn.parse(text, { ecmaVersion: "latest", sourceType: "module" }).body[7];
+const original = parseModule(input).body[7];
+assert.equal(original.type, "ClassDeclaration");
 assert.equal(original.id.name, "RetryTask");
 const exactClass = text.slice(original.start, original.end);
 const project = (name, cls) => {

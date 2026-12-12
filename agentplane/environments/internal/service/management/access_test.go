@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -157,6 +158,10 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
+	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &sandboxapi.SandboxTemplateSpec{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
@@ -179,9 +184,18 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] == "" {
 		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
 	}
+	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rows.store.CreateTemplate(t.Context(), template.Name, &sandboxapi.SandboxTemplateSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	retry, err := access.Create(context.Background(), request)
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
+	}
+	if got := rows.read(t, request.Name).Spec.TemplateUID; got != template.UID.String() {
+		t.Fatalf("retry's template UID = %q, want %s", got, template.UID)
 	}
 	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
@@ -192,14 +206,14 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
-	receipt, err := encodeCreateIntent(request, actor)
+	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameIntent(receipt, request, actor) {
+	if !sameIntent(receipt, request, actor, nil) {
 		t.Fatal("service could not retry its create")
 	}
-	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}) {
+	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}, nil) {
 		t.Fatal("another service adopted receipt")
 	}
 	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
@@ -210,8 +224,24 @@ func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sameIntent(string(legacy), request, actor) {
+	if sameIntent(string(legacy), request, actor, nil) {
 		t.Fatal("service adopted legacy account receipt")
+	}
+}
+
+func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent", IdentityUid: "former"}
+	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
+	receipt, err := encodeCreateIntent(request, actor, "former")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameIntent(receipt, request, actor, nil) {
+		t.Fatal("the original UID could not recover its create receipt")
+	}
+	request.IdentityUid = "successor"
+	if sameIntent(receipt, request, actor, nil) {
+		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
 }
 
@@ -403,7 +433,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := access.Create(context.Background(), proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
 	}
 
@@ -423,7 +453,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("retry against reformatted receipt = %#v, %v", retry, err)
 	}
 
-	changed := proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)
+	changed := proto.CloneOf(request)
 	changed.WakeOnSend = true
 	if _, err := access.Create(context.Background(), changed); !isConflict(err) {
 		t.Fatalf("different request adopted name: %v", err)
@@ -444,10 +474,18 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
 		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	request := &environmentpb.CreateEnvironmentRequest{Name: "uncertain", Template: "pod", Identity: "agent"}
-	created, err := access.Create(context.Background(), request)
-	if err != nil || created.GetUid() != string(rows.read(t, request.Name).UID) {
-		t.Fatalf("Create after a lost response = %#v, %v", created, err)
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: "uncertain", Template: "pod", Identity: "agent",
+		Bootstrap: "echo test\x00script", InboxTags: []string{"test\x00tag"},
+	}
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := rows.read(t, request.Name)
+	if created.GetUid() != string(stored.UID) || stored.Spec.Bootstrap != request.Bootstrap ||
+		!slices.Equal(stored.Spec.InboxTags, request.InboxTags) {
+		t.Fatalf("Create after a lost response = %#v, stored spec = %#v", created, stored.Spec)
 	}
 }
 

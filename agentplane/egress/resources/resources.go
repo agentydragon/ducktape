@@ -279,8 +279,8 @@ type Rule struct {
 	// Paths are globs: `*` within one segment, `**` across segments. Nil admits any; a present
 	// empty list admits none.
 	Paths []PathGlob
-	// CredentialRef names the EgressCredential in the policy's namespace this rule substitutes.
-	CredentialRef *string
+	// CredentialRef identifies the EgressCredential this rule substitutes.
+	CredentialRef *policyapi.CredentialRef
 	// ClusterInternal declares the hosts are inside the cluster and meant to be, so the proxy's
 	// refusal of private addresses does not apply to them.
 	ClusterInternal   bool
@@ -352,7 +352,7 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 			}
 			seenDatabases[database] = struct{}{}
 		}
-		return Rule{CredentialRef: &rule.CredentialRef.Name, Postgres: cfg}, nil
+		return Rule{CredentialRef: rule.CredentialRef, Postgres: cfg}, nil
 	}
 	if rule.Postgres != nil {
 		return Rule{}, errors.New("postgres settings must match the rule type")
@@ -384,7 +384,7 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		}
 	}
 	if rule.CredentialRef != nil {
-		parsed.CredentialRef = &rule.CredentialRef.Name
+		parsed.CredentialRef = rule.CredentialRef
 	}
 	return parsed, nil
 }
@@ -402,7 +402,7 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 		raw.Operations != nil || raw.Targets != nil || raw.Environments != nil {
 		return Rule{}, errors.New("protocol rule requires a credentialRef and its protocol settings")
 	}
-	rule := Rule{CredentialRef: &raw.CredentialRef.Name}
+	rule := Rule{CredentialRef: raw.CredentialRef}
 	var err error
 	switch raw.Type {
 	case GitSmartHTTPRuleType:

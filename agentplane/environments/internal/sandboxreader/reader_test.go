@@ -371,6 +371,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
+	named.Spec.Identity.UID = identity.UID
 	for _, sandbox := range []*sandboxapi.Sandbox{named, dangling} {
 		recordstoretesting.Record(f.t, f.db, sandbox)
 	}

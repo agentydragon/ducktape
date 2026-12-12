@@ -7,6 +7,7 @@ export interface ThreadTabStatus {
   label: string;
   tabLabel: string;
   closed?: boolean;
+  stale?: boolean;
 }
 
 /** The shell's non-thread routes, named so their browser tabs identify the current surface. */

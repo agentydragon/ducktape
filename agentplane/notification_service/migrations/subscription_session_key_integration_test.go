@@ -1,57 +1,17 @@
 package migrations
 
 import (
-	"context"
-	"database/sql"
 	"testing"
-	"testing/fstest"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/google/uuid"
-	"github.com/pressly/goose/v3"
 )
-
-// applyUpTo applies every migration whose name sorts before the exclusive bound, so a test can
-// exercise one migration against the schema its predecessor left.
-func applyUpTo(ctx context.Context, t *testing.T, db *sql.DB, exclusiveBound string) {
-	t.Helper()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, previousMigrations(t, exclusiveBound),
-		goose.WithTableName("notification_service_goose_version"), goose.WithDisableGlobalRegistry(true))
-	if err != nil {
-		t.Fatal("create migration provider:", err)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("apply migrations before %s: %v", exclusiveBound, err)
-	}
-}
-
-// previousMigrations are the migration files whose names sort below the exclusive bound, so a provider
-// can stop at the schema one migration left behind.
-func previousMigrations(t *testing.T, exclusiveBound string) fstest.MapFS {
-	t.Helper()
-	files, err := scripts.ReadDir("notifications")
-	if err != nil {
-		t.Fatal("read notification migrations:", err)
-	}
-	previous := fstest.MapFS{}
-	for _, file := range files {
-		if file.Name() >= exclusiveBound {
-			continue
-		}
-		data, err := scripts.ReadFile("notifications/" + file.Name())
-		if err != nil {
-			t.Fatal("read notification migration", file.Name(), ":", err)
-		}
-		previous[file.Name()] = &fstest.MapFile{Data: data}
-	}
-	return previous
-}
 
 // The re-key deletes every subscription, because the Sessions that held them never run again, and leaves the
 // Session's inbox row, which still holds the lease until the claim machinery goes.
 func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
-	applyUpTo(t.Context(), t, db, "00028_")
+	migratetest.UpTo(t, db, schema, 27)
 	inboxID := uuid.New()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
 		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
@@ -64,7 +24,7 @@ func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T)
 		t.Fatal("seed subscription:", err)
 	}
 
-	applyUpTo(t.Context(), t, db, "00029_")
+	migratetest.UpTo(t, db, schema, 28)
 
 	var subscriptions, inboxes int
 	if err := db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM subscription), (SELECT count(*) FROM inbox WHERE id = $1)`,
@@ -88,8 +48,7 @@ func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T)
 
 func TestSubscriptionOwnerAndLeaseMigrationBackfillsTheOwnerAndDropsTheInboxReference(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
-	applyUpTo(t.Context(), t, db, "00029_")
+	migratetest.UpTo(t, db, schema, 28)
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
 		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
 		VALUES ($1, 'owned-session', 0, 0, 0, 0, false, now(), now(), now(), 'test-identity', 'test-identity-uid')`, uuid.New()); err != nil {
@@ -130,8 +89,7 @@ func TestSubscriptionOwnerAndLeaseMigrationBackfillsTheOwnerAndDropsTheInboxRefe
 // hold, and the subscription's own tables survive.
 func TestDropInboxTablesDiscardsLeftoverRows(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
-	applyUpTo(t.Context(), t, db, "00030_")
+	migratetest.UpTo(t, db, schema, 29)
 	inboxID := uuid.New()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
 		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)

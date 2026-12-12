@@ -111,20 +111,13 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	recordDatabases[rows] = db
 	t.Cleanup(func() { delete(recordDatabases, rows) })
 	var others []client.Object
+	var sandboxes []*sandboxapi.Sandbox
 	for _, object := range objects {
-		sandbox, ok := object.(*sandboxapi.Sandbox)
-		if !ok {
+		if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
+			sandboxes = append(sandboxes, sandbox)
+		} else {
 			others = append(others, object)
-			continue
 		}
-		recorded := sandbox.DeepCopy()
-		recorded.Generation, recorded.ResourceVersion = 1, "1"
-		recordstoretesting.Record(t, db, recorded)
-		row, err := rows.Get(t.Context(), client.ObjectKeyFromObject(sandbox))
-		if err != nil {
-			t.Fatal(err)
-		}
-		*sandbox = *row
 	}
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
@@ -134,6 +127,15 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
 	policy := policyservicetesting.New(t, c, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	for _, sandbox := range sandboxes {
+		recorded := sandbox.DeepCopy()
+		recorded.Generation, recorded.ResourceVersion = 1, "1"
+		if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
+			ref.UID = identity.UID
+		}
+		recordstoretesting.Record(t, db, recorded)
+		*sandbox = *recorded
+	}
 	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c

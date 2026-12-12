@@ -394,7 +394,7 @@ func (e *Transport) ensureSessionLocked(ctx context.Context, method Method, proc
 			if currentScope.GetExpectedIncarnationUid() == "" || currentScope.GetDestination().GetTarget().GetUid() == "" {
 				return &Failure{Kind: FailureScopeUnavailable, Method: method}
 			}
-			candidateScope := proto.Clone(currentScope).(*executorpb.ExecutionScope)
+			candidateScope := proto.CloneOf(currentScope)
 			candidateScope.ExpectedIncarnationUid = expectedUID
 			candidateCtx := withExecutionScope(ctx, candidateScope)
 			candidateCtx = withIncarnationRebind(candidateCtx, currentScope.GetExpectedIncarnationUid())

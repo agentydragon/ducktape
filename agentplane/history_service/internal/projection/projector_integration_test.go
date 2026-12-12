@@ -473,7 +473,7 @@ func TestAnAdmittedSessionWithoutEventsGetsAnEmptyViewFromItsAttachment(t *testi
 }
 
 // removeEntries leaves the Session's history as a cleanup migration does: the entries deleted, their cursors removed.
-func removeEntries(t *testing.T, db *sql.DB, sessionID uuid.UUID, ranges ...storage.CursorRange) {
+func removeEntries(t *testing.T, db *sql.DB, sessionID uuid.UUID, ranges ...*historypb.CursorRange) {
 	t.Helper()
 	for _, removed := range ranges {
 		if _, err := db.Exec("DELETE FROM session_event WHERE session_id = $1 AND cursor BETWEEN $2 AND $3",
@@ -494,7 +494,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 		entries = append(entries, harnessStarted(cursor))
 	}
 	sessionID := f.retained(t, f.history, entries...)
-	removeEntries(t, f.db, sessionID, storage.CursorRange{First: 2, Last: 2}, storage.CursorRange{First: 5, Last: 6})
+	removeEntries(t, f.db, sessionID, &historypb.CursorRange{First: 2, Last: 2}, &historypb.CursorRange{First: 5, Last: 6})
 	lease := f.acquire(t, sessionID)
 
 	// The entries are folded first; the removed cursors after the last of them take a call of their own.

@@ -10,6 +10,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -51,6 +52,9 @@ func (s *Store) recordEvidence(ctx context.Context, tx *sql.Tx, conversation *Co
 func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	operationID string, kind eventpb.ExecutionProgress_Kind, phase eventpb.ExecutionProgress_Phase, payload any,
 ) ([]uint64, error) {
+	if (kind == eventpb.ExecutionProgress_KIND_CELL || kind == eventpb.ExecutionProgress_KIND_SAMPLING) && (phase == eventpb.ExecutionProgress_PHASE_DISPATCH || phase == eventpb.ExecutionProgress_PHASE_RESULT) {
+		samplermetrics.Boundary(ctx, kind == eventpb.ExecutionProgress_KIND_SAMPLING, phase == eventpb.ExecutionProgress_PHASE_RESULT)
+	}
 	parent := ""
 	payloadMap, isMap := payload.(map[string]any)
 	if cellID, ok := payloadMap["cell_id"]; isMap && ok && cellID != nil && fmt.Sprint(cellID) != "" {

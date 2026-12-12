@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "account_use.go",
         "claims.go",
+        "credential_refs.go",
         "identities.go",
         "migrations.go",
         "policies.go",
@@ -23,6 +24,7 @@ go_library(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy/api/v1alpha1",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
