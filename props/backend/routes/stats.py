@@ -96,16 +96,16 @@ def get_overview(caller_db: CallerDb) -> OverviewResponse:
             .all()
         )
 
-        by_def: dict[str, dict[tuple[Split, ExampleKind], RecallByDefinitionSplitKind]] = defaultdict(dict)
+        by_def: defaultdict[str, list[RecallByDefinitionSplitKind]] = defaultdict(list)
         for row in agg_results:
-            by_def[row.critic_image_digest][(row.split, row.example_kind)] = row
+            by_def[row.critic_image_digest].append(row)
 
         rows = [
             DefinitionRow(
                 image_digest=d.digest,
                 display_name=d.display_name,
                 created_at=d.created_at,
-                stats=build_split_stats(by_def.get(d.digest, {}).values(), example_counts),
+                stats=build_split_stats(by_def[d.digest], example_counts),
             )
             for d in all_definitions
         ]
