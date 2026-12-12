@@ -50,19 +50,20 @@ private def Stop.report : Stop → String × String
   | .fuel => ("fuel", "the evaluation bound ran out")
   | .violated promise => ("promise-violated", promise)
 
+variable (world : World) (fuel : Nat) in
 /-- The actual linked original completes startup in a modeled world that
 satisfies the promises used by the layout checker. -/
 @[expose]
 def StartupCompletes (promises : List HostPromise) (original : Program) : Prop :=
-  ∃ (world : World) (fuel : Nat) (final : State world),
-    HostPromise.Worlds promises world ∧ runProgram world [] fuel original = .ok () final
+  HostPromise.Worlds promises world ∧
+    ∃ final, runProgram world [] fuel original = .ok () final
 
-structure ReferenceRun (promises : List HostPromise) (original : Program) where
+structure ReferenceRun (promises : List HostPromise) (original : Program) (world : World) (fuel : Nat) where
   ending : Ending
   /-- The schedule position of each linked unit. -/
   positions : Std.HashMap Nat Nat
   units : Nat
-  certificate : Except String (PLift (StartupCompletes promises original))
+  certificate : Except String (PLift (StartupCompletes world fuel promises original))
 
 @[expose]
 def referenceFuel : Nat :=
@@ -71,19 +72,20 @@ def referenceFuel : Nat :=
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World := referenceWorld) : ReferenceRun promises p :=
+    (base : World := referenceWorld) :
+    ReferenceRun promises p ((HostPromise.premisesFor promises).specialize base) referenceFuel :=
   let premises := HostPromise.premisesFor promises
   let world := premises.specialize base
   let linked := link.forWorld world []
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-  let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p))) :
-      ReferenceRun promises p := { ending, positions, units := units.length, certificate }
+  let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes world referenceFuel promises p))) :
+      ReferenceRun promises p world referenceFuel := { ending, positions, units := units.length, certificate }
   match trace : traceUnits referenceFuel 0 units linked.ready with
   | .normal _ final =>
     result .normal do
       let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
-      return ⟨⟨world, referenceFuel, final, admitted, traceProgram_normal linked trace⟩⟩
+      return ⟨⟨admitted, final, traceProgram_normal linked trace⟩⟩
   | .stopped position _ unit reason =>
     let stopped (stop : Stop) := result (.stopped stop unit.id position)
       (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
@@ -100,7 +102,8 @@ the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat)
-    (promises : List HostPromise) (base : World := referenceWorld) : IO (ReferenceRun promises p) := do
+    (promises : List HostPromise) (base : World := referenceWorld) :
+    IO (ReferenceRun promises p ((HostPromise.premisesFor promises).specialize base) referenceFuel) := do
   let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
   match ← IO.waitAny [run, timer.map fun _ => none] with
@@ -132,7 +135,7 @@ def Coverage.label : Coverage → String
   | .unknown => "unknown"
 
 /-- Classify the moved linked units `ids`. -/
-def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat) : Coverage :=
+def ReferenceRun.coverage (run : ReferenceRun promises original w fuel) (ids : List Nat) : Coverage :=
   match run.ending with
   | .stopped _ _ stop | .threw _ stop =>
     let positions := ids.filterMap run.positions.get?
@@ -149,7 +152,7 @@ private def unansweredRefJson : HostRef → Lean.Json
   | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
 
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
-def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
+def ReferenceRun.toJson (run : ReferenceRun promises original w fuel) (locate : Nat → Option (String × Nat))
     (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
     [("world", .str world), ("units", Lean.toJson run.units)]

@@ -149,7 +149,7 @@ private structure Report where
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+private def guaranteeReport {ps original w fuel} (run : ReferenceRun ps original w fuel) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
@@ -175,10 +175,16 @@ private structure ReportSink where
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
 
-private def normalEvidence {ps before after}
-    (_ : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s)
-    (world : String) : Json :=
-  Json.mkObj [("world", .str world), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
+private def ReportSink.base (sink : ReportSink) : CoreJS.World :=
+  (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
+
+private def ReportSink.worldName (sink : ReportSink) : String :=
+  if sink.referenceDeployment.isSome then "deployment" else "reference"
+
+private def ReportSink.normalEvidence (sink : ReportSink) {ps before after}
+    (_ : let w := (CoreJS.HostPromise.premisesFor ps).specialize sink.base
+         CoreJS.HostPromise.Worlds ps w ∧ ∃ s, StartupMatch before after w [] referenceFuel s) : Json :=
+  Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
@@ -186,21 +192,19 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) : IO Unit := do
   let original ← IO.ofExcept link
-  let base := (sink.referenceDeployment.map WindowDeployment.world).getD referenceWorld
-  let world := if sink.referenceDeployment.isSome then "deployment" else "reference"
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base
-  let report := guaranteeReport run strength locate ids levels world
+  let run ← ReferenceRun.bounded original sink.budgetMs ps sink.base
+  let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if sink.placementOnly then return
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
-  have matched : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s := by
-    obtain ⟨w, n, s, hw, normal⟩ := completed
+  let evidence := sink.normalEvidence (ps := ps) (before := before) (after := after) (by
+    obtain ⟨admitted, final, normal⟩ := completed
     rw [exactProof] at holds
-    exact ⟨w, n, s, hw, certifiedStartup holds hw normal⟩
-  sink.startup.set (some (normalEvidence matched world))
+    exact ⟨admitted, final, certifiedStartup holds admitted normal⟩)
+  sink.startup.set (some evidence)
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
