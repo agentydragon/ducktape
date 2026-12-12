@@ -427,135 +427,52 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	store.checkAcknowledgement(t, source.ID, tail, true)
 }
 
-type liveJournalIngress struct {
-	ingresspb.UnimplementedSessionJournalIngressServer
-	announced chan struct{}
-	entrySeen chan *eventlogpb.EventEntry
-	sealSeen  chan *sessionpb.Sealed
-	result    chan error
-}
+func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		appendEntry bool
+	}{
+		{name: "seal empty journal"},
+		{name: "append then seal", appendEntry: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source, store, _ := newTestSource(t, 0)
+			service := &testIngress{calls: make(chan *pushCall)}
+			client := store.connect(t, service)
+			ctx, cancel := deliveryContext(t, 5*time.Second)
+			defer cancel()
+			delivered := pushOnceAsync(ctx, client, source)
+			call := service.accept(t, ctx, 0, 0)
+			store.waitForUnsealedCursor(t, ctx, source.ID, 0)
 
-func (s *liveJournalIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
-	defer func() { s.result <- resultErr }()
-	if frame, err := stream.Recv(); err != nil || frame.GetAnnounce() == nil {
-		return errors.New("first ingress frame was not Announce")
-	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 0}); err != nil {
-		return err
-	}
-	close(s.announced)
-	frame, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	entry := frame.GetEntry()
-	if entry == nil || entry.GetCursor() != 1 {
-		return errors.New("append did not wake the journal publisher")
-	}
-	s.entrySeen <- entry
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 1}); err != nil {
-		return err
-	}
-	frame, err = stream.Recv()
-	if err != nil {
-		return err
-	}
-	sealed := frame.GetSealed()
-	if sealed == nil || sealed.GetCursor() != 1 {
-		return errors.New("seal did not wake the journal publisher")
-	}
-	s.sealSeen <- sealed
-	return stream.Send(&ingresspb.Acknowledgement{Cursor: 1, Sealed: true})
-}
-
-func TestJournalAppendAndSealWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
-	source, store, _ := newTestSource(t, 0)
-	service := &liveJournalIngress{announced: make(chan struct{}), entrySeen: make(chan *eventlogpb.EventEntry, 1), sealSeen: make(chan *sessionpb.Sealed, 1), result: make(chan error, 1)}
-	client := store.connect(t, service)
-	ctx, cancel := deliveryContext(t, 5*time.Second)
-	defer cancel()
-	delivered := pushOnceAsync(ctx, client, source)
-	await(t, ctx, service.announced, "empty journal announcement")
-	store.waitForUnsealedCursor(t, ctx, source.ID, 0)
-	appended, err := source.Journal.Append(ctx, &eventpb.Event{
-		Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("live")}},
-	}, journal.AppendOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := await(t, ctx, service.entrySeen, "appended journal entry"); !proto.Equal(got, appended) {
-		t.Fatalf("live entry = %v, want %v", got, appended)
-	}
-	store.waitForUnsealedCursor(t, ctx, source.ID, 1)
-	if cursor, err := source.Journal.Seal(ctx, "test-incarnation"); err != nil || cursor != 1 {
-		t.Fatalf("journal seal = cursor %d, err %v", cursor, err)
-	}
-	if sealed := await(t, ctx, service.sealSeen, "journal seal frame"); sealed.GetCursor() != 1 {
-		t.Fatalf("sealed frame = %v", sealed)
-	}
-	if err := await(t, ctx, delivered, "completed journal delivery"); err != nil {
-		t.Fatalf("push failed: %v", err)
-	}
-	if err := await(t, ctx, service.result, "live journal server completion"); err != nil {
-		t.Fatal(err)
-	}
-	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack == nil || ack.Cursor != 1 || !ack.Sealed {
-		t.Fatalf("persisted live sealed acknowledgement = %+v, err %v", ack, err)
-	}
-}
-
-type emptySealIngress struct {
-	ingresspb.UnimplementedSessionJournalIngressServer
-	announced chan struct{}
-	result    chan error
-}
-
-func (s *emptySealIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
-	defer func() { s.result <- resultErr }()
-	if frame, err := stream.Recv(); err != nil || frame.GetAnnounce() == nil {
-		return errors.New("first ingress frame was not Announce")
-	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 0}); err != nil {
-		return err
-	}
-	close(s.announced)
-	frame, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	seal := frame.GetSealed()
-	if seal == nil || seal.GetCursor() != 0 {
-		return errors.New("empty journal seal did not wake the publisher")
-	}
-	return stream.Send(&ingresspb.Acknowledgement{Cursor: 0, Sealed: true})
-}
-
-func TestSealWakesDeliveryForAnEmptyJournal(t *testing.T) {
-	source, store, _ := newTestSource(t, 0)
-	service := &emptySealIngress{announced: make(chan struct{}), result: make(chan error, 1)}
-	client := store.connect(t, service)
-	ctx, cancel := deliveryContext(t, 5*time.Second)
-	defer cancel()
-	delivered := pushOnceAsync(ctx, client, source)
-	await(t, ctx, service.announced, "empty journal announcement")
-	store.waitForUnsealedCursor(t, ctx, source.ID, 0)
-	if cursor, err := source.Journal.Seal(ctx, "test-incarnation"); err != nil || cursor != 0 {
-		t.Fatalf("empty journal seal = cursor %d, err %v", cursor, err)
-	}
-	if err := await(t, ctx, delivered, "empty sealed journal delivery"); err != nil {
-		t.Fatalf("push failed: %v", err)
-	}
-	if err := await(t, ctx, service.result, "empty seal server completion"); err != nil {
-		t.Fatal(err)
-	}
-	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack == nil || ack.Cursor != 0 || !ack.Sealed {
-		t.Fatalf("persisted empty seal acknowledgement = %+v, err %v", ack, err)
+			var tail uint64
+			if test.appendEntry {
+				appended, err := source.Journal.Append(ctx, &eventpb.Event{
+					Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("live")}},
+				}, journal.AppendOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				tail = 1
+				checkEntry(t, call.receive(t), appended)
+				call.acknowledge(t, tail, false)
+				store.waitForUnsealedCursor(t, ctx, source.ID, tail)
+			}
+			if cursor, err := source.Journal.Seal(ctx, testIncarnation); err != nil || cursor != tail {
+				t.Fatalf("journal seal = cursor %d, err %v, want %d", cursor, err, tail)
+			}
+			call.expectSeal(t, tail)
+			if err := await(t, ctx, delivered, "sealed push"); err != nil {
+				t.Fatalf("push failed: %v", err)
+			}
+			store.checkAcknowledgement(t, source.ID, tail, true)
+		})
 	}
 }
 
 func TestJournalReadFailureStopsDelivery(t *testing.T) {
 	source, store, _ := newTestSource(t, 0)
-	service := &emptySealIngress{announced: make(chan struct{}), result: make(chan error, 1)}
+	service := &testIngress{calls: make(chan *pushCall)}
 	client := store.connect(t, service)
 	ctx, cancel := deliveryContext(t, 5*time.Second)
 	defer cancel()
@@ -565,16 +482,16 @@ func TestJournalReadFailureStopsDelivery(t *testing.T) {
 	}
 	delivered := make(chan error, 1)
 	go func() { delivered <- client.Deliver(ctx, source) }()
-	await(t, ctx, service.announced, "empty journal announcement")
+	call := service.accept(t, ctx, 0, 0)
 	err := await(t, ctx, delivered, "local journal failure")
 	var local *localError
 	if !errors.As(err, &local) || ctx.Err() != nil {
 		t.Fatalf("journal failure retried or timed out: err=%v ctxerr=%v", err, ctx.Err())
 	}
-	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack == nil || ack.Cursor != 0 || ack.Sealed {
-		t.Fatalf("persisted acknowledgement before journal read failure = %+v, err %v", ack, err)
+	store.checkAcknowledgement(t, source.ID, 0, false)
+	if frame, err := call.Recv(); err == nil {
+		t.Fatalf("unexpected frame after a local journal failure: %v", frame)
 	}
-	if err := await(t, ctx, service.result, "journal failure stream cancellation"); err == nil {
-		t.Fatal("ingress stream remained open after a local journal failure")
-	}
+	await(t, ctx, call.Context().Done(), "journal failure stream cancellation")
+	call.finish <- call.Context().Err()
 }
