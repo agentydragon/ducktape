@@ -199,11 +199,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 # replicas' mounts (see _git_storage), so pack-refs pruning a loose ref could
                 # race a push on the other replica.
                 "git.config": {"gc.packRefs": False},
-                # In-cluster CI (Forgejo Actions). Enables the server-side feature; a
-                # registered act_runner (cluster/cdk8s/haku_ci) executes workflows. Used so
-                # Haku can build its own UI image from haku-state source entirely
-                # in-cluster — haku-state may hold private operator data, so its builds must
-                # never go to BuildBuddy/RBE or any external CI. See haku_ci/README.md.
+                # Forgejo Actions. No runner is registered since haku-ci retired; Haku's CI
+                # runs on GitLab (cluster/cdk8s/haku_gitlab_ci).
                 "actions": {"ENABLED": True},
                 "metrics": {"ENABLED": True},
                 "security": {

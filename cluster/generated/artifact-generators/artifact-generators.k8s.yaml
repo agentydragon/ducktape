@@ -691,11 +691,6 @@ spec:
       name: host-firewall
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/haku-ci/**"
-          to: "@artifact/cluster/generated/haku-ci/"
-      name: haku-ci
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/haku-gitlab-ci/**"
           to: "@artifact/cluster/generated/haku-gitlab-ci/"
       name: haku-gitlab-ci

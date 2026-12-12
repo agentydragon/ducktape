@@ -106,7 +106,7 @@ py_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/cdk8s/haku_ci:__pkg__",
+        "//cluster/cdk8s/haku_gitlab_ci:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
     deps = [

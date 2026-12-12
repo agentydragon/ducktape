@@ -374,10 +374,8 @@ applications").
   registration, artifact generation, and source checkout are removed; automatic image
   build/publish is removed and its NixOS system is omitted from Attic targets, while
   the flake output stays available for deliberate manual builds.
-  Its `haku-forgejo-tea.sops.yaml` secret served a
-  second consumer (`haku-ci`'s KEDA scaler via Reflector) unrelated to the worker
-  itself, so it was split into its own small active Kustomization at
-  `cluster/k8s/haku/forgejo-tea/` rather than parked with the rest.
+  Its `haku-forgejo-tea.sops.yaml` secret stays active, in its own Kustomization at
+  `cluster/k8s/haku/forgejo-tea/`.
 - **Agentplane repository index**: `cluster/cdk8s/agentplane_index/` — removed from the
   active bundle 2026-10-20 and its namespace and CNPG data deleted (disposable: it rebuilds
   from Git and Ollama). The cdk8s module and image build stay for revival; automatic image

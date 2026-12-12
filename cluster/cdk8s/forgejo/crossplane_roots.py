@@ -46,6 +46,8 @@ def haku_state_chart(app: App) -> Chart:
                     "haku-forgejo-git",
                     "forgejo-token-mint-haku",
                     "haku-forgejo-registry-pull",
+                    # CLEANUP(added 2026-12-12): Remove once an apply of tf/gitops/haku-state has
+                    #   deleted this retired Forgejo runner Secret.
                     "haku-ci-runner-token",
                     "forgejo-webhook-token",
                 ),

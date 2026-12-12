@@ -3385,28 +3385,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: haku-ci
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: keda
-      namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/haku-ci
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: haku-ci
-    namespace: ducktape-flux
-  timeout: 5m
-  wait: false
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: haku-gitlab-ci
   namespace: ducktape-flux
 spec:
@@ -4927,8 +4905,8 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: haku-ci-egress
-      namespace: haku-ci
+      name: haku-gitlab-ci-egress
+      namespace: haku-gitlab-ci
     - apiVersion: apps/v1
       kind: Deployment
       name: policy-controller
@@ -5484,27 +5462,6 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/ha-mcp
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in haku-ci.
-  name: agentplane-staging-binding-delegation-haku-ci
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: haku-ci
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/haku-ci
   prune: true
   retryInterval: 1m
   sourceRef:
@@ -6219,27 +6176,6 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/namespace-rbac/ha-mcp
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Static agent diagnostics in haku-ci; policy shared with managed agents.
-  name: agent-namespace-rbac-haku-ci
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: claude-rbac
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agents/namespace-rbac/haku-ci
   prune: true
   retryInterval: 1m
   sourceRef:

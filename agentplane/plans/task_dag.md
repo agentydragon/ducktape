@@ -3877,7 +3877,7 @@ observed revocations and known expiries on open traffic.
 ### `STANDING_WORKLOAD_IDENTITY` — standing workloads run as Identities
 
 **Source complete; one deployment-specific observation remains.** Standing Haku workloads and the
-`haku-ci` relay now use Identity-subject `WorkloadCredential`s and PolicyBindings. Their Pods still
+`haku-gitlab-ci` relay now use Identity-subject `WorkloadCredential`s and PolicyBindings. Their Pods still
 run as their component ServiceAccounts for Kubernetes and network-policy purposes; those accounts
 and their attribution are retained. The staging proxy decision-log observation that the relay's
 Identity is the subject of the expected egress decision remains open. This is an observation gate,
@@ -3908,7 +3908,7 @@ Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/duc
 
 - Verify that the `claude-ai` Connection is bound to the post-cutover UID.
 - Check that `claude-ai` and `haku-agent` Sandboxes receive working credentials for their new
-  Identity UIDs, and that the standing `haku-ui` and `haku-ci-egress` callers still authenticate.
+  Identity UIDs, and that the standing `haku-ui` and `haku-gitlab-ci-egress` callers still authenticate.
   `STANDING_WORKLOAD_IDENTITY` owns the relay decision-log observation.
 - Check the launcher's Identity-create, grant and Environment-create flow and the intended
   same-principal Session creation path under its required grant.
@@ -4197,7 +4197,7 @@ become constraints or stay RPC checks before the commit. Amends the one-database
 
 **Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
 Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
-it. Standing workloads such as `haku-ci-egress` use Identity-subject registrations. Issuance and proxy
+it. Standing workloads such as `haku-gitlab-ci-egress` use Identity-subject registrations. Issuance and proxy
 authentication must work without a Session or Environment record. A live workload registration currently
 blocks Identity deletion through a reference check. Decide whether to retain that rule or revoke the
 registration on Identity deletion.
@@ -4496,7 +4496,7 @@ Grouped by the node, PR or merge each waits for.
 - **`STANDING_WORKLOAD_IDENTITY` (source complete; one observation pending):** the standing records
   and bindings name Identities. Preserve the standing Pods' ServiceAccounts as their Kubernetes and
   network-policy identities. The remaining check is the staging proxy decision log naming the
-  `haku-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
+  `haku-gitlab-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
   blocked today.
 - **`DELIVERY_DESTINATION_CONTRACT` (in progress):** current browser command records are Session-addressed;
   unsupported legacy records are rejected rather than replayed. The remaining work is the broader sender,

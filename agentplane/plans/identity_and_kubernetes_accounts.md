@@ -174,7 +174,7 @@ Kubernetes access is a separate account capability granted through egress impers
     and where to enforce an authoritative concurrent-reference guard. A Sandbox's
     `WorkloadCredential`s carry a controller owner reference to the Sandbox (`requester.Controller`),
     so they go with it and exist only while a Sandbox names the Identity. Only owner-less
-    credentials (`requester.Unowned`: standing workloads such as `haku-ui` and the `haku-ci` relay)
+    credentials (`requester.Unowned`: standing workloads such as `haku-ui` and the `haku-gitlab-ci` relay)
     count on their own. The Identity is never a credential's owner: the UID pin already revokes on
     delete, and an owner reference would not block the delete anyway. Accepted consequences: a launch failing after step 1
     leaves an Identity and its grants, which the app's unreferenced filter shows; if that becomes a
