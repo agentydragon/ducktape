@@ -312,6 +312,41 @@ def replay_after() -> int | None:
     return None
 
 
+type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
+
+
+@pytest.fixture
+def browser_app(
+    db_url: str,
+    history_service: GoHistoryService,
+    sandbox: SandboxCluster,
+    gateway_access: GatewayAccess,
+    certificate: BrowserCertificate,
+    electric: ElectricService,
+    replay_after: int | None,
+) -> BrowserApp:
+    """Start the app and its HTTP/2 ingress when the test has prepared its sandbox and runner."""
+
+    @asynccontextmanager
+    async def start() -> AsyncIterator[tuple[AppProcess, Ingress]]:
+        async with (
+            app_process(
+                db_url,
+                history_service,
+                sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+                gateway=gateway_access,
+                browser_login=True,
+                certificate=certificate,
+                replay_after=replay_after,
+                electric_url=electric.url,
+            ) as app,
+            http2_proxy(app.url, certificate) as ingress,
+        ):
+            yield app, ingress
+
+    return start()
+
+
 @pytest.fixture
 def thread_source() -> ReplicationSource:
     source = ReplicationSource()
@@ -336,20 +371,15 @@ def thread_source() -> ReplicationSource:
 @pytest.fixture
 def thread_browser_session(
     request: pytest.FixtureRequest,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     content: SessionHistory,
     thread_source: ReplicationSource,
     history: History,
-    history_service: GoHistoryService,
-    replay_after: int | None,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> Callable[[Page], AbstractAsyncContextManager[ThreadBrowser]]:
@@ -371,17 +401,7 @@ def thread_browser_session(
         async with (
             scripted_runner(thread_source, sandbox, gateway_service, sandbox_control, tmp_path),
             thread_source.ingesting(history),
-            app_process(
-                db_url,
-                history_service,
-                sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-                gateway=gateway_access,
-                browser_login=True,
-                certificate=certificate,
-                replay_after=replay_after,
-                electric_url=electric.url,
-            ) as app,
-            http2_proxy(app.url, certificate) as ingress,
+            browser_app as (app, ingress),
         ):
             exact_spec = session_pb2.SessionSpec()
             thread_source.attached.spec.placement.environment_hosted.environment.name = SANDBOX
