@@ -6,15 +6,25 @@ import type { ArgumentsPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
 export const name: z.ZodString = z.string().min(1);
-const targetSchema = z.object({ name, namespace: name, uid: name });
+const targetSchema: z.ZodObject<{ name: z.ZodString; namespace: z.ZodString; uid: z.ZodString }> = z.object({
+  name,
+  namespace: name,
+  uid: name,
+});
 export const target: typeof targetSchema = targetSchema;
-const sessionIdSchema = z.object({ session_id: name });
+const sessionIdSchema: z.ZodObject<{ session_id: z.ZodString }> = z.object({ session_id: name });
 export const sessionId: typeof sessionIdSchema = sessionIdSchema;
-const sessionCommandSchema = sessionId.extend({ command_id: name });
+const sessionCommandSchema: z.ZodObject<{ session_id: z.ZodString; command_id: z.ZodString }> = sessionIdSchema.extend({
+  command_id: name,
+});
 export const sessionCommand: typeof sessionCommandSchema = sessionCommandSchema;
-const sourceErrorSchema = z.object({ message: z.string() });
+const sourceErrorSchema: z.ZodObject<{ message: z.ZodString }> = z.object({ message: z.string() });
 export const sourceError: typeof sourceErrorSchema = sourceErrorSchema;
-const dispatchSchema = z.object({ session_id: name, state: z.string().optional(), reason: z.string().optional() });
+const dispatchSchema: z.ZodObject<{
+  session_id: z.ZodString;
+  state: z.ZodOptional<z.ZodString>;
+  reason: z.ZodOptional<z.ZodString>;
+}> = z.object({ session_id: name, state: z.string().optional(), reason: z.string().optional() });
 export const dispatch: typeof dispatchSchema = dispatchSchema;
 
 export function presentation(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
