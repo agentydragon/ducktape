@@ -4,7 +4,6 @@ Suite fixtures expose the stack's explicit cluster, app URL, token, and MCP acce
 The process trust bundle also includes Dex's CA for HTTP clients used by MCP scenarios.
 """
 
-import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -19,6 +18,7 @@ from agentplane.system_tests.deployment.virtualization import RuntimeFactory
 from agentplane.system_tests.driver import scripted_upstream
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.k3s.baseline import node_ip, retain_running_baseline
+from agentplane.system_tests.k3s.image_manifest import ImageManifest
 
 # All suites use the same scenario hooks, including batched-case duration reporting.
 # gazelle:include_dep //agentplane/system_tests:conftest
@@ -43,20 +43,15 @@ async def scripted(scripted_listener: Listener) -> AsyncIterator[scripted_upstre
 
 def load_stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
     runfiles_root = runfiles.root()
-    images = json.loads((runfiles_root / os.environ["K3S_IMAGE_MANIFEST_RLOCATION"]).read_text())
+    images = ImageManifest(runfiles_root)
     return StackInputs(
         fixture=rendered_fixture.read(runfiles_root / os.environ["K3S_FIXTURE_RLOCATION"]),
         binary=k3s_binary,
-        image_layouts=_image_layouts(runfiles, images["fixture"]),
-        pki_image_layouts=_image_layouts(runfiles, images["pki"]),
-        vm_image_layouts=_image_layouts(runfiles, images["vm"]),
-        guest_image_layouts=_image_layouts(runfiles, images["guest"]),
+        image_layouts=images.layouts("fixture"),
+        pki_image_layouts=images.layouts("pki"),
+        vm_image_layouts=images.layouts("vm"),
+        guest_image_layouts=images.layouts("guest"),
     )
-
-
-def _image_layouts(runfiles: Runfiles, images: dict[str, str]) -> dict[str, Path]:
-    runfiles_root = runfiles.root()
-    return {reference: runfiles_root / location for reference, location in images.items()}
 
 
 def _models(inputs: StackInputs, listener: Listener) -> rendered_fixture.Models:
