@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 
 
 # Chromium reads generic-family choices from the profile, not from page CSS.
-_RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
+_RUNFILES = Runfiles.CreateOrRaise()
+_RUNFILES_ROOT = _RUNFILES.root()
 _FONT_PREFERENCES = json.loads(
     (_RUNFILES_ROOT / "ducktape/testing/frontend_visual/assets/chromium_font_preferences.json").read_text()
 )
@@ -49,17 +50,21 @@ def _font_pinned_profile() -> tempfile.TemporaryDirectory[str]:
         user_data_dir = Path(profile.name)
         (user_data_dir / "Default").mkdir()
         (user_data_dir / "Default" / "Preferences").write_text(json.dumps(_FONT_PREFERENCES))
-        # Keep the system's Liberation aliases and primary faces. Add the pinned
-        # runfile only as a fallback for symbols Liberation lacks (e.g. U+21BB).
-        fallback = Runfiles.CreateOrRaise().Rlocation("visual_fallback_fonts/ttf/DejaVuSans.ttf")
-        if fallback is None:
-            raise FileNotFoundError("visual fallback font runfile is missing")
+        font_dirs = []
+        for font in (
+            "visual_fallback_fonts/ttf/DejaVuSans.ttf",
+            "ducktape/testing/frontend_visual/fonts/NotoColorEmoji.ttf",
+        ):
+            path = _RUNFILES.Rlocation(font)
+            if path is None:
+                raise FileNotFoundError(f"Missing visual fallback font: {font}")
+            font_dirs.append(f"<dir>{escape(str(Path(path).parent))}</dir>")
         # System generic aliases otherwise prefer DejaVu once it is available,
         # including proportional DejaVu Sans for monospace. Pin these at both layers.
         (user_data_dir / "fonts.conf").write_text(
             '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
             "<fontconfig><include>/etc/fonts/fonts.conf</include>"
-            f"<dir>{escape(str(Path(fallback).parent))}</dir>"
+            + "".join(font_dirs)
             + "".join(
                 f'<alias binding="strong"><family>{generic}</family><prefer><family>{family}</family></prefer></alias>'
                 for generic, family in (
