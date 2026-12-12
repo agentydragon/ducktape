@@ -2078,7 +2078,9 @@ theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
     | apply (reachFrame_toKey r R cells A key).bind
   case obj addr =>
     intro k _
-    exact (reachFrame_readOwnProperty away (safeVal_obj.1 safe) k).bind fun _ h =>
+    apply (reachFrame_defaultProxyTarget away (safeVal_obj.1 safe) "getOwnPropertyDescriptor").bind
+    intro _ target
+    exact (reachFrame_readOwnProperty away target k).bind fun _ h =>
       reachFrame_fromPropertyDescriptor objects root _ h
   case str s =>
     intro k _
@@ -2094,15 +2096,11 @@ theorem reachFrame_hasOwnProperty {r R cells A} (away : Away r R A)
   intro k _
   cases receiver
   case obj addr =>
-    have bound := safeVal_obj.1 safe
-    apply (reachFrame_proxyOf away (Val.obj addr) safe).bind
-    intro result _
-    cases result with
-    | some => exact reachFrame_unknown r R cells A _ _
-    | none =>
-      apply (reachFrame_readOwnProperty away bound k).bind
-      intro found _
-      exact reachFrame_pure r R cells A (Val.bool found.isSome) (by simp [SafeVal, Val.nodes])
+    apply (reachFrame_defaultProxyTarget away (safeVal_obj.1 safe) "getOwnPropertyDescriptor").bind
+    intro _ target
+    apply (reachFrame_readOwnProperty away target k).bind
+    intro found _
+    exact reachFrame_pure r R cells A (Val.bool found.isSome) (by simp [SafeVal, Val.nodes])
   all_goals first
     | exact reachFrame_throwErr r R cells A _ _ _
     | exact reachFrame_unknown r R cells A _ _
