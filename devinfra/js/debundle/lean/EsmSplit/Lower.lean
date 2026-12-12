@@ -154,7 +154,7 @@ partial def visitExpr (bound : List String) (inFn : Bool) (e : Expr) : M Unit :=
     target bound inFn left
     visitExpr bound inFn right
   | .update _ _ argument => targetExpr bound inFn argument
-  | .call callee arguments _ | .new callee arguments =>
+  | .call callee arguments _ _ | .new callee arguments =>
     visitExpr bound inFn callee
     for a in arguments do
       visitElement bound inFn a

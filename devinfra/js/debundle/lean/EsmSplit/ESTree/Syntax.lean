@@ -192,7 +192,7 @@ inductive Expr where
   | template (t : TemplateLiteral)
   | taggedTemplate (tag : Expr) (quasi : TemplateLiteral)
   | member (m : MemberExpression)
-  | call (callee : Expr) (arguments : Array Element) (optional : Bool)
+  | call (callee : Expr) (arguments : Array Element) (optional : Bool) (span : Option Span)
   | new (callee : Expr) (arguments : Array Element)
   | unary (operator : UnaryOperator) (argument : Expr)
   | update (operator : UpdateOperator) (prefix_ : Bool) (argument : Expr)

@@ -8,7 +8,7 @@ public section
 
 open Lean
 
-private def run (mode path : String) : IO Json := do
+private def run (mode path : String) (sourceRanges : Bool) : IO Json := do
   if mode == "object-spread-sites" then
     let sites ← IO.ofExcept (NativeJs.objectSpreadSites (← IO.FS.readFile path))
     let range := fun (s : ESTree.Span) => Json.mkObj [("start", toJson s.start), ("end", toJson s.stop)]
@@ -22,21 +22,25 @@ private def run (mode path : String) : IO Json := do
     return toJson (← IO.ofExcept (NativeJs.constructorSites (← IO.FS.readFile path)))
   unless mode == "parse" || mode == "parse-with-import-writes" do
     throw (IO.userError "expected parse, parse-with-import-writes, object-spread-sites, label-sites or constructor-sites")
-  let result ← NativeJs.readModule path
+  let result ← NativeJs.readModule path (sourceRanges := sourceRanges)
   let program := ESTree.Encode.program result.program
   return if mode == "parse" then program else
     Json.mkObj [("program", program), ("writtenImports", toJson result.writtenImports)]
 
+private def execute (mode path : String) (sourceRanges : Bool) : IO UInt32 := do
+  try
+    IO.println (← run mode path sourceRanges).compress
+    return 0
+  catch error =>
+    IO.eprintln s!"native-js: {error}"
+    return 1
+
 def main : List String → IO UInt32
-  | [mode, path] => do
-    try
-      IO.println (← run mode path).compress
-      return 0
-    catch error =>
-      IO.eprintln s!"native-js: {error}"
-      return 1
+  | ["parse", "--source-ranges", path] => execute "parse" path true
+  | [mode, path] => execute mode path false
   | _ => do
     IO.eprintln "usage: native-js (parse | parse-with-import-writes | object-spread-sites | label-sites | constructor-sites) <module.mjs>"
+    IO.eprintln "       native-js parse --source-ranges <module.mjs>"
     return 2
 
 end

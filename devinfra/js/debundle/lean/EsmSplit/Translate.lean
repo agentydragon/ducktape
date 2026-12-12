@@ -218,7 +218,7 @@ partial def unifyExpr (a b : Expr) : M Unit := do
     unifyTemplate quasi quasi'
     unifyExpr tag tag'
   | .member m, .member n => unifyMember m n
-  | .call callee args optional, .call callee' args' optional' =>
+  | .call callee args optional _, .call callee' args' optional' _ =>
     if isGlobal callee "eval" then
       throw "a direct `eval` reads module-scope names by their spelling"
     lists args args' unifyElement

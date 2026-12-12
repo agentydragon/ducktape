@@ -89,8 +89,8 @@ partial def expr : Expr → Json
   | .template t => templateLiteral t
   | .taggedTemplate tag quasi => node "TaggedTemplateExpression" [("tag", expr tag), ("quasi", templateLiteral quasi)]
   | .member m => member m
-  | .call callee args optional =>
-    node "CallExpression" [("callee", expr callee), ("arguments", arr args element), ("optional", .bool optional)]
+  | .call callee args optional span =>
+    withSpan span <| node "CallExpression" [("callee", expr callee), ("arguments", arr args element), ("optional", .bool optional)]
   | .new callee args => node "NewExpression" [("callee", expr callee), ("arguments", arr args element)]
   | .unary op argument =>
     node "UnaryExpression" [("operator", .str op.toString), ("prefix", .bool true), ("argument", expr argument)]

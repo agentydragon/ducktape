@@ -273,7 +273,7 @@ partial def exprOf (t : String) (j : Json) : D Expr := do
     return .taggedTemplate (← child j "tag" expr) (← child j "quasi" templateLiteral)
   | "MemberExpression" => .member <$> member j
   | "CallExpression" =>
-    return .call (← child j "callee" expr) (← elements j "arguments" element) (← bool j "optional")
+    return .call (← child j "callee" expr) (← elements j "arguments" element) (← bool j "optional") (← span j)
   | "NewExpression" => return .new (← child j "callee" expr) (← elements j "arguments" element)
   | "UnaryExpression" =>
     unless ← bool j "prefix" do fail "a unary operator is a prefix"

@@ -33,7 +33,7 @@ def check (source : String) (original caller provider : TopLevel) (providerText 
     Except String Unit := do
   let (kind, name, _, rhs) ← readDeclaration original
   unless rhs matches .call .. do throw "expected a call initializer"
-  let (outKind, outName, _, .call (.identifier callee) #[] false) ← readDeclaration caller |
+  let (outKind, outName, _, .call (.identifier callee) #[] false _) ← readDeclaration caller |
     throw "expected a direct zero-argument initializer call"
   unless kind == outKind && name.name == outName.name && callee.name == helper && callee.binding == some .imported do
     throw "initializer destination or imported callee differs"
