@@ -727,7 +727,7 @@ func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
 			}
 			advanceDone := make(chan error, 1)
 			go func() {
-				_, err := runtime.advance(t.Context(), owner, live, session)
+				_, err := advanceFixture(t, runtime, owner, live, session)
 				advanceDone <- err
 			}()
 			request := runtimetesting.ReceiveCodeOperationRequest(t, peer, live.code.ID(), "session/execute")
@@ -842,7 +842,7 @@ func advanceWithFakeOperation(
 		t.Fatal(err)
 	}
 	go func() {
-		result, err := runtime.advance(t.Context(), code.owner, live, session)
+		result, err := advanceFixture(t, runtime, code.owner, live, session)
 		done <- outcome{result: result, err: err}
 	}()
 	// advance has no deadline for issuing the operation; its durable writes before the request can

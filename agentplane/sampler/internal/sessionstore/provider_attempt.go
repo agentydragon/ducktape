@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -258,46 +259,90 @@ func (s *Store) ProviderAdvanceState(ctx context.Context, owner Owner, sessionID
 		if err != nil {
 			return err
 		}
-		if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
-			return &ProviderAdvanceReadError{Cause: err}
-		}
-		var (
-			conversationID string
-			activeCommand  sql.NullString
-			sessionBlocked bool
-		)
-		err = tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,blocked
-			FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(
-			&conversationID, &activeCommand, &sessionBlocked,
-		)
-		if errors.Is(err, sql.ErrNoRows) {
-			return &ProviderAdvanceReadError{Cause: protocol.ErrMissing}
-		}
-		if err != nil {
-			return &ProviderAdvanceReadError{Cause: err}
-		}
-		if conversationID != owner.ConversationID {
-			return protocol.ErrPrecondition
-		}
-		state.API, state.Stopped = conversation.API, conversation.Stopped
-		state.Pending = conversation.Pending
-
-		if conversation.Pending != nil && (conversation.Pending.Kind == PendingIntentSampling || conversation.Pending.Kind == PendingIntentCompaction) {
-			state.Current, err = scanCurrentProviderAttempt(ctx, tx, owner, conversation.Pending)
-			if err != nil {
-				return &ProviderAdvanceReadError{Cause: err}
-			}
-		}
-		state.Frontier, err = scanProviderRecoveryFrontier(ctx, tx, owner, sessionID, activeCommand, sessionBlocked, conversation.Pending, state.Stopped)
-		if err != nil {
-			return &ProviderAdvanceReadError{Cause: err}
-		}
-		return tx.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live'), EXISTS(
-			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2)`,
-			owner.ConversationID, owner.Generation).Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch)
+		return state.read(ctx, tx, owner, sessionID, conversation)
 	})
 	return &state, err
+}
+
+// Advance contains the decision inputs for one subscribed turn step. Interrupts
+// take priority over recovery. Only an ordinary step needs the retained contexts.
+type Advance struct {
+	ProviderAdvanceState
+	Interrupts   []string
+	Conversation *Conversation
+}
+
+// ReadAdvance holds the conversation fence across the interrupt probe, recovery
+// checks and context read. Every eventual dispatch still checks interrupts and
+// pending work again under its own fence.
+func (s *Store) ReadAdvance(ctx context.Context, owner Owner, sessionID string, runtimeAvailable bool) (*Advance, error) {
+	var step Advance
+	err := s.transaction(ctx, "sampler.read_advance", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		step.Interrupts, err = pendingInterrupts(ctx, tx, owner)
+		if err != nil || len(step.Interrupts) != 0 {
+			step.Pending = conversation.Pending
+			return err
+		}
+		if err := step.read(ctx, tx, owner, sessionID, conversation); err != nil {
+			return err
+		}
+		// A retry must first pass its own eligibility checks. Abandonment can
+		// change the persisted state before recovery reads its context.
+		if step.Pending != nil || step.Stopped || step.Frontier != nil || step.CheckLiveCells(runtimeAvailable) != nil {
+			return nil
+		}
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
+		}
+		step.Conversation = conversation
+		return nil
+	})
+	return &step, err
+}
+
+func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string, conversation *Conversation) error {
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	var (
+		conversationID string
+		activeCommand  sql.NullString
+		sessionBlocked bool
+	)
+	err := tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,blocked
+			FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(
+		&conversationID, &activeCommand, &sessionBlocked,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &ProviderAdvanceReadError{Cause: protocol.ErrMissing}
+	}
+	if err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	if conversationID != owner.ConversationID {
+		return protocol.ErrPrecondition
+	}
+	state.API, state.Stopped = conversation.API, conversation.Stopped
+	state.Pending = conversation.Pending
+
+	if conversation.Pending != nil && (conversation.Pending.Kind == PendingIntentSampling || conversation.Pending.Kind == PendingIntentCompaction) {
+		state.Current, err = scanCurrentProviderAttempt(ctx, tx, owner, conversation.Pending)
+		if err != nil {
+			return &ProviderAdvanceReadError{Cause: err}
+		}
+	}
+	state.Frontier, err = scanProviderRecoveryFrontier(ctx, tx, owner, sessionID, activeCommand, sessionBlocked, conversation.Pending, state.Stopped)
+	if err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	return tx.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live'), EXISTS(
+			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2)`,
+		owner.ConversationID, owner.Generation).Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch)
 }
 
 func scanCurrentProviderAttempt(ctx context.Context, tx *sql.Tx, owner Owner, pending *PendingIntent) (*ProviderAttempt, error) {
@@ -316,26 +361,14 @@ func scanProviderRecoveryFrontier(ctx context.Context, tx *sql.Tx, owner Owner, 
 	if pending != nil || stopped || sessionBlocked || !activeCommand.Valid {
 		return nil, nil
 	}
-	accepted, err := commandAccepted(ctx, tx, sessionID, activeCommand.String)
-	if errors.Is(err, protocol.ErrMissing) {
-		return nil, nil
-	}
-	if err != nil || !accepted {
-		return nil, err
-	}
-	var interrupted bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL)`, owner.ConversationID, owner.Generation).Scan(&interrupted); err != nil {
-		return nil, err
-	}
-	if interrupted {
-		return nil, nil
-	}
 	attempt, _, err := scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 		FROM sampler_intent i WHERE i.conversation_id=$1 AND i.provider_command_id=$2
 			AND i.provider_result_status='abandoned'
 			AND (i.provider_failure_class IS NOT NULL OR i.provider_retry_suppression='host_loss')
 			AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
-		ORDER BY i.id LIMIT 1`, owner.ConversationID, activeCommand.String))
+			AND NOT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$3 AND result_json IS NULL)
+			AND EXISTS(SELECT 1 FROM sampler_command WHERE session_id=$4 AND id=$2 AND outcome=$5)
+		ORDER BY i.id LIMIT 1`, owner.ConversationID, activeCommand.String, owner.Generation, sessionID, samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
