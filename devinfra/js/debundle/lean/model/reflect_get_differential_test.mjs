@@ -94,6 +94,28 @@ for (const body of [
 
 checkReads(
   `"use strict";
+   const outer = {};
+   const inner = {};
+   const sentinel = {};
+   const target = Object.create({
+     get answer() {
+       console.log("enter", this === outer);
+       try { Reflect.get(wrapper, "fail", inner); }
+       catch (error) { console.log("resume", error === sentinel, this === outer); }
+       return this;
+     },
+     get fail() {
+       console.log("nested", this === inner);
+       throw sentinel;
+     }
+   });
+   const wrapper = new Proxy(target, {});
+   console.log("return", Reflect.get(wrapper, "answer", outer) === outer);`,
+  ["enter true", "nested true", "resume true true", "return true"]
+);
+
+checkReads(
+  `"use strict";
    const target = {};
    const receiver = {};
    const handler = new Proxy({}, {
