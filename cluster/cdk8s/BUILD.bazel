@@ -67,6 +67,7 @@ py_library(
         ":manifest_roots",
         ":public_web_pki",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "//cluster/cdk8s/providers/crossplane:provider",
         "@pypi//cdk8s",
@@ -91,6 +92,7 @@ py_library(
         "//cluster/cdk8s/agentplane:workload_tls",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "//cluster/cdk8s/providers/crossplane:provider",
         "//cluster/providers/agentplane:settings",
@@ -1460,6 +1462,7 @@ py_library(
     deps = [
         ":config_format",
         ":opentofu",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
