@@ -86,15 +86,7 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 		}
 		records = append(records, id)
 	}
-	toolRecords := make([]json.RawMessage, 0, len(request.Tools))
-	for index, tool := range request.Tools {
-		raw, marshalErr := json.Marshal(tool)
-		if marshalErr != nil {
-			return "", nil, fmt.Errorf("encode request tool %d: %w", index, marshalErr)
-		}
-		toolRecords = append(toolRecords, raw)
-	}
-	profile, err = storeRequestProfile(writer, request, toolRecords)
+	profile, err = storeRequestProfile(writer, request)
 	if err != nil {
 		return "", nil, err
 	}
@@ -104,48 +96,28 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 // ContentReferences returns a request profile's shared instructions and tools.
 // Native items and tool definitions are leaves; their provider fields are not references.
 func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
-	var refs []content.ContentID
-	add := func(id content.ContentID) error {
-		if id == "" {
-			return fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
-		}
-		refs = append(refs, id)
-		return nil
+	if kind != ContentOpenAIRequest {
+		return nil, nil
 	}
-
-	switch kind {
-	case ContentOpenAIRequest:
-		var stored storedRequestProfile
-		if err := json.Unmarshal(payload, &stored); err != nil {
-			return nil, fmt.Errorf("decode stored Responses request references: %w", err)
-		}
-		if err := add(stored.Instructions); err != nil {
-			return nil, err
-		}
-		for _, id := range stored.Tools {
-			if err := add(id); err != nil {
-				return nil, err
-			}
-		}
+	var stored storedRequestProfile
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		return nil, fmt.Errorf("decode stored Responses request references: %w", err)
+	}
+	refs := append([]content.ContentID{stored.Instructions}, stored.Tools...)
+	if slices.Contains(refs, "") {
+		return nil, fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
 	}
 	return refs, nil
 }
 
-func storeRequestProfile(
-	writer content.ContentWriter,
-	request Request,
-	toolRecords []json.RawMessage,
-) (content.ContentID, error) {
+func storeRequestProfile(writer content.ContentWriter, request Request) (content.ContentID, error) {
 	instructionID, err := content.PutJSON(writer, content.ContentText, request.Instructions)
 	if err != nil {
 		return "", fmt.Errorf("store request instructions: %w", err)
 	}
-	toolIDs := make([]content.ContentID, 0, len(toolRecords))
-	for index, tool := range toolRecords {
-		if err := validateObject(tool); err != nil {
-			return "", fmt.Errorf("request tool %d: %w", index, err)
-		}
-		id, err := writer.PutContent(ContentOpenAITool, tool)
+	toolIDs := make([]content.ContentID, 0, len(request.Tools))
+	for index, tool := range request.Tools {
+		id, err := content.PutJSON(writer, ContentOpenAITool, tool)
 		if err != nil {
 			return "", fmt.Errorf("store request tool %d: %w", index, err)
 		}

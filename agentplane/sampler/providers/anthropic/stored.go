@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -210,51 +211,38 @@ func RestoreRequest(reader content.ContentReader, profile content.ContentID, rec
 // ContentReferences returns the provider-owned children of one stored Anthropic row.
 // The typed payloads keep context hydration bounded to a small number of batched reads.
 func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
-	var refs []content.ContentID
-	appendRef := func(id content.ContentID, field string) error {
-		if id == "" {
-			return fmt.Errorf("stored Anthropic %s has no %s reference: %w", kind, field, protocol.ErrInvalid)
-		}
-		refs = append(refs, id)
-		return nil
-	}
-	appendRefs := func(ids []content.ContentID, field string) error {
-		for index, id := range ids {
-			if err := appendRef(id, fmt.Sprintf("%s[%d]", field, index)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
 	switch kind {
 	case ContentAnthropicMessage:
-		var content messageContent
-		if err := json.Unmarshal(payload, &content); err != nil {
+		var message messageContent
+		if err := json.Unmarshal(payload, &message); err != nil {
 			return nil, fmt.Errorf("decode stored Anthropic message references: %w", err)
 		}
-		switch content.ContentMode {
+		switch message.ContentMode {
 		case contentModeAbsent, contentModeInline:
+			return nil, nil
 		case contentModeArray:
-			if err := appendRefs(content.Blocks, "blocks"); err != nil {
-				return nil, err
+			if i := slices.Index(message.Blocks, ""); i >= 0 {
+				return nil, fmt.Errorf("stored Anthropic %s has no blocks[%d] reference: %w", kind, i, protocol.ErrInvalid)
 			}
+			return message.Blocks, nil
 		default:
-			return nil, fmt.Errorf("stored Anthropic message has unknown content mode %q: %w", content.ContentMode, protocol.ErrInvalid)
+			return nil, fmt.Errorf("stored Anthropic message has unknown content mode %q: %w", message.ContentMode, protocol.ErrInvalid)
 		}
 	case ContentAnthropicRequest:
-		var content requestContent
-		if err := json.Unmarshal(payload, &content); err != nil {
+		var request requestContent
+		if err := json.Unmarshal(payload, &request); err != nil {
 			return nil, fmt.Errorf("decode stored Anthropic request references: %w", err)
 		}
-		if err := appendRef(content.SystemID, "system"); err != nil {
-			return nil, err
+		if request.SystemID == "" {
+			return nil, fmt.Errorf("stored Anthropic %s has no system reference: %w", kind, protocol.ErrInvalid)
 		}
-		if err := appendRefs(content.Tools, "tools"); err != nil {
-			return nil, err
+		if i := slices.Index(request.Tools, ""); i >= 0 {
+			return nil, fmt.Errorf("stored Anthropic %s has no tools[%d] reference: %w", kind, i, protocol.ErrInvalid)
 		}
+		return append([]content.ContentID{request.SystemID}, request.Tools...), nil
+	default:
+		return nil, nil
 	}
-	return refs, nil
 }
 
 // A native block is atomic: text, signatures, images and nested tool results stay
