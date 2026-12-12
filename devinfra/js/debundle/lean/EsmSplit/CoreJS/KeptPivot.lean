@@ -307,9 +307,9 @@ private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions 
                 cases mark : blocked.contains dst.addr.region with
                 | false => simp [allowed, mark]
                 | true =>
-                  have dstMem : dst.addr.region ∈ blocked.toList := Std.HashSet.mem_toList.mpr mark
+                  have dstMem : dst.addr.region ∈ blocked.toList := Std.HashSet.mem_toList.mp mark
                   have pred := List.all_eq_true.mp closed _ dstMem
-                  have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mpr (index.complete edge))
+                  have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mp (index.complete edge))
                   simp [allowed, srcMark] at srcOk⟩
               away := fun node good eq => by simp [allowed, eq, pivotBlocked] at good
               intrinsic := fun i => by simp [allowed, HeapNode.addr, promises]

@@ -8,8 +8,10 @@ public import EsmSplit.CoreJS.IntrinsicInitializer
 public import EsmSplit.CoreJS.StringInitializer
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.SyntaxMatch
+public import Std.Data.HashSet
 
 @[expose] public section
+
 
 /-! Compare linked units and check the frame conditions
 for moving one allocating unit earlier. The evaluator supplies the generic
@@ -376,7 +378,7 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Inco
             have entering := index.complete edge
             rw [hdst] at entering
             exact hsrc (beq_iff_eq.mp
-              (List.all_eq_true.mp sealed _ (Std.HashSet.mem_toList.mpr entering))) }⟩
+              (List.all_eq_true.mp sealed _ (Std.HashSet.mem_toList.mp entering))) }⟩
       else if exposedThrough ready index r then none
       else scan ()
     else
