@@ -49,8 +49,9 @@ type JournalInventoryResult struct {
 }
 
 type journalCoverage struct {
-	owner, sessionID string
-	cursor, next     uint64
+	stat         *JournalOwnerInventory
+	sessionID    string
+	cursor, next uint64
 }
 
 // VerifyJournalInventory scans one repeatable-read snapshot of every retained
@@ -74,30 +75,6 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 		defer rows.Close()
 		owners := make(map[string]*JournalOwnerInventory)
 		var coverage *journalCoverage
-		recordGap := func(owner *JournalOwnerInventory, sessionID string, first, last uint64) {
-			if last < first {
-				return
-			}
-			owner.CoverageGaps++
-			owner.MissingSequences += int64(last - first + 1)
-			result.Issues = append(result.Issues, JournalInventoryIssue{
-				Owner: owner.Owner, SessionID: sessionID,
-				Storage: "coverage", Classification: journalGap, First: first, Last: last, Reason: "journal cursor range has no stored event",
-			})
-		}
-		recordInvalidRange := func(owner *JournalOwnerInventory, sessionID, storage, reason string, first, last uint64) {
-			owner.InvalidRanges++
-			result.Issues = append(result.Issues, JournalInventoryIssue{
-				Owner: owner.Owner, SessionID: sessionID,
-				Storage: storage, Classification: journalInvalid, First: first, Last: last, Reason: reason,
-			})
-		}
-		finishCoverage := func() {
-			if coverage == nil || coverage.next > coverage.cursor {
-				return
-			}
-			recordGap(owners[coverage.owner], coverage.sessionID, coverage.next, coverage.cursor)
-		}
 		for rows.Next() {
 			var owner, sessionID, kind string
 			var first, last uint64
@@ -105,21 +82,28 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 			if err := rows.Scan(&owner, &sessionID, &kind, &first, &last, &payload); err != nil {
 				return err
 			}
-			stat := owners[owner]
-			if stat == nil {
-				stat = &JournalOwnerInventory{Owner: owner}
-				owners[owner] = stat
-			}
-			switch kind {
-			case "session":
-				finishCoverage()
-				stat.Sessions++
-				coverage = &journalCoverage{owner: owner, sessionID: sessionID, cursor: last, next: 1}
-			case "row":
-				if err := inspectJournalCoverage(stat, coverage, owner, sessionID, first, last, recordGap, recordInvalidRange); err != nil {
-					return err
+			if kind == "session" {
+				result.finishCoverage(coverage)
+				stat := owners[owner]
+				if stat == nil {
+					stat = &JournalOwnerInventory{Owner: owner}
+					owners[owner] = stat
 				}
-				classification, reason := classifyJournalRow(payload, first)
+				stat.Sessions++
+				coverage = &journalCoverage{stat: stat, sessionID: sessionID, cursor: last, next: 1}
+				continue
+			}
+			if coverage == nil || coverage.stat.Owner != owner || coverage.sessionID != sessionID {
+				return fmt.Errorf("journal inventory lost Session ordering at %q", sessionID)
+			}
+			result.inspectCoverage(coverage, first, last)
+			stat := coverage.stat
+			var classification JournalClassification
+			var reason, storage string
+			switch kind {
+			case "row":
+				storage = "sampler_event"
+				classification, reason = classifyJournalRow(payload, first)
 				switch classification {
 				case journalOrdinary:
 					stat.OrdinaryRows++
@@ -128,17 +112,9 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				case journalInvalid:
 					stat.InvalidRows++
 				}
-				if classification == journalUnsupported || classification == journalInvalid {
-					result.Issues = append(result.Issues, JournalInventoryIssue{
-						Owner: owner, SessionID: sessionID,
-						Storage: "sampler_event", Classification: classification, First: first, Last: last, Reason: reason,
-					})
-				}
 			case "block":
-				if err := inspectJournalCoverage(stat, coverage, owner, sessionID, first, last, recordGap, recordInvalidRange); err != nil {
-					return err
-				}
-				classification, reason := classifyJournalBlock(payload, first, last)
+				storage = "sampler_event_block"
+				classification, reason = classifyJournalBlock(payload, first, last)
 				switch classification {
 				case journalCurrent:
 					stat.CurrentBlocks++
@@ -147,20 +123,20 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				case journalInvalid:
 					stat.InvalidBlocks++
 				}
-				if classification == journalUnsupported || classification == journalInvalid {
-					result.Issues = append(result.Issues, JournalInventoryIssue{
-						Owner: owner, SessionID: sessionID,
-						Storage: "sampler_event_block", Classification: classification, First: first, Last: last, Reason: reason,
-					})
-				}
 			default:
 				return fmt.Errorf("unknown journal inventory record kind %q", kind)
+			}
+			if classification == journalUnsupported || classification == journalInvalid {
+				result.Issues = append(result.Issues, JournalInventoryIssue{
+					Owner: owner, SessionID: sessionID, Storage: storage,
+					Classification: classification, First: first, Last: last, Reason: reason,
+				})
 			}
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		finishCoverage()
+		result.finishCoverage(coverage)
 		for _, owner := range owners {
 			result.Owners = append(result.Owners, *owner)
 		}
@@ -173,30 +149,39 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 	return result, nil
 }
 
-func inspectJournalCoverage(
-	owner *JournalOwnerInventory,
-	coverage *journalCoverage,
-	ownerName, sessionID string,
-	first, last uint64,
-	recordGap func(*JournalOwnerInventory, string, uint64, uint64),
-	recordInvalidRange func(*JournalOwnerInventory, string, string, string, uint64, uint64),
-) error {
-	if coverage == nil || coverage.owner != ownerName || coverage.sessionID != sessionID {
-		return fmt.Errorf("journal inventory lost Session ordering at %q", sessionID)
+func (r *JournalInventoryResult) recordGap(c *journalCoverage, last uint64) {
+	c.stat.CoverageGaps++
+	c.stat.MissingSequences += int64(last - c.next + 1)
+	r.Issues = append(r.Issues, JournalInventoryIssue{
+		Owner: c.stat.Owner, SessionID: c.sessionID, Storage: "coverage", Classification: journalGap,
+		First: c.next, Last: last, Reason: "journal cursor range has no stored event",
+	})
+}
+
+func (r *JournalInventoryResult) finishCoverage(c *journalCoverage) {
+	if c != nil && c.next <= c.cursor {
+		r.recordGap(c, c.cursor)
 	}
-	if first > coverage.next && first <= coverage.cursor {
-		recordGap(owner, sessionID, coverage.next, first-1)
+}
+
+func (r *JournalInventoryResult) inspectCoverage(c *journalCoverage, first, last uint64) {
+	if first > c.next && first <= c.cursor {
+		r.recordGap(c, first-1)
 	}
-	if first < coverage.next {
-		recordInvalidRange(owner, sessionID, "journal coverage", "stored cursor range overlaps prior storage", first, last)
+	invalid := func(reason string) {
+		c.stat.InvalidRanges++
+		r.Issues = append(r.Issues, JournalInventoryIssue{
+			Owner: c.stat.Owner, SessionID: c.sessionID, Storage: "journal coverage",
+			Classification: journalInvalid, First: first, Last: last, Reason: reason,
+		})
 	}
-	if last > coverage.cursor {
-		recordInvalidRange(owner, sessionID, "journal coverage", "stored cursor range extends past the Session cursor", first, last)
+	if first < c.next {
+		invalid("stored cursor range overlaps prior storage")
 	}
-	if last >= coverage.next {
-		coverage.next = last + 1
+	if last > c.cursor {
+		invalid("stored cursor range extends past the Session cursor")
 	}
-	return nil
+	c.next = max(c.next, last+1)
 }
 
 func blockPayloadInEventRow(payload []byte) bool {

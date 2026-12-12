@@ -433,7 +433,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	}
 
 	unsupported := anotherOwnerSession()
-	appendAPBTestJournalThrough(t, store, unsupported.ID, 2)
+	appendAPBTestJournalThrough(t, store, unsupported.ID, 4)
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
 	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
 		t.Fatal(err)
@@ -454,6 +454,9 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		t.Fatalf("fixture-owner inventory=%+v", result.Owners[1])
 	}
 	totals := result.Totals()
+	if totals.CoverageGaps != 1 || totals.MissingSequences != 2 || result.Owners[0].MissingSequences != 2 {
+		t.Fatalf("missing trailing cursors 3 and 4 for another-owner: %+v", result)
+	}
 	if totals.Sessions != 4 || totals.CurrentBlocks != 2 {
 		t.Fatalf("inventory across owners=%+v", totals)
 	}
