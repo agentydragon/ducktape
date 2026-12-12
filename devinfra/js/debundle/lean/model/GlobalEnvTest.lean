@@ -48,17 +48,27 @@ private def scenario : M World.probe (List String) := do
   createData globalObject (.str "lexical") (.str "property")
   createData globalObject (.str "mutable") (.str "before")
   createData globalObject (.str "presentUndefined") .undef
+  createData globalObject (.str "trace") (.str "")
+  let trace := Expr.get .this (.str "trace")
+  let append (marker : JSString) := Expr.assign (.member .this (.str "trace")) (.binary .add trace (.str marker))
   let getterObj : Obj :=
     { proto := some functionProto, props := [],
       code :=
-        some (.closure (.mk (.fixed "get") .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
+        some (.closure (.mk (.fixed "get") .method false [] [.ret (append "G")]) ⟨[], .undef, none⟩ []) }
   let getter ← alloc getterObj
   defineOwn globalObject (.str "accessor") { get := some (.obj getter), configurable := some true }
   let a ← outcome (read "lexical")
   let b ← outcome (getProp call (.obj globalObject) (.str "lexical"))
   let c ← outcome (write "mutable" (.str "after"))
   let d ← outcome (getProp call (.obj globalObject) (.str "mutable"))
-  let e ← outcome (read "accessor")
+  let ref ← resolveGlobal env global "accessor"
+  -- Resolving a reference must not run the getter. Mark the gap between the two reads.
+  let before ← outcome (read "trace")
+  let first ← outcome (readGlobal call "accessor" ref)
+  let _ ← evalExpr 10 ⟨[], .obj globalObject, none⟩ (append "T")
+  let tag ← outcome (typeofGlobal call "accessor" (← resolveGlobal env global "accessor"))
+  let after ← outcome (read "trace")
+  let e := String.intercalate "|" [before, first, tag, after]
   let f ← outcome (typeofGlobal call "missing" (← resolveGlobal env global "missing"))
   let g ← outcome (typeofGlobal call "tdz" (← resolveGlobal env global "tdz"))
   let h ← outcome (write "constant" (.str "new"))
