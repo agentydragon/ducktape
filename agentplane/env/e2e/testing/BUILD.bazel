@@ -44,7 +44,7 @@ py_library(
     srcs = ["failure_journal.py"],
     deps = [
         ":process",
-        "//agentplane/proto:event_log_pb2",
+        "//agentplane/env/runtime/journal/testing:reader",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -183,6 +183,7 @@ py_library(
         ":process_fixtures",
         "//agentplane/env:config",
         "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/env/runtime/journal/testing:reader",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
         "//agentplane/proto:event_log_pb2",

@@ -178,14 +178,15 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 	}
 	if lastCursor.Valid {
 		var cursor int64
-		var payload []byte
+		var kind, seconds, nanos int64
+		var metadata, details []byte
 		if err := conn.QueryRowContext(
 			ctx,
-			"SELECT cursor, payload FROM event_entry ORDER BY cursor DESC LIMIT 1",
-		).Scan(&cursor, &payload); err != nil {
+			"SELECT cursor, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry ORDER BY cursor DESC LIMIT 1",
+		).Scan(&cursor, &kind, &seconds, &nanos, &metadata, &details); err != nil {
 			return rollback(fmt.Errorf("read final journal entry: %w", err))
 		}
-		if _, err := decodeEntry(payload, sourceID, uint64(cursor)); err != nil {
+		if _, err := decodeStoredEvent(kind, seconds, nanos, metadata, details, sourceID, uint64(cursor)); err != nil {
 			return rollback(err)
 		}
 	}
@@ -296,7 +297,7 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	}
 	rows, err := j.conn.QueryContext(
 		ctx,
-		"SELECT cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
+		"SELECT cursor, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
 		afterCursor, through, limit,
 	)
 	if err != nil {
@@ -307,28 +308,15 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	expected := afterCursor + 1
 	for rows.Next() {
 		var cursor int64
-		var payload []byte
-		var kind sql.NullInt64
-		var seconds, nanos sql.NullInt64
+		var kind, seconds, nanos int64
 		var metadata, details []byte
-		if err := rows.Scan(&cursor, &payload, &kind, &seconds, &nanos, &metadata, &details); err != nil {
+		if err := rows.Scan(&cursor, &kind, &seconds, &nanos, &metadata, &details); err != nil {
 			return nil, err
 		}
 		if cursor < 0 || uint64(cursor) != expected {
 			return nil, errors.New("gap in stored Environment Runtime EventEntry prefix")
 		}
-		var entry *eventlogpb.EventEntry
-		if kind.Valid {
-			entry, err = joinEvent(kind.Int64, metadata, details)
-			if err == nil && (entry.GetCursor() != expected || entry.GetOrigin().GetSourceId() != j.sourceID || entry.GetOrigin().GetSequence() != expected) {
-				err = errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
-			}
-			if err == nil && (!seconds.Valid || !nanos.Valid || entry.GetEvent().GetAt() == nil || seconds.Int64 != entry.GetEvent().GetAt().GetSeconds() || nanos.Int64 != int64(entry.GetEvent().GetAt().GetNanos())) {
-				err = errors.New("stored Environment Runtime EventEntry timestamp does not match metadata")
-			}
-		} else {
-			entry, err = decodeEntry(payload, j.sourceID, expected)
-		}
+		entry, err := decodeStoredEvent(kind, seconds, nanos, metadata, details, j.sourceID, expected)
 		if err != nil {
 			return nil, err
 		}
@@ -343,17 +331,6 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 		return nil, errors.New("incomplete stored Environment Runtime EventEntry prefix")
 	}
 	return entries, nil
-}
-
-func decodeEntry(payload []byte, sourceID string, cursor uint64) (*eventlogpb.EventEntry, error) {
-	entry := &eventlogpb.EventEntry{}
-	if err := proto.Unmarshal(payload, entry); err != nil {
-		return nil, fmt.Errorf("decode stored Environment Runtime EventEntry at cursor %d: %w", cursor, err)
-	}
-	if entry.GetCursor() != cursor || entry.GetOrigin().GetSourceId() != sourceID || entry.GetOrigin().GetSequence() != cursor {
-		return nil, errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
-	}
-	return entry, nil
 }
 
 func (j *Journal) WaitBeyond(ctx context.Context, cursor uint64) error {
@@ -693,15 +670,11 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		Origin: &eventlogpb.EventOrigin{SourceId: j.sourceID, Sequence: cursor},
 		Event:  copyEvent,
 	}
-	payload, err := proto.Marshal(entry)
-	if err != nil {
-		return nil, storageError("encode Environment Runtime EventEntry", err)
-	}
 	kind, metadata, details, err := splitEvent(entry)
 	if err != nil {
 		return nil, storageError("split Environment Runtime EventEntry", err)
 	}
-	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details) VALUES (?, ?, ?, ?, ?, ?, ?)", cursor, payload, kind, copyEvent.At.Seconds, copyEvent.At.Nanos, metadata, details); err != nil {
+	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, kind, timestamp_seconds, timestamp_nanos, metadata, details) VALUES (?, ?, ?, ?, ?, ?)", cursor, kind, copyEvent.At.Seconds, copyEvent.At.Nanos, metadata, details); err != nil {
 		return nil, storageError("insert Environment Runtime EventEntry", err)
 	}
 	nextState := RecoveryState{ThroughCursor: uint64(through), HarnessRunning: harnessRunning, ActiveTurnID: activeTurn, Model: model, ReasoningEffort: effort}
@@ -822,15 +795,16 @@ func (j *Journal) Admit(ctx context.Context, command *commandpb.Command, expecte
 			if !proto.Equal(oldCommand, commandCopy) {
 				return fmt.Errorf("%w: command ID %q", ErrCommandConflict, commandCopy.GetCommandId())
 			}
-			var payload []byte
+			var kind, seconds, nanos int64
+			var metadata, details []byte
 			if err := j.conn.QueryRowContext(
 				ctx,
-				"SELECT payload FROM event_entry WHERE cursor = ?", admittedCursor,
-			).Scan(&payload); err != nil {
+				"SELECT kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry WHERE cursor = ?", admittedCursor,
+			).Scan(&kind, &seconds, &nanos, &metadata, &details); err != nil {
 				return storageError("read original command admission", err)
 			}
-			result = &eventlogpb.EventEntry{}
-			if err := proto.Unmarshal(payload, result); err != nil {
+			result, err = decodeStoredEvent(kind, seconds, nanos, metadata, details, j.sourceID, uint64(admittedCursor))
+			if err != nil {
 				return storageError("decode original command admission", err)
 			}
 			return nil

@@ -14,6 +14,14 @@ import (
 
 const harnessFailureBackfillPageSize = 1024
 
+// Wire field numbers in Event.observation. The test checks them against the
+// generated descriptors; protobuf's Go generator does not expose constants.
+const (
+	harnessStartedKind      = 4
+	harnessExitedKind       = 5
+	harnessLaunchFailedKind = 29
+)
+
 // LatestHarnessFailureCursor recovers attachment failure evidence independently
 // from the one-shot launch/setup prefix. Stop at the latest start or failure;
 // setup failures belong to SetupState, not the harness attachment.
@@ -53,7 +61,7 @@ func (j *Journal) LatestHarnessFailureCursor(ctx context.Context) (*uint64, erro
 	j.logger.Info("backfilling harness failure checkpoint", zap.Int64("through_cursor", through), zap.Int64("next_cursor", next))
 	pages := 0
 	for {
-		rows, err := j.conn.QueryContext(ctx, "SELECT cursor, payload FROM event_entry WHERE cursor <= ? ORDER BY cursor DESC LIMIT ?", next, harnessFailureBackfillPageSize)
+		rows, err := j.conn.QueryContext(ctx, "SELECT cursor, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry INDEXED BY event_entry_kind_cursor WHERE kind IN (?, ?, ?) AND cursor <= ? ORDER BY cursor DESC LIMIT ?", harnessStartedKind, harnessExitedKind, harnessLaunchFailedKind, next, harnessFailureBackfillPageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -62,8 +70,9 @@ func (j *Journal) LatestHarnessFailureCursor(ctx context.Context) (*uint64, erro
 		found := false
 		for rows.Next() {
 			var cursor int64
-			var payload []byte
-			if err := rows.Scan(&cursor, &payload); err != nil {
+			var kind, seconds, nanos int64
+			var metadata, details []byte
+			if err := rows.Scan(&cursor, &kind, &seconds, &nanos, &metadata, &details); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -71,7 +80,7 @@ func (j *Journal) LatestHarnessFailureCursor(ctx context.Context) (*uint64, erro
 				rows.Close()
 				return nil, errors.New("invalid journal cursor during harness failure backfill")
 			}
-			entry, err := decodeEntry(payload, j.sourceID, uint64(cursor))
+			entry, err := decodeStoredEvent(kind, seconds, nanos, metadata, details, j.sourceID, uint64(cursor))
 			if err != nil {
 				rows.Close()
 				return nil, err

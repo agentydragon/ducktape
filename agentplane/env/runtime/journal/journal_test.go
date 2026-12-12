@@ -634,7 +634,7 @@ func TestUnfinishedReadOnlyScanFailsCommitAndLeavesJournalFailed(t *testing.T) {
 	t.Cleanup(func() { _ = reader.Close() })
 	// A diagnostic decoder can hold this cursor open while processing each row,
 	// even though it opened read-only and never explicitly began a transaction.
-	rows, err := reader.QueryContext(ctx, "SELECT cursor, payload FROM event_entry")
+	rows, err := reader.QueryContext(ctx, "SELECT cursor, metadata FROM event_entry")
 	if err != nil {
 		t.Fatal(err)
 	}

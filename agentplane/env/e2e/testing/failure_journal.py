@@ -20,7 +20,7 @@ import pytest
 from google.protobuf.json_format import MessageToDict
 
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.proto import event_log_pb2
+from agentplane.env.runtime.journal.testing.reader import read_entries
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 logger = logging.getLogger(__name__)
@@ -87,11 +87,8 @@ class FailureEvidence:
         sessions: dict[str, object] = {}
         for path in (state_dir / "sessions").glob("*/journal.sqlite"):
             with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
-                rows = connection.execute("SELECT payload FROM event_entry ORDER BY cursor DESC LIMIT 512").fetchall()
-            sessions[path.parent.name] = [
-                MessageToDict(event_log_pb2.EventEntry.FromString(payload), preserving_proto_field_name=True)
-                for (payload,) in reversed(rows)
-            ]
+                entries = read_entries(connection, tail=512)
+            sessions[path.parent.name] = [MessageToDict(entry, preserving_proto_field_name=True) for entry in entries]
         self.write_json("retained-journals.json", sessions)
 
     async def preserve_runner(self, runner: RunningRunner) -> None:

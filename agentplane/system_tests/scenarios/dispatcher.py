@@ -18,9 +18,10 @@ from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.env.runtime.journal.testing.reader import read_entries
 from agentplane.environments.v1 import environment_service_pb2 as environments_pb, environment_service_pb2_grpc
 from agentplane.grpc.calls import dial
-from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, event_log_pb2, identity_pb2, session_pb2
+from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import (
     session_dispatcher_pb2 as pb,
     session_dispatcher_pb2_grpc,
@@ -564,10 +565,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 crictl_command, cluster, sandbox, [session], archive_dir, mount_sources=sources
             )
             with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
-                admissions = [
-                    event_log_pb2.EventEntry.FromString(payload)
-                    for (payload,) in journal.execute("SELECT payload FROM event_entry")
-                ]
+                admissions = read_entries(journal)
             command_admissions = [
                 entry
                 for entry in admissions
@@ -963,12 +961,11 @@ async def _wakes_only_opted_in_sandbox(
                     wal_db.commit()
                     session_db = sqlite3.connect(f"file:{session_backup}?mode=ro", uri=True)
                     try:
-                        journal_payloads = [
-                            value
-                            for (value,) in session_db.execute("SELECT payload FROM event_entry")
-                            if isinstance(value, bytes)
-                        ]
-                        assert any(late_session_payload in value for value in journal_payloads)
+                        assert any(
+                            late_session_payload.decode() in entry.event.command_admitted.command.submit_input.text
+                            for entry in read_entries(session_db)
+                            if entry.event.HasField("command_admitted")
+                        )
                     finally:
                         session_db.close()
                     found_markers: set[str] = set()
