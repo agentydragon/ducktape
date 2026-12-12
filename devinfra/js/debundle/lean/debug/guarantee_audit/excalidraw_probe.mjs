@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const jsList = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/js-files.txt"));
@@ -28,14 +29,12 @@ for (const args of [["--lowered", lowered.join(",")], []]) {
 // parser numbers them), with the names each declares and whether its source
 // mentions `Symbol.for`. `snippets`: the source of units that do, and of the
 // units declaring `names` given on the command line.
-const { parse } = await import("acorn");
 const wanted = new Set(process.argv.slice(2));
 for (const [chunk, file] of [
   ["editor", original.get("editor")],
   ["main", original.get("main")],
 ]) {
-  const source = readFileSync(path.join(bundle, file), "utf8");
-  const ast = parse(source, { ecmaVersion: "latest", sourceType: "module" });
+  const { body, sourceText: source } = parseModule(path.join(bundle, file));
   const units = [];
   const names = (pattern) =>
     pattern.type === "Identifier"
@@ -43,7 +42,7 @@ for (const [chunk, file] of [
       : pattern.type === "ClassDeclaration" || pattern.type === "FunctionDeclaration"
         ? [pattern.id?.name]
         : [];
-  for (const node of ast.body) {
+  for (const node of body) {
     const decl = node.type === "ExportNamedDeclaration" && node.declaration ? node.declaration : node;
     if (decl.type === "VariableDeclaration")
       for (const d of decl.declarations)
