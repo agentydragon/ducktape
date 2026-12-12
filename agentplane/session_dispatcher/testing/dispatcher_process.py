@@ -6,8 +6,8 @@ import asyncio
 import os
 import subprocess
 import tempfile
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -71,7 +71,7 @@ class DispatcherProcess:
     policy_controller: PolicyController
     service_certificates: dict[str, tuple[Path, Path]]
     _restart: RestartGoProcess
-    _close_listener: Callable[[], None]
+    stop: Callable[[], Awaitable[None]]
 
     @property
     def client_tls(self) -> runtime_transport.ClientTLS:
@@ -108,19 +108,6 @@ class DispatcherProcess:
             request_timeout_s=request_timeout_s,
             channel_credentials=self.environment_service.channel_credentials(service),
         )
-
-    async def stop(self) -> None:
-        self._close_listener()
-        if self.process.returncode is None:
-            with suppress(ProcessLookupError):
-                self.process.terminate()
-        try:
-            async with asyncio.timeout(10):
-                await self.process.wait()
-        except TimeoutError:
-            with suppress(ProcessLookupError):
-                self.process.kill()
-            await self.process.wait()
 
     async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
         """Replace the process while retaining its listener, database and deployment settings."""
@@ -170,9 +157,10 @@ async def run_dispatcher(
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
 
-    async with AsyncExitStack() as listeners:
-        rpc_listener = listeners.enter_context(listen_tcp())
-        with tempfile.TemporaryDirectory() as settings_dir:
+    # Keep client certificates available even when a test stops the Dispatcher early.
+    with tempfile.TemporaryDirectory() as settings_dir:
+        async with AsyncExitStack() as stack:
+            rpc_listener = stack.enter_context(listen_tcp())
             settings_directory = Path(settings_dir)
             environment_runtime_ca_file, _ = write_ca(
                 environment_service.ca, settings_directory, "environment-runtime-ca"
@@ -215,16 +203,17 @@ async def run_dispatcher(
             }
             credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
 
-            async with restartable_grpc_service(
-                binary, env=environment, listener=rpc_listener, credentials=credentials, log_name="go-sessions"
-            ) as (started, restart_process):
-                gateway = DispatcherProcess(
-                    process=started.process,
-                    target=f"localhost:{rpc_listener.port}",
-                    environment_service=environment_service,
-                    policy_controller=policy_controller,
-                    service_certificates=service_certificates,
-                    _restart=restart_process,
-                    _close_listener=rpc_listener.socket.close,
+            started, restart = await stack.enter_async_context(
+                restartable_grpc_service(
+                    binary, env=environment, listener=rpc_listener, credentials=credentials, log_name="go-sessions"
                 )
-                yield gateway
+            )
+            yield DispatcherProcess(
+                process=started.process,
+                target=f"localhost:{rpc_listener.port}",
+                environment_service=environment_service,
+                policy_controller=policy_controller,
+                service_certificates=service_certificates,
+                _restart=restart,
+                stop=stack.aclose,
+            )
