@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Web.Startup
+public import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -256,6 +257,11 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
     expandos := expandos.getD []
     recordListenerArguments := recordListenerArguments.getD false }, replay)
 
+/-- The Window profile supplies the standard modeled startup identities. Values
+for optional observations come from the deployment. -/
+@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
+  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
@@ -274,12 +280,16 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let dom := dom.getD {}
   let startup ← optionalField "deployment" json "startup" (parseStartup dom)
   let (config, replay) := startup.getD ({dom}, {})
-  return {json, startup := config, replay, checkStartup := startup.isSome, window}
-
-/-- The Window profile supplies the standard modeled startup identities. Values
-for optional observations come from the deployment. -/
-@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
-  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
+  let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
+  -- A typeof-only observation need not supply a direct read. But it cannot
+  -- contradict a value already available in the initial Window world.
+  let initial := initialState deployment.world 1 []
+  for name in config.undefinedGlobals do
+    match (Startup.Bindings.ambient []).read (callFn 0) ⟨[], .undef, none⟩ name initial with
+    | .ok .undef _ | .unknown (.unansweredHostRef _) _ => pure ()
+    | .ok _ _ => throw s!"startup.undefinedGlobals: {name} has a non-undefined startup binding"
+    | _ => throw s!"startup.undefinedGlobals: could not check {name}"
+  return deployment
 
 end EsmSplit.Approaches.Operations
 

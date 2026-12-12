@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.GlobalResolution
+import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 
 public section
 
@@ -34,7 +34,7 @@ private def outcome (m : M World.probe Val) : M World.probe String := do
     pure (showVal e)
 
 private def read (name : Name) : M World.probe Val :=
-  GlobalResolution.readBinding call env name (some global)
+  (Startup.Bindings.complete global).read call env name
 
 private def write (name : Name) (v : Val) : M World.probe Val := do
   let ref ← resolveGlobal env global name
@@ -84,7 +84,7 @@ private def scenario : M World.probe (List String) := do
 def main : IO Unit := do
   let s := { initialState World.probe 1 [] with region := 1 }
   let .unknown (.unansweredHostRef (.binding "missing")) _ :=
-      GlobalResolution.readBinding call env "missing" none s
+      (Startup.Bindings.ambient []).read call env "missing" s
     | throw (IO.userError "a missing host answer must not become a ReferenceError")
   match scenario s with
   | .ok values _ =>

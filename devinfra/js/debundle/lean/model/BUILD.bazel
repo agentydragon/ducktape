@@ -231,6 +231,8 @@ executable_test(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_runtime_operators",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
     ],
 )
@@ -620,7 +622,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_global_resolution",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
     ],
 )
 

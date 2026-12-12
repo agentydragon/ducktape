@@ -119,6 +119,23 @@ test("a Window startup property cannot be both a string and undefined", () => {
   assert.equal(existsSync(out), false);
 });
 
+test("typeof-only startup evidence cannot override a known global binding", () => {
+  const deployment = path.join(tmp, "binding.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  const check = (name) => {
+    const startup = { undefinedGlobals: [name] };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const { status, verdict, out } = check("document");
+  assert.equal(status, 1);
+  assert.match(verdict.reason, /startup\.undefinedGlobals: document has a non-undefined startup binding/);
+  assert.equal(existsSync(out), false);
+  const unanswered = check("optionalShim");
+  assert.equal(unanswered.status, 0, JSON.stringify(unanswered.verdict));
+});
+
 test("a model stop blocks certified publication after a rename collision", () => {
   const entry = path.join(tmp, "main.js");
   // Keep the moved declarations in order and stop in the retained entry.
