@@ -40,15 +40,22 @@ type chunk struct {
 		Index        int    `json:"index"`
 		FinishReason string `json:"finish_reason"`
 		Delta        struct {
-			Role      string `json:"role"`
-			Content   string `json:"content"`
-			Reasoning string `json:"reasoning_content"`
-			ToolCalls []struct {
-				Index *int `json:"index"`
-				toolCall
-			} `json:"tool_calls"`
+			Role      string          `json:"role"`
+			Content   string          `json:"content"`
+			Reasoning string          `json:"reasoning_content"`
+			ToolCalls []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 	} `json:"choices"`
+}
+
+type toolCallDelta struct {
+	Index *int `json:"index"`
+	toolCall
+}
+
+type streamedCall struct {
+	id, kind        string
+	name, arguments strings.Builder
 }
 
 type frame struct {
@@ -102,8 +109,7 @@ type stream struct {
 	audit         Audit
 	text          strings.Builder
 	reasoning     strings.Builder
-	calls         []toolCall
-	arguments     []*strings.Builder
+	calls         []*streamedCall
 	contextTokens *int
 }
 
@@ -196,20 +202,9 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 			s.text.WriteString(d.Content)
 		}
 		for _, fragment := range d.ToolCalls {
-			if fragment.Index == nil || *fragment.Index < 0 || *fragment.Index > len(s.calls) {
-				return malformed("invalid tool call index")
+			if err := s.appendToolDelta(fragment); err != nil {
+				return err
 			}
-			i := *fragment.Index
-			if i == len(s.calls) {
-				s.calls = append(s.calls, toolCall{})
-				s.arguments = append(s.arguments, &strings.Builder{})
-			}
-			call := &s.calls[i]
-			if !mergeStable(&call.ID, fragment.ID) || !mergeStable(&call.Type, fragment.Type) {
-				return malformed("tool call identity changed")
-			}
-			call.Function.Name += fragment.Function.Name
-			s.arguments[i].WriteString(fragment.Function.Arguments)
 		}
 		s.audit.FinishReason = choice.FinishReason
 		semanticProgress = d.Content != "" || d.Reasoning != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
@@ -251,6 +246,23 @@ func isTrailingUsageChoice(raw, usage json.RawMessage) bool {
 	return json.Unmarshal(delta, &fields) == nil && len(fields) == 0
 }
 
+func (s *stream) appendToolDelta(fragment toolCallDelta) error {
+	if fragment.Index == nil || *fragment.Index < 0 || *fragment.Index > len(s.calls) {
+		return malformed("invalid tool call index")
+	}
+	i := *fragment.Index
+	if i == len(s.calls) {
+		s.calls = append(s.calls, new(streamedCall))
+	}
+	call := s.calls[i]
+	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) {
+		return malformed("tool call identity changed")
+	}
+	call.name.WriteString(fragment.Function.Name)
+	call.arguments.WriteString(fragment.Function.Arguments)
+	return nil
+}
+
 func mergeStable(dst *string, value string) bool {
 	if value == "" {
 		return true
@@ -263,10 +275,6 @@ func mergeStable(dst *string, value string) bool {
 }
 
 func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
-	for i := range s.calls {
-		s.calls[i].Function.Arguments = s.arguments[i].String()
-	}
-	m := message{Role: "assistant", Content: s.text.String(), Reasoning: s.reasoning.String(), ToolCalls: s.calls}
 	switch s.audit.FinishReason {
 	case "tool_calls":
 		if len(s.calls) == 0 {
@@ -285,6 +293,11 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 			Message:  fmt.Sprintf("Chat Completions returned an unsupported finish_reason: %q", s.audit.FinishReason),
 			Evidence: map[string]any{"finish_reason": s.audit.FinishReason},
 		}
+	}
+	m := message{Role: "assistant", Content: s.text.String(), Reasoning: s.reasoning.String()}
+	m.ToolCalls = make([]toolCall, len(s.calls))
+	for i, call := range s.calls {
+		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
 	}
 	if _, _, err := inspect([]message{m}); err != nil {
 		// The model may have reached its limit inside a tool argument even when

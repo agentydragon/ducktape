@@ -99,13 +99,14 @@ func sse(frames ...string) *strings.Reader {
 }
 
 func TestStreamingToolCallsAndReplay(t *testing.T) {
+	sink := &observationSink{}
 	result, err := readStream(t.Context(), sse(
-		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{\"code\":"}}]}}]}`,
-		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"arguments":"\"return 3\"}"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"ex","arguments":"{\"code\":"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"name":"ec","arguments":"\"return 3\"}"}}]}}]}`,
 		`{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
-	), nil, false, protocol.ProviderHooks{})
+	), sink, false, protocol.ProviderHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +118,22 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, err := c.PendingCalls()
-	if err != nil || len(calls) != 2 || calls[0].CallID != "a" || calls[0].Input != `{"code":"return 3"}` || calls[1].CallID != "b" {
+	if err != nil || len(calls) != 2 || calls[0].CallID != "a" || calls[0].Name != "exec" || calls[0].Input != `{"code":"return 3"}` || calls[1].CallID != "b" || calls[1].Input != `{}` {
 		t.Fatalf("unexpected pending calls: %+v, %v", calls, err)
+	}
+	var arguments []*eventpb.ToolArguments
+	for _, event := range sink.events {
+		if args := event.GetToolArguments(); args != nil {
+			arguments = append(arguments, args)
+		}
+	}
+	if len(arguments) != len(calls) {
+		t.Fatalf("tool arguments=%v, want one per call", arguments)
+	}
+	for i, call := range calls {
+		if arguments[i].GetItemId() != call.CallID || arguments[i].GetArgumentsJson() != call.Input {
+			t.Fatalf("displayed arguments %v disagree with replayed call %+v", arguments[i], call)
+		}
 	}
 	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "3"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
@@ -160,6 +175,8 @@ func TestStreamCompletion(t *testing.T) {
 		fails     bool
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
+		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, fails: true},
+		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, fails: true},
 		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
 		{name: "truncated after finish reason", frames: []string{tool, callFinish}, transient: true, fails: true},
 		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, transient: true, fails: true},
