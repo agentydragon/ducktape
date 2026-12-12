@@ -28,7 +28,7 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
         screenshot_dir=tmp_path,
         extension="test@example.invalid",
         destination="test.Extension",
-        object_path="/test",
+        fake_destination="test.Fake",
     )
 
     def execute(command: str, *, detach: bool = False) -> ExecResult:
@@ -36,7 +36,7 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
             return _exec_result(0, stdout=b"123")
         if command.startswith("gdbus introspect"):
             return _exec_result(0)
-        if command.startswith("gdbus call"):
+        if command.startswith("LC_ALL=C.UTF-8 gdbus call"):
             return _exec_result(1, stderr=b"Stop failed")
         if command.startswith("if kill"):
             raise RuntimeError("termination failed")
@@ -48,7 +48,7 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
     body_error = RuntimeError("test body failed")
 
     def run_daemon() -> None:
-        with fake_daemon(session, destination="test.Fake", object_path="/test"):
+        with fake_daemon(session):
             if body_fails:
                 raise body_error
 
@@ -58,10 +58,20 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
     assert (tmp_path / "fake-daemon.log").read_bytes() == b"daemon diagnostics"
     if body_fails:
         assert raised.value is body_error
-        assert len(body_error.__notes__) == 2
+        errors = body_error.__notes__
     else:
         assert isinstance(raised.value, ExceptionGroup)
-        assert len(raised.value.exceptions) == 2
+        errors = [str(error) for error in raised.value.exceptions]
+    assert len(errors) == 2
+    assert "Stop failed" in errors[0]
+    assert "termination failed" in errors[1]
+
+
+def _write_test_files(root: Path) -> None:
+    (root / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
+    (root / "dbus").mkdir()
+    for filename, name in (("shell-test", "test.Extension"), ("fake-control", "test.Fake")):
+        (root / f"dbus/{filename}.xml").write_text(f'<node><interface name="{name}"/></node>')
 
 
 @pytest.mark.parametrize("startup_fails", [False, True])
@@ -71,7 +81,7 @@ def test_session_log_error_preserves_startup_failure(
     container = MagicMock()
     container.__enter__.return_value = container
     container.get_wrapped_container.return_value = Container()
-    (tmp_path / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
+    _write_test_files(tmp_path)
     monkeypatch.setattr(session, "DockerContainer", lambda image: container)
     monkeypatch.setattr(GnomeSession, "boot", lambda session: None)
     monkeypatch.setattr(GnomeSession, "wait_for_paint", lambda session: None)
@@ -94,8 +104,6 @@ def test_session_log_error_preserves_startup_failure(
             fixture_dir=tmp_path,
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
-            destination="test.Extension",
-            object_path="/test",
             environment={},
         ),
     ):
@@ -111,7 +119,7 @@ def test_session_always_saves_shell_log(monkeypatch: pytest.MonkeyPatch, tmp_pat
     container = MagicMock()
     container.__enter__.return_value = container
     container.get_wrapped_container.return_value.exec_run.return_value = _exec_result(0, stdout=b"shell diagnostics")
-    (tmp_path / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
+    _write_test_files(tmp_path)
     monkeypatch.setattr(session, "DockerContainer", lambda image: container)
     monkeypatch.setattr(GnomeSession, "boot", lambda session: None)
     monkeypatch.setattr(GnomeSession, "start", lambda session, *, environment: None)
@@ -124,8 +132,6 @@ def test_session_always_saves_shell_log(monkeypatch: pytest.MonkeyPatch, tmp_pat
             fixture_dir=tmp_path,
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
-            destination="test.Extension",
-            object_path="/test",
             environment={},
         ):
             if body_fails:
