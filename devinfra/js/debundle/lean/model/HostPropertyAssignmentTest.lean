@@ -34,6 +34,17 @@ private def host : World where
     | "container", "badHandle", s => some (.handle 0, s)
     | _, _, _ => none
 
+private def randomWorld (available : Bool) (reply : HostResult) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ state => (reply, state + 1)
+  talk := fun _ state => (.unknown "unexpected opaque code", state)
+  hostRef := fun
+    | .binding "Math", state => some (.identity IntrinsicName.math, state)
+    | .property IntrinsicName.math "random", state =>
+      if available then some (.identity IntrinsicName.mathRandom, state) else none
+    | _, _ => none
+
 private def container := Expr.prim (.globalRef "container") []
 
 private def get (key : String) : Expr := .get container (.str key)
@@ -86,8 +97,42 @@ private def checkStops : IO Unit := do
       throw (IO.userError "a throwing setter changed the host slot")
   | _ => throw (IO.userError "the world did not receive the callable object metadata")
 
+private def checkReadReplies : IO Unit := do
+  let target : Expr := .obj []
+  let random := Expr.callMethod (.prim (.globalRef "Math") []) (.str "random") []
+  let getter := Expr.func (.mk (.fixed "readRandom") .normal false [] [.ret random])
+  let descriptor := Expr.obj [.init (.str "get") getter]
+  let body := [
+    .decl .const "target" target,
+    .expr (.prim .defineProperty [.var "target", .str "answer", descriptor]),
+    .decl .const "answer" (.get (.var "target") (.str "answer")),
+    expect "undefined is a value reply" (.var "answer") .undef]
+  let run (available : Bool) (reply : HostResult) :=
+    runProgram (randomWorld available reply) [] 1000 (.single body)
+  match run false (.ret .undef) with
+  | .unknown (.unansweredHostRef (.property owner key)) s =>
+    unless owner == IntrinsicName.math && key == "random" && (show Nat from s.world.state) == 0 do
+      throw (IO.userError "an unavailable getter read was accepted or called the host")
+  | _ => throw (IO.userError "an unavailable host property was accepted")
+  match run true (.unknown "Math.random was declined") with
+  | .unknown (.world "Math.random was declined") s =>
+    unless (show Nat from s.world.state) == 1 do
+      throw (IO.userError "a declined host reply lost its state transition")
+  | _ => throw (IO.userError "a declined host reply was accepted")
+  match run true (.ret .undef) with
+  | .ok () s =>
+    unless (show Nat from s.world.state) == 1 do
+      throw (IO.userError "an undefined return lost its state transition")
+  | _ => throw (IO.userError "an explicit undefined host reply was not accepted")
+  match run true (.throw (.str "random threw")) with
+  | .throw (.str "random threw") s =>
+    unless (show Nat from s.world.state) == 1 do
+      throw (IO.userError "a throwing host reply lost its state transition")
+  | _ => throw (IO.userError "a throwing host reply was accepted as a value")
+
 def main : IO Unit := do
   checkRoundTrip
   checkStops
+  checkReadReplies
 
 end
