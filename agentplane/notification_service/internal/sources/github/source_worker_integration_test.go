@@ -32,9 +32,9 @@ func TestSourceJobsPublishWithoutADestinationAndStayIdleAfterCacheExpiry(t *test
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("webhook = %v, %v; want one processed source job", worked, err)
 	}
-	page := h.page(subscription.SessionID)
-	if len(page.Entries) != 1 {
-		t.Fatalf("webhook mailbox = %+v; want one durable event before delivery", page)
+	entries := h.entries(subscription.SessionID)
+	if len(entries) != 1 {
+		t.Fatalf("webhook mailbox = %+v; want one durable event before delivery", entries)
 	}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || worked {
 		t.Fatalf("after webhook = %v, %v; want source idle", worked, err)
