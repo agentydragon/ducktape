@@ -40,8 +40,8 @@ py_library(
     deps = [
         "//devinfra/testing:undeclared_outputs",
         "//testing:postgres",
+        "//util:db_url",
         "@pypi//pytest",
-        "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
     ],
 )
