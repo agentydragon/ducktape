@@ -100,32 +100,21 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 }
 
 func (c *Context) AppendUser(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	if c == nil {
-		return errors.New("nil Anthropic context")
-	}
-	blocks, err := anthropicParts(parts)
-	if err != nil {
-		return err
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
-	if err != nil {
-		return err
-	}
-	if err := c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}}); err != nil {
+	if err := c.appendUserMessage(parts, origin); err != nil {
 		return err
 	}
 	if c.PendingEffort != nil {
-		if err := c.appendEffortControl(*c.PendingEffort); err != nil {
-			return err
-		}
-		c.PendingEffort = nil
+		return c.ChangeEffort(*c.PendingEffort)
 	}
 	return nil
 }
 
-// AppendNotice adds server-generated context as a native user message without activating a
-// deferred effort restoration. Recovery notices are not new user input.
+// Recovery notices use the user role but leave deferred effort for the next authored input.
 func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	return c.appendUserMessage(parts, origin)
+}
+
+func (c *Context) appendUserMessage(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
@@ -133,7 +122,11 @@ func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.Rec
 	if err != nil {
 		return err
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: blocks}, origin)
+}
+
+func (c *Context) appendInput(message inputMessage, origin protocol.RecordOrigin) error {
+	record, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -177,11 +170,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		text := "Asynchronous output from exec call " + call.CallID + ":\n" + string(encoded)
 		return c.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: text}}, origin)
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}})
-	if err != nil {
-		return err
-	}
-	return c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
 }
 
 func (c *Context) ChangeEffort(effort string) error {
@@ -191,23 +180,13 @@ func (c *Context) ChangeEffort(effort string) error {
 	if strings.TrimSpace(effort) == "" {
 		return errors.New("Anthropic effort must be non-empty")
 	}
-	if err := c.appendEffortControl(effort); err != nil {
+	control := inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}}
+	if err := c.appendInput(control, protocol.RecordOrigin{}); err != nil {
 		return err
 	}
 	// An explicit effort change supersedes any compaction restoration not yet activated.
 	c.PendingEffort = nil
 	return nil
-}
-
-func (c *Context) appendEffortControl(effort string) error {
-	if strings.TrimSpace(effort) == "" {
-		return errors.New("Anthropic effort must be non-empty")
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}})
-	if err != nil {
-		return err
-	}
-	return c.AppendRecords([]json.RawMessage{record})
 }
 
 func anthropicContentBlocks(raw json.RawMessage) ([]json.RawMessage, error) {
