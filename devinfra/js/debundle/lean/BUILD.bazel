@@ -2175,6 +2175,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_private_prefix",
+    srcs = ["EsmSplit/CoreJS/PrivatePrefix.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_equal_arguments",
+        ":corejs_reachability",
+    ],
+)
+
+executable_test(
+    name = "corejs_private_prefix_test",
+    src = "PrivatePrefixTest.lean",
+    module_system = True,
+    deps = [":corejs_private_prefix"],
+)
+
+lean_proof_test(
+    name = "corejs_private_prefix_axioms_test",
+    modules = ["EsmSplit.CoreJS.PrivatePrefix"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.PrivatePrefix.Evidence.pair",
+        "CoreJS.HoistedFunctionLink.PrivatePrefix.reaches",
+    ],
+    deps = [":corejs_private_prefix"],
+)
+
+lean_library(
     name = "corejs_equal_arguments",
     srcs = ["EsmSplit/CoreJS/EqualArguments.lean"],
     module_system = True,
