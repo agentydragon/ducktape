@@ -1,10 +1,10 @@
 //! Selected-assignment finalization: plan settlement and sealed renames.
 
 use super::gate_reports::write_selector_diagnostics;
-use super::plan_builder::{ChunkPlan, ChunkPlanBuilder, ExplicitRequestContext};
+use super::plan_builder::{ChunkPlan, ExplicitRequestContext};
 use super::project_planned_modules;
 use super::residual_scc::{contract_generated_residual_sccs, generated_residual_mutual_sccs};
-use super::{ChunkContext, ChunkSpec, LogicalChunkPlan};
+use super::{AssignmentPlan, ChunkContext, ChunkSpec, LogicalChunkPlan};
 use crate::chunk_renames::collect_chunk_renames;
 use crate::imports::ArtifactSourceImportResolutionCache;
 use crate::naturalize::collect_plan_export_rename_intents;
@@ -41,21 +41,18 @@ pub(crate) struct GraphConstructionContext<'a> {
     pub(crate) resolved_member_sites: &'a BTreeMap<(String, String), Vec<ResolvedMemberSite>>,
 }
 
-pub(super) struct SelectedAssignmentBuildInput<'a, 'p, 's> {
-    pub(super) context: ChunkContext<'a>,
-    pub(super) spec: ChunkSpec<'a>,
-    pub(super) chunk_unassigned_mode: UnassignedMode,
-    pub(super) chunk_id_interned: ChunkId,
-    pub(super) runtime_file: &'a JsFile,
-    pub(super) runtime_ast: &'a ParsedJsModule,
-    pub(super) ast_analysis: ChunkAstAnalysis,
-    pub(super) requests: Vec<LogicalRequest>,
-    pub(super) builder: ChunkPlanBuilder,
-    pub(super) placement_anchors: Option<selector_resolve::PlacementAnchors>,
-    pub(super) placement_source: Option<selector_resolve::Chunk<'p>>,
-    pub(super) placement_modules: BTreeMap<String, spec::LogicalModule>,
-    pub(super) precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
-    pub(super) projection: &'p AnalysisProjection<'s>,
+impl AssignmentPlan<'_> {
+    pub(super) fn placement_modules(&self) -> Result<BTreeMap<String, spec::LogicalModule>> {
+        Ok(self
+            .context
+            .ownership_subset
+            .map(|subset| subset.placements_for_chunk(self.context.chunk_id))
+            .transpose()?
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(path, module)| (path.to_string(), module))
+            .collect())
+    }
 }
 
 pub(crate) struct FinalizedLogicalAssignment<'a> {
@@ -97,10 +94,13 @@ impl FinalizedLogicalAssignment<'_> {
     }
 }
 
-pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
-    input: SelectedAssignmentBuildInput<'a, 'p, 's>,
+pub(super) fn finalize_selected_assignment<'a>(
+    plan: AssignmentPlan<'a>,
+    placement_modules: BTreeMap<String, spec::LogicalModule>,
+    precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
+    projection: &AnalysisProjection<'_>,
 ) -> Result<FinalizedLogicalAssignment<'a>> {
-    let SelectedAssignmentBuildInput {
+    let AssignmentPlan {
         context,
         spec,
         chunk_unassigned_mode,
@@ -111,11 +111,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         requests,
         mut builder,
         placement_anchors,
-        placement_source,
-        placement_modules,
-        precomputed,
-        projection,
-    } = input;
+    } = plan;
     let ChunkContext {
         artifact,
         artifact_indexes,
@@ -170,7 +166,8 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         builder.apply_destructuring_group_placement(&ast_analysis.destructuring_groups);
         builder.adopt_bindings_of_claimed_anonymous_statements(declarations);
     }
-    if let Some(source) = placement_source {
+    if !placement_modules.is_empty() {
+        let source = selector_resolve::Chunk::new(chunk_id, &runtime_ast.module);
         let anchors = placement_anchors
             .as_ref()
             .context("selected placement is missing the full-base selector anchor snapshot")?;
@@ -474,36 +471,17 @@ fn settle_assignment(
 
 /// Reuse the same plan finalization for a selected view whose dependency
 /// topology comes from a source-bound saved graph rather than semantic facts.
-pub(crate) fn finalize_claimed_selected_assignment<'a, 'p, 's>(
+pub(crate) fn finalize_claimed_selected_assignment<'a>(
     claimed: LogicalChunkPlan<'a>,
     graph: graph::DependencyGraphInput,
-    projection: &'p AnalysisProjection<'s>,
+    projection: &AnalysisProjection<'_>,
 ) -> Result<FinalizedLogicalAssignment<'a>> {
     let LogicalChunkPlan {
         structural_analysis,
-        context,
-        spec,
-        chunk_unassigned_mode,
-        chunk_id_interned,
-        runtime_file,
-        runtime_ast,
-        ast_analysis,
-        requests,
-        builder,
-        placement_anchors,
+        assignment,
         ..
     } = claimed;
-    let chunk_id = context.chunk_id;
-    let placement_modules = context
-        .ownership_subset
-        .map(|subset| subset.placements_for_chunk(chunk_id))
-        .transpose()?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(path, module)| (path.to_string(), module))
-        .collect::<BTreeMap<_, _>>();
-    let placement_source = (!placement_modules.is_empty())
-        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
+    let placement_modules = assignment.placement_modules()?;
     let graph = graph.with_source_declarations(&structural_analysis.per_statement)?;
     let dependency_graph = graph.graph().clone();
     let precomputed = graph::atomic_groups::DependencyGraphAndAtomicGroups {
@@ -511,20 +489,5 @@ pub(crate) fn finalize_claimed_selected_assignment<'a, 'p, 's>(
         dependency_graph,
         unused_commuting_statements: Vec::new(),
     };
-    finalize_selected_assignment(SelectedAssignmentBuildInput {
-        context,
-        spec,
-        chunk_unassigned_mode,
-        chunk_id_interned,
-        runtime_file,
-        runtime_ast,
-        ast_analysis,
-        requests,
-        builder,
-        placement_anchors,
-        placement_source,
-        placement_modules,
-        precomputed,
-        projection,
-    })
+    finalize_selected_assignment(assignment, placement_modules, precomputed, projection)
 }

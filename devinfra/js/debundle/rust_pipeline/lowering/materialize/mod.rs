@@ -34,8 +34,7 @@ pub(super) use apply::{EmissionChunkOutputs, collect_materialized_logical_chunks
 use artifact::reports::{ChunkValidationSummary, DirectoryDependencyFact, SelectedModuleLowering};
 use artifact::{ArtifactIndexes, ChunkBundle};
 use assignment::{
-    FinalizedLogicalAssignment, GraphConstructionContext, SelectedAssignmentBuildInput,
-    finalize_selected_assignment,
+    FinalizedLogicalAssignment, GraphConstructionContext, finalize_selected_assignment,
 };
 use chunk_analysis::build_chunk_graph;
 use frontend_elaboration::FrontendChunk;
@@ -153,6 +152,14 @@ pub(super) struct PreparedLogicalChunk<'a> {
 }
 
 pub(super) struct LogicalChunkPlan<'a> {
+    assignment: AssignmentPlan<'a>,
+    structural_analysis: StructuralChunkSourceFacts<'a>,
+    source_only_initializer_bindings: BTreeSet<String>,
+    external_initializer_contracts: BTreeMap<String, spec::InitializerExternalEffects>,
+}
+
+/// Inputs shared by assignment on fresh and saved dependency graphs.
+struct AssignmentPlan<'a> {
     context: ChunkContext<'a>,
     spec: ChunkSpec<'a>,
     chunk_unassigned_mode: UnassignedMode,
@@ -162,9 +169,6 @@ pub(super) struct LogicalChunkPlan<'a> {
     ast_analysis: ChunkAstAnalysis,
     requests: Vec<LogicalRequest>,
     placement_anchors: Option<selector_resolve::PlacementAnchors>,
-    structural_analysis: StructuralChunkSourceFacts<'a>,
-    source_only_initializer_bindings: BTreeSet<String>,
-    external_initializer_contracts: BTreeMap<String, spec::InitializerExternalEffects>,
     builder: ChunkPlanBuilder,
 }
 
@@ -240,19 +244,21 @@ pub(super) fn prepare_logical_chunk<'a>(
 
     Ok(PreparedLogicalChunk {
         plan: LogicalChunkPlan {
-            context,
-            spec,
-            chunk_unassigned_mode,
-            chunk_id_interned,
-            runtime_file,
-            runtime_ast,
-            ast_analysis,
-            requests,
-            placement_anchors,
+            assignment: AssignmentPlan {
+                context,
+                spec,
+                chunk_unassigned_mode,
+                chunk_id_interned,
+                runtime_file,
+                runtime_ast,
+                ast_analysis,
+                requests,
+                placement_anchors,
+                builder,
+            },
             structural_analysis,
             source_only_initializer_bindings,
             external_initializer_contracts,
-            builder,
         },
         explicit_requests,
         resolution,
@@ -295,28 +301,31 @@ pub(super) fn claim_prepared_chunk(
         resolved_members,
         member_claims,
     } = prepared;
-    let chunk_top_level_mark = plan.runtime_ast.top_level_mark;
-    plan.builder.claim_resolution_at_offset(
+    let assignment = &mut plan.assignment;
+    let chunk_top_level_mark = assignment.runtime_ast.top_level_mark;
+    assignment.builder.claim_resolution_at_offset(
         0,
         &explicit_requests,
         resolution,
         resolved_members,
         &member_claims,
         chunk_top_level_mark,
-        plan.context.chunk_id,
-        &plan.runtime_ast.module.body,
-        &plan.ast_analysis.declaration_by_name,
+        assignment.context.chunk_id,
+        &assignment.runtime_ast.module.body,
+        &assignment.ast_analysis.declaration_by_name,
     )?;
-    plan.builder
-        .apply_destructuring_group_placement(&plan.ast_analysis.destructuring_groups);
-    plan.builder
-        .adopt_bindings_of_claimed_anonymous_statements(&plan.ast_analysis.declarations);
+    assignment
+        .builder
+        .apply_destructuring_group_placement(&assignment.ast_analysis.destructuring_groups);
+    assignment
+        .builder
+        .adopt_bindings_of_claimed_anonymous_statements(&assignment.ast_analysis.declarations);
     Ok(plan)
 }
 
 impl LogicalChunkPlan<'_> {
     pub(super) fn chunk_id(&self) -> &str {
-        self.context.chunk_id
+        self.assignment.context.chunk_id
     }
 }
 
@@ -333,39 +342,27 @@ pub(super) fn finish_logical_chunk(
         structural_analysis,
         source_only_initializer_bindings,
         external_initializer_contracts,
+        assignment,
+    } = claimed;
+    let AssignmentPlan {
         context,
-        spec,
-        chunk_unassigned_mode,
         chunk_id_interned,
         runtime_file,
         runtime_ast,
-        ast_analysis,
-        requests,
-        builder,
-        placement_anchors,
         ..
-    } = claimed;
+    } = assignment;
     let ChunkContext {
         artifact,
         artifact_indexes,
         chunk_id,
         diagnostics,
         target_dir,
-        ownership_subset,
         assessment_only,
         vendor_import_oracle,
         export_reentry_policies,
         ..
     } = context;
-    let placement_modules = ownership_subset
-        .map(|view| view.placements_for_chunk(chunk_id))
-        .transpose()?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(path, module)| (path.to_string(), module))
-        .collect::<BTreeMap<_, _>>();
-    let placement_source = (!placement_modules.is_empty())
-        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
+    let placement_modules = assignment.placement_modules()?;
     let graph_inputs = graph_context
         .chunk_inputs
         .get(chunk_id)
@@ -419,7 +416,7 @@ pub(super) fn finish_logical_chunk(
         &analysis,
         graph_options,
         &commuting_statements,
-        &builder,
+        &assignment.builder,
     )?;
     record_unused_commuting_statements(context, &precomputed.unused_commuting_statements)?;
     write_spec_lint_report(
@@ -431,22 +428,8 @@ pub(super) fn finish_logical_chunk(
         projection,
     )?;
     diagnostics.progress(chunk_id, Phase::ComputeChunkAnalysis, State::End);
-    let finalized = finalize_selected_assignment(SelectedAssignmentBuildInput {
-        context,
-        spec,
-        chunk_unassigned_mode,
-        chunk_id_interned,
-        runtime_file,
-        runtime_ast,
-        ast_analysis,
-        requests,
-        builder,
-        placement_anchors,
-        placement_source,
-        placement_modules,
-        precomputed,
-        projection,
-    })?;
+    let finalized =
+        finalize_selected_assignment(assignment, placement_modules, precomputed, projection)?;
     let (preflight, placement_projection) = finalized.preflight()?;
     if assessment_only {
         let evaluation = evaluate_with_sinks(preflight, &analysis.facts, None, None)?;
