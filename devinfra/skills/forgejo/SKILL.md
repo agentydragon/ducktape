@@ -320,8 +320,8 @@ generated Docker auth config, not at the registry being globally down.
 ## haku-state CI And UI Rollout
 
 `haku/haku-state` Git now lives at `gitlab.allegedly.works`; read it with
-`haku-sandbox/haku-state-gitlab-runtime` or `claude-sandbox/haku-state-gitlab-claude`
-(username `oauth2`). Those project tokens cannot call the GitLab API. The Forgejo API
+`claude-sandbox/haku-state-gitlab-claude` (username `oauth2`; no API scope). Haku's
+own account token, `haku-sandbox/haku-gitlab`, also has `api`. The Forgejo API
 sections below describe its pre-cutover CI and the Forgejo registry, which still serves
 `git.allegedly.works/haku/ui`.
 
