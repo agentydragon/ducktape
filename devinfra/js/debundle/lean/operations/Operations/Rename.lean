@@ -434,6 +434,41 @@ def restoreName (restore : String → String) : ModuleExportName → ModuleExpor
   | .identifier id => .identifier { id with name := restore id.name }
   | name => name
 
+def restoreIdentifier (restore : String → String) (classSelf : Option ClassSelf.Binding)
+    (id : Identifier) : Identifier :=
+  if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
+    { id with name := restore id.name }
+  else id
+
+/-- For a chain checked against one part's original facts, even identifiers
+other than the last selected binding read back through the final table.
+This compares the two identifier callbacks, assuming module resolution. -/
+theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
+    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    (initial : before.Separated facts)
+    (accepted : ops.foldlM (fun (r : Renames) op => do
+      let x ← op.check facts r holds opaqueCode
+      pure (r.set x op.to)) before = .ok after) :
+    after.Separated facts ∧
+    ∀ (id : Identifier) (source output : Option ClassSelf.Binding),
+      id.binding = some .module → facts.resolved.contains id.name →
+      restoreIdentifier after.restore output (ESTreeEmit.displayIdentifier after.display source id) = id := by
+  induction ops generalizing before with
+  | nil =>
+    cases accepted
+    refine ⟨initial, ?_⟩
+    intro id source output resolved known
+    simp [ESTreeEmit.displayIdentifier, restoreIdentifier, resolved, initial.restore_display known,
+      show (Resolution.module == Resolution.module) = true from rfl]
+    rw [← resolved]
+  | cons op ops ih =>
+    rw [List.foldlM_cons] at accepted
+    cases step : op.check facts before holds opaqueCode with
+    | error why => rw [step] at accepted; contradiction
+    | ok x =>
+      rw [step] at accepted
+      exact ih (RenameOperation.check_separated initial step) accepted
+
 /-- Map each printed spelling of a module's bindings back to its identity.
 `worker target` says whether an import target is a module split from the
 same original module, whose generated export names follow the table; other
@@ -463,10 +498,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
     Id.run <| ESTree.Map.moduleItem {
       function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
       taggedQuasi := pure
-      identifier := fun id =>
-        if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
-          { id with name := restore id.name }
-        else id } item
+      identifier := restoreIdentifier restore classSelf } item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>
