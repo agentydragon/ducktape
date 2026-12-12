@@ -75,26 +75,28 @@ def StartupPhase.move (source : String) (phase : StartupPhase) : MoveOperation :
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
 `imports` declare the import lists of modules that exist before it
-(`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`). -/
+(`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`).
+A batch may require its final startup order to match the preceding layout. -/
 inductive Operation where
   | move (m : MoveOperation)
   | phases (source : String) (phases : List StartupPhase)
   | rename (r : RenameOperation)
   | batch (moves : List MoveOperation) (imports : List (String × List String))
+      (preserveStartupOrder : Bool)
 
 /-- The current modules an operation names, in order. -/
 def Operation.modules : Operation → List String
   | .phases source _ => [source]
   | .move m => [m.source]
   | .rename r => [r.module]
-  | .batch moves _ => moves.map (·.source)
+  | .batch moves .. => moves.map (·.source)
 
 /-- The modules an operation creates. -/
 def Operation.targets : Operation → List String
   | .phases _ stages => stages.map (·.target)
   | .move m => [m.target]
   | .rename _ => []
-  | .batch moves _ => moves.map (·.target)
+  | .batch moves .. => moves.map (·.target)
 
 /-- A binding that stays in original module `module` while modules split from
 the graph read it, so `module` would have to export it to them: a back edge
@@ -1000,6 +1002,23 @@ private def evaluationUnits (p : Program) : List Nat :=
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
 
+/-- Established for the whole static startup graph, including modules other than the targets. -/
+private def GraphState.checkStartupOrder (state : GraphState) (parts : Array GraphPart)
+    (operation : String) :
+    Except Refusal (PLift (evaluationUnits (state.together parts) = state.startupUnits)) := do
+  let originalOrder := state.startupUnits
+  let candidateOrder := evaluationUnits (state.together parts)
+  if same : candidateOrder = originalOrder then
+    return ⟨same⟩
+  else
+    let shared := (originalOrder.zip candidateOrder).takeWhile fun (a, b) => a == b
+    let describe := fun (order : List Nat) => match order[shared.length]? with
+      | none => "end of startup"
+      | some id => match state.locateUnit (GraphUnitId.ofNat id) with
+        | some (module, ordinal) => s!"{module} unit {ordinal.toNat}"
+        | none => s!"linked unit {id}"
+    throw (Refusal.ofReason s!"{operation} change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}")
+
 /-- Preserve the caller's existing requests and make each startup phase request
 its predecessor, even if their only dependency is the order of their effects.
 Infer named dependencies from the final placement, after all units have owners. -/
@@ -1023,20 +1042,9 @@ def GraphState.extractPhases (state : GraphState) (existing : List String) (sour
   let order := ((fromModule.imports.map (·.source)) ++ predecessor.toList ++ dependencies source).eraseDups
   let declared ← (declare planned ((source, order) :: orders)).mapError Refusal.ofReason
   let parts ← (state.settle declared).mapError (·.toRefusal .importList)
-  let after := state.together parts
-  let originalOrder := evaluationUnits before
-  let candidateOrder := evaluationUnits after
-  if same : candidateOrder = originalOrder then
-    let layout ← (state.check parts).mapError (·.toRefusal .other)
-    return ⟨{ state with parts, layout }, same⟩
-  else
-    let shared := (originalOrder.zip candidateOrder).takeWhile fun (a, b) => a == b
-    let describe := fun (order : List Nat) => match order[shared.length]? with
-      | none => "end of startup"
-      | some id => match state.locateUnit (GraphUnitId.ofNat id) with
-        | some (module, ordinal) => s!"{module} unit {ordinal.toNat}"
-        | none => s!"linked unit {id}"
-    throw (Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}")
+  let same ← state.checkStartupOrder parts "phases"
+  let layout ← (state.check parts).mapError (·.toRefusal .other)
+  return ⟨{ state with parts, layout }, same.down⟩
 
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or
@@ -1047,7 +1055,11 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
   | .phases source stages => (·.val) <$> state.extractPhases existing source stages
-  | .batch moves imports => state.batch existing moves imports
+  | .batch moves imports preserveStartupOrder =>
+    let next ← state.batch existing moves imports
+    if preserveStartupOrder then
+      let _ ← state.checkStartupOrder next.parts "batch moves"
+    return next
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
       let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason

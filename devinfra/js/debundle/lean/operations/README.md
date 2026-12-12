@@ -183,6 +183,15 @@ world that satisfies the [host profile](#host-promises)'s stable intrinsics
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
+Set `"preserveStartupOrder": true` on an authored operation log batch to
+require the accepted layout to keep the same startup unit sequence as the
+layout immediately before that batch. It compares the same graph-wide source
+unit IDs as [startup phases](#startup-phases), even when the regular
+schedule checker allows an exchange. For example, an initial batch can
+establish an accepted baseline layout, then a second batch can require
+exact order while changing ownership and imports. A refusal names the first
+changed position, using zero-based positions and the original file ordinals.
+
 **Accepted sets.** Moves accepted one at a time are accepted as a batch with
 the same output: the batch's one check is the last check of the sequence. The
 converse fails. A batch may pass through a layout that would be refused on its

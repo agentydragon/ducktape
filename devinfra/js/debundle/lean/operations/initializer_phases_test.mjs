@@ -14,11 +14,11 @@ const context = {
 };
 const icon = { source: "entry.mjs", target: "icon.mjs", units: [3], importOrder: ["context.mjs", "runtime.mjs"] };
 
-function split(name, moves, { source = entry, imports } = {}) {
+function split(name, moves, { source = entry, imports, preserveStartupOrder } = {}) {
   const root = process.env.TEST_TMPDIR;
   const log = path.join(root, `${name}.json`);
   const out = path.join(root, name);
-  writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
+  writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports, preserveStartupOrder }]));
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", source, log, out], { encoding: "utf8" });
   assert.ifError(result.error);
   return { out, status: result.status, stderr: result.stderr, verdict: JSON.parse(result.stdout) };
@@ -84,6 +84,7 @@ const cycle = [
 test("entering a static import cycle through its continuation preserves initialization order", () => {
   const { out, status, stderr, verdict } = split("continuation-first", cycle, {
     source: continuation,
+    preserveStartupOrder: true,
     imports: { "continuation.mjs": ["runtime.mjs", "tail.mjs", "context.mjs", "icon.mjs"] },
   });
   assert.equal(status, 0, JSON.stringify(verdict) + stderr);
