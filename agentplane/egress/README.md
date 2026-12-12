@@ -466,10 +466,13 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-The schema is Goose SQL in `internal/history/migrations/history/`, tracked by `egress_goose_version`.
-TODO: a row names an Identity subject by name alone, as it does a ServiceAccount, so a recreated
-Identity of the same name shares its predecessor's history; a UID column is the additive fix.
-Staging and testing each hold an `egress` database in their CNPG cluster. Both use Goose; existing
+[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
+upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
+older replicas can lack `subject_identity_uid`. Use an Identity name to include those decisions
+across incarnations. Use [`exact_identity`](SPEC.md#decisions) to restrict results to a single UID.
+
+Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in
+`egress_goose_version`. Existing
 history rows and the inert `egress_alembic_version` table remain in place. The proxy migrates before starting its
 listeners or workers, so a failed migration keeps that Pod unready while previous proxies keep enforcing.
 

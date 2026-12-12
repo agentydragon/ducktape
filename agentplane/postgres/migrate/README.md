@@ -34,12 +34,11 @@ templates without starting a service. It is not an extra deployment step or sepa
 - Add changes as new versioned Goose SQL files or explicitly registered Go migrations. Applied
   migrations are immutable unless the operator explicitly selects a squash. No unversioned
   startup data converters or recurring validation of a retired migration framework.
-- A selected squashed baseline creates the current schema on a fresh empty database and adopts
-  explicitly recognized deployed predecessors. Validate the required version and schema before
-  adoption; preserve authored rows, identities, evidence and existing Goose history. Unknown or
-  partial predecessors fail with an actionable error instead of guessing how to repair them.
-- `CREATE TABLE IF NOT EXISTS` does not validate an existing table's shape. Baseline adoption
-  checks are one-time migration work, not a second permanent schema model in startup code.
+- A squash must preserve deployed Goose history, schema object identities and data. Test fresh
+  creation and startup at the deployed version. A baseline at an already applied version is
+  skipped. If the baseline also upgrades an older version, check that predecessor explicitly
+  before changing it. Reject unknown or partial predecessors with an actionable error. Keep the
+  check in the migration. `CREATE TABLE IF NOT EXISTS` does not validate a table's shape.
 - Use transactional changes where possible. A Go backfill with several transactions must make
   interrupted progress safe to resume; store any required progress durably. Completed transforms
   are skipped by Goose history on later startups.
@@ -49,10 +48,25 @@ templates without starting a service. It is not an extra deployment step or sepa
 
 ### Sampler and History baselines
 
-The [Sampler](../../sampler/migrations/schema/) and [History](../../history_service/internal/migrations/history/)
-baselines preserve the deployed Goose history tables and advisory locks. A baseline at the
-deployed version runs only on empty databases. Goose skips it when the version is already
-recorded, leaving the audit data and earlier history rows untouched.
+| Service | Bootstrap SQL                                                              | Goose history                   |
+| ------- | -------------------------------------------------------------------------- | ------------------------------- |
+| Sampler | [47](../../sampler/migrations/schema/0047_baseline.sql)                    | `central_sampler_goose_version` |
+| History | [28](../../history_service/internal/migrations/history/00028_baseline.sql) | `history_service_goose_version` |
+
+Each baseline keeps the service's advisory lock and uses the version already deployed at
+the squash. On an empty database Goose creates the schema and records that version. When
+the version is already applied, Goose skips the bootstrap and leaves the earlier ledger,
+schema and evidence intact. Later migrations still run.
+
+Neither bootstrap upgrades an older populated database. If startup reports that it expected
+an empty database, check the configured database URL, Goose history and schema before retrying.
+For an older installation, locate the migration chain that covers its recorded version through
+the baseline. Preserve backups and follow that chain's writer cutovers, including the
+[historical audit rewrite](https://github.com/agentydragon/ducktape/blob/6870a835469a7706b9d7f01ed143df3f7d1494fc/agentplane/postgres/migrate/README.md#sampler-and-history-audit-rewrite)
+with writers stopped where applicable. Never clear the ledger
+or mark a migration applied to bypass the check. An older binary may require intermediate
+versions absent on a fresh installation. Verify both migration and writer compatibility before
+rollback.
 
 ### Writer cutovers under Flux
 

@@ -330,9 +330,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
-- Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
-  embedded migrations preserve existing history when taking over the verified Alembic baseline;
-  Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
+- Schema changes are Goose-managed in the serving binary and run before it opens listeners. Goose
+  serializes concurrent migrations. The [history baseline](README.md#decision-history) preserves
+  earlier decisions without inventing Identity UIDs. A startup probe gates readiness, while old
   replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope

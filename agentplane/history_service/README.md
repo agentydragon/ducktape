@@ -462,7 +462,10 @@ share a repeatable-read snapshot and committed-history watermark.
 Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentplane/history_service:service_image`. All non-secret settings come from the required YAML file named
 by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` ([`cmd/config.go`](cmd/config.go), `settings.py`). Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
-`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`.
+`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
+`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).
+Successful migration startup alone does not establish runtime rollback support.
+
 The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the
 PolicyService Identity view has completed its first snapshot, and SERVING after that: a workload authenticated earlier
 would be refused as UNAVAILABLE. A later PolicyService outage does not change it; the view answers through its grace and
@@ -482,19 +485,6 @@ Central outboxes retain evidence in sampler PostgreSQL while History is unavaila
 and execution-progress observations remain retained evidence; source-linked normalized Events drive
 the ordinary Thread fold. History does not own the provider continuation. See the
 [sampler contract](../sampler/SPEC.md).
-
-Migration 18 is the selected Goose baseline. It creates the current schema on a fresh database and
-adopts a completed version-17 database after validating its schema. Adoption preserves existing rows,
-schema object identities, and Goose history. A deployed database below version 17 must first complete
-the previous image's audit rewrite (migration 17, run with writers stopped;
-[details](../postgres/migrate/README.md#sampler-and-history-audit-rewrite)); version 18 fails closed
-for older or partial predecessors.
-
-Use a version-18-compatible image for fresh databases. Their ledger starts at version 18, so a
-version-17 image would reject it as missing out-of-order migrations. On a database adopted from
-version 17, the prior migration rows remain present and the version-17 Goose provider sees no
-pending migrations after the baseline. That check covers migration startup; runtime rollback to an
-older image is unsupported.
 
 ### Versioned event blocks
 

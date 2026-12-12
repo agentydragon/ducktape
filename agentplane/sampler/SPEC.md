@@ -1046,9 +1046,9 @@ The journal cursor, interrupts and lease checks still come from PostgreSQL at th
 
 Each sampling and compaction intent also records its provider step, 1-based attempt number, finite
 budget, predecessor, original accepted command, owner generation and PostgreSQL-clock attempt lease;
-an eligible transient abandonment stores its retry due time in that same journal row. Existing
-provider intents migrate as one-attempt steps, so migration does not invent retry allowance. The
-conversation owner lock remains the first fence: attempt expiry is observable but never transfers
+an eligible transient abandonment stores its retry due time in that same journal row. The original
+backfill gave existing intents one attempt to avoid granting extra retries. The conversation
+owner lock remains the first fence: attempt expiry is observable but never transfers
 Session ownership. Renew, evidence writes and Finish require the current owner generation and a live
 attempt lease. Retry begin creates a fresh intent ID in the same step only after the predecessor is
 due and the same model-visible source context still validates; it returns the exact stored prepared
@@ -1070,16 +1070,20 @@ A new owner can abandon an unfinished provider intent while old-owner writes rem
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,
 attempt count and budget. There is no elapsed turn deadline.
 
-Migration 25 stores only the recovery projection keyed by sampling attempt UUID: dispatch turn and
-the final dispatch-boundary sequence on `sampler_intent`, source sequences actually referenced by
-`ItemStarted`, and deduplicated started item IDs. The projection reconstructs the same sorted source
-sequences, turn ID and sorted `ABSENT` items as the journal scan. A complete projection avoids
-reading journal blocks. Existing attempts have null dispatch metadata and use the journal fallback.
-During mixed-version operation, an older writer's journal insert clears the dispatch metadata, so a
-new owner falls back rather than trusting a projection that may have missed evidence. The newer
-writer records dispatch and source-linked item facts in the same transactions as their journal
-events. Settlement deletes the attempt's projection in that settlement transaction; the journal
-continues to retain the raw evidence.
+### Sampling recovery
+
+[Reconciliation](internal/sessionstore/sampling_recovery.go) uses the attempt's dispatch turn
+and final dispatch-boundary sequence on `sampler_intent`, the source sequences referenced by
+`ItemStarted` and the started item IDs. It produces the same sorted, deduplicated source sequences
+and `ABSENT` items as a journal scan. If dispatch metadata is missing, recovery scans the journal
+instead. Settlement clears the projection in its transaction. The journal retains the evidence.
+
+Every writer, including a rollback image, must record dispatch and source-linked item facts in
+the same transactions as the journal events. The [legacy invalidation trigger was retired](https://github.com/agentydragon/ducktape/pull/23399).
+A journal append by an incompatible writer can leave dispatch metadata present but stale,
+so the reader would trust the projection and skip the scan.
+
+### Continuation and schema compatibility
 
 Sampling appends new records without editing the sampled prefix, including historical handle
 notices and encrypted reasoning. Prepared requests still replay their original records and controls.
@@ -1090,11 +1094,10 @@ Compaction atomically verifies the expected active context and lease before repl
 settling its intent/command. It never rewrites the transcript. New responses append to both the
 transcript and active context using shared content records.
 
-Baseline 15 creates the initial schema on a fresh empty database. An existing database is adopted
-only with completed Goose version 14 (the audit rewrite) and a validated native schema. Adoption
-preserves existing rows. Older or partial histories fail startup and require the previous image
-to finish upgrading them. Later schema changes use new Goose migrations. Schema rollback
-requires restoring the pre-migration database backup together with the old service image.
+The [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines) requires
+provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
+write those intents. A schema rollback requires the matching database backup and service image.
+Preserve work accepted since the backup.
 
 The staging sampler Deployment uses two rolling replicas. Compatible migrations can roll normally.
 The host-instance marker is nullable.
