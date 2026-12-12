@@ -21,55 +21,27 @@ var (
 )
 
 func (e *Executor) GitHubPushFilesPreview(ctx context.Context, owner, repo, branch string, paths []string) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse {
-	if e == nil {
-		return nil
-	}
-	s := e.pin()
-	if s == nil {
-		return nil
-	}
-	defer s.calls.Done()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	// A reconnect can switch the linked account while the session remains pinned.
-	account, linked := linkedAccountOf(e.server)
-	var initialToken string
-	if linked {
-		token, err := requestToken(ctx, e.linkages, account.serverID)
-		if err != nil {
+	return readPreview(ctx, e, accountPreview, func(ctx context.Context, p previewSession) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse {
+		heads := readOfferedSummaries(ctx, p, []string{"refs/heads/" + branch}, "get_commit", func(ref string) map[string]any {
+			return map[string]any{"owner": owner, "repo": repo, "sha": ref, "detail": "none"}
+		}, func(_ string, result *mcp.CallToolResult) *string {
+			var commit struct{ SHA string }
+			if !parsePreviewObject(result, &commit) || !githubCommitSHA.MatchString(commit.SHA) {
+				return nil
+			}
+			return &commit.SHA
+		})
+		if len(heads) != 1 {
 			return nil
 		}
-		initialToken = token
-	}
-	tools, _, err := e.list(ctx, s)
-	if err != nil {
-		return nil
-	}
-	heads := readOfferedSummaries(ctx, e, s, tools, []string{"refs/heads/" + branch}, "get_commit", func(ref string) map[string]any {
-		return map[string]any{"owner": owner, "repo": repo, "sha": ref, "detail": "none"}
-	}, func(_ string, result *mcp.CallToolResult) *string {
-		var commit struct{ SHA string }
-		if !parsePreviewObject(result, &commit) || !githubCommitSHA.MatchString(commit.SHA) {
-			return nil
-		}
-		return &commit.SHA
+		sha := *heads[0]
+		files := readOfferedSummaries(ctx, p, paths, "get_file_contents", func(path string) map[string]any {
+			return map[string]any{"owner": owner, "repo": repo, "path": path, "sha": sha}
+		}, func(path string, result *mcp.CallToolResult) *operator_action_servicepb.GitHubPushFileBaseline {
+			return githubPushFileBaseline(result, owner, repo, sha, path)
+		})
+		return &operator_action_servicepb.GetGitHubPushFilesPreviewResponse{BaseCommitSha: sha, Files: files}
 	})
-	if len(heads) != 1 {
-		return nil
-	}
-	sha := *heads[0]
-	files := readOfferedSummaries(ctx, e, s, tools, paths, "get_file_contents", func(path string) map[string]any {
-		return map[string]any{"owner": owner, "repo": repo, "path": path, "sha": sha}
-	}, func(path string, result *mcp.CallToolResult) *operator_action_servicepb.GitHubPushFileBaseline {
-		return githubPushFileBaseline(result, owner, repo, sha, path)
-	})
-	if linked {
-		token, err := requestToken(ctx, e.linkages, account.serverID)
-		if err != nil || token != initialToken {
-			return nil
-		}
-	}
-	return &operator_action_servicepb.GetGitHubPushFilesPreviewResponse{BaseCommitSha: sha, Files: files}
 }
 
 func githubPushFileBaseline(result *mcp.CallToolResult, owner, repo, sha, path string) *operator_action_servicepb.GitHubPushFileBaseline {
@@ -166,55 +138,28 @@ func gmailLabelName(id string, result *mcp.CallToolResult) *operator_action_serv
 // Label IDs are mailbox-local. Before resolving a saved receipt's IDs in the current Gmail
 // mailbox, confirm that it contains the recorded message or thread, using the same MCP session.
 func (e *Executor) GmailMailLabelNames(ctx context.Context, id string, thread bool, labelIDs []string) []*operator_action_servicepb.GmailResourceTitle {
-	if e == nil || len(labelIDs) == 0 {
+	if len(labelIDs) == 0 {
 		return nil
 	}
-	s := e.pin()
-	if s == nil {
-		return nil
-	}
-	defer s.calls.Done()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	// A linked token can change underneath a pinned MCP session. Discard metadata if its
-	// authorization changed during this lookup.
-	account, linked := linkedAccountOf(e.server)
-	var initialToken string
-	if linked {
-		token, err := requestToken(ctx, e.linkages, account.serverID)
-		if err != nil {
+	return readPreview(ctx, e, accountPreview, func(ctx context.Context, p previewSession) []*operator_action_servicepb.GmailResourceTitle {
+		name := "messages_get"
+		if thread {
+			name = "threads_get"
+		}
+		matches := readOfferedSummaries(ctx, p, []string{id}, name, func(id string) map[string]any {
+			return map[string]any{"id": id, "format": "minimal"}
+		}, func(id string, result *mcp.CallToolResult) *string {
+			var resource struct{ ID string }
+			if !parsePreviewObject(result, &resource) || resource.ID != id {
+				return nil
+			}
+			return &resource.ID
+		})
+		if len(matches) != 1 {
 			return nil
 		}
-		initialToken = token
-	}
-	tools, _, err := e.list(ctx, s)
-	if err != nil {
-		return nil
-	}
-	name := "messages_get"
-	if thread {
-		name = "threads_get"
-	}
-	matches := readOfferedSummaries(ctx, e, s, tools, []string{id}, name, func(id string) map[string]any {
-		return map[string]any{"id": id, "format": "minimal"}
-	}, func(id string, result *mcp.CallToolResult) *string {
-		var resource struct{ ID string }
-		if !parsePreviewObject(result, &resource) || resource.ID != id {
-			return nil
-		}
-		return &resource.ID
+		return readOfferedSummaries(ctx, p, labelIDs, "labels_get", gmailIDArgument, gmailLabelName)
 	})
-	if len(matches) != 1 {
-		return nil
-	}
-	labels := readOfferedSummaries(ctx, e, s, tools, labelIDs, "labels_get", gmailIDArgument, gmailLabelName)
-	if linked {
-		currentToken, err := requestToken(ctx, e.linkages, account.serverID)
-		if err != nil || currentToken != initialToken {
-			return nil
-		}
-	}
-	return labels
 }
 
 func (e *Executor) GmailFilters(ctx context.Context, ids []string) []*operator_action_servicepb.GmailFilterSummary {
@@ -372,31 +317,63 @@ func previewPayload(result *mcp.CallToolResult) []byte {
 	return nil
 }
 
-// These operator lookups share the supervisor's MCP session and use a fixed read tool.
-// The operator service selects the supervisor through the recorded presentation binding.
-func readSummaries[T any](ctx context.Context, e *Executor, ids []string, name string, arguments func(string) map[string]any, summary func(string, *mcp.CallToolResult) *T) []*T {
-	if e == nil || len(ids) == 0 {
-		return nil
-	}
-	s := e.pin()
-	if s == nil {
-		return nil
-	}
-	defer s.calls.Done()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	tools, _, err := e.list(ctx, s)
-	if err != nil {
-		return nil
-	}
-	return readOfferedSummaries(ctx, e, s, tools, ids, name, arguments, summary)
+type previewSession struct {
+	executor *Executor
+	session  *session
+	tools    map[string]tool
 }
 
-func readOfferedSummaries[T any, ID any](ctx context.Context, e *Executor, s *session, tools map[string]tool, ids []ID, name string, arguments func(ID) map[string]any, summary func(ID, *mcp.CallToolResult) *T) []*T {
-	tool, offered := tools[name]
+type previewScope int
+
+const (
+	sessionPreview previewScope = iota
+	accountPreview
+)
+
+// These operator lookups share the supervisor's MCP session and use a fixed read tool.
+// The operator service selects the supervisor through the recorded presentation binding.
+func readPreview[T any](ctx context.Context, e *Executor, scope previewScope, read func(context.Context, previewSession) T) T {
+	var empty T
+	if e == nil {
+		return empty
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	s := e.pin()
+	if s == nil {
+		return empty
+	}
+	defer s.calls.Done()
+	// A reconnect can change accounts during a multi-step lookup, even with a pinned session.
+	if scope == accountPreview && s.checkCredential(ctx) != nil {
+		return empty
+	}
+	tools, _, err := e.list(ctx, s)
+	if err != nil {
+		return empty
+	}
+	result := read(ctx, previewSession{executor: e, session: s, tools: tools})
+	if scope == accountPreview && s.checkCredential(ctx) != nil {
+		return empty
+	}
+	return result
+}
+
+func readSummaries[T any](ctx context.Context, e *Executor, ids []string, name string, arguments func(string) map[string]any, summary func(string, *mcp.CallToolResult) *T) []*T {
+	if len(ids) == 0 {
+		return nil
+	}
+	return readPreview(ctx, e, sessionPreview, func(ctx context.Context, p previewSession) []*T {
+		return readOfferedSummaries(ctx, p, ids, name, arguments, summary)
+	})
+}
+
+func readOfferedSummaries[T any, ID any](ctx context.Context, p previewSession, ids []ID, name string, arguments func(ID) map[string]any, summary func(ID, *mcp.CallToolResult) *T) []*T {
+	tool, offered := p.tools[name]
 	if !offered {
 		return nil
 	}
+	e, s := p.executor, p.session
 	results := make([]*T, len(ids))
 	var calls sync.WaitGroup
 	for i, id := range ids {
