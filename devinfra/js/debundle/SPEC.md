@@ -205,8 +205,9 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. an unshadowed **global** (`Object`, `window`, `console`, …) if the chunk
-   neither declares nor imports that name at top level: it matches only itself;
+3. a name from the [selector globals](selectors/resolution/selector_resolve/globals.json)
+   (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
+   level. It matches only itself. Rust and Lean share this list independently of the host model.
 4. otherwise alpha-renamed.
 
 A place matches a reference only where the free name binds, throughout the

@@ -133,9 +133,20 @@ executable_test(
     deps = [":match"],
 )
 
+# The same array of identifier strings is a Rust literal and, with a # prefix, a Lean literal.
+genrule(
+    name = "globals_source",
+    srcs = ["//devinfra/js/debundle/selectors/resolution/selector_resolve:globals.json"],
+    outs = ["Selector/Globals.lean"],
+    cmd = """
+        printf 'module\n\n@[expose] public def Selector.Globals.names : Array String := #' > "$@"
+        cat "$<" >> "$@"
+    """,
+)
+
 lean_library(
     name = "globals",
-    srcs = ["Selector/Globals.lean"],
+    srcs = [":globals_source"],
     module_system = True,
 )
 

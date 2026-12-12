@@ -1,19 +1,4 @@
-module
-
-@[expose] public section
-
-/-!
-# Selector globals
-
-A free selector identifier with one of these names is fixed to itself unless
-the source chunk shadows it. Kept in step with the Rust resolver during the
-Lean migration.
--/
-
-namespace Selector.Globals
-
-/-- Names recognized by the selector language, not a complete host model. -/
-def names : Array String := #[
+[
   "AbortController",
   "Array",
   "ArrayBuffer",
@@ -104,7 +89,3 @@ def names : Array String := #[
   "undefined",
   "window"
 ]
-
-end Selector.Globals
-
-end
