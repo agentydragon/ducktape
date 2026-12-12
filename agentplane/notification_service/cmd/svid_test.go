@@ -43,16 +43,7 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 	}
 
 	for i, caller := range []workloadauthtesting.IdentityWorkload{workload, other} {
-		config := ca.Issue(t, caller.URI)
-		credentials, err := config.ClientCredentials(peertls.NotificationsURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conn, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(credentials))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.Close() })
+		conn := ca.Connect(t, service.rpcAddress, caller.URI, peertls.NotificationsURI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
 		response, err := notificationspb.NewNotificationsClient(conn).ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
