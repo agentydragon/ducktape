@@ -88,9 +88,7 @@ py_library(
     srcs = ["examples.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
-        ":column_types",
         ":models",
-        "//props/core:ids",
         "//props/core:splits",
         "//props/core/models:examples",
         "@pypi//sqlalchemy",
@@ -171,7 +169,6 @@ py_test(
     ],
     requires_docker = True,
     deps = [
-        ":examples",
         ":models",
         "//:conftest",
         "//props:conftest",
@@ -221,7 +218,6 @@ py_test(
     requires_docker = True,
     deps = [
         ":database",
-        ":examples",
         ":models",
         "//:conftest",
         "//props:conftest",

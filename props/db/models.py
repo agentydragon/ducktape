@@ -23,12 +23,12 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID as PG_UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, Query, Session, foreign, mapped_column, relationship
 
 from openai_utils.api_shape import LLMApiShape
 from props.core.agent_types import AgentType, CriticTypeConfig, GraderTypeConfig, TypeConfig
 from props.core.ids import SnapshotSlug
-from props.core.models.examples import ExampleKind
+from props.core.models.examples import ExampleKind, ExampleSpec, SingleFileSetExample, WholeSnapshotExample
 from props.core.splits import Split
 from props.db.column_types import (
     EXAMPLE_KIND_ENUM_TYPE,
@@ -88,6 +88,64 @@ class Snapshot(Base):
     false_positives: Mapped[list[FalsePositive]] = relationship(
         back_populates="snapshot_obj", cascade="all, delete-orphan"
     )
+
+
+class Example(Base):
+    """Read-only view of whole-snapshot and file-set evaluation examples.
+
+    It converts rows to core ExampleSpec values and computes expected recall from ground truth.
+    """
+
+    __tablename__ = "examples"
+    __table_args__ = ({"info": {"is_view": True}},)
+
+    # Composite primary key: (snapshot_slug, example_kind, COALESCE(files_hash, ''))
+    # No FK constraint needed for VIEWs (underlying tables handle relationships)
+    snapshot_slug: Mapped[SnapshotSlug] = mapped_column(SnapshotSlugColumn(), primary_key=True)
+    example_kind: Mapped[ExampleKind] = mapped_column(
+        EXAMPLE_KIND_ENUM_TYPE, primary_key=True, comment="Example kind (whole_snapshot or file_set)"
+    )
+    files_hash: Mapped[str | None] = mapped_column(
+        String, primary_key=True, comment="File set hash for file_set examples, NULL for whole_snapshot"
+    )
+    recall_denominator: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        comment="Number of TP occurrences in expected recall scope for this example (from ground truth)",
+    )
+
+    snapshot_obj: Mapped[Snapshot] = relationship(primaryjoin=foreign(snapshot_slug) == Snapshot.slug, viewonly=True)
+
+    def to_example_spec(self) -> ExampleSpec:
+        """Convert this Example ORM object to an ExampleSpec Pydantic model."""
+        if self.example_kind == ExampleKind.WHOLE_SNAPSHOT:
+            return WholeSnapshotExample(snapshot_slug=self.snapshot_slug)
+        if self.example_kind == ExampleKind.FILE_SET:
+            if self.files_hash is None:
+                raise ValueError(f"Example {self.snapshot_slug} has example_kind=file_set but files_hash is NULL")
+            return SingleFileSetExample(snapshot_slug=self.snapshot_slug, files_hash=self.files_hash)
+        raise ValueError(f"Unknown example_kind: {self.example_kind}")
+
+    @classmethod
+    def _query_by_spec(cls, session: Session, spec: ExampleSpec) -> Query[Example]:
+        """Build a query to find the Example for a specification."""
+        if isinstance(spec, WholeSnapshotExample):
+            return session.query(cls).filter_by(
+                snapshot_slug=spec.snapshot_slug, example_kind=ExampleKind.WHOLE_SNAPSHOT, files_hash=None
+            )
+        return session.query(cls).filter_by(
+            snapshot_slug=spec.snapshot_slug, example_kind=ExampleKind.FILE_SET, files_hash=spec.files_hash
+        )
+
+    @classmethod
+    def from_spec(cls, session: Session, spec: ExampleSpec) -> Example:
+        """Look up Example by ExampleSpec. Raises NoResultFound if not found."""
+        return cls._query_by_spec(session, spec).one()
+
+    @classmethod
+    def from_spec_or_none(cls, session: Session, spec: ExampleSpec) -> Example | None:
+        """Look up Example by spec. Returns None if not found."""
+        return cls._query_by_spec(session, spec).one_or_none()
 
 
 class TruePositive(Base):
