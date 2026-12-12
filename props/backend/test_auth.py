@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -19,6 +20,7 @@ from props.backend.auth import (
     RequestIdentity,
     SessionIdentity,
     get_caller_db,
+    parse_credentials,
     require_critic_run_access,
     require_evaluator_or_admin_access,
 )
@@ -30,6 +32,28 @@ _ADMIN_IDENTITIES = [
     pytest.param(AuthenticatedIdentity(username="postgres", password="secret", role=AdminRole()), id="admin"),
     pytest.param(SessionIdentity(email="admin@test.invalid"), id="sso_session"),
 ]
+
+
+@pytest.mark.parametrize("scheme", ["Basic", "Bearer"])
+def test_parse_credentials_preserves_password_colons(scheme: str) -> None:
+    token = base64.b64encode(b"test:pass:word").decode()
+    assert parse_credentials(f"{scheme} {token}") == ("test", "pass:word")
+
+
+@pytest.mark.parametrize(
+    ("scheme", "token"),
+    [
+        ("Other", base64.b64encode(b"user:pass").decode()),
+        ("Basic", "abcde"),
+        ("Basic", base64.b64encode(b"user:\xff").decode()),
+        ("Bearer", base64.b64encode(b"no separator").decode()),
+    ],
+)
+def test_malformed_credentials_return_401(scheme: str, token: str) -> None:
+    with pytest.raises(HTTPException) as denied:
+        parse_credentials(f"{scheme} {token}")
+    assert denied.value.status_code == 401
+    assert token not in denied.value.detail
 
 
 @pytest.mark.parametrize("auth", _ADMIN_IDENTITIES)

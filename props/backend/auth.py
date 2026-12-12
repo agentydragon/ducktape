@@ -173,31 +173,16 @@ async def validate_postgres_credentials_async(username: str, password: str, db_c
     return agent_run_id
 
 
-def parse_credentials(authorization: str | None) -> tuple[str, str] | None:
-    """Parse Bearer or Basic token containing base64-encoded username:password.
-
-    Both schemes carry the same payload (base64 of username:password):
-    - Bearer: used by OpenAI SDK and agent containers
-    - Basic: OCI/crane tooling does not support token auth (Bearer), so we
-      accept Basic for Docker/crane clients (crane push/pull, docker push/pull)
-    """
-    if not authorization:
-        return None
-    if authorization.startswith("Bearer "):
-        token = authorization.removeprefix("Bearer ")
-    elif authorization.startswith("Basic "):
-        token = authorization.removeprefix("Basic ")
-    else:
-        return None
-
-    try:
-        decoded = base64.b64decode(token).decode("utf-8")
-        if ":" not in decoded:
-            return None
-        username, password = decoded.split(":", 1)
-        return (username, password)
-    except ValueError, UnicodeDecodeError:
-        return None
+def parse_credentials(authorization: str) -> tuple[str, str]:
+    """Decode a supplied Basic or Bearer header. Each service handles missing headers separately."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme in ("Basic", "Bearer"):
+        try:
+            username, password = base64.b64decode(token).decode("utf-8").split(":", 1)
+            return username, password
+        except ValueError:
+            pass  # Invalid base64, UTF-8 or missing separator.
+    raise HTTPException(status_code=401, detail="Invalid authorization format")
 
 
 def get_request_identity(request: Request, admin_db: AdminDb) -> RequestIdentity:
@@ -224,11 +209,7 @@ def get_request_identity(request: Request, admin_db: AdminDb) -> RequestIdentity
             request.session.pop("user", None)
         return AnonymousIdentity()
 
-    parsed = parse_credentials(authorization)
-    if not parsed:
-        raise HTTPException(status_code=401, detail="Invalid authorization format")
-
-    username, password = parsed
+    username, password = parse_credentials(authorization)
     agent_run_id = validate_postgres_credentials(username, password, admin_db.config)
 
     if agent_run_id is None:
