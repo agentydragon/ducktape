@@ -108,7 +108,7 @@ here or in the owning service's `testing/`.
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
   readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
-  The [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
+  [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
   - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
@@ -123,17 +123,9 @@ here or in the owning service's `testing/`.
   - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
   - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).
-- `env/e2e/testing/`: runner launch and drive. [`launches.py`](../env/e2e/testing/launches.py) +
-  [`config.py`](../env/e2e/testing/config.py) (pinned-binary config), [`fixtures.py`](../env/e2e/testing/fixtures.py)
-  (harness-parametrized `model`/`endpoint`/`spec`), [`process.py`](../env/e2e/testing/process.py) /
-  [`process_fixtures.py`](../env/e2e/testing/process_fixtures.py) (runner subprocess, pid1 container),
-  [`gateway.py`](../env/e2e/testing/gateway.py) (Runner control listener client),
-  [`driver.py`](../env/e2e/testing/driver.py), [`events.py`](../env/e2e/testing/events.py) (Event assertions),
-  [`history_ingress.py`](../env/e2e/testing/history_ingress.py),
-  [`model_config.py`](../env/e2e/testing/model_config.py),
-  [`runtime_with_history.py`](../env/e2e/testing/runtime_with_history.py),
-  [`failure_journal.py`](../env/e2e/testing/failure_journal.py) (runner evidence on failure),
-  [`claude_transcript.py`](../env/e2e/testing/claude_transcript.py).
+- [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
+  scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
+  [Environments path](../env/e2e/README.md#tests-through-environments).
 - [`env/runtime/execution/testing/executor_companion.py`](../env/runtime/execution/testing/executor_companion.py):
   execution backends of the Runtime companion container.
 - `native/testing/`, `native/{claude,codex}/testing/`: [`model_endpoint.py`](../native/testing/model_endpoint.py)
