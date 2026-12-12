@@ -46,11 +46,13 @@ The checkboxes track repository cutover. Remaining workload checks are listed se
 
 ## Resume haku/haku-state
 
-1. Check [provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) and verify Flux applied
-   the relevant revision and Crossplane reconciled it. Check the private project, owner, direct Developer pushes
-   to protected `main` and disabled force pushes. Test the staged runtime, Agentplane and Flux writer credentials
-   for write access and the Flux reader and Claude credentials for read-only access. Provisioning leaves CI and
-   merge requests disabled. No data or consumers moved during provisioning.
+[Provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) merged. Flux applied the revision and
+Crossplane reconciled it. Verified the private project, protected `main` with Developer pushes and no force
+pushes, and all five Secrets staged in the GitLab namespace. CI and merge requests remain disabled.
+No data or consumers moved during provisioning.
+
+1. Verify group ownership and test the staged runtime, Agentplane and Flux writer credentials
+   for write access and the Flux reader and Claude credentials for read-only access.
 2. Prepare an isolated in-cluster GitLab Runner. Keep private data off external CI and BuildBuddy. Port validation,
    image builds, link checks and lint from Haku's Forgejo workflows. Preserve the Ducktape mirror and Forgejo
    registry publishing and pull paths. Verify required checks before enabling merge requests.
