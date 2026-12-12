@@ -247,16 +247,6 @@ def mcp_oauth_secret(namespace: str) -> SecretRef:
     return SecretRef(namespace=namespace, name="agentplane-mcp-oauth")
 
 
-def _deployment_yaml(settings: Settings) -> str:
-    # Keep the ConfigMap readable by the pinned Action Service until the new reader rolls out.
-    document = settings.model_dump(mode="json")
-    for key, action_group in settings.action_groups.items():
-        binding = EXECUTOR_BINDING_BY_GROUP.get(key)
-        if binding is not None and isinstance(action_group.executor, binding):
-            document["action_groups"][key]["executor"]["kind"] = "session_delegation"
-    return yaml_config(document)
-
-
 class Actions(Construct):
     """ServiceAccount, RBAC, ConfigMaps, Deployment, Service,
     and optional PodDisruptionBudget for the Action Service. The fleet network policy is added by
@@ -336,7 +326,7 @@ class Actions(Construct):
             self,
             "settings",
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
-            content=_deployment_yaml(
+            content=yaml_config(
                 Settings(
                     rpc=rpc,
                     service_readers=[NOTIFICATIONS_URI],
