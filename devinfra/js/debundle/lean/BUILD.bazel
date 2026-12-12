@@ -849,6 +849,27 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_callback_prefix",
+    srcs = ["EsmSplit/CoreJS/CallbackPrefix.lean"],
+    module_system = True,
+    deps = [":corejs_visible_callback"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_prefix_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackPrefix"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.CallbackPrefix.finish",
+        "CoreJS.HoistedFunctionLink.CallbackPrefix.noReply",
+        "CoreJS.HoistedFunctionLink.CallbackPrefix.ongoing",
+        "CoreJS.HoistedFunctionLink.CallbackPrefix.residual",
+        "CoreJS.HoistedFunctionLink.CallbackPrefix.unique",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.callbackPrefix",
+    ],
+    deps = [":corejs_callback_prefix"],
+)
+
+lean_library(
     name = "corejs_visible_callback",
     srcs = ["EsmSplit/CoreJS/VisibleCallback.lean"],
     module_system = True,
