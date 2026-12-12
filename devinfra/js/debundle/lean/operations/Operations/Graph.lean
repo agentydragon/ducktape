@@ -712,6 +712,16 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
       (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
+/-- A successful graph rename leaves both checked CoreJS programs intact.
+Their units, links and runs can be reused at any common display table. -/
+theorem GraphState.rename_programs {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.installed = state.installed ∧ next.layout.installed = state.layout.installed := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  exact ⟨rfl, rfl⟩
+
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String
