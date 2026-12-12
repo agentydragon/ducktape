@@ -434,3 +434,11 @@ agentplane_visual_test(
     index = "//agentplane/app/frontend/actions/testing:operation_index",
     title = "Agentplane: shared Action presentation",
 )
+
+agentplane_visual_test(
+    name = "visual_action_cards",
+    src = "test_visual_action_cards.py",
+    bundle = "//agentplane/app/frontend/actions/testing:card_bundle",
+    index = "//agentplane/app/frontend/actions/testing:card_index",
+    title = "Agentplane: Action approvals and receipts",
+)

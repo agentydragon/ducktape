@@ -42,7 +42,7 @@ def visual_group_bundles():
             output_dir = group,
             deps = [":visual_harness", "//agentplane/app/frontend/actions/rendering:" + target],
         )
-    for directory in [group for group, _, _, _, _ in _GROUPS] + ["operation"]:
+    for directory in [group for group, _, _, _, _ in _GROUPS] + ["card", "operation"]:
         copy_file(
             name = directory + "_index",
             src = "//agentplane/app/frontend/testing:visual_index_html",

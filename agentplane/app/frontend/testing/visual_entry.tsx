@@ -201,7 +201,6 @@ import {
 import {
   actionIntegrationSummaryRoute,
   actionPreview,
-  actionReceipt,
   COMPACT_POD_ACTION,
   SSH_COMPLETED_ACTION,
   SSH_EXEC_RESULT,
@@ -1367,7 +1366,6 @@ const MCP_UNKNOWN_GROUPS: ActionGroup[] = [
     }),
   }),
 ];
-let receiptActionGroup: ActionGroup | undefined;
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
 type Flag =
@@ -1725,8 +1723,7 @@ routes.push(
           { status: 503 }
         );
       }
-      const groups = receiptActionGroup === undefined ? MCP_GROUPS : [...MCP_GROUPS, receiptActionGroup];
-      return listActionGroupsProtoJson(groups);
+      return listActionGroupsProtoJson(MCP_GROUPS);
     },
   ],
   ["GET", /^\/upstream\/actions\/v1\/operator\/push\/config$/, () => ({})],
@@ -3158,27 +3155,6 @@ const visualHarness = {
   ): void {
     previewAction = actionPreview(action, args);
     actionIntegrationSummaries = summaries;
-  },
-  showActionResult(
-    action: { group: string; name: string },
-    args: NonNullable<ActionRequest["arguments"]>,
-    result: JsonValue
-  ): void {
-    ACTIONS[2]!.action = create(ActionIdentitySchema, action);
-    ACTIONS[2]!.arguments = args;
-    ACTIONS[2]!.title = `Review ${action.name} result`;
-    ACTIONS[2]!.execution!.result = fromJson(ValueSchema, result);
-  },
-  showActionReceipt(
-    action: { group: string; name: string },
-    args: NonNullable<ActionRequest["arguments"]>,
-    result: JsonValue
-  ): void {
-    receiptActionGroup =
-      action.group === "sandbox" || MCP_GROUPS.some((group) => group.key === action.group)
-        ? undefined
-        : mcpGroup(action.group, "Test MCP backend for the receipt renderer.");
-    ACTIONS.splice(0, ACTIONS.length, actionReceipt(ACTIONS[2]!, action, args, result));
   },
   longPendingAction(): void {
     ACTIONS[1]!.arguments = {

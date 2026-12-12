@@ -10,3 +10,7 @@ Each renderer group has a screenshot suite under `//agentplane/app/frontend/acti
 sidebar, detail, and history cards with that group's renderer map. Register new groups in the App
 catalog in `rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group coverage,
 and each browser suite checks that every registered Action has a named example.
+
+For extra approval and receipt states, use `//agentplane/app/frontend/actions:visual_action_cards`.
+Each case mounts one production card at its routed width. Capture the card or the disclosure whose
+state changes. Keep route, navigation and queue interactions in the full-app visual tests.
