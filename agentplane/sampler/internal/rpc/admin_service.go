@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -68,6 +69,8 @@ func (s *SamplerAdmin) GetCommand(ctx context.Context, r *sampleradminpb.GetComm
 	return result, samplerError(ctx, err)
 }
 
+const maxProviderRequestBodyChunkSize = 1 << 20
+
 func (s *SamplerAdmin) ReadProviderRequest(r *sampleradminpb.ReadProviderRequestRequest, stream grpc.ServerStreamingServer[sampleradminpb.ReadProviderRequestResponse]) error {
 	ctx, cancel, principal, err := s.admitted(stream.Context())
 	if err != nil {
@@ -87,12 +90,10 @@ func (s *SamplerAdmin) ReadProviderRequest(r *sampleradminpb.ReadProviderRequest
 	if err := stream.Send(&sampleradminpb.ReadProviderRequestResponse{Item: &sampleradminpb.ReadProviderRequestResponse_Metadata{Metadata: metadata}}); err != nil {
 		return err
 	}
-	for offset := 0; offset < len(request.Body); offset += maxProviderRequestBodyChunkSize {
+	for chunk := range slices.Chunk(request.Body, maxProviderRequestBodyChunkSize) {
 		if ctx.Err() != nil {
 			return samplerError(ctx, ctx.Err())
 		}
-		end := min(offset+maxProviderRequestBodyChunkSize, len(request.Body))
-		chunk := request.Body[offset:end]
 		if err := stream.Send(&sampleradminpb.ReadProviderRequestResponse{Item: &sampleradminpb.ReadProviderRequestResponse_BodyChunk{BodyChunk: chunk}}); err != nil {
 			return err
 		}
