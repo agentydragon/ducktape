@@ -1112,8 +1112,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
   else
     exact ⟨.endings, exports, preserved⟩
 
-/-- Check the complete linked schedules. Callers checking additional public
-interfaces can use the same linker witnesses. -/
+/-- Compare the linked initial states and entry exports before checking the unit order. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
@@ -1249,8 +1248,13 @@ private def writtenReads (promises : List HostPromise) (units : List LinkedUnit)
             if owner == id && known.all (· == k) then written := written.insert r
   return written
 
-/-- Prove the actual schedules with the premises that survive visible source writes.
-A proof using fewer world assumptions also holds under the supplied contract. -/
+/-- Check schedules from two existing links. Operations can reuse the source's
+incoming-region index across candidates and the initial-state comparison for
+this pair. The result covers entry exports; the graph checker uses the same
+links to check the other public interfaces.
+
+Drop host reads contradicted by visible source writes before checking the
+schedule. A proof using fewer assumptions still holds under the supplied contract. -/
 def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
@@ -1266,6 +1270,8 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
   let result ← checkSchedulesWith kept before after recordPivots exactProjectedSwap incoming initial
   return ⟨result.strength, result.exports, result.holds.mono valid⟩
 
+/-- Link both programs and check their schedules. Call `checkLinkedSchedules`
+directly if the caller already has both checked links. -/
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
