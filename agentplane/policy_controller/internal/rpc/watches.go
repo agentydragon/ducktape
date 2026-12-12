@@ -107,7 +107,7 @@ func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return s.identities.watch(stream)
+	return s.watchIdentities(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {

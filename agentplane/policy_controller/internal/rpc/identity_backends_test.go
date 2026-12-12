@@ -79,7 +79,6 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startInformers(t, service)
 	if err := service.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}

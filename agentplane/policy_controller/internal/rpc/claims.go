@@ -61,7 +61,7 @@ func (s *Service) RegisterIdentityClaim(ctx context.Context, request *policypb.R
 	if err != nil {
 		return nil, err
 	}
-	return s.identities.registerClaim(ctx, kind, request)
+	return s.registerClaim(ctx, kind, request)
 }
 
 func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetClaimedIdentityRequest) (*identitypb.Identity, error) {
@@ -73,7 +73,7 @@ func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetC
 	if name == "" || key == "" {
 		return nil, status.Error(codes.InvalidArgument, "identity_name and claim_key are required")
 	}
-	uid, err := s.identities.getClaimedIdentityUID(ctx, kind, name, key)
+	uid, err := s.getClaimedIdentityUID(ctx, kind, name, key)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (s *Service) ReleaseIdentityClaim(ctx context.Context, request *policypb.Re
 	if err != nil {
 		return nil, err
 	}
-	if err := s.identities.releaseClaim(ctx, kind, request); err != nil {
+	if err := s.releaseClaim(ctx, kind, request); err != nil {
 		return nil, err
 	}
 	return &policypb.ReleaseIdentityClaimResponse{}, nil
@@ -96,15 +96,15 @@ func (s *Service) SyncIdentityClaims(stream grpc.ClientStreamingServer[policypb.
 	if err != nil {
 		return err
 	}
-	return s.identities.syncClaims(kind, stream)
+	return s.syncClaims(kind, stream)
 }
 
-func (d *databaseIdentities) registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {
+func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {
 	uid, err := claimTarget(request.GetIdentityName(), request.GetIdentityUid(), request.GetClaimKey())
 	if err != nil {
 		return nil, err
 	}
-	revision, err := d.store.RegisterClaim(ctx, string(owner), request.GetIdentityName(), uid, request.GetClaimKey())
+	revision, err := s.policies.RegisterClaim(ctx, string(owner), request.GetIdentityName(), uid, request.GetClaimKey())
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "no live Identity has that name and UID")
@@ -114,8 +114,8 @@ func (d *databaseIdentities) registerClaim(ctx context.Context, owner ClaimOwner
 	return &policypb.RegisterIdentityClaimResponse{Revision: revision}, nil
 }
 
-func (d *databaseIdentities) getClaimedIdentityUID(ctx context.Context, owner ClaimOwnerKind, name, key string) (string, error) {
-	uid, err := d.store.GetClaimedIdentityUID(ctx, string(owner), name, key)
+func (s *Service) getClaimedIdentityUID(ctx context.Context, owner ClaimOwnerKind, name, key string) (string, error) {
+	uid, err := s.policies.GetClaimedIdentityUID(ctx, string(owner), name, key)
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return "", status.Error(codes.NotFound, "no live Identity matches this claim")
@@ -125,7 +125,7 @@ func (d *databaseIdentities) getClaimedIdentityUID(ctx context.Context, owner Cl
 	return uid, nil
 }
 
-func (d *databaseIdentities) releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error {
+func (s *Service) releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error {
 	if request.GetClaimKey() == "" {
 		return status.Error(codes.InvalidArgument, "claim_key is required")
 	}
@@ -133,7 +133,7 @@ func (d *databaseIdentities) releaseClaim(ctx context.Context, owner ClaimOwnerK
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "identity_uid must be a UUID")
 	}
-	if err := d.store.ReleaseClaim(ctx, string(owner), uid, request.GetClaimKey()); err != nil {
+	if err := s.policies.ReleaseClaim(ctx, string(owner), uid, request.GetClaimKey()); err != nil {
 		return unavailableIdentity(ctx, "released", err)
 	}
 	return nil
@@ -151,10 +151,10 @@ func claimTarget(name, uid, key string) (uuid.UUID, error) {
 	return parsed, nil
 }
 
-func (d *databaseIdentities) syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error {
+func (s *Service) syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error {
 	ctx := stream.Context()
 	// The fence is taken before the first chunk is read, so a claim registered once the sync started is never replaced.
-	fence, err := d.store.ClaimFence(ctx)
+	fence, err := s.policies.ClaimFence(ctx)
 	if err != nil {
 		return unavailableIdentity(ctx, "synced", err)
 	}
@@ -176,7 +176,7 @@ func (d *databaseIdentities) syncClaims(owner ClaimOwnerKind, stream grpc.Client
 		}
 		last = chunk.GetLast()
 	}
-	dead, err := d.store.SyncClaims(ctx, string(owner), fence, sent)
+	dead, err := s.policies.SyncClaims(ctx, string(owner), fence, sent)
 	if err != nil {
 		return unavailableIdentity(ctx, "synced", err)
 	}

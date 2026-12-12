@@ -60,7 +60,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	}
 	record, err := records.Get(ctx, key)
 	if apierrors.IsNotFound(err) {
-		_, found, err := s.identities.GetIdentityUID(ctx, subject)
+		_, found, err := s.GetIdentityUID(ctx, subject)
 		if err != nil {
 			return nil, unavailable(ctx, err)
 		}

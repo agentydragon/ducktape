@@ -44,7 +44,6 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 	if err != nil {
 		t.Fatal(err)
 	}
-	startInformers(t, service)
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)

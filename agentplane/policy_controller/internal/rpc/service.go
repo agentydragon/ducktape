@@ -35,13 +35,11 @@ type Service struct {
 	workloadResolver         *resolver.Resolver
 	workloadReaderNamespaces map[string][]string
 	workloadWriters          WorkloadWriterNamespaces
-	// identities serves the Policy Controller database.
-	identities            identityBackend
-	policies              *identitystore.Store
-	readerServiceIDs      []string
-	readerServices        sets.Set[string]
-	writerServices        []string
-	policyManagerServices []string
+	policies                 *identitystore.Store
+	readerServiceIDs         []string
+	readerServices           sets.Set[string]
+	writerServices           []string
+	policyManagerServices    []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -109,20 +107,18 @@ func New(
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)),
-		identities: &databaseIdentities{store: records, namespace: namespace}, environments: environments, policies: records,
+		environments: environments, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
-// Start runs the database-backed Identity watch service.
-func (s *Service) Start(ctx context.Context) error {
-	s.identities.run(ctx)
-	return nil
-}
-
 // Ready reports whether the policy store can serve initial snapshots.
-func (s *Service) Ready() bool { return s.identities.ready() }
+func (s *Service) Ready() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	return s.policies.Ready(ctx) == nil
+}
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
 func (s *Service) Readyz(_ *http.Request) error {
@@ -132,7 +128,7 @@ func (s *Service) Readyz(_ *http.Request) error {
 	return nil
 }
 
-// WaitCurrent waits until every informer needed by watch RPCs has completed its initial snapshot.
+// WaitCurrent waits until the database and its change listener are ready.
 // It is used by in-process test servers before exposing their client endpoint.
 func (s *Service) WaitCurrent(ctx context.Context) error {
 	ticker := time.NewTicker(10 * time.Millisecond)

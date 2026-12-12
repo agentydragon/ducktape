@@ -52,10 +52,7 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if identity.UID != request.GetUid() {
 		return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
 	}
-	if err := s.identities.protected(identity); err != nil {
-		return nil, err
-	}
-	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
+	revision, err := s.removeIdentity(ctx, identity, request.GetValidateOnly())
 	if err != nil {
 		var references *identitystore.PolicyReferencesError
 		var workloadReferences *identitystore.WorkloadRegistrationReferencesError
@@ -114,7 +111,7 @@ func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateId
 	if err != nil {
 		return nil, err
 	}
-	identity, err := s.identities.create(ctx, request.GetName(), request.GetDescription(), keyed)
+	identity, err := s.createIdentity(ctx, request.GetName(), request.GetDescription(), keyed)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +122,7 @@ var errIdentityNotFound = status.Error(codes.NotFound, "Identity not found")
 
 // getIdentity reads the Identity of name; missing is the error when there is none.
 func (s *Service) getIdentity(ctx context.Context, name string, missing error) (identityRecord, error) {
-	identity, found, err := s.identities.get(ctx, name)
+	identity, found, err := s.lookupIdentity(ctx, name)
 	if err != nil {
 		if ctx.Err() != nil {
 			return identityRecord{}, status.FromContextError(ctx.Err()).Err()

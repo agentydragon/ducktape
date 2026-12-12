@@ -15,13 +15,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// databaseIdentities keeps the Identity record in the Policy Controller's database. Watches wake on the
-// database's NOTIFY and on a recheck ticker, and re-read.
-type databaseIdentities struct {
-	store     *identitystore.Store
-	namespace string
-}
-
 func databaseRecord(record identitystore.Record) identityRecord {
 	return identityRecord{
 		Name: record.Name, UID: record.UID.String(), Description: record.Description,
@@ -29,17 +22,8 @@ func databaseRecord(record identitystore.Record) identityRecord {
 	}
 }
 
-// run has nothing to run: the store's listener is the store's.
-func (*databaseIdentities) run(context.Context) {}
-
-func (d *databaseIdentities) ready() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-	defer cancel()
-	return d.store.Ready(ctx) == nil
-}
-
-func (d *databaseIdentities) get(ctx context.Context, name string) (identityRecord, bool, error) {
-	record, err := d.store.Get(ctx, name)
+func (s *Service) lookupIdentity(ctx context.Context, name string) (identityRecord, bool, error) {
+	record, err := s.policies.Get(ctx, name)
 	if errors.Is(err, identitystore.ErrNotFound) {
 		return identityRecord{}, false, nil
 	}
@@ -49,8 +33,8 @@ func (d *databaseIdentities) get(ctx context.Context, name string) (identityReco
 	return databaseRecord(record), true, nil
 }
 
-func (d *databaseIdentities) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
-	record, found, err := d.get(ctx, name)
+func (s *Service) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
+	record, found, err := s.lookupIdentity(ctx, name)
 	return record.UID, found, err
 }
 
@@ -62,12 +46,12 @@ func unavailableIdentity(ctx context.Context, operation string, err error) error
 	return status.Error(codes.Unavailable, "Identity could not be "+operation)
 }
 
-func (d *databaseIdentities) create(ctx context.Context, name, description string, keyed *identityKeyed) (identityRecord, error) {
+func (s *Service) createIdentity(ctx context.Context, name, description string, keyed *identityKeyed) (identityRecord, error) {
 	var request *identitystore.Keyed
 	if keyed != nil {
 		request = &identitystore.Keyed{Key: keyed.Key, Digest: keyed.Digest}
 	}
-	record, err := d.store.Create(ctx, name, description, request)
+	record, err := s.policies.Create(ctx, name, description, request)
 	switch {
 	case errors.Is(err, identitystore.ErrNameTaken):
 		return identityRecord{}, status.Error(codes.AlreadyExists, "an Identity of that name exists")
@@ -81,14 +65,12 @@ func (d *databaseIdentities) create(ctx context.Context, name, description strin
 	return databaseRecord(record), nil
 }
 
-func (*databaseIdentities) protected(identityRecord) error { return nil }
-
-func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
+func (s *Service) removeIdentity(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
 	uid, err := uuid.Parse(record.UID)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "Identity UID is invalid")
 	}
-	revision, err := d.store.Delete(ctx, record.Name, uid, validateOnly)
+	revision, err := s.policies.Delete(ctx, record.Name, uid, validateOnly)
 	var claimed *identitystore.ClaimedError
 	var references *identitystore.PolicyReferencesError
 	var workloadReferences *identitystore.WorkloadRegistrationReferencesError
@@ -154,10 +136,10 @@ func (v *identityView) read() (map[string]*policypb.Identity, error) {
 	return maps.Clone(current), nil
 }
 
-func (d *databaseIdentities) watch(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
+func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
 	ctx := stream.Context()
 	// Subscribed before the first read, so no change between that read and the wait is missed.
-	changes, unsubscribe, err := d.store.Subscribe()
+	changes, unsubscribe, err := s.policies.Subscribe()
 	if err != nil {
 		return status.Error(codes.Internal, "policy watch could not subscribe")
 	}
@@ -183,7 +165,7 @@ func (d *databaseIdentities) watch(stream grpc.ServerStreamingServer[policypb.Wa
 			signal()
 		}
 	}()
-	view := &identityView{ctx: ctx, store: d.store, namespace: d.namespace}
+	view := &identityView{ctx: ctx, store: s.policies, namespace: s.namespace}
 	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames(), false)
 }
 
