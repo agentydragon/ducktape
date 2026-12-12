@@ -1056,15 +1056,14 @@ spec:
       }
 
       # haku-state's .gitlab-ci.yml publishes images to the Forgejo registry from `main` only when
-      # this is "true". Protected, so merge-request and branch pipelines never see it. Stays "false"
-      # until the cutover makes GitLab the only publisher.
+      # this is "true". Protected, so merge-request and branch pipelines never see it.
       resource "gitlab_project_variable" "haku_state_image_publish" {
         project     = gitlab_project.haku_state.id
         key         = "HAKU_IMAGE_PUBLISH"
-        value       = "false"
+        value       = "true"
         protected   = true
         raw         = true
-        description = "Publish images to the Forgejo registry from main (set true at cutover)."
+        description = "Publish images to the Forgejo registry from main."
       }
 
       # Haku writes content directly to main. Flux also pushes image updates.

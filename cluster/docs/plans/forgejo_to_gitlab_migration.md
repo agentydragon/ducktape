@@ -78,8 +78,7 @@ remains authoritative, so the GitLab copy drifts until the final sync.
    links. Check existing clones and active sessions. Port `cli/ci_wait.py` and audit other Forgejo API callers.
    Git repository tokens alone cannot query pipeline status. Preserve existing access when mapping API permissions.
 4. Follow the phase 4 freeze and rollback procedure. Coordinate the Flux read switch with the write source
-   defined in Haku itself so automation cannot write to the old origin. Set `HAKU_IMAGE_PUBLISH` to `"true"`
-   in `tf/gitops/gitlab` so GitLab becomes the image publisher. Verify an application write, CI,
+   defined in Haku itself so automation cannot write to the old origin. Verify an application write, CI,
    image publication, Flux image commit and deployment before considering source retirement.
 
 ## Backup status
