@@ -31,6 +31,21 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
     | error => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     | unknown => exact hs
 
+private theorem hostResultObservation_eq (observe : W.σ → Option (HostResult × W.σ))
+    (missing : UnknownReason) (s : State W) :
+    (match observe s.world.state with
+      | some (result, state) => fromWorld { s with world := { s.world with state } } result
+      | none => .unknown missing s) =
+    (match observe s.world.state with
+      | some (value, state) => (fun result state => fromWorld state result) value
+        { s with world := { s.world with state } }
+      | none => .unknown missing s) := by
+  cases h : observe s.world.state with
+  | none => rfl
+  | some result =>
+    rcases result with ⟨value, state⟩
+    cases value <;> rfl
+
 /-- A world observation reads only the private state and leaves the handle table alone. Its
 decoder runs on the actual state returned by that observation. -/
 private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
@@ -475,7 +490,7 @@ theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value :
       (.model s!"a property of host value {owner} is written")
   intro s
   unfold writeHostProperty
-  rfl
+  exact hostResultObservation_eq (W.hostSet owner key value) (.model s!"a property of host value {owner} is written") s
 
 theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
     ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
@@ -485,7 +500,8 @@ theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : 
       (.model s!"an object is written to a property of host value {owner}")
   intro s
   unfold writeHostHandle
-  rfl
+  exact hostResultObservation_eq (W.hostSetHandle owner key handle callable)
+    (.model s!"an object is written to a property of host value {owner}") s
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
@@ -495,7 +511,7 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
       (.model s!"unsupported host typeof {name}")
   intro s
   unfold observeGlobalTypeof
-  rfl
+  exact hostResultObservation_eq (W.observeBindingType name) (.model s!"unsupported host typeof {name}") s
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
