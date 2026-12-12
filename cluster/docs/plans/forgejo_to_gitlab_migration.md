@@ -6,8 +6,8 @@ GitLab is authoritative for the five repositories below. Their Forgejo originals
 The checkboxes track repository cutover. Remaining workload checks are listed separately.
 **Haku is paused on Forgejo.** Leave `haku/ducktape` in place. `agentydragon/ducktape` and
 `agentydragon/gaffer-private` will not move to GitLab (operator, 2026-12-12). Before Forgejo retires, move
-their Forgejo consumers elsewhere, e.g. `gaffer-private`'s Ducktape flake input
-(`nix/debug/devshell_activation.md`). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
+any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape flake input moves to GitHub in
+[gaffer-private#1727](https://github.com/agentydragon/gaffer-private/pull/1727). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
 
 ## Completed repository cutovers
 
