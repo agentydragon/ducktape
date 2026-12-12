@@ -319,6 +319,23 @@ class LiabilityStudentSnapshotRow(Base):
     raw_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
 
+LIABILITY_SNAPSHOT_ROWS = (
+    ("credit", LiabilityCreditSnapshotRow),
+    ("mortgage", LiabilityMortgageSnapshotRow),
+    ("student", LiabilityStudentSnapshotRow),
+)
+
+# Both purge paths delete the same account history before capture coverage and accounts.
+# Item-level capture provenance survives removal of an individual account.
+ACCOUNT_HISTORY_ROWS = (
+    *(row for _, row in LIABILITY_SNAPSHOT_ROWS),
+    HoldingSnapshotRow,
+    InvestmentTransactionRow,
+    TransactionRow,
+    BalanceSnapshotRow,
+)
+
+
 class SyncRunRow(Base):
     __tablename__ = "sync_runs"
 
