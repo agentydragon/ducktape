@@ -84,6 +84,7 @@ GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FORGEJO_HAKU_POLICY = "forgejo-haku"
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
+HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -138,6 +139,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     )
     _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _finance_git(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -387,6 +389,48 @@ def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         # sends the username itself; only the secret half is substituted here.
         target=_BASIC_PASSWORD,
         rules=_forgejo_rules("forgejo-haku"),
+    )
+
+
+def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    source = _copy_secret(
+        scope,
+        HAKU_GITLAB_POLICY,
+        reader=reader,
+        credentials_namespace=credentials_namespace,
+        source_namespace="gitlab",
+        source=HAKU_GITLAB_POLICY,
+        key="token",
+    )
+    EgressCredential(
+        scope,
+        f"egresscredential-{HAKU_GITLAB_POLICY}",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_POLICY, namespace=namespace),
+        definition=EgressCredentialSpecForProvider(
+            description=(
+                "The api + write_repository personal access token of `haku-agent`, Haku's GitLab "
+                "service account (tf/gitops/gitlab). It acts with that account's project memberships, "
+                "the GitLab counterpart of `forgejo-haku`. Git sends it as the Basic password; the API "
+                "takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses."
+            ),
+            source=source,
+            targets=[
+                _BASIC_PASSWORD,
+                _BEARER,
+                EgressCredentialSpecForProviderTargets(
+                    header="PRIVATE-TOKEN", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+                ),
+            ],
+        ),
+    )
+    # No method or path list, for the reason in `_forgejo_rules`: the token is account-wide.
+    PolicySet(
+        scope,
+        f"egresspolicy-{HAKU_GITLAB_POLICY}",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_POLICY, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")])
+        ),
     )
 
 

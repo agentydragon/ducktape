@@ -144,7 +144,7 @@ def config(
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-mailbox; finance-agent: finance-agent-agentplane, plaid-pgweb). Preset order
+    # forgejo-haku, haku-gitlab, haku-mailbox; finance-agent: finance-agent-agentplane, plaid-pgweb). Preset order
     # here is the launch form's order.
     #
     # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
@@ -173,6 +173,8 @@ def config(
             "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
             "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
             "beside haku-state when needed. "
+            "For your GitLab account, glab is configured; before scripts that need "
+            "HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. "
             "haku-state also holds who "
             "you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then "
             "your run procedure at memory/procedures/run.md. Read those, then "
