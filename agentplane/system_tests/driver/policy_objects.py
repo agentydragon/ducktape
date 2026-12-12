@@ -35,6 +35,16 @@ class PolicyBindingPresentError(Exception):
     """The binding, or the Action Service's view of it, is still there."""
 
 
+def policy_sync_attempts(pending: type[PolicyObjectNotReadyError] | type[PolicyBindingPresentError]) -> AsyncRetrying:
+    """Retry only the condition the caller is waiting for. Surface RPC failures immediately."""
+    return AsyncRetrying(
+        stop=stop_after_delay(POLICY_SYNC_SECONDS),
+        wait=wait_fixed(1),
+        retry=retry_if_exception_type(pending),
+        reraise=True,
+    )
+
+
 @dataclass
 class _CreatedPolicy:
     kind: PolicyKind
@@ -158,12 +168,7 @@ class PolicyObjects:
             await manager.update_policy_binding(
                 name, binding.identity.uid, {**MessageToDict(binding.spec), "expiresAt": past}
             )
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                wait=wait_fixed(1),
-                retry=retry_if_exception_type(PolicyBindingPresentError),
-                reraise=True,
-            ):
+            async for attempt in policy_sync_attempts(PolicyBindingPresentError):
                 with attempt:
                     if await manager.get_policy_binding(name) is not None:
                         raise PolicyBindingPresentError(f"PolicyBinding/{name}")
@@ -172,12 +177,7 @@ class PolicyObjects:
         """Wait until the named condition is True for the binding's current generation."""
         with tracer.start_as_current_span("system_test.policy_ready"):
             async with policy_manager_client(self.cluster) as manager:
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                    wait=wait_fixed(1),
-                    retry=retry_if_exception_type(PolicyObjectNotReadyError),
-                    reraise=True,
-                ):
+                async for attempt in policy_sync_attempts(PolicyObjectNotReadyError):
                     with attempt:
                         obj = await manager.get_policy_binding(name)
                         if obj is None:
@@ -199,12 +199,7 @@ class PolicyObjects:
     ) -> None:
         """Wait until the Action Service's current view resolves each expected binding and PolicySet."""
         with tracer.start_as_current_span("system_test.effective_action_policy"):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                wait=wait_fixed(1),
-                retry=retry_if_exception_type(PolicyObjectNotReadyError),
-                reraise=True,
-            ):
+            async for attempt in policy_sync_attempts(PolicyObjectNotReadyError):
                 with attempt:
                     policy = await read_policy()
                     if not policy.synced:
