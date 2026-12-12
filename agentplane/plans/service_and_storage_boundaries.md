@@ -401,7 +401,7 @@ Audit these assumptions separately.
 - **Sender.** [Dispatcher admission](../session_dispatcher/dispatcher/mailbox.go) requires
   a Sandbox controller owner even for same-Identity messages. The service append path,
   [store](../session_dispatcher/internal/store/mailbox.go) and
-  [mailbox schema](../session_dispatcher/migrations/dispatcher/00036_session_mailbox.sql)
+  [mailbox schema](../session_dispatcher/migrations/dispatcher/00042_baseline.sql)
   also require a Sandbox name. [#23558](https://github.com/agentydragon/ducktape/pull/23558)
   records which incarnation sent a message when known. It does not settle sender eligibility.
 - **Recipient.** Cross-Identity delivery checks the recipient's current Sandbox UID and
@@ -898,7 +898,7 @@ assigned it while it stored the Sandbox and WorkloadCredential CRs, retired 2026
 Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by design. They label
 configuration rather than records that are deleted and recreated.
 [Policy schema](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
-[Dispatcher schema](../session_dispatcher/migrations/dispatcher/00014_baseline.sql) ·
+[Dispatcher schema](../session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
 [EnvironmentService](../environments/v1/environment_service.proto) ·
 [Sandbox types](../sandboxes/api/types.go)
 
