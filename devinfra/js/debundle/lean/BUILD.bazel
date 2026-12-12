@@ -849,6 +849,36 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_interleaved_callbacks",
+    srcs = ["EsmSplit/CoreJS/InterleavedCallbacks.lean"],
+    module_system = True,
+    deps = [":corejs_callback_prefix"],
+)
+
+lean_proof_test(
+    name = "corejs_interleaved_callbacks_axioms_test",
+    modules = ["EsmSplit.CoreJS.InterleavedCallbacks"],
+    required_theorems = [
+        "CoreJS.InterleavedCallbacks.History.observed",
+        "CoreJS.InterleavedCallbacks.Saved.alias",
+        "CoreJS.InterleavedCallbacks.Saved.invoke",
+        "CoreJS.InterleavedCallbacks.deliveries",
+        "CoreJS.InterleavedCallbacks.ordered",
+    ],
+    deps = [":corejs_interleaved_callbacks"],
+)
+
+executable_test(
+    name = "corejs_interleaved_callbacks_test",
+    src = "InterleavedCallbacksTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_interleaved_callbacks",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
     name = "corejs_callback_prefix",
     srcs = ["EsmSplit/CoreJS/CallbackPrefix.lean"],
     module_system = True,
