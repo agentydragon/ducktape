@@ -85,18 +85,18 @@ func incarnationChanged(sandboxUID, incarnationUID string) error {
 	return changed.Err()
 }
 
-func forwardExecution[Response any](
-	s *executorServer,
-	ctx context.Context,
-	scope *executorpb.ExecutionScope,
-	call func(context.Context, *runtimeConnection) (*Response, error),
+func forwardExecution[Request interface {
+	GetScope() *executorpb.ExecutionScope
+}, Response any](
+	s *executorServer, ctx context.Context, request Request,
+	call func(executorpb.ExecutorClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
-	callCtx, connection, stop, err := s.executionConnection(ctx, scope, false)
+	callCtx, connection, stop, err := s.executionConnection(ctx, request.GetScope(), false)
 	if err != nil {
 		return nil, err
 	}
 	defer stop()
-	return call(callCtx, connection)
+	return call(executorpb.NewExecutorClient(connection.direct), callCtx, request)
 }
 
 // OpenSession is the lifetime of one local Codex WebSocket. The Server streams every
@@ -141,57 +141,39 @@ func (s *executorServer) OpenSession(
 }
 
 func (s *executorServer) StartProcess(ctx context.Context, request *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.StartProcessResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).StartProcess(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.StartProcess)
 }
 
 func (s *executorServer) ReadProcess(ctx context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.ReadProcessResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).ReadProcess(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.ReadProcess)
 }
 
 func (s *executorServer) WriteProcess(ctx context.Context, request *executorpb.WriteProcessRequest) (*executorpb.WriteProcessResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.WriteProcessResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).WriteProcess(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.WriteProcess)
 }
 
 func (s *executorServer) SignalProcess(ctx context.Context, request *executorpb.SignalProcessRequest) (*executorpb.SignalProcessResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.SignalProcessResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).SignalProcess(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.SignalProcess)
 }
 
 func (s *executorServer) TerminateProcess(ctx context.Context, request *executorpb.TerminateProcessRequest) (*executorpb.TerminateProcessResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.TerminateProcessResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).TerminateProcess(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.TerminateProcess)
 }
 
 func (s *executorServer) GetFileMetadata(ctx context.Context, request *executorpb.GetFileMetadataRequest) (*executorpb.GetFileMetadataResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.GetFileMetadataResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).GetFileMetadata(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.GetFileMetadata)
 }
 
 func (s *executorServer) OpenFile(ctx context.Context, request *executorpb.OpenFileRequest) (*executorpb.OpenFileResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.OpenFileResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).OpenFile(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.OpenFile)
 }
 
 func (s *executorServer) ReadFile(ctx context.Context, request *executorpb.ReadFileRequest) (*executorpb.ReadFileResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.ReadFileResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).ReadFile(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.ReadFile)
 }
 
 func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.CloseFileRequest) (*executorpb.CloseFileResponse, error) {
-	return forwardExecution(s, ctx, request.GetScope(), func(ctx context.Context, connection *runtimeConnection) (*executorpb.CloseFileResponse, error) {
-		return executorpb.NewExecutorClient(connection.direct).CloseFile(ctx, request)
-	})
+	return forwardExecution(s, ctx, request, executorpb.ExecutorClient.CloseFile)
 }
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)

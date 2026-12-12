@@ -30,8 +30,7 @@ type environmentRuntimeProxy struct {
 
 // connection is this replica's authenticated Runtime connection for the Sandbox the call names. Server.Methods
 // admitted the caller.
-func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
-	g := p.server
+func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
 	metadata, _ := metadata.FromIncomingContext(ctx)
 	names := metadata.Get(environmentruntimeclient.SandboxMetadataKey)
 	if len(names) != 1 || names[0] == "" {
@@ -82,7 +81,7 @@ func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowS
 }
 
 func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
-	connection, err := p.connection(ctx, false, false)
+	connection, err := p.server.connection(ctx, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +95,7 @@ func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessio
 func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	// The controller may have published Quiescing while this Server still caches the preceding
 	// SuspendPending phase. Only this controller-authorized control call can use that phase.
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +103,7 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 }
 
 func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +111,7 @@ func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *e
 }
 
 func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}

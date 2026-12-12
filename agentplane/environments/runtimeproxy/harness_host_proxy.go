@@ -16,52 +16,39 @@ type harnessHostProxy struct {
 	server *Server
 }
 
-func (p *harnessHostProxy) connection(ctx context.Context, writes bool) (*runtimeConnection, error) {
-	return (&environmentRuntimeProxy{server: p.server}).connection(ctx, writes, false)
+func forwardCommand[Request, Response any](
+	p *harnessHostProxy, ctx context.Context, request *Request,
+	call func(harnesshostpb.HarnessHostClient, context.Context, *Request, ...grpc.CallOption) (*Response, error),
+) (*Response, error) {
+	connection, err := p.server.connection(ctx, true, false)
+	if err != nil {
+		return nil, err
+	}
+	return call(connection.harnessHost, ctx, request)
 }
 
 func (p *harnessHostProxy) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
-	connection, err := p.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.harnessHost.CreateSession(ctx, request)
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.CreateSession)
 }
 
 func (p *harnessHostProxy) SubmitInput(ctx context.Context, request *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
-	connection, err := p.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.harnessHost.SubmitInput(ctx, request)
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.SubmitInput)
 }
 
 func (p *harnessHostProxy) ChangeModel(ctx context.Context, request *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
-	connection, err := p.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.harnessHost.ChangeModel(ctx, request)
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.ChangeModel)
 }
 
 func (p *harnessHostProxy) ChangeReasoningEffort(ctx context.Context, request *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
-	connection, err := p.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.harnessHost.ChangeReasoningEffort(ctx, request)
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.ChangeReasoningEffort)
 }
 
 func (p *harnessHostProxy) InterruptTurn(ctx context.Context, request *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
-	connection, err := p.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.harnessHost.InterruptTurn(ctx, request)
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.InterruptTurn)
 }
 
 func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	connection, err := p.connection(ctx, false)
+	connection, err := p.server.connection(ctx, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +67,7 @@ func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshos
 }
 
 func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
-	connection, err := p.connection(stream.Context(), false)
+	connection, err := p.server.connection(stream.Context(), false, false)
 	if err != nil {
 		return err
 	}
