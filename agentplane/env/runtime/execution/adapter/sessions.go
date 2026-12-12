@@ -19,6 +19,27 @@ func sendOpenSessionResponse(ctx context.Context, stream executorpb.Executor_Ope
 	return streaming.SendWithin(ctx, openSessionSendTimeout, stream.Send, response)
 }
 
+func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || a.ctx.Err() != nil {
+		return nil, status.Error(codes.Unavailable, "execution adapter is stopping")
+	}
+	previous := a.sessions[r.GetResumeSessionId()]
+	if previous != nil {
+		if !proto.Equal(previous.scope, r.Scope) {
+			return nil, status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
+		}
+		delete(a.sessions, previous.id)
+	}
+	if a.opening+len(a.sessions) >= maxOpenConnections {
+		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+	}
+	a.opening++
+	a.workers.Add(1)
+	return previous, nil
+}
+
 // OpenSession holds one local WebSocket for the stream lifetime. Closing the
 // stream closes the connection; it never sends process/terminate.
 func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
@@ -28,77 +49,34 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 	if r.ResumeSessionId != nil && r.GetResumeSessionId() == "" {
 		return invalid("resume execution Session ID cannot be empty")
 	}
-	var sessionCtx context.Context
-	var sessionCancel context.CancelFunc
-	var slotID uint64
-	var slotDone chan struct{}
-	var previousCancel context.CancelFunc
-	var previousDone chan struct{}
-	opening := true
-	err := a.authorize(stream.Context(), r.Scope, true, func(admittedCtx context.Context) error {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.closed || a.ctx.Err() != nil {
-			return status.Error(codes.Unavailable, "execution adapter is stopping")
-		}
-		if r.ResumeSessionId != nil {
-			if previous := a.sessions[*r.ResumeSessionId]; previous != nil {
-				if !proto.Equal(previous.scope, r.Scope) {
-					return status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
-				}
-				previousCancel = a.slots[previous.slotID]
-				previousDone = a.slotDone[previous.slotID]
-				delete(a.sessions, *r.ResumeSessionId)
-			}
-		}
-		if a.opening+len(a.sessions) >= maxOpenConnections {
-			return status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
-		}
-		ctx, cancel := context.WithCancel(admittedCtx)
-		stopRoot := context.AfterFunc(a.ctx, cancel)
-		sessionCtx = ctx
-		sessionCancel = func() {
-			stopRoot()
-			cancel()
-		}
-		a.nextSlot++
-		slotID = a.nextSlot
-		slotDone = make(chan struct{})
-		a.slots[slotID] = sessionCancel
-		a.slotDone[slotID] = slotDone
-		a.opening++
-		a.workers.Add(1)
-		return nil
-	})
+	if err := a.authorize(stream.Context(), r.Scope); err != nil {
+		return err
+	}
+	previous, err := a.reserveOpen(r)
 	if err != nil {
 		return err
 	}
 	defer a.workers.Done()
-	stopCaller := context.AfterFunc(stream.Context(), sessionCancel)
-	defer stopCaller()
+	sessionCtx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	stopRoot := context.AfterFunc(a.ctx, cancel)
+	defer stopRoot()
+	sessionDone := make(chan struct{})
 	var c *connection
-	registered := false
 	defer func() {
 		a.mu.Lock()
-		done := a.slotDone[slotID]
-		if opening {
+		if c == nil {
 			a.opening--
-		}
-		if c != nil && a.sessions[c.id] == c {
+		} else if a.sessions[c.id] == c {
 			delete(a.sessions, c.id)
 		}
-		delete(a.slots, slotID)
-		delete(a.slotDone, slotID)
-		if done != nil {
-			close(done)
-		}
+		close(sessionDone)
 		a.mu.Unlock()
-		sessionCancel()
 	}()
-	if previousCancel != nil {
-		previousCancel()
+	if previous != nil {
+		previous.cancelSession()
 		select {
-		case <-previousDone:
+		case <-previous.sessionDone:
 		case <-sessionCtx.Done():
 			return status.FromContextError(sessionCtx.Err()).Err()
 		}
@@ -116,8 +94,8 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 			wsCtx, wsCancel := context.WithCancel(sessionCtx)
 			current := &connection{
 				scope: proto.CloneOf(r.Scope), id: "", ws: ws,
-				slotID: slotID,
-				ctx:    wsCtx, cancel: wsCancel,
+				cancelSession: cancel, sessionDone: sessionDone,
+				ctx: wsCtx, cancel: wsCancel,
 				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, 64),
 			}
 			readDone := make(chan struct{})
@@ -148,10 +126,8 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 					err = &executorRejectedError{method: "initialize", code: -32602, message: "execution session already has an open connection"}
 				} else {
 					a.opening--
-					opening = false
 					a.sessions[current.id] = current
 					c = current
-					registered = true
 				}
 				a.mu.Unlock()
 				if err == nil {
@@ -171,7 +147,7 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 	if err := sendOpenSessionResponse(sessionCtx, stream, response); err != nil {
 		return err
 	}
-	if !registered {
+	if c == nil {
 		return nil
 	}
 	for {

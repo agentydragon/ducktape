@@ -552,10 +552,9 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := proto.CloneOf(scope)
 			test.change(candidate)
-			accepted := false
-			err := config.admit(t.Context(), candidate, true, func(context.Context) error { accepted = true; return nil })
-			if status.Code(err) != test.code || accepted != (test.code == codes.OK) {
-				t.Fatalf("admission: accepted=%v error=%v, want %s", accepted, err, test.code)
+			err := config.admit(t.Context(), candidate)
+			if status.Code(err) != test.code {
+				t.Fatalf("admission: error=%v, want %s", err, test.code)
 			}
 			if test.code == codes.FailedPrecondition && len(status.Convert(err).Details()) != 0 {
 				t.Fatalf("embedded admission carried status details: %v", status.Convert(err).Details())

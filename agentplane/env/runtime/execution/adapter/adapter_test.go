@@ -128,11 +128,8 @@ func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return accept(ctx)
+	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
 		acquireErr, acquireGate, acquireWait := p.acquireErr, p.acquireGate, p.acquireWait
@@ -719,8 +716,8 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	defer server.Close()
 	adapter, err := New(Config{
 		Context: context.Background(),
-		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-			return accept(ctx)
+		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+			return nil
 		},
 		Acquire: func(context.Context) (string, error) { return "ws" + strings.TrimPrefix(server.URL, "http"), nil },
 	})
