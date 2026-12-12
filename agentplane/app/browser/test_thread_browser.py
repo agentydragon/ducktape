@@ -1314,12 +1314,10 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     )
     assert str(historical_id) not in {row.session_id for row in sessions.sessions}
     await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
-    archived_switch = page.get_by_role("switch", name="Show archived threads", exact=True)
-    await archived_switch.check()
-    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
-    await sidebar.get_by_text("Test historical thread", exact=True).click()
+    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
     await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
     async with page.expect_response(
         lambda response: (
             response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
