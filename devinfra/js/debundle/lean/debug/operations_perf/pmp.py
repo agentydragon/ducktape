@@ -5,7 +5,7 @@ failed) and Yama ptrace_scope=1 blocks attaching, so gdb launches the binary,
 stops it with SIGSTOP from a detached shell every PMP_IV seconds, and appends
 `bt 30` plus the outermost 40 frames of every thread to PMP_OUT.
 
-  PMP_OUT=samples.txt PMP_IV=0.5 DEBUNDLE_LEAN_MODULE_IO=... \
+  PMP_OUT=samples.txt PMP_IV=0.5 \
     gdb -q -batch -x pmp.py --args operations_core SOURCE.js OPS.json OUT
 """
 

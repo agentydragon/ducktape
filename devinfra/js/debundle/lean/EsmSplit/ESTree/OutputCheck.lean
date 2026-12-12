@@ -62,14 +62,17 @@ private partial def binderSites (found : BinderSites) (node : Node) : Except Str
 /-- With matching syntax, nested identifiers must occur at the same sites and
 induce the same partition into bindings. Number by first occurrence across
 the whole output module because a split can change the parser's binder IDs.
-Module bindings can become imports during a move and are checked separately. -/
-def compareNestedBindings (planned observed : Program) : Except String Unit := do
-  let sites (program : Program) := do
-    let nodes ← ESTreeUnits.nodes program
+Module bindings can become imports during a move and are checked separately.
+Return the reread program with the same declaration units used for the check. -/
+def compareNestedBindings (planned observed : Program) : Except String Program := do
+  let sites (nodes : Array TopLevel) := do
     let found ← nodes.foldlM (init := {}) fun found unit => binderSites found (Node.ofModuleItem unit.item)
     pure found.sites
-  unless (← sites planned) == (← sites observed) do
+  let expected ← sites (← ESTreeUnits.nodes planned)
+  let units ← ESTreeUnits.nodes observed
+  unless expected == (← sites units) do
     throw "nested binding resolution differs"
+  return { observed with body := units }
 
 private structure Source where
   text : String
@@ -174,7 +177,8 @@ private partial def callableTexts (source : Original) (planned : Bool) (node : N
     return texts.push text
   node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts
 
-def compare (source : Original) (planned observed : Program) : Except String Unit := do
+/-- Check the physical reread before returning its declaration units for linking. -/
+def compare (source : Original) (planned observed : Program) : Except String Program := do
   unless planned.sourceType == observed.sourceType && planned.hashbang == observed.hashbang do
     throw "module header differs"
   let items := fun (units : Array TopLevel) => units.map (fun unit => comparableItem unit.item)

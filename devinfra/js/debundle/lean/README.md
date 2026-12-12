@@ -22,7 +22,7 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`operations/`](operations/)                                                | CLI docs, plan, JavaScript tests and fixtures                                                             |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
-| [`frontend/`](frontend/README.md)                                           | Node/Acorn parser, scope annotations, printer and readback for `operations_with_node`                     |
+| [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
 | [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
@@ -74,16 +74,11 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
 
-## Frontends and printer
+## Frontend and printer
 
-`operations` parses JavaScript with the [native Lean parser](native_js/README.md), prints with the Lean printer and verifies output in Lean. The Bazel `operations` target ships only the Lean launcher and core. Use `//devinfra/js/debundle/lean:operations_with_node` to select Acorn, Node printing, or the Acorn output audit:
-
-- `DEBUNDLE_LEAN_JS_FRONTEND=acorn`: Acorn parser. The default printer becomes `node`, and output verification becomes Acorn.
-- `DEBUNDLE_LEAN_OUTPUT_PRINTER=node|native`: choose the printer explicitly.
-- `DEBUNDLE_LEAN_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication.
-- `DEBUNDLE_LEAN_OUTPUT_FRONTEND=acorn|native`: choose output verification explicitly. `native` selects Lean alone, even with the audit enabled.
-
-Both frontends accept the existing ESTree JSON inputs.
+Operations uses the [Lean parser and resolver](native_js/README.md) for JavaScript inputs,
+including opaque stand-in summaries. It [prints the split](operations/README.md#output-printer)
+and reparses the staged output in Lean before publication. The CLI needs no Node runtime.
 
 ## Further reading
 

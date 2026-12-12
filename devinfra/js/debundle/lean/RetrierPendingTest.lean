@@ -27,14 +27,13 @@ private def observe (program : Program) (state : State World.probe) : Except Str
 
 def main (args : List String) : IO Unit := do
   let [input] := args | throw (IO.userError "expected one source path")
-  IO.FS.withTempDir fun work => do
-    let source ← IO.FS.readFile input
-    let ast ← loadProgram input work true
-    let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
-    match runProgram World.probe [] 256 decoded.program with
-    | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
-    | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress
-    | .throw (.error .type why) _ =>
-      IO.println (Json.mkObj [("throw", toJson "TypeError"), ("detail", toJson why)]).compress
-    | .throw (.error _ why) _ => throw (IO.userError why)
-    | _ => throw (IO.userError "projection did not finish")
+  let source ← IO.FS.readFile input
+  let ast := (← loadModule input).program
+  let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
+  match runProgram World.probe [] 256 decoded.program with
+  | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
+  | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress
+  | .throw (.error .type why) _ =>
+    IO.println (Json.mkObj [("throw", toJson "TypeError"), ("detail", toJson why)]).compress
+  | .throw (.error _ why) _ => throw (IO.userError why)
+  | _ => throw (IO.userError "projection did not finish")
