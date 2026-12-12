@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from cdk8s import ApiObjectMetadata, App, Chart
@@ -14,6 +15,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecPostRenderersKustomizePatchesTarget,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_metrics, piraeus_storage
@@ -23,6 +25,7 @@ from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, oci_helm_repo
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 NAMESPACE = "piraeus-datastore"
 OPERATOR_OUTPUT_DIR = f"{GENERATED_ROOT}/piraeus/operator"
@@ -79,6 +82,35 @@ kind: PodMonitor
 metadata:
   name: linstor-satellite
 """
+# Each observed peer is expected to export its own device state. A zero-valued
+# Connected series still advertises the peer even while the connection is down.
+_DRBD_JOB = 'job="piraeus-datastore/linstor-satellite"'
+_DRBD_CURRENT_STATES = (
+    f'(drbd_device_state{{{_DRBD_JOB},drbd_device_state="UpToDate"}} and on (node) (up{{{_DRBD_JOB}}} == 1))'
+)
+_DRBD_NO_CURRENT = f"(sum by (name) ({_DRBD_CURRENT_STATES}) == 0)"
+_DRBD_MISSING_PEERS = (
+    f'max by (name, node) (label_replace((drbd_connection_state{{{_DRBD_JOB},drbd_connection_state="Connected"}} '
+    f'and on (node) (up{{{_DRBD_JOB}}} == 1)), "node", "$1", "conn_name", "(.+)")) '
+    f"unless on (name, node) max by (name, node) ({_DRBD_CURRENT_STATES})"
+)
+# Helm's chart has no per-alert override. Test the identity before replacing its
+# expression so an upstream reorder fails reconciliation rather than patching another rule.
+_DRBD_RULE_PATCH = json.dumps(
+    [
+        {"op": "test", "path": "/spec/groups/1/name", "value": "drbd.rules"},
+        {"op": "test", "path": "/spec/groups/1/rules/7/alert", "value": "drbdResourceWithNoUpToDateReplicas"},
+        {
+            "op": "replace",
+            "path": "/spec/groups/1/rules/7/expr",
+            "value": f"{_DRBD_NO_CURRENT} unless on (name) ({_DRBD_MISSING_PEERS})",
+        },
+    ]
+)
+_DRBD_EXPECTED_SCRAPES = 'max(kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"})'
+_DRBD_GOOD_SCRAPES = (
+    f"(count(count by (node) ((up{{{_DRBD_JOB}}} == 1) and on (node) drbd_version{{{_DRBD_JOB}}})) or vector(0))"
+)
 _HDD_PROPERTIES = [{"name": "ExtCmd/WaitTimeout", "value": "180000"}]
 _SATELLITE_PATCHES = [
     {"target": {"version": "v1", "kind": "ConfigMap", "name": "reactor-config"}, "patch": _REACTOR_CONFIG_PATCH}
@@ -242,6 +274,36 @@ def operator_chart(app: App) -> Chart:
 def cluster_chart(app: App) -> Chart:
     """Declare LINSTOR, the Talos satellite patch, and the SSD and HDD classes."""
     chart = Chart(app, "piraeus-cluster", disable_resource_name_hashes=True)
+    PrometheusRule(
+        chart,
+        "drbd-coverage-rules",
+        metadata=ApiObjectMetadata(name="piraeus-drbd-coverage", namespace=NAMESPACE),
+        spec=PrometheusRuleSpec(
+            groups=[
+                group(
+                    "piraeus-drbd-coverage",
+                    [
+                        Rule.alert(
+                            "DrbdReplicaStateUnknown",
+                            f"{_DRBD_NO_CURRENT} and on (name) ({_DRBD_MISSING_PEERS})",
+                            for_="1m",
+                            labels={"severity": "critical"},
+                            summary="DRBD replica state is incomplete",
+                            description="DRBD resource {{ $labels.name }} has no observed UpToDate copy and at least one peer's device state is missing.",
+                        ),
+                        Rule.alert(
+                            "DrbdReactorScrapeCoverageIncomplete",
+                            f"({_DRBD_GOOD_SCRAPES} < scalar({_DRBD_EXPECTED_SCRAPES})) or ({_DRBD_EXPECTED_SCRAPES} == 0) or absent({_DRBD_EXPECTED_SCRAPES})",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="DRBD reactor metrics coverage is incomplete",
+                            description="A scheduled DRBD metrics collector is missing or cannot scrape the reactor, or its expected target count is unavailable.",
+                        ),
+                    ],
+                )
+            ]
+        ),
+    )
     ConfigMap(
         chart,
         "drbd-alloy-config",
@@ -639,7 +701,16 @@ def cluster_chart(app: App) -> Chart:
                                 group="monitoring.coreos.com", version="v1", kind="PodMonitor", name="linstor-satellite"
                             ),
                             patch=_SATELLITE_POD_MONITOR_DELETE_PATCH,
-                        )
+                        ),
+                        HelmReleaseSpecPostRenderersKustomizePatches(
+                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
+                                group="monitoring.coreos.com",
+                                version="v1",
+                                kind="PrometheusRule",
+                                name="piraeus-datastore",
+                            ),
+                            patch=_DRBD_RULE_PATCH,
+                        ),
                     ]
                 )
             )

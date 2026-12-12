@@ -2232,6 +2232,8 @@ py_library(
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
@@ -2302,6 +2304,7 @@ py_test(
     name = "test_piraeus_metrics_rules",
     srcs = ["test_piraeus_metrics_rules.py"],
     data = [
+        "testdata/piraeus_drbd_rules.yaml",
         "testdata/piraeus_roaming_rules.yaml",
         "//cluster:generated/piraeus/cluster/cluster.k8s.yaml",
         "@multitool//tools/promtool",
