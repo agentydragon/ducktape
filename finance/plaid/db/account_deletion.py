@@ -31,13 +31,16 @@ from finance.plaid.models import AccountDeletionPreview
 
 
 async def preview_account_deletion(session: AsyncSession, *, item_id: str, account_id: str) -> AccountDeletionPreview:
-    link, account = await _account_deletion_rows(session, item_id=item_id, account_id=account_id)
-    _require_detached_account(link, account)
-    if await _has_running_sync(session, item_id):
-        raise SyncAlreadyRunningError(item_id)
-    if await _has_queued_sync(session, item_id):
-        raise ItemSyncQueuedError(item_id)
-    return await _build_account_deletion_preview(session, link=link, account=account)
+    row = (
+        await session.execute(
+            select(LinkRow, AccountRow)
+            .join(AccountRow, AccountRow.item_id == LinkRow.item_id)
+            .where(LinkRow.item_id == item_id, AccountRow.account_id == account_id)
+        )
+    ).one_or_none()
+    if row is None or row[0].status == "revoked":
+        raise AccountNotFoundError(account_id)
+    return await _checked_preview(session, row[0], row[1])
 
 
 async def delete_detached_account(
@@ -55,13 +58,7 @@ async def delete_detached_account(
     )
     if account is None:
         raise AccountNotFoundError(account_id)
-    _require_detached_account(link, account)
-    if await _has_running_sync(session, item_id):
-        raise SyncAlreadyRunningError(item_id)
-    if await _has_queued_sync(session, item_id):
-        raise ItemSyncQueuedError(item_id)
-
-    current_preview = await _build_account_deletion_preview(session, link=link, account=account)
+    current_preview = await _checked_preview(session, link, account)
     if current_preview != expected_preview:
         raise AccountDeletionPreviewChangedError
 
@@ -83,41 +80,18 @@ async def delete_detached_account(
     await session.execute(delete(AccountRow).where(AccountRow.account_id == account_id, AccountRow.item_id == item_id))
 
 
-async def _account_deletion_rows(session: AsyncSession, *, item_id: str, account_id: str) -> tuple[LinkRow, AccountRow]:
-    row = (
-        await session.execute(
-            select(LinkRow, AccountRow)
-            .join(AccountRow, AccountRow.item_id == LinkRow.item_id)
-            .where(LinkRow.item_id == item_id, AccountRow.account_id == account_id)
-        )
-    ).one_or_none()
-    if row is None or row[0].status == "revoked":
-        raise AccountNotFoundError(account_id)
-    return row[0], row[1]
-
-
-def _require_detached_account(link: LinkRow, account: AccountRow) -> None:
+async def _checked_preview(session: AsyncSession, link: LinkRow, account: AccountRow) -> AccountDeletionPreview:
     if (
         link.accounts_observed_at is None
         or account.detached_at is None
         or account.detached_at > link.accounts_observed_at
     ):
         raise AccountNotDetachedError(account.account_id)
+    if await session.scalar(select(exists().where(SyncRunRow.item_id == link.item_id, SyncRunRow.status == "running"))):
+        raise SyncAlreadyRunningError(link.item_id)
+    if await session.scalar(select(exists().where(ItemSyncQueueRow.item_id == link.item_id))):
+        raise ItemSyncQueuedError(link.item_id)
 
-
-async def _has_running_sync(session: AsyncSession, item_id: str) -> bool:
-    return bool(
-        await session.scalar(select(exists().where(SyncRunRow.item_id == item_id, SyncRunRow.status == "running")))
-    )
-
-
-async def _has_queued_sync(session: AsyncSession, item_id: str) -> bool:
-    return bool(await session.scalar(select(exists().where(ItemSyncQueueRow.item_id == item_id))))
-
-
-async def _build_account_deletion_preview(
-    session: AsyncSession, *, link: LinkRow, account: AccountRow
-) -> AccountDeletionPreview:
     records = union_all(
         select(
             literal("transaction").label("record_type"),

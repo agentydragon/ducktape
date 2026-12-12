@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.errors import AccountNotDetachedError, ItemSyncQueuedError, SyncAlreadyRunningError
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
 from finance.plaid.db.testing import record_holdings_event
 from util.db_url import render_postgresql_url
@@ -406,6 +406,32 @@ async def test_deletion_preview_shows_the_listed_account_and_counts_all_balance_
     preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
     assert preview.account == listed
     assert preview.balance_snapshot_records == 2
+
+
+@pytest.mark.parametrize("running", [False, True], ids=["queued", "running"])
+async def test_deletion_rechecks_sync_state_after_preview(
+    running: bool, storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]
+) -> None:
+    item_id = "sync-after-preview"
+    await add_link(item_id)
+    seen = datetime(2026, 6, 1, tzinfo=UTC)
+    await storage.apply_accounts(
+        item_id=item_id, accounts=[{"account_id": "old", "name": "Old", "type": "credit"}], captured_at=seen
+    )
+    with pytest.raises(AccountNotDetachedError):
+        await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    await storage.apply_accounts(item_id=item_id, accounts=[], captured_at=seen + timedelta(days=1))
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+
+    if running:
+        await storage.begin_sync_run(trigger="manual", item_id=item_id, configured_windows={})
+    else:
+        await storage.enqueue_item_sync(item_id)
+    error = SyncAlreadyRunningError if running else ItemSyncQueuedError
+    with pytest.raises(error):
+        await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    with pytest.raises(error):
+        await storage.delete_detached_account(item_id=item_id, account_id="old", expected_preview=preview)
 
 
 async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_provenance(
