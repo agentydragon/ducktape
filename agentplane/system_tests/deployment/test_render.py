@@ -53,7 +53,7 @@ from cluster.cdk8s.agentplane import (
     runner_gateway,
     workload_tls,
 )
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
 from util.settings_contract import env_name
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
@@ -172,6 +172,12 @@ def test_host_root_fixture_attaches_only_the_guest_root_as_a_read_only_host_disk
     assert host_objects == container_objects
 
 
+def _postgres_bootstrap(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], str]:
+    deployment = find_resource(docs, "Deployment", POSTGRES_NAME)
+    container = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == POSTGRES_NAME)
+    return container, mounted_config_file(docs, deployment, container, PurePosixPath("/fixture/bootstrap.sql"))
+
+
 def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runfiles: Runfiles) -> None:
     ordinary = _read_fixture(runfiles, "K3S_DEFAULT_FIXTURE_RLOCATION")
     pod = _read_fixture(runfiles, "K3S_POD_FIXTURE_RLOCATION")
@@ -189,8 +195,7 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     find_resource(pod.objects, "Deployment", "app")
     find_resource(pod.objects, "Deployment", "actions")
     find_resource(pod.objects, "Deployment", "notifications")
-    find_resource(pod.objects, "Deployment", POSTGRES_NAME)
-    bootstrap = find_resource(pod.objects, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
+    _, bootstrap = _postgres_bootstrap(pod.objects)
     assert "CREATE ROLE app " in bootstrap
     assert "CREATE ROLE mcp_edge " not in bootstrap
     assert not any(
@@ -262,12 +267,10 @@ def test_disposable_postgres_bootstraps_the_database_in_each_service_uri(
 ) -> None:
     docs = mcp_fixture.objects
     assert not any(doc["kind"] in {"Cluster", "Database"} for doc in docs)
-    bootstrap = find_resource(docs, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
+    container, bootstrap = _postgres_bootstrap(docs)
     # History migration 18 grants to this non-login replication role.
     assert "CREATE ROLE electric;" in bootstrap
 
-    postgres = find_resource(docs, "Deployment", POSTGRES_NAME)["spec"]["template"]["spec"]
-    container = one(container for container in postgres["containers"] if container["name"] == POSTGRES_NAME)
     secrets = {entry["name"]: entry["valueFrom"]["secretKeyRef"] for entry in container["env"] if "valueFrom" in entry}
     admin = secrets["POSTGRES_PASSWORD"]
     assert admin["key"] in find_resource(docs, "Secret", admin["name"])["stringData"]
@@ -999,7 +1002,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert "resolve_workloads_via_policy_service" not in history
     history_pod = find_resource(docs, "Deployment", "history-service")["spec"]["template"]["spec"]
     assert history_pod["automountServiceAccountToken"] is False
-    bootstrap = find_resource(docs, "ConfigMap", fixture_database.BOOTSTRAP_CONFIG)["data"]["bootstrap.sql"]
+    _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
 
 

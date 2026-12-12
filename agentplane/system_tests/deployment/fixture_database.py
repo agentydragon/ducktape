@@ -31,12 +31,12 @@ from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME, POSTG
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.secret_ref import SecretRef
 
-BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
+_BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
 SERVICE = "postgres-primary"
 PORT = 5432
 IMAGE = "git.allegedly.works/ducktape-ci/agentplane-postgres:unset"
 
-_BOOTSTRAP_CREDENTIALS = f"{BOOTSTRAP_CONFIG}-credentials"
+_BOOTSTRAP_CREDENTIALS = f"{_BOOTSTRAP_CONFIG}-credentials"
 _PASSWORD = "test-k3s-database-password"
 
 
@@ -91,7 +91,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     bootstrap = ConfigMap(
         db_scope,
         "bootstrap-config",
-        metadata=ApiObjectMetadata(name=BOOTSTRAP_CONFIG, namespace=namespace),
+        metadata=ApiObjectMetadata(name=_BOOTSTRAP_CONFIG, namespace=namespace),
         data={
             "bootstrap.sql": "\n".join(bootstrap_statements),
             "postgres_entrypoint.sh": _fixture_file("postgres_entrypoint.sh"),
