@@ -274,38 +274,51 @@ func (s *codeModeActionService) publish(t *testing.T, code *CodeMode) {
 	}
 }
 
+type actionTurn struct {
+	store   *sessionstore.Store
+	owner   sessionstore.Owner
+	session *sessionstore.Session
+	code    *CodeMode
+	peer    *runtimetesting.CodeModePeer
+}
+
+func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, commandID string) actionTurn {
+	t.Helper()
+	store, owner := claimedExecutorStore(t)
+	session, err := store.GetSessionForConversation(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTurnForStore(t, store, session, owner, commandID)
+	manager, peers := newFakeCodeModeManager(t)
+	manager.store, manager.actions = store, client
+	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code.invokeTool != nil {
+		t.Fatal("Action-capable Code Mode unexpectedly has an attached environment executor")
+	}
+	s.publish(t, code)
+	return actionTurn{store: store, owner: owner, session: session, code: code, peer: peers()[0]}
+}
+
 func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.T) {
 	for _, terminal := range []pb.ActionState{
 		pb.ActionState_ACTION_STATE_SUCCEEDED,
 		pb.ActionState_ACTION_STATE_FAILED,
 	} {
 		t.Run(terminal.String(), func(t *testing.T) {
-			store, owner := claimedExecutorStore(t)
-			session, err := store.GetSessionForConversation(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			startTurnForStore(t, store, session, owner, "action-turn")
 			service, client := newCodeModeActionService(t, terminal, false, false)
-			manager, peers := newFakeCodeModeManager(t)
-			manager.store, manager.actions = store, client
-			code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
-			if err != nil {
+			turn := service.openTurn(t, client, "action-turn")
+			if err := turn.peer.Send(actionDelegateFrame(1, turn.code.ID())); err != nil {
 				t.Fatal(err)
 			}
-			if code.invokeTool != nil {
-				t.Fatal("Action-capable Code Mode unexpectedly has an attached environment executor")
-			}
-			service.publish(t, code)
-			peer := peers()[0]
-			if err := peer.Send(actionDelegateFrame(1, code.ID())); err != nil {
-				t.Fatal(err)
-			}
-			response := receivePeerFrame(t, peer)
+			response := receivePeerFrame(t, turn.peer)
 			assertActionDelegateOutcome(t, response, 1, terminal)
-			assertActionReceiptEvents(t, store, session.ID, terminal)
-			runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
-			assertActionAttribution(t, service, session)
+			assertActionReceiptEvents(t, turn.store, turn.session.ID, terminal)
+			runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+			assertActionAttribution(t, service, turn.session)
 
 			service.mu.Lock()
 			submissions := len(service.submissions)
@@ -381,12 +394,6 @@ func TestProfiledActionSchemaKeepsRootDefinitionsForReferences(t *testing.T) {
 }
 
 func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
-	session, err := store.GetSessionForConversation(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startTurnForStore(t, store, session, owner, "profiled-action-turn")
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
 	service.profileMode = pb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED
 	service.allowedProfileIDs = []string{"caller", "service"}
@@ -404,14 +411,8 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 			Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
 		},
 	}
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store, manager.actions = store, client
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.publish(t, code)
-	definitions, err := code.hostTools()
+	turn := service.openTurn(t, client, "profiled-action-turn")
+	definitions, err := turn.code.hostTools()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,12 +430,12 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	}
 
 	input := json.RawMessage(`{"arguments":{"value":"fixture input"},"execution_profile_id":"service"}`)
-	if err := peers()[0].Send(actionDelegateFrameWithInput(30, code.ID(), input)); err != nil {
+	if err := turn.peer.Send(actionDelegateFrameWithInput(30, turn.code.ID(), input)); err != nil {
 		t.Fatal(err)
 	}
-	assertActionDelegateOutcome(t, receivePeerFrame(t, peers()[0]), 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
-	assertActionAttribution(t, service, session)
-	assertActionReceiptProfile(t, store, session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
+	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionAttribution(t, service, turn.session)
+	assertActionReceiptProfile(t, turn.store, turn.session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
 
 	service.mu.Lock()
 	defer service.mu.Unlock()
@@ -452,22 +453,9 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 }
 
 func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
-	session, err := store.GetSessionForConversation(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startTurnForStore(t, store, session, owner, "pending-action-turn")
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, false, true)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store, manager.actions = store, client
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.publish(t, code)
-	peer := peers()[0]
-	if err := peer.Send(actionDelegateFrame(10, code.ID())); err != nil {
+	turn := service.openTurn(t, client, "pending-action-turn")
+	if err := turn.peer.Send(actionDelegateFrame(10, turn.code.ID())); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -475,39 +463,27 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Action watch did not reach its pending state")
 	}
-	if err := peer.SendNotification(11, code.ID(), "unrelated-cell", "still running"); err != nil {
+	if err := turn.peer.SendNotification(11, turn.code.ID(), "unrelated-cell", "still running"); err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AssertDelegateResponse(t, receivePeerFrame(t, peer), 11, "ok")
-	if count := queuedNotifications(t, store, session.ConversationID); count != 1 {
+	runtimetesting.AssertDelegateResponse(t, receivePeerFrame(t, turn.peer), 11, "ok")
+	if count := queuedNotifications(t, turn.store, turn.session.ConversationID); count != 1 {
 		t.Fatalf("pending Action prevented durable cell notification: queued=%d", count)
 	}
 	close(service.releaseWatch)
-	assertActionDelegateOutcome(t, receivePeerFrame(t, peer), 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
-	assertActionAttribution(t, service, session)
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionAttribution(t, service, turn.session)
+	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
 func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
-	session, err := store.GetSessionForConversation(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startTurnForStore(t, store, session, owner, "uncertain-action-turn")
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store, manager.actions = store, client
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
-	if err != nil {
+	turn := service.openTurn(t, client, "uncertain-action-turn")
+	if err := turn.peer.Send(actionDelegateFrame(20, turn.code.ID())); err != nil {
 		t.Fatal(err)
 	}
-	service.publish(t, code)
-	if err := peers()[0].Send(actionDelegateFrame(20, code.ID())); err != nil {
-		t.Fatal(err)
-	}
-	assertActionDelegateOutcome(t, receivePeerFrame(t, peers()[0]), 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
-	assertActionAttribution(t, service, session)
+	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionAttribution(t, service, turn.session)
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if len(service.submissions) != 1 {
@@ -520,7 +496,7 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	if submitKey == "" {
 		t.Fatal("uncertain Submit used an empty idempotency key")
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
 func actionDelegateFrame(id int64, sessionID string) codemode.Frame {
