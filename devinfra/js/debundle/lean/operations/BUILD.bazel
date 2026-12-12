@@ -80,6 +80,18 @@ _PARSE_ENV = {
 }
 
 js_test(
+    name = "callback_registration_test",
+    data = [
+        "fixtures/callback_registration/counter.mjs",
+        "fixtures/callback_registration/entry.mjs",
+        "fixtures/callback_registration/host.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "callback_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "closure_test",
     data = [
         "fixtures/arrow_closure/entry.mjs",
