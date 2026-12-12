@@ -1284,7 +1284,11 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     )
     assert reopen_while_archived.status_code == 400, reopen_while_archived.text
 
-    await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    async with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+    ) as unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    assert (await unarchive_response.value).status == 200
     session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
     session_response.raise_for_status()
     session = session_response.json()["session"]
@@ -1316,7 +1320,15 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     await sidebar.get_by_text("Test historical thread", exact=True).click()
     await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    async with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
+        )
+    ) as historical_unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    historical_unarchive = await historical_unarchive_response.value
+    assert historical_unarchive.status == 200
+    assert (await historical_unarchive.json())["thread"]["archived"] is False
 
     historical_threads = await session_dispatcher.unary(
         session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
