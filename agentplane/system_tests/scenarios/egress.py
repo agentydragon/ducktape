@@ -191,7 +191,8 @@ async def the_model_call_itself_goes_through_the_proxy(
         rules_turn.transcript
     )
     guides_turn = await model.run_shell(
-        agent.run, "agentplane actions guide && agentplane egress guide credentials && agentplane notifications guide"
+        agent.run,
+        "agentplane guide /actions/index.md && agentplane guide /egress/credentials.md && agentplane guide /notifications/index.md",
     )
     assert "# Agentplane Actions" in guides_turn.tool_outputs[-1], guides_turn.transcript
     assert "# Use credentials through the proxy" in guides_turn.tool_outputs[-1], guides_turn.transcript

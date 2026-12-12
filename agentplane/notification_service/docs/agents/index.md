@@ -32,10 +32,10 @@ Sandbox has wake on message turned on.
 
 ## Workflows
 
-- `agentplane notifications guide subscriptions` (see `agentplane notifications guide subscriptions`): Read before following an Action or creating, renewing, cancelling, or recovering monitoring.
-- `agentplane notifications guide inbox` (see `agentplane notifications guide inbox`): Read when a notice arrives; retrieve entries, handle the contiguous prefix, and acknowledge it explicitly.
-- `agentplane notifications guide github` (see `agentplane notifications guide github`): Read before following a PR, issue, branch, commit, or CI activity.
-- `agentplane notifications guide messages` (see `agentplane notifications guide messages`): Read before sending another agent's Session a message or checking whether it was acknowledged.
+- `agentplane guide /notifications/subscriptions.md`: Read before following an Action or creating, renewing, cancelling, or recovering monitoring.
+- `agentplane guide /notifications/inbox_handling.md`: Read when a notice arrives; retrieve entries, handle the contiguous prefix, and acknowledge it explicitly.
+- `agentplane guide /notifications/github.md`: Read before following a PR, issue, branch, commit, or CI activity.
+- `agentplane guide /notifications/messages.md`: Read before sending another agent's Session a message or checking whether it was acknowledged.
 
 ## Reference
 

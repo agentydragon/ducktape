@@ -35,7 +35,7 @@ include `pods_log`, `pods_exec`, and `resources_get`.
 
 Check `agentplane actions policy` against the exact operation and arguments. If manual approval is
 needed, explain why your own RBAC and other available routes cannot perform it, and submit only
-the missing operation/scope using the [Action lifecycle](action_lifecycle.md). For a database
+the missing operation/scope using the [Action lifecycle](/actions/action_lifecycle.md). For a database
 migration check, prefer a read-only query in the named database Pod over an administrative
 mutation. Do not read or print secrets as a diagnostic shortcut, impersonate the operator, or use
 another account's credentials after a refusal.
@@ -76,7 +76,7 @@ spec:
 
 `spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
 sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-`SubjectNotServiceAccount` ([Policy Controller](../../../policy_controller/SPEC.md)). Your preset's
+`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)). Your preset's
 kubectl access comes from a preset account in a namespace the controller does not watch as a subject
 namespace, and its verbs come from that account's role set, which only GitOps can widen. Ask for a
 missing Kubernetes verb through a `kubernetes_admin` Action instead of a new binding.

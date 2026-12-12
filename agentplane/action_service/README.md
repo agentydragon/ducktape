@@ -4,7 +4,7 @@ This package is the standalone canonical coordinator for ActionRequests. It owns
 schema and ActionRequest lifecycle; the Agentplane integration app, Haku Console, BFFs, and
 external harnesses remain clients rather than state owners.
 
-Agent entry point: `agentplane actions guide` ([source](docs/agents/llms.txt)), with lifecycle,
+Agent entry point: `agentplane guide /actions/index.md` ([source](docs/agents/index.md)), with lifecycle,
 recovery and Kubernetes/grant workflows. The Action, operator decision, and linkage APIs are
 defined by their [protobuf contracts](api/contracts/README.md); the Web Push schema remains in
 [web_push_service.proto](api/web_push/web_push_service.proto). The integration app exposes its own generated

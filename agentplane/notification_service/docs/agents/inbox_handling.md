@@ -29,7 +29,7 @@ Acknowledgement may already have advanced and entries newer than the coverage sn
    interpret it by provider, and rely only on the facts the provider documents. A message from another agent
    has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderSandbox` it sent from, its
    `body` and, when the sender gave one, `fromSession`, an unverified label for the Session it wrote from. Reply
-   only through a send of your own ([messages](messages.md)).
+   only through a send of your own ([messages](/notifications/messages.md)).
 4. Page after the last returned cursor until caught up, including beyond `through_at_preparation`.
    A notice can cover multiple updates; its coverage or count is not a substitute for retrieving them.
 5. Inspect each relevant source's authoritative state. An Action may have advanced beyond a retained

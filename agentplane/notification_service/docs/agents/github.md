@@ -12,7 +12,7 @@ returns the same subscription, `--event NAME[:ACTION[,ACTION]]` (a GitHub event 
 `issue_comment`) replaces the default events, and it exits `4` when the response is a cancelled
 subscription (pass a new `--key`). For other subjects (issue, branch, commit), use
 `agentplane notifications subscribe create --request-file FILE` with a protobuf JSON request
-containing the Session ID and idempotency key as in `agentplane notifications guide subscriptions`
+containing the Session ID and idempotency key as in `agentplane guide /notifications/subscriptions.md`
 and this `source`:
 
 ```json
@@ -107,7 +107,7 @@ actions. These are not replay of transitions between refreshes. `github.reviews`
 success/error/retry/lease state. Lifecycle refresh uses `github.subject`, alongside mergeability. Action-filtered
 subscriptions receive only facts carrying their selected action.
 
-Use the same [inbox retrieval and contiguous acknowledgement](inbox_handling.md) workflow as other
+Use the same [inbox retrieval and contiguous acknowledgement](/notifications/inbox_handling.md) workflow as other
 sources. Inspect subscription errors and expiry; cancel monitoring when its purpose is complete.
 Delivery errors can prevent a new turn, and a notice to a suspended Sandbox waits until the Sandbox runs again
 unless the Sandbox has wake on message turned on.

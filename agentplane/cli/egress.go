@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
@@ -13,23 +12,6 @@ import (
 func (a *app) egressCommand() *cobra.Command {
 	return invocation.Group("egress", "Read this account's effective egress rules",
 		"Calls the Egress rules API (AGENTPLANE_EGRESS_GRPC_URL, AGENTPLANE_EGRESS_GRPC_CREDENTIAL).",
-		&cobra.Command{
-			Use:   "guide [credentials]",
-			Short: "Read the egress workflow guide",
-			Args:  cobra.MaximumNArgs(1),
-			RunE: func(_ *cobra.Command, args []string) error {
-				name := "egress"
-				if len(args) == 1 {
-					name = "egress/" + args[0]
-				}
-				guide, err := a.ReadGuide(name)
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprint(a.Stdout(), guide.Markdown)
-				return err
-			},
-		},
 		&cobra.Command{
 			Use:   "rules",
 			Short: "Show the egress rules that apply to this account",

@@ -43,10 +43,10 @@ so it keeps its claim until an unbind.
 
 ## Agent guides
 
-`get_guide(name="index")` reads the workflow index; request `session_delegation` before launching
-child Sessions, or another named guide only when needed. This generic read-only tool needs no shell,
+`get_guide()` reads the workflow index; request `/actions/session_delegation.md` before launching
+child Sessions, or another path only when needed. This generic read-only tool needs no shell,
 HTTP client or execution environment and remains available when the Action catalogue cannot be read.
-It creates no Action request and grants no authority. The guide is returned as `{name, markdown}`
+It creates no Action request and grants no authority. The guide is returned as `{path, markdown}`
 in structured content with the same JSON text fallback.
 
 The edge and CLI read the shared docs service; use `list_actions`, `get_action` and

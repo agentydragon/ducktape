@@ -276,6 +276,6 @@ Direct MCP tools normally return the Action's structured result after their boun
 structured response instead contains an Action `request_id` and `state`, that is a lifecycle receipt,
 not the Session result; continue with `get_action_result` for that same request. Generic Action calls
 and CLI workflows likewise need their Action result read after the receipt. For Action lifecycle
-details read `agentplane actions guide action_lifecycle`; for lost responses and unknown outcomes
-read `agentplane actions guide recovery`. MCP clients can request those guides with
-`get_guide({"name":"action_lifecycle"})` and `get_guide({"name":"recovery"})`.
+details read `agentplane guide /actions/action_lifecycle.md`; for lost responses and unknown outcomes
+read `agentplane guide /actions/recovery.md`. MCP clients can request those guides with
+`get_guide({"path":"/actions/action_lifecycle.md"})` and `get_guide({"path":"/actions/recovery.md"})`.

@@ -112,7 +112,7 @@ A `source` with neither field set is rejected as `INVALID_ARGUMENT`. A service w
 a `github` source with `PERMISSION_DENIED`; no route lists enabled providers. Mailbox cursors,
 acknowledgement, and runner notices remain provider-neutral.
 
-Agent workflows are served by the shared guide service and described in the [workflow guide](agents/llms.txt). Notices
+Agent workflows are served by the shared guide service and described in the [workflow guide](agents/index.md). Notices
 identify the mailbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the mailbox
 remain explicit client operations. A retried notice retains its original text.
 

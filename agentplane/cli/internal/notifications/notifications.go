@@ -44,27 +44,6 @@ var pullRequestPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+
 
 func (a *commands) notificationsCommand() *cobra.Command {
 	return invocation.Group("notifications", "Follow events, subscriptions and inboxes", notificationsHelp,
-		&cobra.Command{
-			Use:   "guide [subscriptions|inbox|github|messages]",
-			Short: "Read a Notification workflow guide",
-			Args:  cobra.MaximumNArgs(1),
-			RunE: func(_ *cobra.Command, args []string) error {
-				name := "notifications"
-				if len(args) == 1 {
-					page := args[0]
-					if page == "inbox" {
-						page = "inbox_handling"
-					}
-					name += "/" + page
-				}
-				guide, err := a.ReadGuide(name)
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprint(a.Stdout(), guide.Markdown)
-				return err
-			},
-		},
 		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
 			a.subscribeRequestCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Only pull requests (`pr`) have a dedicated command.", a.subscribePullRequestCommand())),

@@ -14,7 +14,7 @@ bypass the proxy, disable certificate verification, or impersonate the operator.
 
 Environment, Dispatcher and History reads are scoped to the effective principal. A completed list
 or `NOT_FOUND` can omit a target outside your Identity's view. For an authorized cross-Identity
-lookup, check the live Action catalog and read `agentplane actions guide session_delegation`.
+lookup, check the live Action catalog and read `agentplane guide /actions/session_delegation.md`.
 
 Identity callers cannot create Sessions or explicitly resume environments until lifecycle grants
 exist. An auto-approved caller-delegated Action does not bypass that backend denial. Ask the
