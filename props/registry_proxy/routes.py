@@ -212,7 +212,7 @@ def _deny(identity: RequestIdentity, action: str) -> HTTPException:
     """Return 401 for anonymous callers (triggers auth challenge), 403 for authenticated."""
     if isinstance(identity, AnonymousIdentity):
         return HTTPException(status_code=401, headers={"WWW-Authenticate": 'Basic realm="props"'})
-    return HTTPException(status_code=403, detail=f"{identity} not allowed to {action}")
+    return HTTPException(status_code=403, detail=f"Not allowed to {action}")
 
 
 def _is_grader_builtin_push(repo: str, ref: str) -> bool:

@@ -26,7 +26,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 from uuid import UUID
 
@@ -76,7 +76,7 @@ class AuthenticatedIdentity:
     """
 
     username: str
-    password: str
+    password: str = field(repr=False)
     role: Role
 
 
@@ -256,7 +256,7 @@ Auth = Annotated[RequestIdentity, Depends(get_request_identity)]
 def require_critic_run_access(auth: Auth) -> RequestIdentity:
     """FastAPI dependency requiring critic run access. Raises HTTPException 403 if not allowed."""
     if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-        raise HTTPException(status_code=403, detail=f"{auth} not allowed to run critics")
+        raise HTTPException(status_code=403, detail="Not allowed to run critics")
     return auth
 
 

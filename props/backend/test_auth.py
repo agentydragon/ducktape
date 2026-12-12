@@ -18,6 +18,7 @@ from props.backend.auth import (
     SessionIdentity,
     get_caller_db,
     is_admin_or_evaluator,
+    require_critic_run_access,
     require_evaluator_or_admin_access,
 )
 from props.db.config import DatabaseConfig
@@ -47,6 +48,22 @@ def test_sso_session_passes_evaluator_or_admin_acl():
     assert is_admin_or_evaluator(auth)
     # The route dependency raises HTTPException on denial.
     require_evaluator_or_admin_access(auth)
+
+
+def test_critic_denial_keeps_credentials_private() -> None:
+    auth = AuthenticatedIdentity(
+        username="test-user",
+        password="test-password",
+        role=AgentRole(agent_type=AgentType.FREEFORM, agent_run_id=uuid4()),
+    )
+
+    with pytest.raises(HTTPException) as denied:
+        require_critic_run_access(auth)
+
+    assert denied.value.status_code == 403
+    assert "run critics" in denied.value.detail
+    assert auth.password not in denied.value.detail
+    assert auth.password not in repr(auth)
 
 
 def test_get_caller_db_anonymous_raises_401():
