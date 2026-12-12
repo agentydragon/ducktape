@@ -31,6 +31,37 @@ from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 CACHE_TTL = timedelta(seconds=120)
 
 
+async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> AllQuotas:
+    """Poll concurrently, preserving display order and each account's own last good reading."""
+    prior = {(q.provider, q.account_id): q for q in previous.providers} if previous else {}
+    outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
+    results = [
+        _assemble(
+            provider.name,
+            output,
+            prior.get((provider.name, provider.account_id)),
+            account_id=provider.account_id,
+            account_label=provider.account_label,
+            plan_type=provider.plan_type,
+            account_tier=provider.account_tier,
+        )
+        for provider, output in zip(providers, outputs, strict=True)
+    ]
+
+    # Discovery can fail before identifying one or more accounts. Keep missing
+    # accounts visible with that error, without transferring a success to another ID.
+    failures = {
+        q.provider: q.last_output
+        for q in results
+        if q.account_id is None and isinstance(q.last_output.result, FetchError)
+    }
+    present = {(q.provider, q.account_id) for q in results}
+    for key, old in prior.items():
+        if key not in present and old.provider in failures:
+            results.append(old.model_copy(update={"last_output": failures[old.provider]}))
+    return AllQuotas(providers=results, fetched_at=datetime.now(UTC))
+
+
 class QuotaCache:
     def __init__(self, path: Path | None = None, ttl: timedelta = CACHE_TTL) -> None:
         self.path = path or Path(user_cache_dir("aiquota")) / "quotas.json"
@@ -53,44 +84,7 @@ class QuotaCache:
         cached = self.read()
         if not force_refresh and cached is not None and datetime.now(UTC) - cached.fetched_at < self.ttl:
             return cached
-        prior = {(pq.provider, pq.account_id): pq for pq in cached.providers} if cached else {}
-        outputs = await asyncio.gather(*(p.fetch() for p in providers))
-        results = [
-            _assemble(
-                p.name,
-                out,
-                prior.get((p.name, p.account_id)),
-                account_id=p.account_id,
-                account_label=p.account_label,
-                plan_type=p.plan_type,
-                account_tier=p.account_tier,
-            )
-            for p, out in zip(providers, outputs, strict=True)
-        ]
-        # Inventory refresh can fail before the daemon can reconstruct the individual
-        # account providers. Keep each prior account visible in that case instead of
-        # replacing the whole provider group with one empty error row.
-        current_keys = {(p.name, p.account_id) for p in providers}
-        failed_by_name = {
-            p.name: out
-            for p, out in zip(providers, outputs, strict=True)
-            if isinstance(out.result, FetchError) and p.account_id is None
-        }
-        for key, previous in prior.items():
-            if key in current_keys or previous.provider not in failed_by_name:
-                continue
-            results.append(
-                _assemble(
-                    previous.provider,
-                    failed_by_name[previous.provider],
-                    previous,
-                    account_id=previous.account_id,
-                    account_label=previous.account_label,
-                    plan_type=previous.plan_type,
-                    account_tier=previous.account_tier,
-                )
-            )
-        fresh = AllQuotas(providers=results, fetched_at=datetime.now(UTC))
+        fresh = await poll_quotas(providers, cached)
         self.write(fresh)
         return fresh
 
