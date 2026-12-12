@@ -4,10 +4,9 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
 import sortedUniq from "lodash-es/sortedUniq.js";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
 
 const resolve = createRequire(import.meta.url).resolve;
 const manifest = resolve("lodash-es/package.json");
@@ -28,14 +27,14 @@ for (const [file, size, sha256] of [
   const bytes = readFileSync(source);
   assert.equal(bytes.length, size, file);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256, file);
-  const parsed = parseModule(bytes.toString("utf8"), acorn.parse, eslintScope);
-  assert.deepEqual(parsed.scopes.globalScope.through, [], file);
-  sources.set(file, { source, parsed, text: bytes.toString("utf8") });
+  const parsed = parseModule(source);
+  assert.deepEqual(globalReferences(parsed), [], file);
+  sources.set(file, { source, parsed, text: parsed.sourceText });
 }
 
 const entry = "_baseSortedUniq.js";
 const target = sources.get(entry);
-const rows = topLevelStatements(target.parsed.ast).map(({ node }) => node);
+const rows = topLevelStatements(target.parsed).map(({ node }) => node);
 assert.deepEqual(
   rows.map(({ type }) => type),
   ["ImportDeclaration", "FunctionDeclaration", "ExportDefaultDeclaration"]
