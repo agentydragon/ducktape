@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -35,15 +34,17 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := claim(t, store, session)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	var recipe ProviderRequest
-	id, wire, err := store.begin(t.Context(), owner, request,
-		func(ctx context.Context, tx *sql.Tx, objects *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
-			var err error
-			recipe, err = prepare(ctx, tx, objects, conversation, metadata)
-			return recipe, err
-		}, providerAttemptTestPolicyPointer())
+	request, preparation := providerAttemptTestPreparation(PendingIntentSampling)
+	id, wire, err := store.Begin(t.Context(), owner, request, preparation, providerAttemptTestPolicyPointer())
 	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var recipe ProviderRequest
+	if err := json.Unmarshal(raw, &recipe); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,11 +88,6 @@ func providerAttemptTestPolicy() ProviderAttemptPolicy {
 func providerAttemptTestPolicyPointer() *ProviderAttemptPolicy {
 	policy := providerAttemptTestPolicy()
 	return &policy
-}
-
-func providerAttemptTestRequest(kind PendingIntentKind) (IntentPayload, requestPreparation) {
-	request, preparation := providerAttemptTestPreparation(kind)
-	return request, requestPreparationFor(preparation)
 }
 
 func providerAttemptTestPreparation(kind PendingIntentKind) (IntentPayload, *providerrequest.Preparation) {
@@ -259,8 +255,8 @@ func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing
 	}
 
 	admitProviderCommand(t, store, owner, session.ID, "advance-provider-attempt", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,8 +493,8 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 		ProviderRetryMaxBackoffSeconds:         new(retrySeconds),
 	})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,8 +527,8 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "provider-finish-readback"
 	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,19 +565,19 @@ func TestProviderFinishDoesNotCommitAfterDurableInterrupt(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			commandID := "provider-interrupt-" + string(kind)
 			admitProviderCommand(t, store, owner, session.ID, commandID, kind == PendingIntentCompaction)
-			request, prepare := providerAttemptTestRequest(kind)
+			request, prepare := providerAttemptTestPreparation(kind)
 			var intentID string
 			var original protocol.Context
 			var err error
 			if kind == PendingIntentSampling {
-				intentID, _, err = store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+				intentID, _, err = store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 			} else {
 				conversation, readErr := store.Read(t.Context(), owner)
 				if readErr != nil {
 					t.Fatal(readErr)
 				}
 				original = conversation.Context()
-				intentID, _, err = store.beginCompaction(t.Context(), owner, request, original, prepare, providerAttemptTestPolicy())
+				intentID, _, err = store.BeginCompaction(t.Context(), owner, request, original, prepare, providerAttemptTestPolicy())
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -611,8 +607,8 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 	providerSession := openSessionForStore(t, store, "")
 	providerOwner := claim(t, store, providerSession)
 	admitProviderCommand(t, store, providerOwner, providerSession.ID, "old-provider-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	providerIntent, _, err := store.begin(t.Context(), providerOwner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	providerIntent, _, err := store.Begin(t.Context(), providerOwner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,8 +655,8 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "provider-permanent-failure"
 	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -711,8 +707,8 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	if err := store.CellResult(ctx, owner, "live-cell", executionstate.CellLive); err != nil {
 		t.Fatal(err)
 	}
-	request, prepare := providerAttemptTestRequest(PendingIntentCompaction)
-	compaction, _, err := store.beginCompaction(ctx, owner, request, original.Context(), prepare, providerAttemptTestPolicy())
+	request, prepare := providerAttemptTestPreparation(PendingIntentCompaction)
+	compaction, _, err := store.BeginCompaction(ctx, owner, request, original.Context(), prepare, providerAttemptTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,8 +746,8 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	owner := claim(t, store, session)
 	const commandID = "durable-provider-command"
 	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, originalWire, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, originalWire, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -864,9 +860,9 @@ func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
 	admitProviderCommand(t, store, owner, session.ID, "retry-window-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	policy := ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
-	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	id, _, err := store.Begin(t.Context(), owner, request, prepare, &policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -914,9 +910,9 @@ func TestZeroTransientRetryWindowDisablesRetries(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
 	admitProviderCommand(t, store, owner, session.ID, "no-retry-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	policy := ProviderAttemptPolicy{Budget: 10, Lease: time.Minute}
-	id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	id, _, err := store.Begin(t.Context(), owner, request, prepare, &policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -938,9 +934,9 @@ func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *te
 	owner := claim(t, store, session)
 	const commandID = "exhausted-provider-command"
 	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, &policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -966,8 +962,8 @@ func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *te
 func TestProviderEvidenceRaceWithAbandonmentIsFenced(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "provider-evidence-race", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1040,8 +1036,8 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, prepare := providerAttemptTestRequest(PendingIntentCompaction)
-	intentID, originalWire, err := store.beginCompaction(t.Context(), owner, request, original.Context(), prepare, providerAttemptTestPolicy())
+	request, prepare := providerAttemptTestPreparation(PendingIntentCompaction)
+	intentID, originalWire, err := store.BeginCompaction(t.Context(), owner, request, original.Context(), prepare, providerAttemptTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1089,15 +1085,15 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 			compaction := tc.kind == PendingIntentCompaction
 			admitProviderCommand(t, store, owner, session.ID, "source-change-command", compaction)
 			before := snapshotFixtureRead(t, store, owner)
-			request, prepare := providerAttemptTestRequest(tc.kind)
+			request, prepare := providerAttemptTestPreparation(tc.kind)
 			policy := providerAttemptTestPolicy()
 			var id string
 			var wire []byte
 			var err error
 			if compaction {
-				id, wire, err = store.beginCompaction(ctx, owner, request, before.Context(), prepare, policy)
+				id, wire, err = store.BeginCompaction(ctx, owner, request, before.Context(), prepare, policy)
 			} else {
-				id, wire, err = store.begin(ctx, owner, request, prepare, &policy)
+				id, wire, err = store.Begin(ctx, owner, request, prepare, &policy)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -1160,8 +1156,8 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatal(err)
 	}
 	admitProviderCommand(t, store, owner, session.ID, "host-loss-provider-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1197,8 +1193,8 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 		t.Fatal(err)
 	}
 	admitProviderCommand(t, store, owner, session.ID, "unresolved-host-loss-provider-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1243,20 +1239,20 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			}
 			commandID := "host-loss-successor-" + string(tc.kind)
 			admitProviderCommand(t, store, owner, session.ID, commandID, tc.kind == PendingIntentCompaction)
-			request, prepare := providerAttemptTestRequest(tc.kind)
+			request, prepare := providerAttemptTestPreparation(tc.kind)
 			var initialID string
 			var initialWire []byte
 			var original protocol.Context
 			var err error
 			if tc.kind == PendingIntentSampling {
-				initialID, initialWire, err = store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+				initialID, initialWire, err = store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 			} else {
 				read, readErr := store.Read(t.Context(), owner)
 				if readErr != nil {
 					t.Fatal(readErr)
 				}
 				original = read.Context()
-				initialID, initialWire, err = store.beginCompaction(t.Context(), owner, request, original, prepare, providerAttemptTestPolicy())
+				initialID, initialWire, err = store.BeginCompaction(t.Context(), owner, request, original, prepare, providerAttemptTestPolicy())
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -1280,9 +1276,9 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			var successorID string
 			var freshWire []byte
 			if tc.kind == PendingIntentSampling {
-				successorID, freshWire, err = store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, initialID, request, nil, prepare, providerAttemptTestPolicy())
+				successorID, freshWire, err = store.BeginSamplingAfterHostLoss(t.Context(), owner, session.ID, initialID, request, prepare, providerAttemptTestPolicy())
 			} else {
-				successorID, freshWire, err = store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, initialID, request, current.Context(), prepare, providerAttemptTestPolicy())
+				successorID, freshWire, err = store.BeginCompactionAfterHostLoss(t.Context(), owner, session.ID, initialID, request, current.Context(), prepare, providerAttemptTestPolicy())
 			}
 			if err != nil {
 				t.Fatalf("prepare fresh-context host-loss successor: %v", err)
@@ -1313,16 +1309,16 @@ func TestProviderHostLossDoesNotResetExhaustedBudget(t *testing.T) {
 	}
 	const commandID = "host-loss-exhausted-budget"
 	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
-	initialID, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	initialID, _, err := store.Begin(t.Context(), owner, request, prepare, &policy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, "00000000-0000-4000-8000-000000000002", protocol.ExecEncodingFreeform); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, initialID, request, nil, prepare, policy); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, _, err := store.BeginSamplingAfterHostLoss(t.Context(), owner, session.ID, initialID, request, prepare, policy); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("host loss reset an exhausted provider budget: %v", err)
 	}
 }
@@ -1330,9 +1326,9 @@ func TestProviderHostLossDoesNotResetExhaustedBudget(t *testing.T) {
 func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "drained-provider-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
-	drainedID, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	drainedID, _, err := store.Begin(t.Context(), owner, request, prepare, &policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1364,7 +1360,7 @@ func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *test
 		t.Fatalf("drained frontier after host loss=%+v err=%v", frontier, err)
 	}
 	successorPolicy := ProviderAttemptPolicy{Budget: frontier.Budget, Lease: time.Minute}
-	successorID, _, err := store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, drainedID, request, nil, prepare, successorPolicy)
+	successorID, _, err := store.BeginSamplingAfterHostLoss(t.Context(), owner, session.ID, drainedID, request, prepare, successorPolicy)
 	if err != nil {
 		t.Fatalf("successor could not resume a drained attempt with a one-attempt budget: %v", err)
 	}
@@ -1385,8 +1381,8 @@ func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
 		t.Run(audit, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
-			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-			intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+			request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+			intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1414,8 +1410,8 @@ func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
 func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}

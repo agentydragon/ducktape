@@ -1,8 +1,6 @@
 package sessionstore
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +9,10 @@ import (
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
@@ -22,15 +21,16 @@ import (
 	"github.com/google/uuid"
 )
 
-const storedRequestInstruction = "Keep the fixture command safe and concise."
-
 func openContentStoreSession(t *testing.T, store *Store, account string) (*Session, Owner) {
 	t.Helper()
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
 	}
-	session, err := openStoreSession(t, store, request, account, protocol.APIStyleResponses)
+	// Platform guidance embeds a session ID. Omit it so identical prompts
+	// can exercise cross-account content sharing with identical wire bytes.
+	testsupport.FillSessionConfigurationDefaults(request)
+	session, err := store.CreateSession(t.Context(), request, account, protocol.APIStyleResponses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,49 +38,15 @@ func openContentStoreSession(t *testing.T, store *Store, account string) (*Sessi
 	return session, owner
 }
 
-func responsesRequestForTranscript(t *testing.T, store *Store, owner Owner, instructions string, tools []responses.AdditionalTool, metadata *responses.ClientMetadata) responses.Request {
-	t.Helper()
-	conversation, err := store.Read(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transcript, ok := conversation.Transcript.(*responses.Context)
-	if !ok {
-		t.Fatalf("transcript is %T, want *responses.Context", conversation.Transcript)
-	}
-	records, err := transcript.Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := make([]responses.RequestInput, len(records))
-	for index, raw := range records {
-		var item responses.Item
-		if err := json.Unmarshal(raw, &item); err != nil {
-			t.Fatal(err)
-		}
-		input[index] = item
-	}
-	return responses.Request{
-		Model:          "fixture-provider-model",
-		Instructions:   instructions,
-		Input:          input,
-		Stream:         true,
-		ClientMetadata: metadata,
-		Tools:          tools,
-	}
-}
-
-func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, request responses.Request) (string, []byte) {
+func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, encoding protocol.ExecEncoding) (string, []byte) {
 	t.Helper()
 	connection := samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}
 	config := samplersettings.ModelConfig{
-		Connection:    "fixture-connection",
-		ProviderModel: "fixture-provider-model",
-		API:           protocol.APIStyleResponses,
-		Responses:     responses.Config{Dialect: responses.DialectLite},
+		Connection: "fixture-connection", ProviderModel: "fixture-provider-model",
+		API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectStandard}, ExecEncoding: encoding,
 	}
 	intent := ProviderRequestIntent(PendingIntentSampling, connection, config)
-	requestID, wire, err := store.begin(t.Context(), owner, intent, fixtureResponsesPreparation(request), providerAttemptTestPolicyPointer())
+	requestID, wire, err := store.Begin(t.Context(), owner, intent, &providerrequest.Preparation{ModelConfig: config}, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,15 +54,6 @@ func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, req
 		t.Fatal(err)
 	}
 	return requestID, wire
-}
-
-func fixtureResponsesTool(name, description string, parameters string) []responses.AdditionalTool {
-	return []responses.AdditionalTool{{
-		Type:        "function",
-		Name:        name,
-		Description: description,
-		Parameters:  json.RawMessage(parameters),
-	}}
 }
 
 func contentRowCount(t *testing.T, store *Store, kind content.ContentKind) int {
@@ -145,41 +102,37 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 	store := newTestStore(t)
 	session, owner := openContentStoreSession(t, store, "fixture-account")
 	const turns = 30
-	baseTools := fixtureResponsesTool("exec", "Run a command.", `{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`)
 	var firstID, duplicateID, lastID string
-	var firstWire, duplicateWire, lastWire []byte
-	var duplicateRequest responses.Request
-
+	var firstWire, lastWire []byte
 	for turn := 0; turn < turns; turn++ {
 		prompt := fmt.Sprintf("Unique persistent-context prompt %02d.", turn)
 		if err := store.AppendInput(t.Context(), owner, prompt); err != nil {
 			t.Fatalf("append prompt %d: %v", turn, err)
 		}
-		instructions := fmt.Sprintf("Caller attempt %d to replace frozen instructions.", turn)
-		tools := fixtureResponsesTool(fmt.Sprintf("changed_exec_%02d", turn), fmt.Sprintf("Changed description %d.", turn), `{"type":"object","properties":{"different":{"type":"number"}}}`)
+		// Later requests would declare different tools if the first profile
+		// were not frozen. The native history contains only user messages.
+		encoding := protocol.ExecEncodingFreeform
 		if turn == 0 {
-			instructions = storedRequestInstruction
-			tools = baseTools
+			encoding = protocol.ExecEncodingJSON
 		}
-		metadata := &responses.ClientMetadata{SessionID: "fixture-session", ThreadID: "fixture-thread", TurnID: fmt.Sprintf("turn-%02d", turn)}
-		request := responsesRequestForTranscript(t, store, owner, instructions, tools, metadata)
-		requestID, wire := dispatchStoredResponsesRequest(t, store, owner, request)
+		requestID, wire := dispatchStoredResponsesRequest(t, store, owner, encoding)
 		if turn == 0 {
-			firstID, firstWire, duplicateRequest = requestID, wire, request
-			jsonassert.RequireEqual(t, wire, wiretest.MustMarshalJSON(t, request))
+			firstID, firstWire = requestID, wire
+			if !strings.Contains(string(wire), prompt) {
+				t.Fatal("first request omitted the input")
+			}
+			// Identical requests have distinct authorization handles.
+			var duplicateWire []byte
+			duplicateID, duplicateWire = dispatchStoredResponsesRequest(t, store, owner, encoding)
+			if duplicateID == firstID {
+				t.Fatalf("identical requests reused intent ID %s", firstID)
+			}
+			jsonassert.RequireEqual(t, duplicateWire, firstWire)
 		}
 		if turn == turns-1 {
 			lastID, lastWire = requestID, wire
 		}
 	}
-
-	// Re-dispatch the exact first request after it has completed. The body is stable while each
-	// durable intent receives its own distinct authorization handle.
-	duplicateID, duplicateWire = dispatchStoredResponsesRequest(t, store, owner, duplicateRequest)
-	if duplicateID == firstID {
-		t.Fatalf("identical requests reused intent ID %s", firstID)
-	}
-	jsonassert.RequireEqual(t, duplicateWire, firstWire)
 
 	first, err := store.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, firstID)
 	if err != nil {
@@ -197,16 +150,24 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 	}
 	jsonassert.RequireEqual(t, last.Body, lastWire)
 	var restored struct {
-		Instructions string          `json:"instructions"`
-		Tools        json.RawMessage `json:"tools"`
+		Instructions string                     `json:"instructions"`
+		Tools        []responses.AdditionalTool `json:"tools"`
+		Input        []json.RawMessage          `json:"input"`
 	}
 	if err := json.Unmarshal(last.Body, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.Instructions != storedRequestInstruction {
-		t.Fatalf("restored last request lost frozen profile: instructions=%q tools=%+v", restored.Instructions, restored.Tools)
+	if restored.Instructions != protocol.BaseInstructions || len(restored.Tools) != 1 || restored.Tools[0].Type != "function" || restored.Tools[0].Name != "exec" {
+		t.Fatal("last request lost the original instructions or JSON exec tool")
 	}
-	jsonassert.RequireEqual(t, restored.Tools, wiretest.MustMarshalJSON(t, baseTools))
+	if len(restored.Input) != turns {
+		t.Fatalf("last request has %d inputs, want %d", len(restored.Input), turns)
+	}
+	for i, item := range restored.Input {
+		if !strings.Contains(string(item), fmt.Sprintf("Unique persistent-context prompt %02d.", i)) {
+			t.Fatalf("input %d lost its original prompt", i)
+		}
+	}
 
 	if got := tableRowCount(t, store, "sampler_context"); got != turns {
 		t.Fatalf("sampler_context rows=%d after %d append-only inputs, want linear count %d", got, turns, turns)
@@ -227,22 +188,17 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	store := newTestStore(t)
 	firstSession, firstOwner := openContentStoreSession(t, store, "fixture-account")
 	secondSession, secondOwner := openContentStoreSession(t, store, "other-fixture-account")
-	tool := fixtureResponsesTool("shared_exec", "Shared tool definition.", `{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`)
-
 	if err := store.AppendInput(t.Context(), firstOwner, "A prompt shared across accounts."); err != nil {
 		t.Fatal(err)
 	}
-	metadata := (*responses.ClientMetadata)(nil)
-	firstRequest := responsesRequestForTranscript(t, store, firstOwner, storedRequestInstruction, tool, metadata)
-	firstID, firstWire := dispatchStoredResponsesRequest(t, store, firstOwner, firstRequest)
+	firstID, firstWire := dispatchStoredResponsesRequest(t, store, firstOwner, protocol.ExecEncodingJSON)
 	firstContentRows := tableRowCount(t, store, "sampler_content")
 	firstContextRows := tableRowCount(t, store, "sampler_context")
 
 	if err := store.AppendInput(t.Context(), secondOwner, "A prompt shared across accounts."); err != nil {
 		t.Fatal(err)
 	}
-	secondRequest := responsesRequestForTranscript(t, store, secondOwner, storedRequestInstruction, tool, metadata)
-	secondID, secondWire := dispatchStoredResponsesRequest(t, store, secondOwner, secondRequest)
+	secondID, secondWire := dispatchStoredResponsesRequest(t, store, secondOwner, protocol.ExecEncodingJSON)
 	if firstID == secondID {
 		t.Fatalf("separate sessions reused request ID %s", firstID)
 	}
@@ -275,26 +231,6 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	}
 	if _, err := store.LoadProviderRequest(t.Context(), secondSession.ID, secondSession.OwnerKey, firstID); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("foreign session request read error=%v, want ErrMissing", err)
-	}
-}
-
-func fixtureResponsesPreparation(body responses.Request) requestPreparation {
-	return func(ctx context.Context, tx *sql.Tx, store *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
-		previous, err := previousRequest(ctx, tx, conversation.ID, "")
-		if err != nil {
-			return ProviderRequest{}, err
-		}
-		if previous.ProfileID != "" {
-			body, err = responses.FreezeRequest(store, previous.ProfileID, body)
-			if err != nil {
-				return ProviderRequest{}, err
-			}
-		}
-		profile, ids, err := responses.StoreRequest(store, body)
-		if err != nil {
-			return ProviderRequest{}, err
-		}
-		return finishStoredRequest(store, metadata, profile, ids)
 	}
 }
 
