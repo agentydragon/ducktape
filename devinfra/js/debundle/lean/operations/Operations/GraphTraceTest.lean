@@ -166,35 +166,50 @@ private def throwTest : IO Unit := do
         throw (IO.userError "throw changed identity or ran the wrong writes")
   | _ => throw (IO.userError "expected a throwing source trace")
 
-/-- The throw leaves one public binding initialized and another in
-the temporal dead zone. Repointing the latter at the first is observable. -/
-private def abruptReadTest : IO Unit := do
+/-- Exchange the first two units. The last binding aliases the first
+only on normal completion. Retargeting its export would mask the failed
+initialization on a throw, even though both values agree on success. -/
+private def endingReadTest (raises : Bool) : IO Unit := do
   let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 1))
   let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 2))
-  let tail : List (Nat × CoreJS.Stmt) := [(2, .throw (.var "a")), (3, .decl .const "late" (.num 1))]
+  let branch : CoreJS.Stmt := if raises then .throw (.var "a") else .expr (.var "a")
+  let tail : List (Nat × CoreJS.Stmt) := [(2, branch), (3, .decl .const "late" (.var "a"))]
   let names := [("early", "a"), ("late", "late")]
   let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
   let split := fun exports => CoreJS.Program.mk "entry" [
     ⟨"entry", [⟨"first", []⟩], a :: tail, exports⟩, ⟨"first", [], [b], []⟩]
   let candidate := split names
   let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
+  unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
+  let original ← IO.ofExcept (checkLink source)
   if exactRun : checked.proof.strength = .runs then
     have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-    match ran : runProgram World.probe [] 32 source, linked : exports World.probe source with
-    | .throw value final, some cells =>
-      for pair in cells do
-        if member : pair ∈ cells then
-          let read := readCell pair.2 final
-          have before : StartupRead source [] 32 pair.1 pair.2 (.error value) read :=
-            ⟨⟨cells, linked, member⟩, final, ran, rfl⟩
-          have _after := (checked.startupRead exactRun admitted [] 32 pair.1 pair.2 (.error value) read).mp before
-          if pair.1 == "late" then
-            unless read matches .throw .. do throw (IO.userError "late export initialized after throw")
-          else unless read matches .ok (.num 1) _ do throw (IO.userError "missing early export")
-    | _, _ => throw (IO.userError "expected a throw and live entry exports")
+    match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+    | .normal _ final =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .ok ()) ⟨_, trace⟩
+      if raises then throw (IO.userError "source lost the throw")
+    | .stopped _ final _ (.threw value) =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .error value) ⟨_, _, trace⟩
+      unless raises do throw (IO.userError "unexpected source throw")
+    | _ => throw (IO.userError "source stopped")
   else throw (IO.userError "lost exact exchange evidence")
+  for p in [source, candidate] do
+    let some cells := exports World.probe p | throw (IO.userError "missing exports")
+    let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
+    let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
+    if early == late then throw (IO.userError "aliased the export cells")
+    let final ← match runProgram World.probe [] 32 p with
+      | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
+      | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
+      | _ => throw (IO.userError "wrong ending")
+    unless readCell early final matches .ok (.num 1) _ do throw (IO.userError "missing early value")
+    if raises then
+      unless readCell late final matches .throw .. do throw (IO.userError "late binding initialized")
+    else unless readCell late final matches .ok (.num 1) _ do throw (IO.userError "missing late value")
   if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
-    throw (IO.userError "accepted an initialized cell for the late export")
+    throw (IO.userError "accepted the early cell for the late export")
 
 private def publicationTest : IO Unit := do
   let name := "main.js"
@@ -460,7 +475,8 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
   EsmSplit.Approaches.Operations.throwTest
-  EsmSplit.Approaches.Operations.abruptReadTest
+  EsmSplit.Approaches.Operations.endingReadTest false
+  EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest

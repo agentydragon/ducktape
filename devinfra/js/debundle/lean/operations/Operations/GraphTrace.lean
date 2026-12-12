@@ -20,6 +20,43 @@ open CoreJS CoreJS.LinkedBehavior
 def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
   unitsOf link.linked
 
+/-- A synchronous ending in the program's own unit schedule. Stops and
+fuel exhaustion cannot witness either ending. -/
+@[expose]
+def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
+    (final : State w) (ending : Except Val Unit) : Prop :=
+  let trace := traceUnits fuel 0 (unitsOf link.linked) link.ready
+  match ending with
+  | .ok () => ∃ n, trace = .normal n final
+  | .error value => ∃ n u, trace = .stopped n final u (.threw value)
+
+/-- One source trace determines both the candidate ending and every
+subsequent live entry read, including a read that throws. -/
+theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
+    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .runs)
+    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
+    (trace : StartupTrace source fuel final ending) :
+    (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
+      ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
+        StartupRead after display fuel name addr ending (readCell addr final) := by
+  have runs : Strength.Holds .runs (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
+  cases ending with
+  | ok =>
+    obtain ⟨_, done⟩ := trace
+    have normal := traceProgram_normal source done
+    obtain ⟨target, complete⟩ := (certifiedStartup runs admitted normal).trace
+    refine ⟨⟨target, _, complete⟩, ?_⟩
+    intro cells resolved name addr member
+    exact (checked.startupRead exactRun admitted display fuel name addr (.ok ()) _).mp
+      ⟨⟨cells, resolved, member⟩, final, normal, rfl⟩
+  | error value =>
+    obtain ⟨_, _, failed⟩ := trace
+    obtain ⟨thrown, target, stopped⟩ := certifiedThrow runs admitted source failed
+    refine ⟨⟨target, stopped⟩, ?_⟩
+    intro cells resolved name addr member
+    exact (checked.startupRead exactRun admitted display fuel name addr (.error value) _).mp
+      ⟨⟨cells, resolved, member⟩, final, (runs w admitted display fuel).trans thrown, rfl⟩
+
 /-- A checked replay may use a specialized step at the current site, but it
 must produce the evaluator's exact result, including its complete state.
 Receipts are carried separately; the trace remains usable by the certificate. -/
