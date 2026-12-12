@@ -55,6 +55,8 @@ _SETTINGS_SCHEMA = "org.gnome.shell.extensions.aiquota"
 
 
 def _configure_personal_settings(session: GnomeSession) -> None:
+    # Capture final submenu geometry even when switching between expanded accounts.
+    session.gsettings("set", "org.gnome.desktop.interface", "enable-animations", "false")
     for key, value in (
         ("panel-show-pace-unit", "false"),
         ("popup-use-exhaustion-icon", "true"),
@@ -152,6 +154,9 @@ def session(
         display_size=(1280, 1024),
         before_start=_configure_personal_settings,
     ) as session:
+        # Keep the overview search entry out of the background behind the popup.
+        session.call("HideOverview")
+        wait_until(lambda: session.call("GetOverviewVisible").strip() == b"(false,)", "GNOME overview did not close")
         yield session
 
 

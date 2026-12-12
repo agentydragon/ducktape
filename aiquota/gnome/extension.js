@@ -496,6 +496,8 @@ const QuotaIndicator = GObject.registerClass(
           });
           global.stage.queue_redraw();
         },
+        HideOverview: () => Main.overview.hide(),
+        GetOverviewVisible: () => Main.overview.visible,
         OpenMenu: () => this.menu.open(false),
         CloseMenu: () => this.menu.close(false),
         GetMenuGeometry: () => {
