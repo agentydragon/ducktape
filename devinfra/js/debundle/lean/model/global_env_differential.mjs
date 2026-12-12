@@ -10,13 +10,20 @@ const result = vm.runInContext(
   Object.defineProperty(globalThis, "lexical", {value: "property", writable: true, configurable: true});
   globalThis.mutable = "before";
   globalThis.presentUndefined = undefined;
-  Object.defineProperty(globalThis, "accessor", {get() { return "getter"; }, configurable: true});
+  globalThis.trace = "";
+  Object.defineProperty(globalThis, "accessor", {
+    get() { return this.trace += "G"; },
+    configurable: true,
+  });
   const capture = (f) => { try { return String(f()); } catch (e) { return e.name; } };
   const a = capture(() => lexical);
   const b = capture(() => globalThis.lexical);
   const c = capture(() => mutable = "after");
   const d = capture(() => globalThis.mutable);
-  const e = capture(() => accessor);
+  const before = trace;
+  const first = accessor;
+  trace += "T";
+  const e = [before, first, typeof accessor, trace].join("|");
   const f = capture(() => typeof missing);
   const g = capture(() => typeof tdz);
   const h = capture(() => constant = "new");
@@ -39,4 +46,5 @@ const result = vm.runInContext(
   context
 );
 const model = execFileSync(process.env.GLOBAL_ENV_TEST, { encoding: "utf8" }).trimEnd().split("\n");
+assert.equal(result[4], "|G|string|GTG");
 assert.deepEqual(model, Array.from(result));
