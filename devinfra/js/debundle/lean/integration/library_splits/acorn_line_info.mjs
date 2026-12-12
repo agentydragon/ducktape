@@ -1,23 +1,21 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
+import { moduleBindings } from "./acorn_bindings.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const parse = (code) => parseModule(code, acorn.parse, eslintScope);
-const original = parse(readFileSync(source, "utf8"));
-const sourceSha256 = digest(original.code);
+const original = parseModule(source);
+const sourceSha256 = digest(original.sourceText);
 assert.equal(sourceSha256, "e2478dfecff35578381298798b067b66c0424057a99c4c6ddddc6f6b2fb45eee");
 
-const units = topLevelStatements(original.ast);
+const units = topLevelStatements(original);
 assert.equal(units.length, 447);
-const scope = original.scopes.scopes.find((s) => s.type === "module");
-const ordinal = ({ start, end }) => units.findIndex((u) => u.start <= start && end <= u.end);
+const bindings = moduleBindings(units);
 const a = 22; // isNewLine
 const b = 23; // nextLineBreak; called by getLineInfo
 const effects = [36]; // Position.prototype.offset; part of the returned object's interface
@@ -27,22 +25,18 @@ assert.equal(exportRow.type, "ExportNamedDeclaration");
 assert.equal(exportRow.declaration, null);
 const exports = exportRow.specifiers.filter((sp) => publicNames.includes(sp.exported.name));
 assert.deepEqual(exports.map((sp) => sp.exported.name).sort(), publicNames);
-const readSites = (v) => new Set(v.references.filter((ref) => ref.isRead()).map((ref) => ordinal(ref.identifier)));
-assert(readSites(scope.set.get("isNewLine")).has(b));
-assert(readSites(scope.set.get("nextLineBreak")).has(38));
+assert(bindings.get("isNewLine").reads.has(b));
+assert(bindings.get("nextLineBreak").reads.has(38));
 
 const dependencies = units.map(() => new Set());
-for (const variable of scope.variables) {
-  const definitions = new Set(variable.identifiers.map(ordinal));
-  for (const ref of variable.references) if (ref.isWrite()) definitions.add(ordinal(ref.identifier));
-  for (const read of readSites(variable)) {
+for (const { declarations, writes, reads } of bindings.values()) {
+  const definitions = new Set([...declarations, ...writes]);
+  for (const read of reads) {
     for (const definition of definitions) dependencies[read].add(definition);
   }
 }
-const retained = new Set([
-  ...exports.flatMap((sp) => scope.set.get(sp.local.name).identifiers.map(ordinal)),
-  ...effects,
-]);
+const retained = new Set([...effects]);
+for (const sp of exports) for (const id of bindings.get(sp.local.name).declarations) retained.add(id);
 for (const id of retained) for (const dep of dependencies[id]) retained.add(dep);
 const ordinals = [...retained].sort((x, y) => x - y);
 assert.deepEqual(ordinals, [22, 23, 35, 36, 38]);
@@ -51,21 +45,33 @@ const text = new Map(
     const { node, start, end } = units[id];
     assert.equal(start, node.start, "expected a whole statement");
     assert.equal(end, node.end);
-    return [id, original.code.slice(start, end)];
+    return [id, original.sourceText.slice(start, end)];
   })
 );
-const publication = "export { " + exports.map((sp) => original.code.slice(sp.start, sp.end)).join(", ") + " };\n";
+// The pinned bundle has one specifier per line. Check the entire row against
+// Lean's bindings before copying the two unaliased names.
+const clauses = original.sourceText
+  .slice(exportRow.start, exportRow.end)
+  .split("\n")
+  .slice(1, -1)
+  .map((line) => line.trim().replace(/,$/, ""));
+assert.deepEqual(
+  clauses,
+  exportRow.specifiers.map(({ local, exported }) =>
+    local.name === exported.name ? local.name : local.name + " as " + exported.name
+  )
+);
+const publication = "export { " + exports.map((sp) => clauses[exportRow.specifiers.indexOf(sp)]).join(", ") + " };\n";
 const code = [...text.values()].join("\n") + "\n" + publication;
 assert.equal(digest(code), "c3e458d7a67d6a8b781b7d3ff8052bc135db59b36eeac620c470f9a01b2c83ab");
-const projection = parse(code);
-assert.equal(topLevelStatements(projection.ast).length, ordinals.length + 1);
-assert.deepEqual(projection.scopes.globalScope.through, [], "no ambient binding in the projection");
-
 const tmp = process.env.TEST_TMPDIR;
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const input = path.join(artifacts, "line-info.mjs");
 const entry = "entry.mjs";
 writeFileSync(input, code);
+const projection = parseModule(input);
+assert.equal(topLevelStatements(projection).length, ordinals.length + 1);
+assert.deepEqual(globalReferences(projection), [], "no ambient binding in the projection");
 const readModule = (file) => import(pathToFileURL(file).href);
 const full = await readModule(source);
 const probes = [
