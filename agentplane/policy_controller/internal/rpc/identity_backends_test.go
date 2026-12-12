@@ -215,6 +215,8 @@ func TestIdempotentCreateRetryReturnsTheFirstIdentity(t *testing.T) {
 		}
 		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "changed", IdempotencyKey: "launch-1"})
 		wantCode(t, "same key, other request", err, codes.AlreadyExists)
+		_, err = f.provider.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other", Description: "test", IdempotencyKey: "launch-1"})
+		wantCode(t, "same key, different caller and name", err, codes.AlreadyExists)
 		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-2"})
 		wantCode(t, "other key, taken name", err, codes.AlreadyExists)
 		long := make([]byte, 201)
