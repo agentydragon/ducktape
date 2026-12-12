@@ -8,17 +8,22 @@ each workload's image-pins/ Component.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from cdk8s import ApiObjectMetadata, App, Chart
 from flux_imagerepository_crds.io.fluxcd.toolkit.image import (
     ImageRepository,
     ImageRepositorySpec,
     ImageRepositorySpecSecretRef,
 )
+from python.runfiles import Runfiles
 
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from devinfra.ci.image_registry import Registry
 
 NAME = "flux-image-automation-forgejo"
 # Flux's own namespace, where the image-reflector controller reads these.
@@ -26,85 +31,46 @@ NAMESPACE = "flux-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/flux-image-automation-forgejo"
 REGISTRY = "git.allegedly.works/ducktape-ci"
 
-# The ImagePolicy takes the entry's name, and that name is
-# what an image-pins/ Component's marker references
-# (`{"$imagepolicy": "flux-system:<name>:tag"}`), so renaming one is a coordinated change
-# across every directory that pins the image -- not a rename here.
-IMAGES = (
+# Repository path for the entries whose image is not named after their policy.
+_REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
+
+# Published to Forgejo outside `image_targets.json`: by the Nix image workflow, by a dedicated
+# workflow (`tabbyapi-image.yml`), or by hand.
+_UNLISTED_IMAGES = (
     # keep-sorted start
-    "agentplane-action-service",
-    "agentplane-app",
-    "agentplane-central-sampler",
-    "agentplane-egress-proxy",
-    "agentplane-egress-sidecar",
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
-    "agentplane-environments",
-    "agentplane-firecracker-launcher",
-    "agentplane-frontend",
-    "agentplane-history-service",
-    "agentplane-llm-ingress",
-    "agentplane-mcp-edge",
-    "agentplane-notification-service",
-    "agentplane-policy-controller",
-    "agentplane-runner-disk",
     "agentplane-sandbox",
     "agentplane-sandbox-build",
-    "agentplane-sessions",
-    "ai-session-archive-importer",
-    "ai-session-archive-web",
-    "aiquota-api",
-    "airlock",
-    "att-gateway-exporter",
-    "attic-jwt-rotation",
-    "authentik-jwt-rotation",
-    "aw-server",
-    "claude-session-sync",
-    "cli-proxy-api",
     "cpap-gateway",
-    "cpap-sync",
-    "crossplane-provider-agentplane",
-    "crossplane-provider-buildbuddy",
     "environment-tools",
-    "forgejo-token-rotation",
-    "github-graphql-rate-exporter",
-    "google-mcp",
-    "grocy-mcp-oidc-server",
-    "grocy-user-perms-provisioner",
-    "haku-console",
-    "haku-console-static",
-    "homeassistant-component-installer",
-    "homeassistant-onboarding",
-    "homeassistant-token-provisioner",
-    "loki-read-proxy",
-    "matrix-user-provisioner",
-    "mcp-oauth-facade",
-    "plaid-mcp-server",
-    "plaid-mcp-sync",
-    "plaid-spend",
-    "platform-sessions-gateway",
-    "props-backend",
-    "props-llm-proxy",
-    "props-registry-proxy",
     "public-coder-agent",
-    "roaming-node-controller",
     "rtl-tcp",
-    "ssh-mcp",
-    "stalwart",
-    "study-casino",
     "tabbyapi",
-    "tana-firebase-resigner",
-    "tana-litellm-proxy",
     "tana-mcp",
-    "vm-image-restart",
     "website",
     # keep-sorted end
 )
 
-MAIN_IMAGES = ("attendant",)
 
-# Repository path for the entries whose image is not named after their policy.
-_REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
+def _roster_images() -> set[str]:
+    """Policy names of the images the CI roster publishes to Forgejo."""
+    policies = {package: policy for policy, package in _REPOSITORIES.items()}
+    roster = json.loads(
+        Path(str(Runfiles.CreateOrRaise().root() / "ducktape/devinfra/ci/image_targets.json")).read_text()
+    )
+    return {
+        policies.get(name, name) for name, spec in roster["images"].items() if spec.get("registry") == Registry.FORGEJO
+    }
+
+
+# The ImagePolicy takes the entry's name, and that name is
+# what an image-pins/ Component's marker references
+# (`{"$imagepolicy": "flux-system:<name>:tag"}`), so renaming one is a coordinated change
+# across every directory that pins the image -- not a rename here.
+IMAGES = tuple(sorted(_roster_images() | set(_UNLISTED_IMAGES)))
+
+MAIN_IMAGES = ("attendant",)
 
 
 def package_name(image: str) -> str:
