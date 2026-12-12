@@ -188,6 +188,10 @@ private theorem certifiedStartup {ps before after} (runs : Strength.Holds .runs 
 private def normalEvidence {ps after} (_ : StartupCompletes ps after) (world : String) : Json :=
   Json.mkObj [("world", .str world), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
+private def ReportSink.checkNames (sink : ReportSink) : IO Unit := do
+  if let some x ← sink.changedName.get then
+    throw (IO.userError s!"startup cannot certify a changed function or class name: {x}; preview with --placement-only without deployment startup")
+
 private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
@@ -200,12 +204,13 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let report := guaranteeReport run strength locate ids levels world
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
-  if sink.placementOnly && !sink.referenceDeployment.any (·.checkStartup) then return
-  if let some x ← sink.changedName.get then
-    throw (IO.userError s!"startup cannot certify a changed function or class name: {x}; preview with --placement-only without deployment startup")
-  if sink.placementOnly then return
+  if sink.placementOnly then
+    if sink.referenceDeployment.any (·.checkStartup) then sink.checkNames
+    return
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
+  -- A weaker layout already rules out startup, regardless of display.
+  sink.checkNames
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
 
