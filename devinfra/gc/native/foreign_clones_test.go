@@ -13,14 +13,12 @@ import (
 	"time"
 )
 
-func fixtureCloneDiscovery(t *testing.T, source, clone string) ([]foreignClone, error) {
+func fixtureCloneDiscovery(t *testing.T, trees []gitWorktree, clone string) ([]foreignClone, error) {
 	t.Helper()
-	repo := openFixtureRepository(t, source)
-	trees := fixtureWorktrees(t, repo)
 	bases := make(chan baseFinding, 1)
 	bases <- baseFinding{workspace: clone}
 	close(bases)
-	return discoverForeignClones(t.Context(), repo, trees, bases)
+	return discoverForeignClones(t.Context(), trees, bases)
 }
 
 func installRemoteLookupWrapper(t *testing.T, clone, mode string) {
@@ -59,7 +57,8 @@ func TestForeignCloneDiscoveryUsesEffectiveFetchURLs(t *testing.T) {
 	if sourceURLs["origin"][0] == cloneURLs["origin"][0] {
 		t.Fatalf("Git URL rewrites did not produce distinct effective fetch URLs: %q", sourceURLs["origin"][0])
 	}
-	clones, err := fixtureCloneDiscovery(t, source, clone)
+	trees := fixtureWorktrees(t, openFixtureRepository(t, source))
+	clones, err := fixtureCloneDiscovery(t, trees, clone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +74,11 @@ func TestForeignCloneDiscoveryRejectsFailedOrMalformedEffectiveURLs(t *testing.T
 			const remote = "https://github.example/acme/widgets"
 			fixtureGit(t, source, "remote", "add", "origin", remote)
 			clone := fixtureClone(t, source, remote)
+			trees := fixtureWorktrees(t, openFixtureRepository(t, source))
 			installRemoteLookupWrapper(t, clone, mode)
-			clones, err := fixtureCloneDiscovery(t, source, clone)
-			if err == nil {
-				t.Fatalf("effective URL lookup mode %q unexpectedly succeeded", mode)
+			clones, err := fixtureCloneDiscovery(t, trees, clone)
+			if err == nil || !strings.Contains(err.Error(), clone) {
+				t.Fatalf("expected a discovery error identifying clone %q, got %v", clone, err)
 			}
 			if len(clones) != 0 {
 				t.Fatalf("effective URL lookup mode %q authorized clone removal: %+v", mode, clones)
@@ -522,10 +522,7 @@ func TestForeignCloneUsesMatchedGitHubUpstreamForPRProtection(t *testing.T) {
 
 	source := openFixtureRepository(t, sourcePath)
 	trees := fixtureWorktrees(t, source)
-	bases := make(chan baseFinding, 1)
-	bases <- baseFinding{workspace: root}
-	close(bases)
-	clones, err := discoverForeignClones(t.Context(), source, trees, bases)
+	clones, err := fixtureCloneDiscovery(t, trees, root)
 	if err != nil {
 		t.Fatal(err)
 	}
