@@ -601,6 +601,23 @@ private theorem reachFrame_checkProxyHandler {r R cells A} (away : Away r R A) {
     | none => exact hs
     | some _ => exact ⟨trivial, hs⟩
 
+private theorem reachFrame_proxyTargetCallable {r R cells A} (away : Away r R A) {target : Addr}
+    (ht : A (.obj target)) :
+    ReachFrame G r R cells A (fun _ => True) (proxyTargetCallable target : M W Bool) := by
+  unfold proxyTargetCallable
+  apply (reachFrame_proxyOf away (.obj target) (safeVal_obj.2 ht)).bind
+  intro slot hs
+  cases slot with
+  | none =>
+    apply (reachFrame_getNonProxyObj away ht).bind
+    exact fun _ _ => reachFrame_pure r R cells A _ trivial
+  | some inner =>
+    dsimp only
+    split
+    · exact reachFrame_unknown r R cells A _ _
+    apply (reachFrame_getNonProxyObj away (hs inner rfl).1).bind
+    exact fun _ _ => reachFrame_pure r R cells A _ trivial
+
 private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
@@ -619,11 +636,11 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
       | cons value rest => exact safe value (by simp)
     have ht : A (.obj target) := safeVal_obj.1 (targetEq ▸ head)
     have hh : A (.obj handler) := safeVal_obj.1 (handlerEq ▸ arg 1)
-    apply (reachFrame_getNonProxyObj away ht).bind
-    intro object _
+    apply (reachFrame_proxyTargetCallable away ht).bind
+    intro callable _
     apply (reachFrame_checkProxyHandler away hh).bind
     intro _ _
-    apply (allocate (proxyObject target handler object.code.isSome) ?_).bind
+    apply (allocate (proxyObject target handler callable) ?_).bind
     · intro addr h
       exact reachFrame_pure r R cells A (Val.obj addr) (safeVal_obj.2 h)
     · intro node h
