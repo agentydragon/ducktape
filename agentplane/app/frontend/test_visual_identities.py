@@ -118,7 +118,7 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     await expect(preview).to_contain_text("api.github.com")
     await expect(preview).to_contain_text("ready-sandbox-github-public")
     await expect(preview).to_be_in_viewport(ratio=1)
-    await view.capture("thread-form-policy-set-preview", target=policy_set, include=preview)
+    await view.capture("thread-form-policy-set-preview", target=sets, include=preview)
     directory = form.get_by_role("textbox", name="Working directory")
     await directory.fill("/state/draft-workspace")
     await policy_set.press("Enter")
