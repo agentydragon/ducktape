@@ -74,6 +74,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"a tiny body limit":              func(s *Settings) { s.MaxBodyBytes = 1023 },
 		"a huge body limit":              func(s *Settings) { s.MaxBodyBytes = 25<<20 + 1 },
 		"no webhook concurrency":         func(s *Settings) { s.WebhookConcurrency = 0 },
+		"unknown wake mode":              func(s *Settings) { s.WakeMode = "typo" },
 		"too much concurrency":           func(s *Settings) { s.WebhookConcurrency = 65 },
 		"negative queue":                 func(s *Settings) { s.WebhookQueueSize = -1 },
 		"large queue":                    func(s *Settings) { s.WebhookQueueSize = 1025 },

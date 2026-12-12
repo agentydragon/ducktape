@@ -254,7 +254,7 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 
 	// Recreate the source objects as a restarted worker would; its only state is the committed database.
 	g.state = githubstate.New(g.db, g.runner, testFreshness, publication.Adapter{})
-	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox, publication.Adapter{})
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 

@@ -23,6 +23,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -68,7 +69,7 @@ func newHandlerWithRetention(db *sql.DB, retention settings.Retention, configure
 		configure(&settings)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}))
+	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.
@@ -717,7 +718,7 @@ func TestUnreachableDatabaseIsUnavailable(t *testing.T) {
 		expect(t, http.StatusServiceUnavailable, refusal{Detail: backendDown})
 }
 
-func TestNewDeliveryWakesWorkersAndRedeliveryDoesNot(t *testing.T) {
+func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 	r := newRoute(t, nil)
 	observe := testwakeups.Observe(t, r.db, integrationDatabase.URL, wakeup.WorkChannel)
 	wakes := func(d delivery, want receipt) bool {
@@ -725,8 +726,8 @@ func TestNewDeliveryWakesWorkersAndRedeliveryDoesNot(t *testing.T) {
 		return observe(func() { d.post(t, r.URL).expect(t, http.StatusAccepted, want) })[wakeup.WorkChannel]
 	}
 	d := signedDelivery("issue_comment", issueComment(7, "wakes"))
-	if !wakes(d, receipt{Accepted: true}) {
-		t.Error("a new delivery did not wake the workers")
+	if wakes(d, receipt{Accepted: true}) {
+		t.Error("a delivery without followers woke workers")
 	}
 	if wakes(d, receipt{Accepted: true, Duplicate: true}) {
 		t.Error("a redelivery woke the workers")

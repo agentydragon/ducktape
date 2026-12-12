@@ -2,7 +2,7 @@
 
 from datetime import date
 from pathlib import Path
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
@@ -86,6 +86,7 @@ class GitHubRetentionSettings(BaseModel):
 
 
 class GitHubSettings(GitHubRetentionSettings):
+    wake_mode: Literal["app", "shadow", "targeted"]
     api_url: HttpEndpointUrl = Field(
         default=AnyHttpUrl("https://api.github.com"),
         description="Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix.",

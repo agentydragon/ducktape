@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -255,6 +256,7 @@ type recordingCheck struct {
 	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
 	// current says the fences and the subject refresh still hold, so the recording may be written.
 	current, skip                          bool
+	shadowCandidate                        sql.NullBool
 	version, generation, subjectGeneration int64
 }
 
@@ -272,8 +274,8 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	var cancelled bool
 	var check recordingCheck
 	var expiresAt time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at FROM subscription WHERE id = $1 FOR UPDATE`,
-		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at, github_shadow_candidate FROM subscription WHERE id = $1 FOR UPDATE`,
+		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt, &check.shadowCandidate); err != nil {
 		return recordingCheck{}, fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
 	}
 	if cancelled || check.version != recording.Version || !expiresAt.After(now()) {
@@ -336,7 +338,8 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	defer func() {
 		transaction.RecordPhase(ctx, transaction.OperationCheckpoint, transaction.PhaseCheckpointWork, time.Since(checkpointStarted))
 	}()
-	return c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
+	checkpointed := false
+	err := c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
 		check, err := c.checkRecording(ctx, tx, claim, recording)
 		if err != nil || check.skip {
 			return err
@@ -362,11 +365,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		}
 		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
 		next := recording.RetryAt
-		if recording.More || pending.more || generation != recording.Generation {
+		drained := !recording.More && !pending.more && generation == recording.Generation
+		if !drained {
 			due := now()
 			next = &due
 		}
-		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
+		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained); err != nil {
 			return err
 		}
 		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
@@ -397,8 +401,18 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if !valid || !recording.RepairAt.After(now()) {
 			return &githubstate.RefreshDeferredError{Until: now()}
 		}
+		checkpointed = true
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
+	if err == nil && checkpointed && c.publication.Mode == "shadow" && allowed.shadowCandidate.Valid {
+		matched := len(recording.Matched) + len(pending.entries)
+		c.publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)
+		if matched > 0 && !allowed.shadowCandidate.Bool {
+			slog.WarnContext(ctx, "GitHub shadow routing missed a nonempty page", "subscription_id", recording.SubscriptionID,
+				"generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
+		}
+	}
+	return err
 }
 
 // readPending reads what the subscription is owed besides its webhook deliveries: current-state snapshots and
