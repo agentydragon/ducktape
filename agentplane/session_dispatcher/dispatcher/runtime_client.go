@@ -50,13 +50,11 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.Name == "" || sandbox.UID == "" || sandbox.Namespace == "" || sandbox.Namespace != r.Namespace {
 		return harnessHostTarget{}, errors.New("complete in-namespace Sandbox identity is required for HarnessHost proxy")
 	}
-	return harnessHostTarget{address: r.target(sandbox.Name), tokenFile: r.TokenFile, tls: r.GatewayTLS, metadata: metadata.Pairs(
-		environmentruntimeclient.SandboxMetadataKey, sandbox.Name,
-		environmentruntimeclient.SandboxNamespaceMetadataKey, sandbox.Namespace,
-		environmentruntimeclient.SandboxUIDMetadataKey, sandbox.UID,
-		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, sandbox.Namespace,
-		environmentruntimeclient.SandboxOwnerNameMetadataKey, sandbox.Name,
-	)}, nil
+	pairs := environmentruntimeclient.SandboxMetadataPairs(sandbox.Namespace, sandbox.Name, sandbox.UID)
+	return harnessHostTarget{
+		address: r.target(sandbox.Name), tokenFile: r.TokenFile, tls: r.GatewayTLS,
+		metadata: metadata.Pairs(pairs...),
+	}, nil
 }
 
 func (r *HarnessHostClient) withClient(ctx context.Context, target harnessHostTarget, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
