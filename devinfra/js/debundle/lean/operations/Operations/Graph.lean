@@ -666,6 +666,18 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
+/-- The deployment guard scans the graph's array. Publication takes the
+originals of precisely the flagged parts of the checked output. -/
+theorem GraphState.noStandIns_iff (state : GraphState) :
+    state.parts.any (·.standIn) = false ↔
+      (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] := by
+  simp [checked, Array.any_eq_false, List.filterMap_eq_nil_iff]
+  constructor
+  · intro h part mem
+    obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp mem
+    exact h i hi
+  · exact fun h i hi => h _ (Array.mem_iff_getElem.mpr ⟨i, hi, rfl⟩)
+
 private def GraphState.Installed (state : GraphState) : Prop :=
   LinkedInput.installTemplates state.checked.program state.templates = .ok state.layout.installed
 

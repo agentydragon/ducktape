@@ -165,6 +165,18 @@ def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) 
   | some finished => IO.ofExcept finished
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")
 
+/-- The successful production check used the installed layout, and the
+checked graph contributes no stand-in modules to readback. An individual
+declaration or function body can still delegate to the world. -/
+theorem GraphState.checkDeploymentStartup_fullLayout {state : GraphState} {deployment startup}
+    (accepted : state.checkDeploymentStartup deployment = .ok startup) :
+    (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] ∧
+      startup.candidate = state.layout.installed := by
+  simp only [GraphState.checkDeploymentStartup, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  exact ⟨state.noStandIns_iff.mp (Bool.eq_false_iff.mpr (by assumption)), by assumption⟩
+
 end EsmSplit.Approaches.Operations
 
 end
