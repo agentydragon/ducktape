@@ -37,6 +37,13 @@ def test_bundle_outcomes_match_series() -> None:
     assert len(joint_question.categories) == 16
 
 
+def test_joint_bucket_includes_both_lower_edges() -> None:
+    spec = BundleSpec(series=RAMP, level_multipliers=(1.24,), band_fractions=(0.22,))
+    tasks = tasks_for_bundle(spec, anchor=date(2020, 1, 1))
+    joint = next(task for task in tasks if task.task_id.endswith("-joint"))
+    assert joint.outcome == CategoricalOutcome(category="level at or above 124.00 & band at or above 22.00")
+
+
 def test_bundle_beyond_data_not_emitted() -> None:
     # Anchor 2020-07 needs data through 2021-07; the ramp ends 2021-06.
     assert tasks_for_bundle(SPEC, anchor=date(2020, 7, 1)) == []

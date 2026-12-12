@@ -11,15 +11,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
-from itertools import pairwise
 
 from more_itertools import first
 
-from x.loom.gym.bundle_tasks import bucket_for
+from x.loom.gym.bundle_tasks import HORIZON_MONTHS, bucket_for, bucket_labels, series_bundle_id
 from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion, GridCoordinates, GridShape, Task
-
-HORIZON_MONTHS = 12
 
 # Realized CPI year-over-year change bucket edges, in percent.
 _YOY_EDGES = (2.0, 3.0, 4.0)
@@ -36,14 +33,6 @@ _FIRST_CROSS_MULTIPLIERS = {"sp500": 1.10, "spy": 1.10, "btcusd": 1.50, "eth": 1
 _FIRST_CROSS_CATEGORIES = ("months 1-3", "months 4-6", "months 7-9", "months 10-12", "never")
 
 
-def percent_bucket_labels(edges: tuple[float, ...]) -> tuple[str, ...]:
-    """`bundle_tasks.bucket_labels` for percent-valued edges — "under 5.0%" style."""
-    labels = [f"under {edges[0]:.1f}%"]
-    labels += [f"{low:.1f}% to under {high:.1f}%" for low, high in pairwise(edges)]
-    labels.append(f"at or above {edges[-1]:.1f}%")
-    return tuple(labels)
-
-
 def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     anchor_level = series.values.get(anchor)
     if anchor_level is None:
@@ -51,7 +40,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     target = add_months(anchor, HORIZON_MONTHS)
     # Path tasks join the per-(series, anchor) bundle from bundle_tasks: same
     # dossier, same as_of, so one bundled request elicits all of them together.
-    bundle_id = f"{series.series_id}-bundle-{anchor:%Y-%m}"
+    bundle_id = series_bundle_id(series, anchor)
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
     source = f"computed from {series.provenance}"
     as_of = add_months(anchor, 1)
@@ -61,7 +50,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     # YoY needs only the two months 12 apart; at this horizon the baseline month is the anchor itself.
     if series.series_id == "cpi" and (target_value := series.values.get(target)) is not None:
         yoy = (target_value / anchor_level - 1.0) * 100.0
-        labels = percent_bucket_labels(_YOY_EDGES)
+        labels = bucket_labels(_YOY_EDGES, percent=True)
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-yoy",
@@ -95,7 +84,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
             peak = max(peak, value)
             fractions.append((peak - value) / peak)
         edges = tuple(fraction * 100.0 for fraction in drawdown_fractions)
-        labels = percent_bucket_labels(edges)
+        labels = bucket_labels(edges, percent=True)
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-drawdown",

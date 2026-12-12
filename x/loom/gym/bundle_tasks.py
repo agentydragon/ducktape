@@ -18,6 +18,7 @@ Families per (series, anchor), horizon 12 months:
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -59,18 +60,20 @@ def default_bundle_specs(series: Sequence[MonthlySeries]) -> tuple[BundleSpec, .
     )
 
 
-def bucket_labels(edges: tuple[float, ...]) -> tuple[str, ...]:
-    labels = [f"under {edges[0]:,.2f}"]
-    labels += [f"{low:,.2f} to under {high:,.2f}" for low, high in pairwise(edges)]
-    labels.append(f"at or above {edges[-1]:,.2f}")
+def series_bundle_id(series: MonthlySeries, anchor: date) -> str:
+    return f"{series.series_id}-bundle-{anchor:%Y-%m}"
+
+
+def bucket_labels(edges: tuple[float, ...], *, percent: bool = False) -> tuple[str, ...]:
+    bounds = [f"{edge:.1f}%" if percent else f"{edge:,.2f}" for edge in edges]
+    labels = [f"under {bounds[0]}"]
+    labels += [f"{low} to under {high}" for low, high in pairwise(bounds)]
+    labels.append(f"at or above {bounds[-1]}")
     return tuple(labels)
 
 
 def bucket_for(value: float, edges: tuple[float, ...], labels: tuple[str, ...]) -> str:
-    for edge, label in zip(edges, labels, strict=False):
-        if value < edge:
-            return label
-    return labels[-1]
+    return labels[bisect_right(edges, value)]
 
 
 def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
@@ -85,7 +88,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     window = series.observed_after(anchor, HORIZON_MONTHS)
     band = max(window) - min(window) if window else None
 
-    bundle_id = f"{series.series_id}-bundle-{anchor:%Y-%m}"
+    bundle_id = series_bundle_id(series, anchor)
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
     source = f"computed from {series.provenance}"
     resolution = month_end(target)
