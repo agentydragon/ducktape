@@ -3,7 +3,13 @@ import { z } from "zod";
 const id = z.string().min(1);
 const session = z.strictObject({ session_id: id });
 
-export const sessionReads = {
+type Session = { session_id: string };
+
+export const sessionReads: {
+  get_session: z.ZodType<Session>;
+  get_dispatch: z.ZodType<{ command_id: string }>;
+  list_sessions: z.ZodType<{ limit?: number | undefined; page_token?: string | undefined }>;
+} = {
   get_session: session,
   get_dispatch: z.strictObject({ command_id: id }),
   list_sessions: z.strictObject({

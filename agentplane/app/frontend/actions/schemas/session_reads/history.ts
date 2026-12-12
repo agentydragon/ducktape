@@ -7,7 +7,15 @@ const after_cursor = z
   .regex(/^(0|[1-9][0-9]{0,19})$/)
   .optional();
 
-export const historyReads = {
+type Session = { session_id: string };
+type Page = Session & { after_cursor?: string | undefined };
+
+export const historyReads: {
+  get_session_summary: z.ZodType<Session>;
+  read_session_events: z.ZodType<Page & { limit: number }>;
+  read_turns: z.ZodType<Session & { count: number; page_cursor?: string | undefined }>;
+  wait_for_turn: z.ZodType<Page & { wait_seconds: number }>;
+} = {
   get_session_summary: session,
   read_session_events: session.extend({ after_cursor, limit: z.int().min(1).max(1000) }),
   read_turns: session.extend({ count: z.int().min(1).max(100), page_cursor: id.optional() }),
