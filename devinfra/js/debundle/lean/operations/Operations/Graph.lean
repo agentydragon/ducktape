@@ -1055,6 +1055,18 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   | .ok layout => return { state with parts := kept, layout }
   | .error _ => throw refusal
 
+/-- The successful attempt, including a retry that retained prior requests,
+checked the entire settled batch in one layout. No intermediate move needs
+to pass the graph checker by itself. -/
+private theorem GraphState.batch_checked {state next : GraphState} {existing moves imports}
+    (accepted : state.batch existing moves imports = .ok next) :
+    ∃ parts layout, state.check parts = .ok layout ∧ next = { state with parts, layout } := by
+  simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  all_goals
+    cases accepted
+    exact ⟨_, _, by assumption, rfl⟩
+
 /-- Evaluation visits providers first; the globally unique IDs distinguish units
 from different source modules even when their local ordinals coincide. -/
 private def evaluationUnits (p : Program) : List Nat :=
@@ -1159,8 +1171,12 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     simp only [Installed, checked, together]
     rw [modules_set (by assumption)]
     exact id
+  | batch moves imports =>
+    obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+      (existing := existing) (state := state) accepted
+    exact ⟨rfl, rfl, fun _ => check_installed checked⟩
   | _ =>
-    simp only [GraphState.apply, GraphState.batch, GraphState.extractPhases,
+    simp only [GraphState.apply, GraphState.extractPhases,
       Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
     repeat' first
       | (cases accepted <;> refine ⟨rfl, rfl, fun _ => check_installed ?_⟩)
@@ -1192,6 +1208,52 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
   rw [← (GraphState.apply_installed accepted).1]
   exact next.orderedLinks ordered
+
+private theorem sameUnits_of_common {source left right : List LinkedUnit}
+    (a : SameUnits source left) (b : SameUnits source right) : SameUnits left right := by
+  induction a generalizing right with
+  | nil => cases b; exact .nil
+  | cons h _ ih =>
+    cases b with
+    | cons k rest =>
+      refine .cons ⟨h.1.symm.trans k.1, h.2.1.symm.trans k.2.1, ?_⟩ (ih rest)
+      rw [← h.2.1]
+      exact ⟨h.2.2.this.symm.trans k.2.2.this, h.2.2.home.symm.trans k.2.2.home,
+        fun x hx => (h.2.2.vars x hx).symm.trans (k.2.2.vars x hx)⟩
+
+open HoistedFunctionLink in
+/-- Both checks use the original installation. Determinism of its link
+lets us compare the two installed candidates directly. -/
+private theorem orderedLinks_of_common {source left right : Program}
+    (a : OrderedLinks source left) (b : OrderedLinks source right) : OrderedLinks left right := by
+  obtain ⟨p, pReady, root, pEmpty, pSame, pExports⟩ := a
+  obtain ⟨q, qReady, _, qEmpty, qSame, qExports⟩ := b
+  have eq := p.before.equation.symm.trans q.before.equation
+  simp only [Res.ok.injEq] at eq
+  rw [← eq.1] at qEmpty qSame
+  refine .checked ⟨p.after, q.after⟩ (pReady.symm.trans (eq.2.trans qReady))
+    (pReady ▸ root) (pEmpty.symm.trans qEmpty) (sameUnits_of_common pSame qSame) ?_
+  intro w
+  obtain ⟨original, l, hl, leftExports, sameLeft⟩ := pExports w
+  obtain ⟨_, r, hr, rightExports, sameRight⟩ := qExports w
+  rw [hl] at hr
+  cases hr
+  exact ⟨l, r, leftExports, rightExports, sameLeft.symm.trans sameRight⟩
+
+/-- A successful batch checks the installation of its actual output.
+When the previous layout and this one both retained executable order,
+a client can continue directly from the previous layout's linked schedule.
+Earlier refusals leave that layout intact (`applyKeepGoing_append`). -/
+theorem GraphState.applyBatch_orderedLayouts {state next : GraphState} {existing moves imports}
+    (accepted : state.apply (.batch moves imports) existing = .ok next)
+    (prior : (state.layout.proof matches .ordered _) = true)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    LinkedInput.installTemplates next.checked.program state.templates = .ok next.layout.installed ∧
+      HoistedFunctionLink.OrderedLinks state.layout.installed next.layout.installed := by
+  refine ⟨?_, orderedLinks_of_common (state.orderedLinks prior) (apply_orderedLinks accepted ordered)⟩
+  obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+    (existing := existing) (state := state) accepted
+  exact check_installed checked
 
 /-- The moves an operation makes. -/
 def Operation.moveOps : Operation → List MoveOperation
