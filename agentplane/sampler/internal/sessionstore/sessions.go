@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -18,6 +19,23 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+// NewConfiguration derives the durable executor binding from a HarnessHost request.
+// Only the first successful Executor OpenSession establishes the incarnation fence.
+func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace string) (*sessionconfig.Configuration, error) {
+	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if environment.GetName() == "" || environment.GetUid() == "" {
+		return nil, protocol.ErrInvalid
+	}
+	return &sessionconfig.Configuration{
+		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
+		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
+		Executor: &identitypb.SandboxDestination{
+			Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()},
+			Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()},
+		},
+	}, nil
+}
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
 	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || ownerKey == "" || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
