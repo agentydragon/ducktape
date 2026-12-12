@@ -167,6 +167,36 @@ private def throwTest : IO Unit := do
         throw (IO.userError "throw changed identity or ran the wrong writes")
   | _ => throw (IO.userError "expected a throwing source trace")
 
+/-- The throw leaves one public binding initialized and another in
+the temporal dead zone. Repointing the latter at the first is observable. -/
+private def abruptReadTest : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 1))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 2))
+  let tail : List (Nat × CoreJS.Stmt) := [(2, .throw (.var "a")), (3, .decl .const "late" (.num 1))]
+  let names := [("early", "a"), ("late", "late")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let split := fun exports => CoreJS.Program.mk "entry" [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, exports⟩, ⟨"first", [], [b], []⟩]
+  let candidate := split names
+  let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
+  if exactRun : checked.proof.strength = .runs then
+    have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+    match ran : runProgram World.probe [] 32 source, linked : exports World.probe source with
+    | .throw value final, some cells =>
+      for pair in cells do
+        if member : pair ∈ cells then
+          let read := readCell pair.2 final
+          have before : StartupRead source [] 32 pair.1 pair.2 (.error value) read :=
+            ⟨⟨cells, linked, member⟩, final, ran, rfl⟩
+          have _after := (checked.startupRead exactRun admitted [] 32 pair.1 pair.2 (.error value) read).mp before
+          if pair.1 == "late" then
+            unless read matches .throw .. do throw (IO.userError "late export initialized after throw")
+          else unless read matches .ok (.num 1) _ do throw (IO.userError "missing early export")
+    | _, _ => throw (IO.userError "expected a throw and live entry exports")
+  else throw (IO.userError "lost exact exchange evidence")
+  if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
+    throw (IO.userError "accepted an initialized cell for the late export")
+
 private def publicationTest : IO Unit := do
   let name := "main.js"
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
@@ -431,6 +461,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
   EsmSplit.Approaches.Operations.throwTest
+  EsmSplit.Approaches.Operations.abruptReadTest
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest

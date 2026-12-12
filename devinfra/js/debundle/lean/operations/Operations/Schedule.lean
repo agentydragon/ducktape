@@ -69,6 +69,26 @@ theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   | ordered links => exact links.sameExports
   | exchanged _ result _ => exact result.exports
 
+/-- A live entry cell read after synchronous startup. A throw leaves its
+writes visible, and reading a still uninitialized export can itself throw. -/
+@[expose]
+def StartupRead (p : Program) {w : World} (display : Display) (fuel : Nat)
+    (name : Name) (cell : Addr) (ending : Except Val Unit) (reading : Res w Val) : Prop :=
+  (∃ cells, exports w p = some cells ∧ (name, cell) ∈ cells) ∧
+    ∃ final, (match ending with
+      | .ok () => runProgram w display fuel p = .ok () final
+      | .error v => runProgram w display fuel p = .throw v final) ∧ readCell cell final = reading
+
+/-- Exact exchanges as well as ordered moves preserve both the live cell
+identity and the result of reading it after either ending. -/
+theorem Checked.startupRead (checked : Checked ps a b allow) (exactRun : checked.proof.strength = .runs)
+    {w : World} (admitted : HostPromise.Worlds ps w) (display : Display) (fuel : Nat)
+    (name : Name) (cell : Addr) (ending : Except Val Unit) (reading : Res w Val) :
+    StartupRead a display fuel name cell ending reading ↔ StartupRead b display fuel name cell ending reading := by
+  have runs : Strength.Holds .runs (HostPromise.Worlds ps) a b := exactRun ▸ checked.proof.holds
+  obtain ⟨left, right, source, target, perm⟩ := checked.exports w
+  cases ending <;> simp [StartupRead, source, target, perm.mem_iff, runs w admitted display fuel]
+
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b := by
   cases checked with
   | ordered links => exact links
