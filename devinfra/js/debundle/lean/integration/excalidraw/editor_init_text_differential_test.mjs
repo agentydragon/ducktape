@@ -31,6 +31,7 @@ const native = {
   search: [
     input.startsWith("\uD83D"),
     input.startsWith("\uDE00"),
+    "word".startsWith("ord", 1),
     input.includes("\uDE00"),
     input.includes("\uDC00"),
     input.indexOf("\uD800"),
