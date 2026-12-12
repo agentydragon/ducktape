@@ -37,17 +37,17 @@ def chart(app: App) -> Chart:
             name="haku-state",
             namespace=_FLUX_NAMESPACE,
             annotations={
-                "description": "Haku's own state repo (internal Forgejo, plaintext HTTP). Source for the "
-                "haku-state-workloads Kustomization, which reconciles Haku-authored manifests under k8s/ into "
-                "haku-sandbox. Read-only pull; basic-auth via the haku-forgejo-git Secret (the only creds "
-                "available — Flux never pushes)."
+                "description": "Haku's own state repo on GitLab. Source for the haku-state-workloads "
+                "Kustomization, which reconciles Haku-authored manifests under k8s/ into haku-sandbox. "
+                "Read-only pull with the haku-state-gitlab-flux-read Reporter token, which tf/gitops/gitlab "
+                "reflects here."
             },
         ),
         spec=GitRepositorySpec(
             interval="5m",
-            url="http://forgejo-http.forgejo:3000/haku/haku-state.git",
+            url="https://gitlab.allegedly.works/haku/haku-state.git",
             ref=GitRepositorySpecRef(branch="main"),
-            secret_ref=GitRepositorySpecSecretRef(name="haku-forgejo-git"),
+            secret_ref=GitRepositorySpecSecretRef(name="haku-state-gitlab-flux-read"),
         ),
     )
     k8s.KubeServiceAccount(
