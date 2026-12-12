@@ -169,16 +169,6 @@ async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_
     assert executor_absent.value.code() == grpc.StatusCode.UNIMPLEMENTED
 
 
-def _spec_at_target(spec: session_pb2.SessionSpec, target: SandboxDestination) -> session_pb2.SessionSpec:
-    exact = session_pb2.SessionSpec()
-    exact.CopyFrom(spec)
-    if exact.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("Native runner tests require an environment-hosted Session")
-    exact.placement.environment_hosted.environment.name = target.target.name
-    exact.placement.environment_hosted.environment.uid = target.target.uid
-    return exact
-
-
 def execution_identity(sandbox: SandboxCluster) -> Identity:
     return Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid)
 
@@ -195,10 +185,7 @@ async def create_session(
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id),
-            identity=identity,
-            spec=_spec_at_target(spec, runner.destination),
-            setup_script=setup_script,
+            session_id=str(session_id), identity=identity, spec=spec, setup_script=setup_script
         ),
     )
     await accepted_session(dispatcher, session_id)
@@ -324,8 +311,6 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     bootstrap_marker = workspace / "bootstrap-runs"
     setup_marker = workspace / "setup-runs"
     spec.instructions = "Test task guidance."
-    launch_spec = session_pb2.SessionSpec()
-    launch_spec.CopyFrom(spec)
     setup_started_marker = workspace / "setup-started"
     setup_release_marker = workspace / "setup-release"
     setup_script = (
@@ -340,7 +325,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         destination,
         identity=execution_identity(sandbox),
         session_id=requested,
-        spec=launch_spec,
+        spec=spec,
         setup_script=setup_script,
     )
     session = created.session_id
@@ -373,7 +358,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
             destination,
             identity=execution_identity(sandbox),
             session_id=requested,
-            spec=launch_spec,
+            spec=spec,
             setup_script=setup_script,
         )
     ).session_id == session
@@ -381,7 +366,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert (await inspect(destination, session)).environment_hosted.setup == session_pb2.SETUP_STATE_SUCCEEDED
     # Dispatcher refuses a retry whose spec differs from the recorded opening.
     different_spec = session_pb2.SessionSpec()
-    different_spec.CopyFrom(launch_spec)
+    different_spec.CopyFrom(spec)
     different_spec.instructions = "Different task"
     with pytest.raises(ServiceError) as refused:
         await create_session(
@@ -435,10 +420,8 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert resumed_snapshot.spec == attached.spec
     assert resumed_snapshot.last_cursor >= resumed_entries[-1].cursor
     invalid_spec = session_pb2.SessionSpec()
-    invalid_spec.CopyFrom(launch_spec)
+    invalid_spec.CopyFrom(spec)
     invalid_spec.model = ""
-    invalid_spec.placement.environment_hosted.environment.name = sandbox.destination.target.name
-    invalid_spec.placement.environment_hosted.environment.uid = sandbox.destination.target.uid
     await rejected_opening(session_dispatcher, invalid_spec, identity=execution_identity(sandbox))
     assert [summary.session_id for summary in await destination.list_sessions()] == [session]
     assert bootstrap_marker.read_text() == "B"

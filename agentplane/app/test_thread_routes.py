@@ -33,15 +33,11 @@ async def test_history_openings_do_not_create_app_thread_metadata(
 ) -> None:
     # No app HTTP request created this Session; History owns its record independently of App metadata.
     session_id = uuid4()
-    exact_spec = session_pb2.SessionSpec()
-    exact_spec.CopyFrom(spec)
-    exact_spec.placement.environment_hosted.environment.name = SANDBOX
-    exact_spec.placement.environment_hosted.environment.uid = sandbox.destination.target.uid
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
             session_id=str(session_id),
-            spec=exact_spec,
+            spec=spec,
             identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
         ),
     )
@@ -73,10 +69,6 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
 ) -> None:
     session_id = uuid4()
     sandbox_uid = sandbox.destination.target.uid
-    exact_spec = session_pb2.SessionSpec()
-    exact_spec.CopyFrom(spec)
-    exact_spec.placement.environment_hosted.environment.name = SANDBOX
-    exact_spec.placement.environment_hosted.environment.uid = sandbox_uid
 
     opened = await http.post(
         SESSIONS,
@@ -84,7 +76,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
             "session_id": str(session_id),
             "sandbox_uid": sandbox_uid,
             "identity_name": sandbox.execution_identity_name,
-            "spec": MessageToDict(exact_spec),
+            "spec": MessageToDict(spec),
         },
     )
     assert opened.status_code == 201, opened.text
@@ -94,7 +86,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     accepted = await session_dispatcher.get_session(str(session_id))
     assert accepted.session_id == str(session_id)
     assert accepted.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-    assert accepted.placement == exact_spec.placement
+    assert accepted.placement == spec.placement
 
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)

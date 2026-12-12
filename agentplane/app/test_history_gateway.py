@@ -32,16 +32,6 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
-def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid: str) -> session_pb2.SessionSpec:
-    exact = session_pb2.SessionSpec()
-    exact.CopyFrom(spec)
-    if exact.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("History gateway tests require an environment-hosted Session")
-    exact.placement.environment_hosted.environment.name = sandbox
-    exact.placement.environment_hosted.environment.uid = sandbox_uid
-    return exact
-
-
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
@@ -53,14 +43,13 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     response = await http.post(
         f"/sandboxes/{SANDBOX}/sessions",
         json={
             "session_id": str(uuid4()),
             "sandbox_uid": sandbox.uid,
             "identity_name": sandbox.execution_identity_name,
-            "spec": MessageToDict(exact_spec),
+            "spec": MessageToDict(spec),
         },
     )
     assert response.status_code == 201, response.text
@@ -206,12 +195,11 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     model: ScriptedModel,
 ) -> None:
     session_id = str(uuid4())
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
             session_id=session_id,
-            spec=exact_spec,
+            spec=spec,
             identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
         ),
     )

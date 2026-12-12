@@ -93,19 +93,13 @@ async def _create(
     http: httpx.AsyncClient, spec: session_pb2.SessionSpec, session_id: UUID, sandbox_uid: str, identity_name: str
 ) -> str:
     """Create a Session through the app, then wait for History to project its Thread."""
-    exact_spec = session_pb2.SessionSpec()
-    exact_spec.CopyFrom(spec)
-    if exact_spec.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("App bridge recovery tests require an environment-hosted Session")
-    exact_spec.placement.environment_hosted.environment.name = SANDBOX
-    exact_spec.placement.environment_hosted.environment.uid = sandbox_uid
     opened = await http.post(
         SESSIONS,
         json={
             "session_id": str(session_id),
             "sandbox_uid": sandbox_uid,
             "identity_name": identity_name,
-            "spec": MessageToDict(exact_spec),
+            "spec": MessageToDict(spec),
         },
     )
     assert opened.status_code == 201, opened.text
