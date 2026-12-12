@@ -3,7 +3,6 @@
 These standalone tools use Acorn and ESLint scope analysis as a comparison
 for the [Lean frontend](../native_js/README.md) and support translation
 experiments. `dump_ast` writes annotated ESTree for inspection and tests.
-The SemVer wrapper uses `module_io --print` to print generated modules.
 The Operations CLI has no dependency on these tools.
 
 `import_binding_readback_test` checks that Operations refuses writes to

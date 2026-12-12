@@ -32,14 +32,6 @@ js_library(
     deps = [":scope_metadata"],
 )
 
-js_binary(
-    name = "module_io",
-    testonly = True,
-    data = [":print"],
-    entry_point = "module_io.mjs",
-    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
-)
-
 test_runner(
     name = "binding_readback",
     src = "BindingReadback.lean",
@@ -113,16 +105,6 @@ js_test(
         ":scope_metadata",
     ],
     entry_point = "parser_dump_test.mjs",
-)
-
-js_library(
-    name = "print",
-    srcs = ["print.mjs"],
-    deps = [
-        ":node_modules/astring",
-        ":parser",
-        ":scope_metadata",
-    ],
 )
 
 js_library(
