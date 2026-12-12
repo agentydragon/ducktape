@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"

@@ -15,8 +15,8 @@ go_library(
     visibility = ["//agentplane/action_service:__subpackages__"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/executionprofile",
         "//agentplane/action_service/internal/admission/catalog",
-        "//agentplane/action_service/internal/executionprofile",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/sessionclient",
         "//agentplane/action_service/internal/store",
@@ -59,8 +59,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/executionprofile",
         "//agentplane/action_service/internal/admission/catalog",
-        "//agentplane/action_service/internal/executionprofile",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/sessionclient",
         "//agentplane/action_service/internal/store",

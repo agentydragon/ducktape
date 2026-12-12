@@ -81,7 +81,7 @@ go_test(
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/environments/contract",
-        "//agentplane/action_service/internal/executionprofile",
+        "//agentplane/action_service/executionprofile",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/session_dispatcher/contract",

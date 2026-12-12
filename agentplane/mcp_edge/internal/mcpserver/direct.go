@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 )
 
 // directSeparator joins a direct tool's group and Action. A group that lists direct tools has none in its key, so a
@@ -123,20 +124,14 @@ func directPolicySelector(identity actionIdentity, action *pb.Action) (policyAct
 	if action == nil {
 		return selector, false
 	}
-	if action.DirectToolProfileId != nil {
-		selector.executionProfileID = action.GetDirectToolProfileId()
-		return selector, slices.Contains(action.GetAllowedProfileIds(), selector.executionProfileID) && selector.executionProfileID != ""
+	id, err := executionprofile.SelectID(action.GetAllowedProfileIds(), action.DirectToolProfileId)
+	if err != nil {
+		return selector, false
 	}
-	switch allowed := action.GetAllowedProfileIds(); len(allowed) {
-	case 0:
-		return selector, true
-	case 1:
-		selector.executionProfileID = allowed[0]
-		return selector, true
-	default:
-		// A multi-profile direct tool requires an explicit selection in the catalog.
-		return policyActionIdentity{}, false
+	if id != nil {
+		selector.executionProfileID = *id
 	}
+	return selector, true
 }
 
 func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity, candidates map[policyActionIdentity]bool) []*mcp.Tool {

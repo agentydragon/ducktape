@@ -133,6 +133,9 @@ func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 		{name: "exact profile rule matches sole implicit profile", allowedProfileIDs: []string{"service"}, policyProfileID: new("service"), wantListed: true},
 		{name: "unprofiled rule does not match sole implicit profile", allowedProfileIDs: []string{"service"}},
 		{name: "multiple profiles have no implicit direct selection", allowedProfileIDs: []string{"caller", "service"}, policyProfileID: new("service")},
+		{name: "disallowed pin cannot fall back to the sole profile", allowedProfileIDs: []string{"caller"}, directProfileID: new("service"), policyProfileID: new("caller")},
+		{name: "empty pin cannot match unprofiled rule", directProfileID: new("")},
+		{name: "empty sole profile cannot match unprofiled rule", allowedProfileIDs: []string{""}},
 		{name: "caller tool with caller rule", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("caller"), wantListed: true},
 		{name: "service rule cannot list caller tool", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("service")},
 	} {
