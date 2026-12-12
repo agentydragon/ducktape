@@ -46,7 +46,7 @@ use gate_reports::{
     write_spec_lint_report,
 };
 use graph::CommutingStatementsDiagnostic;
-use graph::placement_projection::{PlacementProjectionInput, SourceUnitLayout};
+use graph::placement_projection::SourceUnitLayout;
 use graph::report::source_unit_key;
 use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, format_comment_block_lines};
@@ -447,6 +447,36 @@ pub(super) fn finish_logical_chunk(
         precomputed,
         projection,
     })?;
+    let (preflight, placement_projection) = finalized.preflight()?;
+    if assessment_only {
+        let evaluation = evaluate_with_sinks(preflight, &analysis.facts, None, None)?;
+        let assessment = evaluation.into_candidate_assessment();
+        return Ok(FinishedLogicalChunk::Assessed {
+            chunk_id: chunk_id.to_string(),
+            assessment: Box::new(assessment),
+        });
+    }
+    let gate_outcome = evaluate_and_gate_chunk(
+        context,
+        finalized.selected_ownership.as_ref(),
+        preflight,
+        &analysis.facts,
+        program_graph,
+        finalized.chunk_id_interned,
+    )?;
+
+    let (linker_order, gate_rejection) = match &gate_outcome {
+        GateOutcome::Accepted(validated) => (validated.report().linker_order.clone(), None),
+        GateOutcome::Rejected {
+            assignment,
+            rejection,
+        } => (
+            assignment.report().linker_order.clone(),
+            Some(rejection.clone()),
+        ),
+    };
+    let placement =
+        EmissionPlacement::from_projection(&finalized.assignment_analysis, &placement_projection)?;
     let FinalizedLogicalAssignment {
         chunk_unassigned_mode,
         chunk_id_interned,
@@ -455,12 +485,10 @@ pub(super) fn finish_logical_chunk(
         ast_analysis,
         requests,
         selected_ownership: ownership_subset,
-        source_unit_layout,
         module_plans,
-        whole_statement_assignment,
         atomic_group_owner_completions,
         unmatched_spec_claims,
-        assignment_analysis,
+        ref assignment_analysis,
         sealed_renames,
         chunk_renames_map,
         ..
@@ -475,53 +503,6 @@ pub(super) fn finish_logical_chunk(
     } = &ast_analysis;
     let chunk_top_level_mark = runtime_ast.top_level_mark;
     let redundant_purity_hints = analysis.redundant_purity_hints;
-    let assignment = assignment_analysis.assignment();
-    let graph = assignment_analysis.inputs().dependency_graph();
-    let local_bindings = assignment_analysis
-        .inputs()
-        .local_bindings(chunk_id_interned)?;
-    let placement_projection =
-        graph::placement_projection::project_placement(PlacementProjectionInput {
-            graph,
-            assignment,
-            local_bindings,
-            body: &runtime_ast.module.body,
-            layout: &source_unit_layout,
-            whole_statements: &whole_statement_assignment,
-            module_count: module_plans.len(),
-            destructuring_groups: &ast_analysis.destructuring_groups,
-            nested_var_statements: &ast_analysis.nested_var_statements,
-        });
-    let preflight = gate::CandidatePreflight::prepare(&assignment_analysis, &placement_projection);
-    if assessment_only {
-        let evaluation = evaluate_with_sinks(preflight, &analysis.facts, None, None)?;
-        let assessment = evaluation.into_candidate_assessment();
-        return Ok(FinishedLogicalChunk::Assessed {
-            chunk_id: chunk_id.to_string(),
-            assessment: Box::new(assessment),
-        });
-    }
-    let gate_outcome = evaluate_and_gate_chunk(
-        context,
-        ownership_subset.as_ref(),
-        preflight,
-        &analysis.facts,
-        program_graph,
-        chunk_id_interned,
-    )?;
-
-    let (linker_order, gate_rejection) = match &gate_outcome {
-        GateOutcome::Accepted(validated) => (validated.report().linker_order.clone(), None),
-        GateOutcome::Rejected {
-            assignment,
-            rejection,
-        } => (
-            assignment.report().linker_order.clone(),
-            Some(rejection.clone()),
-        ),
-    };
-    let placement =
-        EmissionPlacement::from_projection(&assignment_analysis, &placement_projection)?;
 
     let mut prepared_emission = prepare_candidate_emission_plan(LowerChunkInputs {
         context: LowerChunkContext {
@@ -565,7 +546,7 @@ pub(super) fn finish_logical_chunk(
 
     let final_modules = build_final_module_report(
         &module_plans,
-        &assignment_analysis,
+        assignment_analysis,
         chunk_id_interned,
         chunk_top_level_mark,
     );
@@ -577,7 +558,7 @@ pub(super) fn finish_logical_chunk(
     let directory_dependency_facts = build_directory_dependency_facts(
         chunk_id,
         &entry_destination_report_target_file,
-        &assignment_analysis,
+        assignment_analysis,
     );
     let validation = ChunkValidationSummary { linker_order };
     let report = ChunkModulesReport {

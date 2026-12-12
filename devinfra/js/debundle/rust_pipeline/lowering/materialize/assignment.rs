@@ -13,9 +13,11 @@ use analysis::BindingCatalogue;
 use analysis_projection::{AnalysisProjection, ChunkGraphInputs};
 use anyhow::{Context, Result, ensure};
 use frontend_elaboration::ResolvedMemberSite;
-use gate::AssignmentAnalysis;
+use gate::{AssignmentAnalysis, CandidatePreflight};
 use graph::assignment_assembly::assemble_assignment;
-use graph::placement_projection::SourceUnitLayout;
+use graph::placement_projection::{
+    PlacementProjection, PlacementProjectionInput, SourceUnitLayout, project_placement,
+};
 use graph_provenance::GraphProvenance;
 use js_ast::ParsedJsModule;
 use js_ast::top_level_id;
@@ -60,19 +62,39 @@ pub(crate) struct FinalizedLogicalAssignment<'a> {
     pub(super) chunk_unassigned_mode: UnassignedMode,
     pub(crate) chunk_id_interned: ChunkId,
     pub(super) runtime_file: &'a JsFile,
-    pub(crate) runtime_ast: &'a ParsedJsModule,
-    pub(crate) ast_analysis: ChunkAstAnalysis,
+    pub(super) runtime_ast: &'a ParsedJsModule,
+    pub(super) ast_analysis: ChunkAstAnalysis,
     pub(super) requests: Vec<LogicalRequest>,
     pub(super) selected_ownership: Option<BTreeSet<SelectedModule>>,
-    pub(crate) source_unit_layout: SourceUnitLayout,
+    source_unit_layout: SourceUnitLayout,
     pub(super) module_plans: Vec<ModulePlan>,
-    pub(crate) module_count: usize,
-    pub(crate) whole_statement_assignment: BTreeMap<StatementId, usize>,
+    whole_statement_assignment: BTreeMap<StatementId, usize>,
     pub(super) atomic_group_owner_completions: Vec<super::plan_builder::AtomicGroupOwnerCompletion>,
     pub(super) unmatched_spec_claims: Vec<crate::UnmatchedSpecClaim>,
     pub(crate) assignment_analysis: AssignmentAnalysis,
     pub(super) sealed_renames: rename_ledger::SealedRenames,
     pub(super) chunk_renames_map: HashMap<String, String>,
+}
+
+impl FinalizedLogicalAssignment<'_> {
+    pub(crate) fn preflight(&self) -> Result<(CandidatePreflight<'_>, PlacementProjection<'_>)> {
+        let analysis = &self.assignment_analysis;
+        let projection = project_placement(PlacementProjectionInput {
+            graph: analysis.inputs().dependency_graph(),
+            assignment: analysis.assignment(),
+            local_bindings: analysis.inputs().local_bindings(self.chunk_id_interned)?,
+            body: &self.runtime_ast.module.body,
+            layout: &self.source_unit_layout,
+            whole_statements: &self.whole_statement_assignment,
+            module_count: self.module_plans.len(),
+            destructuring_groups: &self.ast_analysis.destructuring_groups,
+            nested_var_statements: &self.ast_analysis.nested_var_statements,
+        });
+        Ok((
+            CandidatePreflight::prepare(analysis, &projection),
+            projection,
+        ))
+    }
 }
 
 pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
@@ -291,7 +313,6 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
             .unwrap_or_default(),
         assignment_analysis.splits_or_reorders() || sealed_renames.renames_any(),
     )?;
-    let module_count = module_plans.len();
     Ok(FinalizedLogicalAssignment {
         chunk_unassigned_mode,
         chunk_id_interned,
@@ -302,7 +323,6 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         selected_ownership: ownership_subset,
         source_unit_layout,
         module_plans,
-        module_count,
         whole_statement_assignment,
         atomic_group_owner_completions,
         unmatched_spec_claims,
