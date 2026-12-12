@@ -6,6 +6,8 @@ from cdk8s import ApiObjectMetadata
 from constructs import Construct
 from crossplane_deploymentruntimeconfig_crds.io.crossplane import pkg
 
+PACKAGE_RUNTIME = "package-runtime"
+
 
 class DeploymentRuntimeConfig(pkg.DeploymentRuntimeConfig):
     """Mount each volume read-only at its given path on Crossplane's package-runtime container."""
@@ -21,7 +23,7 @@ class DeploymentRuntimeConfig(pkg.DeploymentRuntimeConfig):
         env: Sequence[pkg.DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv] | None = None,
     ) -> None:
         container = pkg.DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainers(
-            name="package-runtime",
+            name=PACKAGE_RUNTIME,
             env=env,
             volume_mounts=[
                 pkg.DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersVolumeMounts(

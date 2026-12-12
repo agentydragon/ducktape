@@ -1425,6 +1425,7 @@ py_library(
         ":vpa_policy",
         "//cluster/cdk8s/external_secrets:single_secret_store",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:provider",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:helmrelease",
