@@ -109,8 +109,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | .obj a =>
     let k ← toKey key
-    let target ← defaultProxyTarget a "getOwnPropertyDescriptor"
-    fromPropertyDescriptor (← readOwnProperty target k)
+    fromPropertyDescriptor (← getOwnProperty a k)
   | .str s =>
     let k ← toKey key
     fromPropertyDescriptor (← readStringOwnProperty s k)
@@ -127,8 +126,7 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   match receiver with
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | .obj a =>
-    let target ← defaultProxyTarget a "getOwnPropertyDescriptor"
-    return .bool (← readOwnProperty target k).isSome
+    return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"

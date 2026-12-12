@@ -318,9 +318,17 @@ def PropertyKey.val : PropertyKey → Val
   | .symbol address => .symbol address
   | .registeredSymbol name => .registeredSymbol name
 
+/-- Low-level own descriptor read. Also used after an effectful Proxy
+lookup has already selected the target; never dispatch a second time. -/
 def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let o ← getNonProxyObj a
   return (propertyAt (← getState) o k).join
+
+/-- Synchronous [[GetOwnProperty]] for an already converted key. Forward
+one default Proxy method; effectful lookup and active traps stop here. -/
+def getOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
+  let target ← defaultProxyTarget a "getOwnPropertyDescriptor"
+  readOwnProperty target k
 
 /-- Read the display-dependent value, if the property has one. -/
 def Property.descriptorDisplay : Property → M W Val

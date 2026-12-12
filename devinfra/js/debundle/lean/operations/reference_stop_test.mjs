@@ -431,6 +431,16 @@ test("Proxy own descriptor queries forward without reading getters or inherited 
   const stopped = split({ "entry.mjs": custom }, [0], ["--placement-only", ...flags]).reference;
   assert.equal(stopped.end, "stopped");
   assert.equal(stopped.reason, "unsupported Proxy getOwnPropertyDescriptor trap");
+
+  // One forwarding step must not silently perform a second Proxy operation.
+  const nested = `const marker = 1;
+    const inner = new Proxy({ key: 1 }, {});
+    const outer = new Proxy(inner, {});
+    if (Object.getOwnPropertyDescriptor(outer, "key").value !== 1) throw 1;`;
+  vm.runInNewContext(nested);
+  const deeper = split({ "entry.mjs": nested }, [0], ["--placement-only", ...flags]).reference;
+  assert.equal(deeper.end, "stopped");
+  assert.equal(deeper.reason, "unsupported Proxy internal method");
 });
 
 test("Proxy key reflection forwards an inherited null trap without reading values", () => {
