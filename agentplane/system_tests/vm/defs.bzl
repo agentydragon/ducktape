@@ -1,6 +1,6 @@
 """VM Sandbox scenarios on hosted KVM or managed QEMU emulation."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "k3s_fixture", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def vm_test(
@@ -73,11 +73,8 @@ def vm_test(
             "--durations=0",
         ],
         data = fixture.data + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
-        env = fixture.env | {
+        env = fixture.env | VM_DIAGNOSTICS_OFF | {
             "AGENTPLANE_K3S_REQUIRE_KVM": "1" if pool else "0",
-            "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
-            "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
-            "K3S_PROFILE_GUEST_ROOT": "0",
         } | recycling_environment | guest_root_environment,
         exec_properties = properties,
         main = suite,

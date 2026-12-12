@@ -16,7 +16,9 @@ load(
     "K3S_TAGS",
     "MCP_EDGE_IMAGES",
     "PKI_IMAGES",
+    "POD_EXEC_PROPERTIES",
     "RUNNER_DISK_IMAGE",
+    "VM_DIAGNOSTICS_OFF",
     "VM_GUEST_BOOT_IMAGE",
     "VM_GUEST_ROOT_IMAGE",
     "VM_GUEST_ROOT_PROFILE_IMAGE",
@@ -178,9 +180,7 @@ py_test(
     srcs = ["test_probe_cadence.py"],
     data = PROBE_FIXTURE.data,
     env = PROBE_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         ":manual_pod_stack",
@@ -203,9 +203,7 @@ py_test(
     srcs = ["test_import_transactions.py"],
     data = PROBE_FIXTURE.data,
     env = PROBE_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         ":manual_pod_stack",
@@ -247,9 +245,7 @@ py_test(
     ],
     data = POD_FIXTURE.data,
     env = POD_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         ":pod_cases",
@@ -275,9 +271,7 @@ py_test(
     srcs = ["test_storage_startup.py"],
     data = POD_NATIVE_FIXTURE.data,
     env = POD_NATIVE_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
@@ -299,9 +293,7 @@ py_test(
     srcs = ["test_dispatcher.py"],
     data = POD_NATIVE_FIXTURE.data,
     env = POD_NATIVE_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",
@@ -331,21 +323,20 @@ vm_test(
     tags = ["manual"],
 )
 
+MANUAL_VM_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
+    "test.runner-recycling-key": k3s_recycling_key(vm = True),
+}
+
+MANUAL_VM_ENV = VM_DIAGNOSTICS_OFF | {"AGENTPLANE_K3S_REQUIRE_KVM": "0"}
+
 # One real guest exercises ordinary Sandbox deletion and ACPI shutdown.
 py_test(
     name = "test_vm_shutdown_diagnostic",
     size = "enormous",
     srcs = ["test_vm_shutdown_diagnostic.py"],
     data = VM_FIXTURE.data,
-    env = VM_FIXTURE.env | {
-        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
-        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
-        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "1",
-        "K3S_PROFILE_GUEST_ROOT": "0",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = True),
-    },
+    env = VM_FIXTURE.env | MANUAL_VM_ENV | {"AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "1"},
+    exec_properties = MANUAL_VM_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
@@ -371,15 +362,8 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_manual.py"],
     data = VM_FIXTURE.data,
-    env = VM_FIXTURE.env | {
-        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
-        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
-        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
-        "K3S_PROFILE_GUEST_ROOT": "0",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = True),
-    },
+    env = VM_FIXTURE.env | MANUAL_VM_ENV,
+    exec_properties = MANUAL_VM_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
@@ -409,15 +393,8 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_oom.py"],
     data = VM_FIXTURE.data,
-    env = VM_FIXTURE.env | {
-        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
-        "AGENTPLANE_VM_BOOT_EVIDENCE": "1",
-        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
-        "K3S_PROFILE_GUEST_ROOT": "0",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = True),
-    },
+    env = VM_FIXTURE.env | MANUAL_VM_ENV | {"AGENTPLANE_VM_BOOT_EVIDENCE": "1"},
+    exec_properties = MANUAL_VM_EXEC_PROPERTIES,
     tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
@@ -445,15 +422,8 @@ py_test(
     size = "enormous",
     srcs = ["test_vm_oom.py"],
     data = VM_PROFILE_FIXTURE.data,
-    env = VM_PROFILE_FIXTURE.env | {
-        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
-        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
-        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
-        "K3S_PROFILE_GUEST_ROOT": "1",
-    },
-    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = True),
-    },
+    env = VM_PROFILE_FIXTURE.env | MANUAL_VM_ENV | {"K3S_PROFILE_GUEST_ROOT": "1"},
+    exec_properties = MANUAL_VM_EXEC_PROPERTIES,
     main = "test_vm_oom.py",
     tags = K3S_TAGS + ["manual"],
     deps = [
@@ -482,8 +452,7 @@ py_test(
     srcs = ["test_real_model.py"],
     data = REAL_MODEL_FIXTURE.data,
     env = REAL_MODEL_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    exec_properties = POD_EXEC_PROPERTIES | {
         "test.env-secrets": "OPENAI_API_KEY",
     },
     tags = K3S_TAGS + ["live_openai_api"],
@@ -531,9 +500,7 @@ py_test(
     srcs = ["test_session_deletion.py"],
     data = DELETION_FIXTURE.data,
     env = DELETION_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",
@@ -688,9 +655,7 @@ py_test(
     srcs = ["test_pod_platform.py"],
     data = POD_PLATFORM_FIXTURE.data,
     env = POD_PLATFORM_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",
@@ -720,9 +685,7 @@ py_test(
     srcs = ["test_workload_reader_roll.py"],
     data = WORKLOAD_READER_ROLL_FIXTURE.data,
     env = WORKLOAD_READER_ROLL_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",
@@ -745,9 +708,7 @@ py_test(
     srcs = ["test_pod_storage.py"],
     data = POD_NATIVE_FIXTURE.data,
     env = POD_NATIVE_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",

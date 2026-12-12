@@ -1,6 +1,6 @@
 """Bazel recipe for the isolated MCP recovery scenarios."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "k3s_fixture", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_TAGS", "POD_EXEC_PROPERTIES", "k3s_fixture")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def mcp_recovery_test(name, fixture_manifest, image_manifest):
@@ -18,9 +18,7 @@ def mcp_recovery_test(name, fixture_manifest, image_manifest):
         srcs = [name + ".py"],
         data = fixture.data,
         env = fixture.env,
-        exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-            "test.runner-recycling-key": k3s_recycling_key(vm = False),
-        },
+        exec_properties = POD_EXEC_PROPERTIES,
         tags = K3S_TAGS,
         deps = [
             ":conftest",

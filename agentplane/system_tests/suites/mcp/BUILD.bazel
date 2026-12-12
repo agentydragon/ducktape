@@ -7,16 +7,14 @@ load(
     "BACKEND_SERVICE_IMAGES",
     "CENTRAL_IMAGES",
     "HARNESSES_IMAGES",
-    "K3S_EXEC_PROPERTIES",
-    "K3S_PERSISTENCE_PROPERTIES",
     "K3S_TAGS",
     "MCP_EDGE_IMAGES",
     "MCP_FIXTURE_IMAGES",
     "PKI_IMAGES",
+    "POD_EXEC_PROPERTIES",
     "RUNNER_DISK_IMAGE",
     "image_manifest",
     "k3s_fixture",
-    "k3s_recycling_key",
 )
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load(":recovery_test.bzl", "mcp_recovery_test")
@@ -62,9 +60,7 @@ py_test(
     ],
     data = MCP_FIXTURE.data,
     env = MCP_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         ":conftest",
@@ -102,9 +98,7 @@ py_test(
     srcs = ["test_services.py"],
     data = MCP_FIXTURE.data,
     env = MCP_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         ":conftest",
@@ -130,9 +124,7 @@ py_test(
     srcs = ["test_gateway_crash.py"],
     data = RECOVERY_FIXTURE.data,
     env = RECOVERY_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         ":conftest",
@@ -205,9 +197,7 @@ py_test(
     srcs = ["test_services_central.py"],
     data = RECOVERY_FIXTURE.data,
     env = RECOVERY_FIXTURE.env,
-    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
-        "test.runner-recycling-key": k3s_recycling_key(vm = False),
-    },
+    exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         ":conftest",

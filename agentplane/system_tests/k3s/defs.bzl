@@ -61,6 +61,16 @@ def k3s_recycling_key(vm):
         _COMMON_BASELINE_DIGESTS + (_VM_BASELINE_DIGESTS if vm else []),
     )
 
+POD_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+    "test.runner-recycling-key": k3s_recycling_key(vm = False),
+}
+
+VM_DIAGNOSTICS_OFF = {
+    "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
+    "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
+    "K3S_PROFILE_GUEST_ROOT": "0",
+}
+
 # A test that runs a k3s stack in its action. Such a test is an ordinary target otherwise: PR CI
 # runs it when its inputs change, and a pass caches.
 K3S_TAGS = ["requires-network"]
