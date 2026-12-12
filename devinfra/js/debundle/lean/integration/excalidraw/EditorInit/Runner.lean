@@ -30,7 +30,7 @@ private def traceGraph (state : GraphState) (origin : String) (replay : StartupR
       pure (s, fields)
     | .stopped _ s _ stop => do
       let fields := match stop with
-        | .unknown reason => incomplete reason
+        | .unknown reason => incomplete reason.message
         | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
         | .fuel => [("end", Json.str "fuel")]
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]

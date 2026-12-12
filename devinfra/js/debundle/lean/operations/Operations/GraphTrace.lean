@@ -1,5 +1,5 @@
 import Operations.Graph
-import EsmSplit.CoreJS.Eval
+import Operations.UnitTrace
 import EsmSplit.CoreJS.ThrowEquivalent
 import EsmSplit.Lower
 
@@ -14,29 +14,6 @@ open CoreJS CoreJS.LinkedBehavior
 /-- The evaluator schedule of a checked graph link, with its source identities. -/
 def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
   unitsOf link.linked
-
-inductive GraphTraceStop where
-  | unknown (reason : String)
-  | threw (value : Val)
-  | fuel
-  | violated (promise : String)
-
-inductive GraphTrace (w : World) where
-  | normal (completed : Nat) (state : State w)
-  | stopped (completed : Nat) (state : State w) (unit : LinkedUnit) (ending : GraphTraceStop)
-
-/-- Count only units which actually return. On failure, retain the unit and
-the diagnostic state, including host calls made by the failing unit. -/
-def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
-  match units with
-  | [] => .normal count s
-  | unit :: rest =>
-    match runUnit fuel unit.env unit.id unit.stmt s with
-    | .ok _ t => traceUnits fuel (count + 1) rest t
-    | .unknown reason t => .stopped count t unit (.unknown reason.message)
-    | .throw value t => .stopped count t unit (.threw value)
-    | .fuel => .stopped count s unit .fuel
-    | .violated promise => .stopped count s unit (.violated promise)
 
 /-- A checked replay may use a specialized step at the current site, but it
 must produce the evaluator's exact result, including its complete state.
@@ -55,37 +32,10 @@ def replayUnits {α : Type} (fuel : Nat)
     | .ok _ t =>
       let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
       return ⟨out, receipts, ⟨by simpa only [us, traceUnits, eq, result] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why.message), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-
-/-- A normal trace counts the complete schedule and has the exact final state
-of the evaluator used in the placement theorem. -/
-theorem traceUnits_normal {fuel start units s count final}
-    (h : traceUnits (w := w) fuel start units s = .normal count final) :
-    count = start + units.length ∧ runUnits fuel units s = .ok () final := by
-  induction units generalizing start s with
-  | nil =>
-    simp only [traceUnits, GraphTrace.normal.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨rfl, rfl⟩
-  | cons unit rest ih =>
-    rcases unit with ⟨id, stmt, env⟩
-    cases step : runUnit fuel env id stmt s with
-    | ok flow t =>
-      simp only [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
-      obtain ⟨hc, hr⟩ := ih h
-      exact ⟨by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hc,
-        by simpa [runUnits, M.bind_apply, step] using hr⟩
-    | throw _ _ | unknown _ _ | fuel | violated _ =>
-      simp [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
-
-theorem traceProgram_normal {p w display fuel count final} (link : CheckedLink p w display)
-    (h : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
-    runProgram w display fuel p = .ok () final := by
-  rw [run_after_link fuel link]
-  exact (traceUnits_normal h).2
 
 /-- A completed baseline trace supplies the termination premise for the Operations
 certificate, including at up-to-stop strength. Its certified candidate reaches the
