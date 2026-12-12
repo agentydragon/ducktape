@@ -15,12 +15,15 @@ import (
 // The schema and the Go backfill share one transaction. PostgreSQL JSON extraction
 // can reject escaped NULs in unrelated fields of a stored Sandbox.
 //
-//go:embed migrations/00008_baseline.sql
+//go:embed 00008_baseline.sql
 var baselineSQL string
+
+//go:embed migrations/*.sql
+var scripts embed.FS
 
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
-	Files: embed.FS{}, Dir: ".", Table: "environments_goose_version", LockID: 0x454E_5653,
+	Files: scripts, Dir: "migrations", Table: "environments_goose_version", LockID: 0x454E_5653,
 	GoMigrations: []*goose.Migration{goose.NewGoMigration(8, &goose.GoFunc{RunTx: baseline}, nil)},
 }
 

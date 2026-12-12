@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -74,7 +75,8 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 
 func beforeTemplatePins(t *testing.T) *Store {
 	t.Helper()
-	store := openMigrated(t)
+	store := &Store{db: postgres.Open(t, integrationDatabase.Clone(t))}
+	migratetest.UpTo(t, store.db, schema, 8)
 	postgres.Exec(t, store.db, `DROP FUNCTION pin_sandbox_template() CASCADE`)
 	postgres.Exec(t, store.db, `ALTER TABLE sandbox_record DROP COLUMN template_uid`)
 	postgres.Exec(t, store.db, `UPDATE environments_goose_version SET version_id = 7 WHERE version_id = 8`)
