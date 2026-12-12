@@ -17,7 +17,7 @@ namespace CoreJS.InitializerCallBody
 
 open LinkedBehavior
 
-private def returnArrow (display : DisplayName) (body : Expr) : Func :=
+def returnArrow (display : DisplayName) (body : Expr) : Func :=
   .mk display .arrow false [] [.ret body]
 
 private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (body : Expr) (n : Nat) :
@@ -125,7 +125,7 @@ def checkUnitAt? {w : World} (s : State w) : (source candidate : LinkedUnit) →
 
 /-- Check the call against fixed private rows, independently of the state
 at the call. The two addresses must belong to the row being protected. -/
-private def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding)
+def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding)
     (env : Env) (body : Expr) (caller : Env) :
     (candidate : Expr) → Option (PLift (∀ (w : World) (s : State w),
       q < s.heap.size → q < s.cells.size → ∀ n,

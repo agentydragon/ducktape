@@ -79,7 +79,7 @@ private theorem runUnits_atZero {w : World} {n : Nat} (units : List LinkedUnit)
   obtain ⟨_, _, rfl⟩ := runUnit_ok step
   rfl
 
-private def runWithPivotFuel (regular pivot : Nat) (before : List LinkedUnit)
+def runWithPivotFuel (regular pivot : Nat) (before : List LinkedUnit)
     (site : LinkedUnit) (after : List LinkedUnit) : M w Unit := do
   runUnits regular before
   let _ ← runUnit pivot site.env site.id site.stmt
@@ -141,14 +141,14 @@ theorem sameSiteSchedule {w : World} {q : Nat} (hq : q ≠ 0)
     | throw | unknown | fuel | violated => simp [Res.put, State.put_put]
   | throw | unknown | fuel | violated => simp [Res.put, State.put_put]
 
-private def pendingCell : Binding := ⟨none, false⟩
+def pendingCell : Binding := ⟨none, false⟩
 
-private def installedCell (q : Nat) : Binding := ⟨some (.obj ⟨q, 0⟩), false⟩
+def installedCell (q : Nat) : Binding := ⟨some (.obj ⟨q, 0⟩), false⟩
 
-private def arrow (name : DisplayName) (body : Expr) : Func :=
+def arrow (name : DisplayName) (body : Expr) : Func :=
   .mk name .arrow false [] [.ret body]
 
-private def arrowObject (env : Env) (f : Func) : Obj :=
+def arrowObject (env : Env) (f : Func) : Obj :=
   { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
     props := [("length", .data (.num (Float.ofNat f.length)) false false true),
       ("name", f.display.property)] }
@@ -232,14 +232,14 @@ private theorem sameStoppedResult {w : World} {q : Nat} {s : State w}
     · exact False.elim (finite (atLarger.symm.trans (by rw [noFuel]; rfl)))
     · rwa [← equal]
 
-private structure Cut (id : Nat) (units : List LinkedUnit) where
+structure Cut (id : Nat) (units : List LinkedUnit) where
   pre : List LinkedUnit
   focus : LinkedUnit
   tail : List LinkedUnit
   identified : focus.id = id
   order : units = pre ++ focus :: tail
 
-private def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
+def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
   | [] => none
   | unit :: units =>
     if eq : unit.id = id then
@@ -249,7 +249,7 @@ private def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
       return ⟨unit :: next.pre, next.focus, next.tail, next.identified,
         congrArg (unit :: ·) next.order⟩
 
-private def providerRows (unit : LinkedUnit) :
+def providerRows (unit : LinkedUnit) :
     Option (Σ row : Array Obj, PLift (∀ (w : World) (s : State w),
       unit.id + 1 < s.heap.size → unit.id + 1 < s.cells.size → s.region = 0 → ∀ fuel,
       runUnit (fuel + 5) unit.env unit.id unit.stmt (s.put (unit.id + 1) #[] #[pendingCell]) =
@@ -298,12 +298,12 @@ structure CheckedInitializer (source candidate : Program) (originalModules : Lis
     (runProgram w display fuel source).Accessible [] (Outside q) (fun _ => True)
   ends : ∀ w display r, Ends w display source r ↔ EndsWithoutRow w display candidate q r
 
-private def moduleExportsMatch (before after : List (Module × Env)) (name : String) : Bool :=
+def moduleExportsMatch (before after : List (Module × Env)) (name : String) : Bool :=
   match EntryExports.resolve name before, EntryExports.resolve name after with
   | .ok x, .ok y => decide (x.Perm y)
   | _, _ => false
 
-private theorem checkedOriginalExports {source candidate : Program}
+theorem checkedOriginalExports {source candidate : Program}
     (pair : CheckedProbePair source candidate) {originalModules : List String}
     (checked : originalModules.all (moduleExportsMatch pair.before.linked pair.after.linked) = true) :
     PreservesOriginalExports source candidate originalModules := by

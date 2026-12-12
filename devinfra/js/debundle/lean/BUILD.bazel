@@ -1344,6 +1344,7 @@ lean_library(
 executable_test(
     name = "linked_pivot_check_test",
     src = "LinkedPivotCheckTest.lean",
+    meta_deps = [":corejs_linked_pivot_check"],
     module_system = True,
     deps = [":corejs_linked_pivot_check"],
 )
