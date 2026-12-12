@@ -20,8 +20,22 @@ ENVIRONMENT_VIEW = {
 
 class TestActionPresentations(ActionPresentationCases):
     examples = (
-        ActionExample("environments", "list", {"limit": 12}, {"items": [ENVIRONMENT_VIEW]}, "Template python"),
-        ActionExample("environments", "get", {"target": EXAMPLE_ENVIRONMENT}, ENVIRONMENT_VIEW, "Template python"),
+        ActionExample(
+            "environments",
+            "list",
+            {"limit": 12},
+            {"items": [ENVIRONMENT_VIEW]},
+            "Template python",
+            compact_card_expands=False,
+        ),
+        ActionExample(
+            "environments",
+            "get",
+            {"target": EXAMPLE_ENVIRONMENT},
+            ENVIRONMENT_VIEW,
+            "Template python",
+            compact_card_expands=False,
+        ),
         ActionExample(
             "environments",
             "resume",
