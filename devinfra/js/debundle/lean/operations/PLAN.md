@@ -29,7 +29,9 @@ Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in
 
 ## Publication gates
 
-**Today.** [Certified startup](README.md#certified-startup) requires `all-outcomes` and normal modeled startup by default. `--placement-only` allows a preview with weaker evidence. See [Main](Operations/Main.lean) for deployment checks and [SPEC](../SPEC.md#acceptance) for the existing guarantees.
+**Today.** [`MoveProof.holds`](Operations/Schedule.lean) gets equal runs from `OrderedLinks.equalRuns` or carries the strength proved by the behavioral check. With `.runs`, [`certifiedStartup`](Operations/Main.lean) transfers a normal source run at the same fuel. Neither proof supplies the source run required by [certified startup](README.md#certified-startup).
+
+For a [deployment with `startup`](README.md#window-deployment-configuration), [`certified_normal_of_trace`](Operations/GraphTrace.lean) transfers a normal source ending even at a weaker strength. It gives no common fuel bound in that case. [`GraphState.checkDeploymentStartup`](Operations/DeploymentStartup.lean) still runs the candidate to check input consumption and compare synchronous observations, even for a placement preview.
 
 **Target.** Replace the startup requirement with the theorem above. Keep [recordings](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof) for diagnostics and differential tests. Keep two independent checks on emitted JavaScript:
 
