@@ -142,7 +142,8 @@ here or in the owning service's `testing/`.
 - [Action Service fixtures](../action_service/testing/README.md) cover execution results, recording peers and
   choosing the MCP server for linkage, harness or OAuth tests.
 - Go:
-  - [`net/peertls/testing`](../net/peertls/testing/): short-lived mTLS CAs and leaves; most Go services' tests.
+  - [`net/peertls/testing`](../net/peertls/testing/): use `CA.Connect` for a gRPC connection,
+    `CA.IssueClientTLS` for service client settings, or `ClientTLS` to reuse an existing certificate.
   - [`identity/auth/testing`](../identity/auth/testing/): live Sandbox workload credentials on an envtest API server.
   - [`identity/credentials/testing`](../identity/credentials/testing/): plays the workload-identity issuer and
     cert-manager for requesters' tests.

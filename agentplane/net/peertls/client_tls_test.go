@@ -149,7 +149,7 @@ func TestClientSVIDPinsIdentityAndReloadsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf := ca.Issue(t, peertls.AppURI)
-	client := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI, CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: peertls.AppURI}
+	client := environmentruntimetransporttesting.ClientTLS(leaf, peertls.AppURI, peertls.ActionsURI)
 	clientTLS, err := client.TLSConfig()
 	if err != nil {
 		t.Fatal(err)
