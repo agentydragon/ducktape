@@ -22,9 +22,10 @@ The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-d
 
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
-The Go app runs its embedded Goose migrations before opening the HTTP listener. The baseline
-adopts the existing app schema without dropping operator sessions or Thread metadata. Replicas
-serialize migrations with the app's stable advisory lock while older replicas may still serve.
+The Go app runs embedded Goose migrations under its stable advisory lock before opening the
+HTTP listener. [Baseline 8](internal/migrations/app/00008_baseline.sql) creates the schema on
+an empty database. Goose skips it where version 8 is already applied, retaining operator sessions
+and Thread metadata. Later migrations must support older replicas still serving during the roll.
 
 The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
