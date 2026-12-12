@@ -324,7 +324,7 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 }
 
 func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
-	g := newGitHubFixture(t)
+	g := routedFixture(t, "shadow")
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}})
 	// The subject's history of commits is longer than a page, and predates the subscription.
 	for i := range DeliveryPageSize + 2 {
@@ -343,6 +343,10 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	if got := len(g.mailboxEntries(t)); got != DeliveryPageSize {
 		t.Fatalf("first page of %d, want %d", got, DeliveryPageSize)
 	}
+	// Both pages belong to the same wake. Keep the prediction until all the matches have drained.
+	if candidate := g.shadowCandidate(t, sub); !candidate.Valid || !candidate.Bool {
+		t.Fatalf("shadow candidate after a full page = %v, want true", candidate)
+	}
 	// A full page leaves the subscription due at once.
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; !next.Valid || next.Time.After(now()) {
 		t.Errorf("next attempt = %v, want it due for the rest of the matches", next)
@@ -353,6 +357,9 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	// The rest of the matches are the entries after the first page's.
 	if got := len(g.mailboxEntries(t)) - DeliveryPageSize; got != 2 {
 		t.Errorf("%d entries after the first page, want 2", got)
+	}
+	if candidate := g.shadowCandidate(t, sub); candidate.Valid {
+		t.Errorf("shadow candidate after the last page = %v, want a closed window", candidate)
 	}
 	// Nothing left to match: the successful subscription is idle until another trigger.
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; next.Valid {

@@ -189,6 +189,15 @@ func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	g.checkSchedule(t, false, unrelated)
 }
 
+func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql.NullBool {
+	t.Helper()
+	var v sql.NullBool
+	if err := g.db.QueryRowContext(t.Context(), `SELECT github_shadow_candidate FROM subscription WHERE id=$1`, sub.ID).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
 	g := routedFixture(t, "shadow")
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
@@ -204,14 +213,7 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 		t.Fatal("another unrelated receipt rewrote an already-due shadow window")
 	}
 	g.checkSchedule(t, true, pr, unrelated)
-	marker := func(sub githubSubscription) sql.NullBool {
-		var v sql.NullBool
-		if err := g.db.QueryRowContext(t.Context(), `SELECT github_shadow_candidate FROM subscription WHERE id=$1`, sub.ID).Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	if marker(pr) != (sql.NullBool{Valid: true, Bool: true}) || marker(unrelated) != (sql.NullBool{Valid: true}) {
+	if g.shadowCandidate(t, pr) != (sql.NullBool{Valid: true, Bool: true}) || g.shadowCandidate(t, unrelated) != (sql.NullBool{Valid: true}) {
 		t.Fatal("shadow lost a candidate or selected an unrelated issue")
 	}
 	claim := g.claimSubscription(t, pr.ID)
@@ -224,7 +226,7 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "match")
-	if marker(pr).Valid {
+	if g.shadowCandidate(t, pr).Valid {
 		t.Fatal("complete drain left the shadow window open")
 	}
 	g.parkFollowers(t)
