@@ -93,12 +93,15 @@ async def _open_pending_empty_plaid_fields(page: Page) -> Locator:
     return pending
 
 
-async def _capture_details(page: Page, view: VisualPage, rows: Locator, width: int, *, theme: str) -> None:
+async def _capture_details(
+    page: Page, view: VisualPage, rows: Locator, width: int, *, theme: Literal["light", "dark"]
+) -> None:
     # The full-ledger flow checks the filters and expansion geometry. Render just
     # the two transactions whose disclosure contents reviewers need to compare.
     await _serve_ledger(page, PeriodId.CREDIT_CYCLE, {"shipping", "cafe"})
     original = await _open_transaction_details(page, rows, width, row_count=2)
-    await _expect_shipping_plaid_fields(original)
+    # Capture the rule before opening the separate, virtualized source editor.
+    await expect(original.locator(".cm-content")).to_contain_text('"name": "Example Marketplace"')
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await view.capture(
         f"transactions-dark-{width}" if theme == "dark" else f"transactions-expanded-{width}",
@@ -106,6 +109,9 @@ async def _capture_details(page: Page, view: VisualPage, rows: Locator, width: i
         target=original,
         animations="disabled",
     )
+    if theme == "dark":
+        await _expect_shipping_plaid_fields(original)
+        assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     if width == 390:
         pending = await _open_pending_empty_plaid_fields(page)
         await view.capture(
@@ -208,8 +214,6 @@ async def test_transaction_explanations_render(
     await _expect_shipping_plaid_fields(await _open_transaction_details(page, rows, width))
     view.errors.assert_none(context="Spend")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    if width == 390:
-        await _open_pending_empty_plaid_fields(page)
     await page.get_by_label("Transaction filter").get_by_text("Review", exact=True).click()
     await page.get_by_text("Showing 2 of 13", exact=True).wait_for()
     await expect(rows.get_by_text("UPS", exact=True)).to_have_count(0)
