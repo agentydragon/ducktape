@@ -87,11 +87,6 @@ _STATEMENT_ENV = {
     "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
 }
 
-_ORDER_DATA = _STATEMENT_DATA + [
-    "//devinfra/js/debundle/lean:observe_module",
-    "//devinfra/js/debundle/lean:operations",
-]
-
 _OPERATIONS_ENV = dict(
     _STATEMENT_ENV,
     OPERATIONS = "$(rootpath //devinfra/js/debundle/lean:operations)",
@@ -106,12 +101,16 @@ js_test(
 
 js_test(
     name = "bounds_cache_write_test",
-    data = _ORDER_DATA + [":field_helper_test_runner"],
+    data = [
+        ":field_helper_test_runner",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "bounds_cache_write_test.mjs",
-    env = dict(
-        _OPERATIONS_ENV,
-        FIELD_HELPER_TEST = "$(rootpath :field_helper_test_runner)",
-    ),
+    env = {
+        "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
