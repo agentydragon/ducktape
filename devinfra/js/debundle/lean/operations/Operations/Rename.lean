@@ -136,7 +136,7 @@ def opensBody : Node → Bool
   | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
   | _ => false
 
-partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+def scanNode (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -179,7 +179,11 @@ partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (no
     | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
       { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
     | _ => facts
-  node.children.foldl (scan unit exported (inBody || opensBody node)) facts
+  facts
+
+partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+  node.children.foldl (scan unit exported (inBody || opensBody node))
+    (scanNode unit exported inBody facts node)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
   nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
@@ -282,6 +286,18 @@ theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts 
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
       grind
   · rfl
+
+/-- At a body assignment `task = () => ...`, the resolved module target
+supplies the inferred name. The scan step provides the guard's premise. -/
+theorem RenameOperation.check_preserves_arrow_assignment {op : RenameOperation}
+    {unit : Nat} {exported : Bool} {facts : RenameFacts} {target : Identifier} {arrow : ESTree.Function}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
+    (resolved : target.binding = some .module)
+    (accepted : op.check (scanNode unit exported true facts
+      (.expr (.assign .assign (.identifier target) (.arrow arrow)))) r holds opaqueCode = .ok x) :
+    (r.set x op.to).display target.name = r.display target.name := by
+  apply check_preserves_body_name accepted
+  simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
 
 /-! ## Printing and reading back -/
 
