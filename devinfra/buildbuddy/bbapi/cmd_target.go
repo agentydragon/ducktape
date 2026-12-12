@@ -445,7 +445,7 @@ Examples:
 					}
 					fmt.Printf("==> %s <==\n", a.describe())
 				}
-				if err := printArtifact(c, a); err != nil {
+				if err := printOutput(c, a); err != nil {
 					return err
 				}
 			}

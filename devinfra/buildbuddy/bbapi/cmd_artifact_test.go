@@ -364,7 +364,7 @@ func TestDownloadAllReportsMissingBlobAndSavesRemainingFiles(t *testing.T) {
 		files = append(files, a)
 	}
 	dir := t.TempDir()
-	err := downloadAllArtifacts(&client{baseURL: server.URL, http: server.Client()}, files, dir)
+	err := downloadAll(&client{baseURL: server.URL, http: server.Client()}, files, dir)
 	if err == nil || !strings.Contains(err.Error(), "//example:outputs/missing") {
 		t.Fatalf("download error = %v, want the missing artifact's name", err)
 	}
@@ -399,7 +399,7 @@ func TestArtifactAndToolLogDownloadsIncludeInvocationID(t *testing.T) {
 				if len(artifacts) != 1 {
 					t.Fatalf("got %d artifacts, want 1", len(artifacts))
 				}
-				return captureStdout(t, func() error { return printArtifact(c, artifacts[0]) })
+				return captureStdout(t, func() error { return printOutput(c, artifacts[0]) })
 			},
 		},
 		{
@@ -414,7 +414,7 @@ func TestArtifactAndToolLogDownloadsIncludeInvocationID(t *testing.T) {
 					t.Fatalf("got %d artifacts, want 1", len(artifacts))
 				}
 				path := filepath.Join(t.TempDir(), "test.log")
-				if err := saveArtifact(c, artifacts[0], path); err != nil {
+				if err := saveOutput(c, artifacts[0], path); err != nil {
 					return nil, err
 				}
 				return os.ReadFile(path)
@@ -431,7 +431,7 @@ func TestArtifactAndToolLogDownloadsIncludeInvocationID(t *testing.T) {
 				if len(logs) != 1 {
 					t.Fatalf("got %d tool logs, want 1", len(logs))
 				}
-				return readToolLog(c, logs[0])
+				return readOutput(c, logs[0])
 			},
 		},
 	} {
@@ -500,5 +500,37 @@ func TestParseArtifactsPreservesNativeFileAndConfiguration(t *testing.T) {
 	want := &bespb.File{Name: "test.log", PathPrefix: []string{"logs"}, Digest: "abc", Length: 2, File: &bespb.File_Contents{Contents: []byte("hi")}}
 	if !proto.Equal(a.GetFile(), want) {
 		t.Errorf("native file = %v, want %v", a.GetFile(), want)
+	}
+}
+
+func TestAllToolLogsKeepBothFilesWithSameBaseName(t *testing.T) {
+	dir := t.TempDir()
+	var logs []toolLog
+	for _, child := range []string{"compile", "link"} {
+		log := toolLogForTest("inv", child+"/trace")
+		log.File.File = &bespb.File_Contents{Contents: []byte(child)}
+		logs = append(logs, log)
+	}
+	if err := downloadAll(nil, logs, dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"inv-trace": "compile", "inv-trace.2": "link"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+			t.Errorf("read %s = %q, %v, want %s", name, got, err, want)
+		}
+	}
+}
+
+func TestInlineArtifactNeedsNoByteStream(t *testing.T) {
+	files := parseOrFail(t, `[{"id":{"testResult":{"label":"//pkg:test"}},"testResult":{"testActionOutput":[{"name":"test.log","contents":"bG9n"}]}}]`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("inline content triggered a download")
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	c := &client{baseURL: server.URL, http: server.Client()}
+	got, err := captureStdout(t, func() error { return catArtifact(c, files, "test.log") })
+	if err != nil || string(got) != "log" {
+		t.Fatalf("cat inline log = %q, %v", got, err)
 	}
 }

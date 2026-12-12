@@ -1,10 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -184,23 +182,26 @@ Patterns containing '*' use glob matching; otherwise substring match against
 			if err != nil {
 				return err
 			}
-			if all && len(args) < 2 {
+			if all {
+				if len(args) == 2 {
+					artifacts = filterArtifacts(artifacts, args[1])
+					if len(artifacts) == 0 {
+						return fmt.Errorf("no artifacts matching %q", args[1])
+					}
+				}
 				if len(artifacts) == 0 {
 					return fmt.Errorf("no artifacts found")
 				}
-				return downloadAllArtifacts(c, artifacts, output)
+				return downloadAll(c, artifacts, output)
 			}
 			if len(args) < 2 {
 				return fmt.Errorf("requires a name-pattern (or use --all with no pattern)")
 			}
-			if all {
-				matches := filterArtifacts(artifacts, args[1])
-				if len(matches) == 0 {
-					return fmt.Errorf("no artifacts matching %q", args[1])
-				}
-				return downloadAllArtifacts(c, matches, output)
+			match, err := resolveArtifact(artifacts, args[1])
+			if err != nil {
+				return err
 			}
-			return downloadArtifactToFile(c, artifacts, args[1], output)
+			return saveOutput(c, match, output)
 		}),
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "output directory for --all, or file path for single download")
@@ -358,97 +359,27 @@ func catArtifact(c *client, artifacts []artifact, substr string) error {
 	if err != nil {
 		return err
 	}
-	return printArtifact(c, match)
+	return printOutput(c, match)
 }
 
-// printArtifact streams one artifact's content to stdout.
-func printArtifact(c *client, match artifact) error {
-	downloadURL := c.bytestreamDownloadURL(match.InvocationId, match.GetFile().GetUri())
-	data, err := c.fetchURL(downloadURL)
-	if err != nil {
-		return err
-	}
-	_, err = os.Stdout.Write(data)
-	return err
-}
+var unsafeFilename = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-func downloadArtifactToFile(c *client, artifacts []artifact, pattern string, output string) error {
-	match, err := resolveArtifact(artifacts, pattern)
-	if err != nil {
-		return err
+// Keep distinct base names. For duplicates include the target and test coordinates.
+func (a artifact) downloadName(base string, repeated bool) string {
+	if !repeated {
+		return base
 	}
-	if output == "" {
-		output = filepath.Base(match.GetFile().GetName())
+	origin := []string{strings.Trim(unsafeFilename.ReplaceAllString(a.label(), "_"), "_")}
+	if a.GetTestSummary().GetShardCount() > 1 {
+		origin = append(origin, fmt.Sprintf("shard_%d_of_%d", a.GetId().GetTestResult().GetShard(), a.GetTestSummary().GetShardCount()))
 	}
-	return saveArtifact(c, match, output)
-}
-
-func downloadAllArtifacts(c *client, artifacts []artifact, dir string) error {
-	if dir == "" {
-		dir = "."
+	if a.GetTestSummary().GetRunCount() > 1 {
+		origin = append(origin, fmt.Sprintf("run_%d_of_%d", a.GetId().GetTestResult().GetRun(), a.GetTestSummary().GetRunCount()))
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create output directory: %w", err)
+	if a.GetId().GetTestResult().GetAttempt() > 1 {
+		origin = append(origin, fmt.Sprintf("attempt_%d", a.GetId().GetTestResult().GetAttempt()))
 	}
-	names := downloadNames(artifacts)
-	var failures []error
-	for i, a := range artifacts {
-		dest := filepath.Join(dir, names[i])
-		if err := saveArtifact(c, a, dest); err != nil {
-			failures = append(failures, fmt.Errorf("download %s: %w", a.matchKey(), err))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-// downloadNames gives each artifact the file name it is saved under when they all go to one directory. An
-// artifact keeps its base name unless another shares it, as the test.log of every shard of a target does, and
-// then it is named for where it came from, so that none overwrites another.
-func downloadNames(artifacts []artifact) []string {
-	counts := map[string]int{}
-	for _, a := range artifacts {
-		counts[filepath.Base(a.GetFile().GetName())]++
-	}
-	unsafe := regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-	names := make([]string, len(artifacts))
-	used := map[string]bool{}
-	for i, a := range artifacts {
-		name := filepath.Base(a.GetFile().GetName())
-		if counts[name] > 1 {
-			origin := []string{strings.Trim(unsafe.ReplaceAllString(a.label(), "_"), "_")}
-			if a.GetTestSummary().GetShardCount() > 1 {
-				origin = append(origin, fmt.Sprintf("shard_%d_of_%d", a.GetId().GetTestResult().GetShard(), a.GetTestSummary().GetShardCount()))
-			}
-			if a.GetTestSummary().GetRunCount() > 1 {
-				origin = append(origin, fmt.Sprintf("run_%d_of_%d", a.GetId().GetTestResult().GetRun(), a.GetTestSummary().GetRunCount()))
-			}
-			if a.GetId().GetTestResult().GetAttempt() > 1 {
-				origin = append(origin, fmt.Sprintf("attempt_%d", a.GetId().GetTestResult().GetAttempt()))
-			}
-			name = strings.Join(origin, "__") + "__" + name
-		}
-		// Whatever else still shares a name, such as one target's outputs of two configurations.
-		unique := name
-		for n := 2; used[unique]; n++ {
-			unique = fmt.Sprintf("%s.%d", name, n)
-		}
-		used[unique] = true
-		names[i] = unique
-	}
-	return names
-}
-
-func saveArtifact(c *client, a artifact, dest string) error {
-	downloadURL := c.bytestreamDownloadURL(a.InvocationId, a.GetFile().GetUri())
-	data, err := c.fetchURL(downloadURL)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(dest, data, 0o644); err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "Downloaded to %s (%d bytes)\n", dest, len(data))
-	return nil
+	return strings.Join(origin, "__") + "__" + base
 }
 
 type invocationArtifacts struct {

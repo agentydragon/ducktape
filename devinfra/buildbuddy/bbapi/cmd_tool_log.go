@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,12 +60,7 @@ func toolLogCatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := readToolLog(c, match)
-			if err != nil {
-				return err
-			}
-			_, err = os.Stdout.Write(data)
-			return err
+			return printOutput(c, match)
 		}),
 	}
 }
@@ -101,7 +95,7 @@ the invocation ID to avoid collisions.
 					}
 					return fmt.Errorf("no tool logs found")
 				}
-				return downloadAllToolLogs(c, matches, output)
+				return downloadAll(c, matches, output)
 			}
 			if len(args) != 2 {
 				return fmt.Errorf("requires a name-pattern (or use --all with no pattern)")
@@ -110,10 +104,7 @@ the invocation ID to avoid collisions.
 			if err != nil {
 				return err
 			}
-			if output == "" {
-				output = filepath.Base(match.GetFile().GetName())
-			}
-			return saveToolLog(c, match, output)
+			return saveOutput(c, match, output)
 		}),
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "output directory for --all, or file path for single download")
@@ -222,47 +213,8 @@ func listToolLogs(c *client, invocationID string) ([]toolLog, error) {
 	return result, nil
 }
 
-func downloadAllToolLogs(c *client, logs []toolLog, dir string) error {
-	if dir == "" {
-		dir = "."
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create output directory: %w", err)
-	}
-	var failures []error
-	for _, l := range logs {
-		dest := filepath.Join(dir, l.InvocationId+"-"+filepath.Base(l.GetFile().GetName()))
-		if err := saveToolLog(c, l, dest); err != nil {
-			failures = append(failures, fmt.Errorf("download %s: %w", l.matchKey(), err))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-func saveToolLog(c *client, l toolLog, dest string) error {
-	data, err := readToolLog(c, l)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(dest, data, 0o644); err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "Downloaded to %s (%d bytes)\n", dest, len(data))
-	return nil
-}
-
-func readToolLog(c *client, l toolLog) ([]byte, error) {
-	if l.GetFile().GetUri() != "" {
-		return fetchBytestream(c, l.InvocationId, l.GetFile().GetUri())
-	}
-	if contents, ok := l.GetFile().GetFile().(*bespb.File_Contents); ok {
-		return contents.Contents, nil
-	}
-	return nil, fmt.Errorf("build tool log %q has neither URI nor inline contents", l.GetFile().GetName())
-}
-
-func fetchBytestream(c *client, invocationID, uri string) ([]byte, error) {
-	return c.fetchURL(c.bytestreamDownloadURL(invocationID, uri))
+func (l toolLog) downloadName(base string, _ bool) string {
+	return filepath.Base(l.InvocationId) + "-" + base
 }
 
 func toolLogSourceAndSize(uri string, contents []byte) (string, int) {
