@@ -12,7 +12,7 @@ const expected = [
   "trap-is-undefined-receiver.js",
 ].sort();
 const files = process.argv.slice(2);
-assert.deepEqual(files.map((file) => path.basename(file).replace(/\.txt$/, "")).sort(), expected);
+assert.deepEqual(files.map((file) => path.basename(file)).sort(), expected);
 
 const harness = `
 function Test262Error() {}
@@ -39,7 +39,7 @@ for (const file of files) {
   for (const directive of ["", '"use strict";']) {
     vm.runInNewContext(`${directive}\n${harness}\n${source}`, {}, { filename: file });
   }
-  const name = path.basename(file).replace(/\.txt$/, "");
+  const name = path.basename(file);
   const input = path.join(tmpdir, `test262-${name}`);
   writeFileSync(input, `"use strict";\n${harness}\n${source}`);
   const program = JSON.parse(
