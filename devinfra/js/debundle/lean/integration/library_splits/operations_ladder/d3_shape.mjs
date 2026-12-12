@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { parse } from "acorn";
 import { build, version } from "esbuild";
+import { parseModule } from "../../../native_js/parse_module.mjs";
 import { replay } from "./replay.mjs";
 
 const upstreamEntry = "d3-shape/src/index.js";
@@ -21,21 +21,22 @@ function stageSources(root, name, sources) {
   });
 }
 
-function parseModule(source, onComment) {
-  return parse(source, { sourceType: "module", ecmaVersion: 2022, onComment }).body;
+// Module references may become imports and local binder numbers change between files.
+function syntax(nodes) {
+  const ids = new Map();
+  return JSON.parse(
+    JSON.stringify(nodes, (key, value) => {
+      if (["start", "end", "raw"].includes(key)) return undefined;
+      if (key === "k" && value === "V") return "T";
+      if (key !== "b") return value;
+      if (!ids.has(value)) ids.set(value, ids.size);
+      return ids.get(value);
+    })
+  );
 }
 
-// Compare entire statements regardless of source offsets or token spelling.
-function withoutLocations(nodes) {
-  return JSON.parse(JSON.stringify(nodes, (key, value) => (["start", "end", "raw"].includes(key) ? undefined : value)));
-}
-
-function checkPlacement(source, inputs, { out, verdict }) {
-  const markers = [];
-  const body = parseModule(source, (block, text, _start, end) => {
-    const file = text.trim();
-    if (!block && Object.hasOwn(inputs, file)) markers.push({ file, end });
-  });
+function checkPlacement(inputs, { entry, out, verdict }) {
+  const { body, sourceText } = parseModule(entry);
   const contributingInputs = Object.keys(inputs).filter((name) => inputs[name].bytesInOutput > 0);
   assert.deepEqual(
     Object.keys(inputs)
@@ -43,23 +44,26 @@ function checkPlacement(source, inputs, { out, verdict }) {
       .sort(),
     [pathEntry, upstreamEntry]
   );
-  assert.deepEqual(markers.map(({ file }) => file).sort(), contributingInputs.sort());
 
-  // The pinned esbuild output groups consecutive executable statements under source
-  // path comments. Its export list is synthetic and belongs to the public index.
+  // In this hash-pinned esbuild bundle, path comments are on their own lines
+  // between statements. Never scan inside a statement (including template strings).
   const expected = new Map([[outputEntry, [body.at(-1)]]]);
-  let statement = 0;
-  for (const [index, { file, end }] of markers.entries()) {
-    const stop = markers[index + 1]?.end ?? body.at(-1).start;
-    const statements = [];
-    while (statement < body.length && body[statement].start < stop) {
-      assert.ok(body[statement].start >= end, file);
-      statements.push(body[statement++]);
+  const markers = [];
+  let statements;
+  let end = 0;
+  for (const node of body.slice(0, -1)) {
+    for (const line of sourceText.slice(end, node.start).split("\n")) {
+      if (!line.startsWith("// ")) continue;
+      const file = line.slice(3);
+      if (!Object.hasOwn(inputs, file)) continue;
+      markers.push(file);
+      statements = [];
+      expected.set(file.replace(/^d3-shape\//, "").replace(/\.js$/, ".mjs"), statements);
     }
-    assert.ok(statements.length > 0, file);
-    expected.set(file.replace(/^d3-shape\//, "").replace(/\.js$/, ".mjs"), statements);
+    statements.push(node);
+    end = node.end;
   }
-  assert.equal(statement, body.length - 1);
+  assert.deepEqual(markers.sort(), contributingInputs.sort());
   const files = readdirSync(out, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
     .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name)))
@@ -67,12 +71,13 @@ function checkPlacement(source, inputs, { out, verdict }) {
   assert.deepEqual(files, [...expected.keys()].sort());
   assert.deepEqual(verdict.modules.toSorted(), files);
   for (const [file, original] of expected) {
-    const emitted = parseModule(readFileSync(path.join(out, file), "utf8")).filter(
+    assert.ok(original.length > 0, file);
+    const emitted = parseModule(path.join(out, file)).body.filter(
       (stmt) =>
         stmt.type !== "ImportDeclaration" &&
         (file === outputEntry || stmt.type !== "ExportNamedDeclaration" || stmt.declaration)
     );
-    assert.deepEqual(withoutLocations(emitted), withoutLocations(original), file);
+    assert.deepEqual(syntax(emitted), syntax(original), file);
   }
 }
 
@@ -178,8 +183,8 @@ export async function replayD3Shape(output) {
   assert.deepEqual(artifact.imports, []);
   assert.deepEqual(Object.keys(artifact.inputs).sort(), inputs.sort());
 
-  const exports = parseModule(readFileSync(path.join(root, upstreamEntry), "utf8"))
-    .flatMap((stmt) => stmt.specifiers.map(({ exported }) => exported.name))
+  const exports = parseModule(path.join(root, upstreamEntry))
+    .body.flatMap((stmt) => stmt.specifiers.map(({ exported }) => exported.name))
     .sort();
   const source = bundle.outputFiles[0].text;
   const result = await replay(
@@ -190,6 +195,6 @@ export async function replayD3Shape(output) {
     (api) => observe(api, exports),
     outputEntry
   );
-  if (result.verdict.status === "accepted") checkPlacement(source, artifact.inputs, result);
+  if (result.verdict.status === "accepted") checkPlacement(artifact.inputs, result);
   return result;
 }

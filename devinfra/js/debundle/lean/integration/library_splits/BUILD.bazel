@@ -265,14 +265,12 @@ js_test(
         "$(rootpath @d3_shape_source//:src/curve/basis.js)",
         "$(rootpath @d3_shape_source//:src/curve/bundle.js)",
     ],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+    data = _NATIVE_PARSE_DATA + [
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/bundle.js",
     ],
     entry_point = "d3_basis_test.mjs",
+    env = _NATIVE_PARSE_ENV,
     no_copy_to_bin = [
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/bundle.js",
@@ -436,7 +434,6 @@ _D3_SHAPE_SOURCES = [
 _OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + [
     "operations_ladder/d3_shape.json",
     "operations_ladder/d3_shape.mjs",
-    ":node_modules/acorn",
 ]
 
 _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
@@ -456,9 +453,9 @@ js_binary(
 js_test(
     name = "operations_d3_shape_test",
     size = "small",
-    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA,
+    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA + _NATIVE_PARSE_DATA,
     entry_point = "operations_ladder/d3_shape_test.mjs",
-    env = _OPERATIONS_D3_SHAPE_ENV,
+    env = _OPERATIONS_D3_SHAPE_ENV | _NATIVE_PARSE_ENV,
     no_copy_to_bin = _D3_SHAPE_SOURCES,
 )
 
