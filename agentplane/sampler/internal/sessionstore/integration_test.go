@@ -1503,6 +1503,17 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 	if err != nil || command == nil || command.ID != "after" {
 		t.Fatalf("next command=%+v err=%v", command, err)
 	}
+	// A late completion for the compact command must leave the new input active.
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "compact", TurnCompact); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "missing", TurnCompact); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("unknown command completion: %v", err)
+	}
+	active, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil || active.ActiveCommand == nil || *active.ActiveCommand != "after" {
+		t.Fatalf("late completion displaced the active input: session=%+v err=%v", active, err)
+	}
 }
 
 func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {

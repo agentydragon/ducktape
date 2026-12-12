@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -271,14 +270,14 @@ func (s *Store) ProviderRecoveryFrontier(ctx context.Context, owner Owner, sessi
 		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || conversation.Pending != nil || conversation.Stopped || session.Blocked {
 			return nil
 		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
+		accepted, err := commandAccepted(ctx, tx, session.ID, *session.ActiveCommand)
 		if errors.Is(err, protocol.ErrMissing) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		if !accepted {
 			return nil
 		}
 		var interrupted bool
@@ -443,11 +442,11 @@ func requireResumableProviderCommand(ctx context.Context, tx *sql.Tx, session *S
 	if session.ActiveCommand == nil || session.Blocked {
 		return protocol.ErrPrecondition
 	}
-	command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
+	accepted, err := commandAccepted(ctx, tx, session.ID, *session.ActiveCommand)
 	if err != nil {
 		return err
 	}
-	if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+	if !accepted {
 		return protocol.ErrPrecondition
 	}
 	return nil

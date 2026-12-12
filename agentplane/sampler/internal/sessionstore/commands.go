@@ -361,12 +361,9 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		if err != nil {
 			return err
 		}
-		command, err := commandFor(ctx, tx, sessionID, commandID)
-		if err != nil {
+		accepted, err := commandAccepted(ctx, tx, sessionID, commandID)
+		if err != nil || !accepted {
 			return err
-		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return nil
 		}
 		session.ActiveCommand = nil
 		// Codex records pending turn input when a turn finishes and clears it when the turn aborts.
@@ -715,6 +712,16 @@ func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*
 		return nil, protocol.ErrMissing
 	}
 	return command, err
+}
+
+// An absent command is distinct from one that has already finished.
+func commandAccepted(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (bool, error) {
+	var outcome samplerpb.CommandOutcome
+	err := tx.QueryRowContext(ctx, `SELECT outcome FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID).Scan(&outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, protocol.ErrMissing
+	}
+	return outcome == samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED, err
 }
 
 func setCommandOutcome(ctx context.Context, tx *sql.Tx, sessionID, commandID string, outcome samplerpb.CommandOutcome, reason *string) error {
