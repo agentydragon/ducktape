@@ -1603,6 +1603,19 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "operations_move_host_reply_test",
+    src = "Operations/MoveHostReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_selector_spec_tree",
     testonly = False,
