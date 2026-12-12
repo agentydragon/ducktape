@@ -2607,14 +2607,21 @@ async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
+    marks = page.locator(".agentplane-thread-status-mark")
+    await expect(marks).to_have_count(2)
+    last = await marks.first.get_attribute("aria-label")
+    assert last
+
     await page.context.set_offline(True)
     await thread_browser.ingress.drop_connections()
     await expect(indicator).to_be_visible(timeout=15_000)
-    await expect(page.get_by_role("img", name=re.compile(r"^Session activity unknown"))).to_have_count(2)
+    last_seen = page.get_by_role("img", name=f"Last seen: {last} · waiting for current Session activity", exact=True)
+    await expect(last_seen).to_have_count(2)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
     await page.context.set_offline(False)
     await expect(indicator).to_have_count(0, timeout=35_000)
+    await expect(last_seen).to_have_count(0)
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and reconnected")))
     await expect(page.get_by_text("Test retained prefix and reconnected", exact=True)).to_be_visible()
 
