@@ -367,6 +367,18 @@ const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
+test("Array.isArray follows nested Proxy targets without trap lookup", () => {
+  const source = `const marker = 1;
+    const handler = new Proxy({}, { get() { throw "trap lookup"; } });
+    function wrap(value) { return new Proxy(new Proxy(value, handler), handler); }
+    if (!Array.isArray(wrap([]))) throw 1;
+    if (Array.isArray(wrap({ length: 0 }))) throw 2;`;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world starts dynamic imports during synchronous evaluation", () => {
   const files = {
     "entry.mjs": `const marker = 1;
