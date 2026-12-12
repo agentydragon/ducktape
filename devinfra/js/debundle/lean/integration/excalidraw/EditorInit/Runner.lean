@@ -1,48 +1,21 @@
 import EditorInit.RegistrationProbe
 import EditorInit.Page
-import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 import EsmSplit.CoreJS.Run
 import Operations.Deployment
 import Operations.Discover
 import Operations.GraphTrace
 import Operations.Reference
 
-/-! Synchronous initialization of one deployment, through the operations CLI's
-parser, graph discovery, linker and evaluator. A declined request records the
-source unit and its completed prefix on either side of a placement. -/
+/-! Trace small page fixtures for input consumption and registration tests.
+Operations checks publication independently. -/
 
 open Lean (Json)
 open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
 
 namespace EditorInit
 
-/-- The synchronous observations shared by the two replays. Unit ownership and
-declaration locations are deliberately layout-specific and reported separately. -/
-private def observations {world : World} (s : State world) (state : ReplayWindowState)
-    (replay : StartupReplay) : List (String × Json) :=
-  let deployment : Deployment := {toStartupReplay := replay}
-  [("output", Lean.toJson s.out),
-    ("reactRoot", Json.mkObj [
-      ("containerObject", Lean.toJson (ReactRoot.containerObject deployment state.toWindow)),
-      ("rootListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "root")),
-      ("documentListening", Lean.toJson (ReactRoot.listening deployment state.toWindow "document"))]),
-    ("queuedMicrotasks", Lean.toJson state.microtasks.size),
-    ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
-    ("imageSources", Lean.toJson state.dom.canvasImage.images),
-    ("imports", Lean.toJson state.imports),
-    ("calls", Lean.toJson state.calls),
-    ("registrations", Lean.toJson state.events.calls),
-    ("removals", Lean.toJson state.events.removals),
-    ("listenerArguments", Lean.toJson state.events.arguments),
-    ("nowConsumed", Lean.toJson state.input.nowConsumed),
-    ("randomConsumed", Lean.toJson state.input.randomConsumed),
-    ("arraySortsConsumed", Lean.toJson state.input.arraySortsConsumed),
-    ("messageChannels", Json.mkObj [
-      ("created", Lean.toJson (MessageChannels.count state.channels)),
-      ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
-
-private def traceGraph (state : GraphState) (world : World) (view : world.σ → ReplayWindowState)
-    (replay : StartupReplay) : IO Json := do
+private def traceGraph (state : GraphState) (origin : String) (deployment : Deployment) : IO Json := do
+  let world := page origin deployment
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
@@ -51,7 +24,7 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
   let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
   let (s, ending) ← match traced with
     | .normal _ s =>
-      let fields := match replay.checkConsumed (view s.world.state).input with
+      let fields := match deployment.toStartupReplay.checkConsumed s.world.state.input with
         | .ok () => [("end", Json.str "normal")]
         | .error why => incomplete why
       pure (s, fields)
@@ -65,21 +38,19 @@ private def traceGraph (state : GraphState) (world : World) (view : world.σ →
       pure (s, fields ++ [("module", Json.str failed.module), ("ordinal", Lean.toJson failed.ordinal.toNat)] ++
         failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
-  let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in report.completed do
     if unit.templatePart.isSome then continue
     let ordinal := unit.ordinal.toNat
-    declarations := declarations.insert unit.module
-      ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  let json := Json.mkObj (ending ++ observations s (view s.world.state) replay ++ [
+  return Json.mkObj (ending ++ [
+    ("calls", Lean.toJson s.world.state.calls),
+    ("nowConsumed", Lean.toJson s.world.state.input.nowConsumed),
+    ("randomConsumed", Lean.toJson s.world.state.input.randomConsumed),
     ("units", Lean.toJson report.count),
-    ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
-  return json
 
 def run (origin : String) (deployment : Deployment) (path : System.FilePath)
-    (registrationSlot : Option String := none) (configured : Option WindowDeployment := none) :
+    (registrationSlot : Option String := none) :
     IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
   let parsed ← loadModule path work true
@@ -88,21 +59,13 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath)
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
-  if let some configured := configured then
-    let world := (HostPromise.premisesFor promises).specialize configured.world
-    traceGraph state world id configured.replay
-  else traceGraph state (page origin deployment) id deployment.toStartupReplay
+  traceGraph state origin deployment
 
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
   if let ["--probe-registration", base, slot, entry] := args then
     IO.println (← EditorInit.run base {} entry (some slot)).compress
-    return 0
-  if let ["--deployment", inputs, path] := args then
-    let json ← IO.ofExcept (Json.parse (← IO.FS.readFile inputs))
-    let configured ← IO.ofExcept (WindowDeployment.parse json)
-    IO.println (← EditorInit.run "" {} path (configured := some configured)).compress
     return 0
   let (path, origin, inputs) ← match args with
     | [path, origin, inputs] => pure (path, origin, some inputs)

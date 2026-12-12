@@ -36,12 +36,6 @@ def containerObject (deployment : Deployment) (s : Startup.State) : Bool :=
     | some (.handle _) => !(s.callableExpandos.contains ("root", key))
     | _ => false
 
-def listening (deployment : Deployment) (s : Startup.State) (owner : String) : Bool :=
-  (reactListeningKey deployment).any fun key =>
-    match s.expando? owner key with
-    | some (.prim (.bool true)) => true
-    | _ => false
-
 end EditorInit.ReactRoot
 
 end

@@ -43,7 +43,7 @@ source homes.
 
 The [Lean integration](../lean/integration/excalidraw/README.md) explains the
 placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
-loads the emitted editor and checks startup and browser behavior.
+compares the test-only preview with the original editor in Chromium.
 
 For the 970 executable units still in editor and main, see the
 [blocker report and proposed checker features](remaining_startup_blockers.md).
