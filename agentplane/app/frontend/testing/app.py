@@ -78,7 +78,6 @@ class Scene(StrEnum):
     WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
     MID_THREAD_COMMAND_HISTORY = "midThreadCommandHistory"
-    MARKDOWN_CODE_FENCE = "markdownCodeFence"
     STREAMING_INTERLEAVED = "streamingInterleaved"
     LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
@@ -188,9 +187,12 @@ class AgentplaneFixture:
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
 
-    async def mount_message(self, *, width: int, author: Literal["user", "assistant"], text: str) -> None:
+    async def mount_message(
+        self, *, width: int, author: Literal["user", "assistant"], text: str, streaming: bool = True
+    ) -> None:
         await self.page.evaluate(
-            "props => window.agentplaneVisual.mountMessage(props)", {"width": width, "author": author, "text": text}
+            "props => window.agentplaneVisual.mountMessage(props)",
+            {"width": width, "author": author, "text": text, "streaming": streaming},
         )
 
     async def mount_reasoning(self, *, width: int, steps: list[str | ToolCall]) -> None:

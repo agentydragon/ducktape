@@ -641,26 +641,6 @@ export function setupRows(threadId: string, running = false): Record<string, unk
   ];
 }
 
-/** One user turn answered with a fenced Python code block, so Markdown's syntax highlighting of a
- * registered language renders the way tool-call Arguments/Output already do. */
-export function codeFenceRows(threadId: string): Record<string, unknown>[] {
-  const rows = [
-    viewState(20, null),
-    confirmedInput(4, "user-1", "user-1", ["input-1"], "Add type hints to the greet function.", {
-      threadId,
-      turnId: "turn-visual",
-    }),
-    item(
-      20,
-      "m-code",
-      ItemKind.ASSISTANT_TEXT,
-      'Done. The signature now declares its types explicitly:\n\n```python\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n```\n',
-      { threadId }
-    ),
-  ];
-  return scopeToThread(threadId, rows);
-}
-
 /** A standalone reasoning body tall enough to scroll under its sticky heading. */
 export function longStandaloneReasoningRows(threadId: string): Record<string, unknown>[] {
   const rows = [

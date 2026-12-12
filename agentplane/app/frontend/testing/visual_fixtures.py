@@ -19,8 +19,9 @@ MOBILE_ONLY = pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
 
 
 def routed_width(viewport: Viewport) -> int:
-    """Width alongside the desktop sidebar, before the page gutters."""
-    return viewport.width - (0 if viewport == MOBILE else 240)
+    """Width after the desktop sidebar and before the page gutters; phones use the full width."""
+    # shell/sidebar.tsx hides the desktop sidebar at 560px; touch capability does not affect geometry.
+    return viewport.width - (0 if viewport.width <= 560 else 240)
 
 
 def routed_content_width(viewport: Viewport) -> int:
