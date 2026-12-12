@@ -140,6 +140,12 @@ def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat
   | .budget => .unknown
   | _ => .covered
 
+private def unansweredRefJson : HostRef → Lean.Json
+  | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
+  | .property receiver key =>
+    .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
+  | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
+
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
 def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
     (world : String := "reference") : Lean.Json :=
@@ -156,7 +162,10 @@ def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat →
     | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
       let (cause, reason) := stop.report
-      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ place unit position
+      let detail := match stop with
+        | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
+        | _ => []
+      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail ++ place unit position
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations
