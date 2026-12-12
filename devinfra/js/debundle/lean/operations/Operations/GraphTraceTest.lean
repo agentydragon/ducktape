@@ -148,13 +148,12 @@ private def throwTest : IO Unit := do
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
     | throw (IO.userError "expected an exchange before the throw")
   let original ← IO.ofExcept (checkLink source)
-  let split ← IO.ofExcept (checkLink candidate)
   match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
   | .stopped _ _ _ (.threw value) =>
     if exactRun : proof.strength = .runs then
       have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
       have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      have _transfer := certifiedThrow runs admitted original split trace
+      have _transfer := certifiedThrow runs admitted original trace
       pure ()
     else throw (IO.userError "the throwing exchange lost equal runs")
     let .obj token := value | throw (IO.userError "expected a thrown object")
