@@ -106,7 +106,7 @@ func TestContentAndContextShareHashesAndFollowCallerRollback(t *testing.T) {
 	}
 }
 
-func TestGetContentVerifiesStoredHash(t *testing.T) {
+func TestContentReadsVerifyStoredHash(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -125,6 +125,10 @@ func TestGetContentVerifiesStoredHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
+	if err := reader.Prefetch([]content.ContentID{id}); err == nil || !strings.Contains(err.Error(), "content hash mismatch") {
+		t.Fatalf("Prefetch() error = %v, want content hash mismatch", err)
+	}
+	// A failed prefetch must not leave an unverified row in the cache.
 	if _, err := reader.GetContent(id); err == nil || !strings.Contains(err.Error(), "content hash mismatch") {
 		t.Fatalf("GetContent() error = %v, want content hash mismatch", err)
 	}

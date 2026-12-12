@@ -56,11 +56,18 @@ func (s *Store) GetContent(id content.ContentID) (content.StoredContent, error) 
 	if err := s.tx.QueryRowContext(s.ctx, `SELECT kind,payload FROM sampler_content WHERE id=$1`, id).Scan(&stored.Kind, &stored.Payload); err != nil {
 		return stored, err
 	}
-	if err := content.VerifyContent(stored); err != nil {
+	if err := s.cacheVerified(stored); err != nil {
 		return stored, err
 	}
-	s.cache[id] = stored
 	return stored, nil
+}
+
+func (s *Store) cacheVerified(stored content.StoredContent) error {
+	if err := content.VerifyContent(stored); err != nil {
+		return err
+	}
+	s.cache[stored.ID] = stored
+	return nil
 }
 
 // Prefetch resolves each breadth in batches so reading a long context does not
@@ -92,11 +99,10 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 					rows.Close()
 					return err
 				}
-				if err := content.VerifyContent(stored); err != nil {
+				if err := s.cacheVerified(stored); err != nil {
 					rows.Close()
 					return err
 				}
-				s.cache[stored.ID] = stored
 			}
 			err = rows.Err()
 			rows.Close()
