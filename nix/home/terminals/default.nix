@@ -28,19 +28,24 @@ let
   weztermPkg = wrapPkg pkgs.wezterm;
   ghosttyPkg = wrapPkg pkgs.ghostty;
 
+  # Kitty and WezTerm share the six ANSI hues. Kitty remaps the bright row.
+  ansiRow = p: black: white: [
+    black
+    p.base08
+    p.base0B
+    p.base0A
+    p.base0D
+    p.base0E
+    p.base0C
+    white
+  ];
+
   mkKittyTheme =
     scheme: isLight:
     let
       p = scheme.palette;
-      colors = [
-        p.base01
-        p.base08
-        p.base0B
-        p.base0A
-        p.base0D
-        p.base0E
-        p.base0C
-        (if isLight then p.base07 else p.base06)
+      selectionFg = if isLight then p.base07 else p.base06;
+      colors = ansiRow p p.base01 selectionFg ++ [
         p.base00
         p.base09
         p.base02
@@ -50,9 +55,9 @@ let
         p.base05
         (if isLight then p.base06 else p.base07)
       ];
-      colorLines = lib.concatStringsSep "
-" (lib.imap0 (idx: hex: "color${toString idx} #${hex}") colors);
-      selectionFg = if isLight then p.base07 else p.base06;
+      colorLines = lib.concatStringsSep "\n" (
+        lib.imap0 (idx: hex: "color${toString idx} #${hex}") colors
+      );
     in
     ''
       background #${p.base00}
@@ -70,26 +75,8 @@ let
     scheme: isLight:
     let
       p = scheme.palette;
-      ansi = [
-        p.base02
-        p.base08
-        p.base0B
-        p.base0A
-        p.base0D
-        p.base0E
-        p.base0C
-        (if isLight then p.base07 else p.base05)
-      ];
-      brights = [
-        p.base03
-        p.base08
-        p.base0B
-        p.base0A
-        p.base0D
-        p.base0E
-        p.base0C
-        (if isLight then p.base06 else p.base07)
-      ];
+      ansi = ansiRow p p.base02 (if isLight then p.base07 else p.base05);
+      brights = ansiRow p p.base03 (if isLight then p.base06 else p.base07);
       selectionFg = if isLight then p.base05 else p.base06;
     in
     ''
