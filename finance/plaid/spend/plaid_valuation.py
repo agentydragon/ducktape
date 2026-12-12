@@ -116,12 +116,10 @@ def value_plaid_rows(
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     plaid = policy.sources.plaid
-    selected_ids = [*plaid.asset_account_ids, *plaid.liability_account_ids]
+    selected_ids = plaid.selected_account_ids
     expected_types = dict.fromkeys(plaid.asset_account_ids, "asset")
     expected_types.update(dict.fromkeys(plaid.liability_account_ids, "liability"))
-    required_holding_accounts = {exclusion.account_id for exclusion in policy.excluded_securities} | {
-        correction.account_id for correction in plaid.holding_value_corrections
-    }
+    required_holding_accounts = policy.required_holding_accounts
     if not selected_ids:
         raise PlaidValuationError("No Plaid accounts are selected.")
 

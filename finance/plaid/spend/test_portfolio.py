@@ -603,51 +603,25 @@ def test_portfolio_policy_rejects_overlapping_account_and_security_selectors() -
             {"sources": {"plaid": {"asset_account_ids": ["same"], "liability_account_ids": ["same"]}}}
         )
 
-    with pytest.raises(ValidationError):
-        _policy(
-            excluded=[
-                {
-                    "label": "first",
-                    "source": "plaid",
-                    "account_id": "asset-brokerage",
-                    "security_ids": ["duplicate-security"],
-                },
-                {
-                    "label": "second",
-                    "source": "plaid",
-                    "account_id": "asset-brokerage",
-                    "security_ids": ["duplicate-security"],
-                },
-            ]
-        )
+    with pytest.raises(ValidationError, match="excluded security positions must not overlap"):
+        _policy(excluded=[_exclusion("first"), _exclusion("second")])
 
-    with pytest.raises(ValidationError, match="must not overlap"):
-        _policy(
-            corrections=[
-                {"account_id": "asset-brokerage", "security_ids": ["same-security"], "value_multiplier": Decimal(2)},
-                {"account_id": "asset-brokerage", "security_ids": ["same-security"], "value_multiplier": Decimal(3)},
-            ]
-        )
+    with pytest.raises(ValidationError, match="holding value correction positions must not overlap"):
+        _policy(corrections=[_correction(Decimal(2)), _correction(Decimal(3))])
 
     with pytest.raises(ValidationError, match="selected asset account"):
-        _policy(
-            corrections=[
-                {"account_id": "card-account", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-            ]
-        )
+        _policy(corrections=[{**_correction(Decimal(2)), "account_id": "card-account"}])
 
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        _policy(
-            excluded=[
-                {
-                    "label": "selector-only",
-                    "source": "plaid",
-                    "account_id": "asset-brokerage",
-                    "security_ids": ["security-fake-1"],
-                    "value_multiplier": Decimal(2),
-                }
-            ]
-        )
+        _policy(excluded=[{**_exclusion("selector-only"), "value_multiplier": Decimal(2)}])
+
+
+@pytest.mark.parametrize("ids", [[], [""], ["fund", "fund"]])
+def test_holding_selectors_reject_empty_or_repeated_security_ids(ids: list[str]) -> None:
+    with pytest.raises(ValidationError, match="security_ids"):
+        _policy(corrections=[{**_correction(Decimal(2)), "security_ids": ids}])
+    with pytest.raises(ValidationError, match="security_ids"):
+        _policy(excluded=[{**_exclusion("fund"), "security_ids": ids}])
 
 
 @pytest.mark.parametrize(

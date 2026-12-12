@@ -4,24 +4,26 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _unique_security_ids(values: list[str]) -> list[str]:
+    if any(not value for value in values) or len(values) != len(set(values)):
+        raise ValueError("security selectors must contain unique non-empty IDs")
+    return values
+
+
+_SecurityIds = Annotated[list[str], Field(min_length=1), AfterValidator(_unique_security_ids)]
 
 
 class HoldingValueCorrection(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     account_id: str = Field(min_length=1)
-    security_ids: list[str] = Field(min_length=1)
+    security_ids: _SecurityIds
     value_multiplier: Decimal = Field(gt=0, allow_inf_nan=False)
-
-    @field_validator("security_ids")
-    @classmethod
-    def _unique_security_ids(cls, values: list[str]) -> list[str]:
-        if any(not value for value in values) or len(values) != len(set(values)):
-            raise ValueError("security selectors must contain unique non-empty IDs")
-        return values
 
 
 class PlaidSourcePolicy(BaseModel):
@@ -31,6 +33,10 @@ class PlaidSourcePolicy(BaseModel):
     liability_account_ids: list[str] = Field(default_factory=list)
     max_age_hours: int = Field(default=72, gt=0)
     holding_value_corrections: list[HoldingValueCorrection] = Field(default_factory=list)
+
+    @property
+    def selected_account_ids(self) -> list[str]:
+        return [*self.asset_account_ids, *self.liability_account_ids]
 
     @field_validator("asset_account_ids", "liability_account_ids")
     @classmethod
@@ -79,14 +85,7 @@ class ExcludedSecurity(BaseModel):
     label: str = Field(min_length=1)
     source: Literal["plaid"]
     account_id: str = Field(min_length=1)
-    security_ids: list[str] = Field(min_length=1)
-
-    @field_validator("security_ids")
-    @classmethod
-    def _unique_security_ids(cls, values: list[str]) -> list[str]:
-        if any(not value for value in values) or len(values) != len(set(values)):
-            raise ValueError("security selectors must contain unique non-empty IDs")
-        return values
+    security_ids: _SecurityIds
 
 
 class PortfolioPolicy(BaseModel):
@@ -94,6 +93,13 @@ class PortfolioPolicy(BaseModel):
 
     sources: PortfolioSources
     excluded_securities: list[ExcludedSecurity] = Field(default_factory=list)
+
+    @property
+    def required_holding_accounts(self) -> set[str]:
+        """Use the same holdings capture for balances and positions on these accounts."""
+        return {exclusion.account_id for exclusion in self.excluded_securities} | {
+            correction.account_id for correction in self.sources.plaid.holding_value_corrections
+        }
 
     @model_validator(mode="after")
     def _valid_exclusions(self) -> PortfolioPolicy:
