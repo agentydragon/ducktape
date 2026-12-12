@@ -28,13 +28,13 @@ theorem readBinding_unresolvable (call : Call W) (env : Env) (name : Name)
 theorem readBinding_unanswered (call : Call W) (env : Env) (name : Name)
     (s : State W) (miss : W.hostRef (.binding name) s.world.state = none) :
     readBinding call env name none s = .unknown (.unansweredHostRef (.binding name)) s := by
-  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, World.observeRef, miss]
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, miss]
 
 theorem readBinding_undefined (call : Call W) (env : Env) (name : Name)
     (s : State W) (next : W.σ)
     (answer : W.hostRef (.binding name) s.world.state = some (.undef, next)) :
     readBinding call env name none s = .ok .undef { s with world := { s.world with state := next } } := by
-  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, World.observeRef, answer]
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, answer]
   cases h : W.errorRealm.isSome <;> rfl
 
 /-- A miss in all three records establishes absence. Only the direct read

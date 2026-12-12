@@ -41,7 +41,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
     evalExpr (W := w) (n + 3) env k.newExpr s =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) s := by
   have raw : (readHostRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
-    simp only [readHostRef, World.observeRef, read]; rfl
+    simp only [readHostRef, worldAnswer, World.observeRef, read]; rfl
   have look : (readObservedRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
     unfold readObservedRef
     rw [M.bind_apply, raw]
