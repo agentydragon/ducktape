@@ -18,3 +18,15 @@ const (
 func TargetTemplate() string {
 	return fmt.Sprintf("%s.{namespace}.svc:%d", proxyService, proxyServicePort)
 }
+
+// SandboxMetadataPairs identifies the Sandbox and its owner at the Environments
+// proxy. Calls bound to a specific Runtime also supply IncarnationUIDMetadataKey.
+func SandboxMetadataPairs(namespace, name, uid string) []string {
+	return []string{
+		SandboxMetadataKey, name,
+		SandboxNamespaceMetadataKey, namespace,
+		SandboxUIDMetadataKey, uid,
+		SandboxOwnerNamespaceMetadataKey, namespace,
+		SandboxOwnerNameMetadataKey, name,
+	}
+}

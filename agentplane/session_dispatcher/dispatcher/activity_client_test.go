@@ -7,13 +7,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
@@ -21,29 +17,14 @@ import (
 type activityWireHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
 	version []string
-	sandbox SandboxSnapshot
+	sandbox *SandboxSnapshot
 	t       *testing.T
-	central bool
 }
 
 func (h *activityWireHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	md, _ := metadata.FromIncomingContext(stream.Context())
-	for key, want := range map[string]string{
-		environmentruntimeclient.SandboxMetadataKey:               h.sandbox.Name,
-		environmentruntimeclient.SandboxUIDMetadataKey:            h.sandbox.UID,
-		environmentruntimeclient.SandboxNamespaceMetadataKey:      h.sandbox.Namespace,
-		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey: h.sandbox.Namespace,
-		environmentruntimeclient.SandboxOwnerNameMetadataKey:      h.sandbox.Name,
-	} {
-		if h.central {
-			if len(md.Get(key)) != 0 {
-				h.t.Errorf("sampler received Sandbox routing metadata %s", key)
-			}
-			continue
-		}
-		if got := md.Get(key); len(got) != 1 || got[0] != want {
-			h.t.Errorf("routing %s=%v, want %s", key, got, want)
-		}
+	checkHostMetadata(h.t, stream.Context(), h.sandbox, "")
+	if _, ok := stream.Context().Deadline(); ok {
+		h.t.Error("header timeout must not bound the lifetime of the activity stream")
 	}
 	header := metadata.MD{}
 	if h.version != nil {
@@ -66,40 +47,40 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 			version []string
 			allowed bool
 		}{
-			{"old Runtime", nil, false}, {"unsupported", []string{"2"}, false}, {"duplicate", []string{"1", "1"}, false}, {"current", []string{"1"}, true},
+			{"old Runtime", nil, false},
+			{"unsupported", []string{"unsupported"}, false},
+			{"duplicate", []string{harnesshost.SessionVersion, harnesshost.SessionVersion}, false},
+			{"current", []string{harnesshost.SessionVersion}, true},
 		} {
 			name := "Runtime/" + test.name
 			if central {
 				name = "sampler/" + test.name
 			}
 			t.Run(name, func(t *testing.T) {
-				ca := peertlstesting.NewCA(t)
-				serverURI := peertls.SandboxControllerURI
-				if central {
-					serverURI = peertls.CentralSamplerURI
-				}
-				serving := ca.Issue(t, serverURI)
-				tlsConfig, err := serving.WorkloadServerTLSConfigWithServices(serverURI, true)
-				if err != nil {
-					t.Fatal(err)
-				}
-				server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)))
 				sandbox := SandboxSnapshot{Name: "wire-guard", Namespace: "test", UID: "sandbox-uid"}
-				harnesshostpb.RegisterHarnessHostServer(server, &activityWireHost{version: test.version, sandbox: sandbox, t: t, central: central})
-				serverAddr := grpcserver.Serve(t, server)
-				client := &HarnessHostClient{
-					Namespace: "test", Timeout: 5 * time.Second, TargetTemplate: serverAddr,
-					GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SandboxControllerURI),
+				host := &activityWireHost{version: test.version, t: t}
+				serverURI := peertls.CentralSamplerURI
+				if !central {
+					host.sandbox = &sandbox
+					serverURI = peertls.SandboxControllerURI
 				}
+				addr, tls := serveSessionsTLS(t, serverURI, host)
 				applied := 0
 				sentinel := status.Error(codes.Canceled, "test received guarded frame")
-				apply := func(*harnesshostpb.WatchSessionsResponse) error { applied++; return sentinel }
-				ctx := metadata.AppendToOutgoingContext(t.Context(), environmentruntimeclient.SandboxMetadataKey, "wrong-sandbox")
+				apply := func(frame *harnesshostpb.WatchSessionsResponse) error {
+					if frame.GetCaughtUp() == nil {
+						t.Errorf("expected caught-up frame, got %T", frame.GetUpdate())
+					}
+					applied++
+					return sentinel
+				}
+				ctx := callerContext(t)
+				var err error
 				if central {
-					client.GatewayTLS.ServerURI = serverURI
-					sampler := &CentralActivityClient{Target: &CentralTarget{Target: serverAddr, TLS: client.GatewayTLS}, Timeout: client.Timeout}
+					sampler := &CentralActivityClient{Target: &CentralTarget{Target: addr, TLS: tls}, Timeout: 5 * time.Second}
 					err = sampler.WatchActivity(ctx, apply)
 				} else {
+					client := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
 					err = client.WatchActivity(ctx, sandbox, apply)
 				}
 				if test.allowed {
