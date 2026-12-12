@@ -1351,7 +1351,8 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishTool(t.Context(), successor, toolIntent, map[string]any{"success": false}, calls[0], []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}); err != nil {
+	toolResult := ToolResult{Success: new(false), Output: []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}}
+	if err := store.FinishTool(t.Context(), successor, toolIntent, calls[0], toolResult); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || !changed {

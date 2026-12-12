@@ -104,20 +104,16 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		return nil, err
 	}
 
-	if kind == eventpb.ExecutionProgress_KIND_CELL && phase == eventpb.ExecutionProgress_PHASE_RESULT && isMap && payloadMap["call_id"] != nil && payloadMap["output"] != nil {
-		callID, _ := payloadMap["call_id"].(string)
-		succeeded := true
-		if success, ok := payloadMap["success"].(bool); ok {
-			succeeded = success
-		}
-		if err := s.appendToolCompletion(ctx, tx, session, callID, payloadMap["output"], succeeded, sources); err != nil {
+	if result, ok := payload.(cellResult); ok && kind == eventpb.ExecutionProgress_KIND_CELL && phase == eventpb.ExecutionProgress_PHASE_RESULT {
+		succeeded := result.Success == nil || *result.Success
+		if err := s.appendToolCompletion(ctx, tx, session, result.CallID, result.Output, succeeded, sources); err != nil {
 			return nil, err
 		}
 	}
 	return sources, nil
 }
 
-func (s *Store) appendToolCompletion(ctx context.Context, tx *sql.Tx, session *Session, callID string, output any, succeeded bool, sources []uint64) error {
+func (s *Store) appendToolCompletion(ctx context.Context, tx *sql.Tx, session *Session, callID string, output []protocol.ContentPart, succeeded bool, sources []uint64) error {
 	encoded, err := json.Marshal(output)
 	if err != nil {
 		return err
