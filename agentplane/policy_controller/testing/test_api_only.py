@@ -19,7 +19,6 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     policy_controller,
 )
 from agentplane.testing.postgres_url import go_postgres_url
-from testing.postgres import DatabaseNames, create_temporary_database
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
@@ -30,19 +29,16 @@ _TIMEOUT = 10.0
 
 
 @pytest.fixture
-async def catalog(
-    tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
-) -> AsyncIterator[PolicyController]:
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
-        async with policy_controller(
-            None,
-            policy_namespace="catalog",
-            directory=tmp_path / "policy-service",
-            client_uris={WRITER_URI, EGRESS_PROXY_URI},
-            writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            database_url=go_postgres_url(url),
-        ) as controller:
-            yield controller
+async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[PolicyController]:
+    async with policy_controller(
+        None,
+        policy_namespace="catalog",
+        directory=tmp_path / "policy-service",
+        client_uris={WRITER_URI, EGRESS_PROXY_URI},
+        writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
+        database_url=go_postgres_url(empty_postgres_url),
+    ) as controller:
+        yield controller
 
 
 async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog: PolicyController) -> None:

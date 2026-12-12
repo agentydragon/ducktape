@@ -177,7 +177,6 @@ py_test(
         "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:tls",
-        "//testing:postgres",
         "//util:net",
         "@pypi//httpx",
         "@pypi//protobuf",

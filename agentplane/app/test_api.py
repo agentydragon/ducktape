@@ -20,7 +20,6 @@ from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
 from agentplane.proto import identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import make_ca
-from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -28,15 +27,15 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 async def test_go_app_serves_a_parent_owned_listener(
-    postgres_admin_url: str, database_names: DatabaseNames, sandbox: SandboxCluster, tmp_path: Path
+    empty_postgres_url: str, sandbox: SandboxCluster, tmp_path: Path
 ) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url, listen_tcp() as listener:
+    with listen_tcp() as listener:
         policy_ca = make_ca("unused Policy Service API test trust")
         policy_ca_file = tmp_path / "policy-service-ca.pem"
         policy_ca_file.write_bytes(policy_ca.cert_pem)
         config: dict[str, object] = {
-            "database_url": db_url,
+            "database_url": empty_postgres_url,
             "kubeconfig": str(sandbox.server.kubeconfig),
             "sandbox_namespace": sandbox.namespace,
             "policy_service_target": "127.0.0.1:1",

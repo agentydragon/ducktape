@@ -72,7 +72,6 @@ py_test(
         "//agentplane/notification_service/api/notifications:notifications_pb2",
         "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
         "//agentplane/testing:tls",
-        "//testing:postgres",
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest_bazel",
