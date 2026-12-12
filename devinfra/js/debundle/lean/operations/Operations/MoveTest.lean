@@ -1,4 +1,5 @@
 import Operations.Move
+import Operations.HostBranch
 import Operations.GraphTrace
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
@@ -240,17 +241,12 @@ private abbrev branchWorld (present : Bool) : World where
 /-- Moving the guard preserves the schedule. Moving the continuation instead
 exposes a second host observation even when the guard throws. -/
 private def testHostBranch : IO Unit := do
-  let probe (key : String) := Expr.hasProp (.str key) (.prim (.globalRef "window") [])
-  let guardStmt := CoreJS.Stmt.ite (probe "x") (.throw (.str "present")) (.block [])
-  let result := CoreJS.Stmt.decl .const "result" (probe "y")
-  let before := source [guardStmt, result]
-  let names := [("result", "result")]
-  let kept : Program := ⟨"entry.mjs", [
-    ⟨"entry.mjs", [⟨"guard.mjs", []⟩], [(1, result)], names⟩,
-    ⟨"guard.mjs", [], [(0, guardStmt)], []⟩]⟩
+  let before := HostBranch.original
+  let kept := HostBranch.splitGuard
+  let names := HostBranch.names
   let early : Program := ⟨"entry.mjs", [
-    ⟨"entry.mjs", [⟨"result.mjs", names⟩], [(0, guardStmt)], names⟩,
-    ⟨"result.mjs", [], [(1, result)], names⟩]⟩
+    ⟨"entry.mjs", [⟨"result.mjs", names⟩], [(0, HostBranch.guardStmt)], names⟩,
+    ⟨"result.mjs", [], [(1, HostBranch.result)], names⟩]⟩
   let pair ← IO.ofExcept (checkProbePair before kept)
   let checked ← IO.ofExcept (checkLinkedMove [] pair (allowInitializerSwap := true))
   unless checked.strength == .runs do
