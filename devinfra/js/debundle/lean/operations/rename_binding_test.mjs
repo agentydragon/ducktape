@@ -310,6 +310,13 @@ test("a second binding can reuse a released intermediate spelling", async () => 
   writeFileSync(path.join(tmp, "lib.mjs"), "const left = 2; const right = left + 5; export { left, right };");
   const move = { source: "lib.mjs", target: "values.mjs", units: [0, 1] };
   const rename = (binding, to) => ({ op: "rename", module: "values.mjs", binding, to });
+  for (const taken of ["left", "tmp"]) {
+    writeFileSync(ops, JSON.stringify([move, rename("left", "tmp"), rename("right", taken)]));
+    const refused = operations(entry, ops, out);
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(JSON.parse(refused.stdout).reason, /^operation 3: .*already names/);
+    assert.equal(existsSync(out), false);
+  }
   writeFileSync(ops, JSON.stringify([move, rename("left", "tmp"), rename("tmp", "first"), rename("right", "tmp")]));
   const run = operations(entry, ops, out);
   assert.equal(run.status, 0, run.stdout + run.stderr);

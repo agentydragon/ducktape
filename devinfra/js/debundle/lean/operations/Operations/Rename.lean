@@ -273,6 +273,35 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
+/-- A temporary spelling is neither an original name nor shared by two
+identities. This leaves every original spelling available for restoration. -/
+def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
+  (∀ p ∈ r, facts.resolved.contains p.2 = false) ∧
+  ∀ p ∈ r, ∀ q ∈ r, p.2 = q.2 → p.1 = q.1
+
+theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
+  simp [Separated]
+
+theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
+    (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
+    (r.set x op.to).Separated facts := by
+  have fresh : op.to = x ∨
+      (facts.resolved.contains op.to = false ∧ ∀ p ∈ r, p.2 ≠ op.to) := by
+    cases found : r.identity? op.binding with
+    | none => simp only [RenameOperation.check, found] at accepted; contradiction
+    | some original =>
+      have refusal (reason : RenameRefusal) :
+          (throw reason : Except RenameRefusal Unit) = .error reason := rfl
+      simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
+      have passed : (op.to != x && (facts.resolved.contains op.to || r.any (·.2 == op.to))) = false := by
+        grind
+      simp at passed
+      grind
+  unfold Renames.Separated at *
+  unfold Renames.set
+  split <;> simp only [List.mem_cons, List.mem_filter] <;> grind
+
 /-- In a body, assigning an anonymous function or class to a module binding
 can give it the target's spelling as its observable name. An accepted rename
 preserves the display of every such target recorded by the scan. -/
