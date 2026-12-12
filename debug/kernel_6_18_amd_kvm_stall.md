@@ -41,3 +41,6 @@ for the feature's upstream context.
 [the historical test matrix](https://github.com/agentydragon/ducktape/tree/251982469cd3c323d589dcd5f9396a0069c9b141/debug/kernel_6_18_amd_kvm_stall),
 and [the original Talos incident timeline](https://github.com/agentydragon/ducktape/blob/251982469cd3c323d589dcd5f9396a0069c9b141/cluster/debug/pve-cp0-notready-2026-03-23/README.md)
 are available at the recorded revision.
+
+[December 2026 BuildBuddy worker stall](../devinfra/buildbuddy/debug/kvm_pool_rollout/2026_12_12_worker_0_rcu_stall.md)
+records a similar RCU warning one virtualization layer deeper, in a KubeVirt guest on wyrm2.
