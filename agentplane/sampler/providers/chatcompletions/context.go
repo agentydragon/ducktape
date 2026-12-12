@@ -156,11 +156,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		return protocol.ErrMissing
 	}
 	known := calls[index]
-	if call.SourceRecord != 0 && known.SourceRecord != call.SourceRecord {
-		return protocol.ErrInvalid
-	}
-	call.SourceRecord = known.SourceRecord
-	if known != call {
+	if !call.MatchesRecord(known) {
 		return protocol.ErrInvalid
 	}
 	text, err := textParts(parts)

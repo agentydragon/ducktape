@@ -179,8 +179,7 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 	if err != nil {
 		return err
 	}
-	if known.Encoding != call.Encoding || known.Name != call.Name || known.Input != call.Input ||
-		(call.SourceRecord != 0 && known.SourceRecord != call.SourceRecord) {
+	if !call.MatchesRecord(known) {
 		return fmt.Errorf("tool invocation provenance changed for %q: %w", call.CallID, protocol.ErrInvalid)
 	}
 	outputType := ItemFunctionOutput

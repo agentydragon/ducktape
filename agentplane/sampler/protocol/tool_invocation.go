@@ -13,6 +13,15 @@ type ToolInvocation struct {
 	SourceRecord int          `json:"source_record,omitempty"`
 }
 
+// MatchesRecord checks a result against its native call. A result without
+// a source position can use the position resolved by call ID.
+func (call ToolInvocation) MatchesRecord(record ToolInvocation) bool {
+	if call.SourceRecord == 0 {
+		call.SourceRecord = record.SourceRecord
+	}
+	return call == record
+}
+
 func (call ToolInvocation) HasValidShape() bool {
 	return (call.Encoding == ExecEncodingJSON || call.Encoding == ExecEncodingFreeform) &&
 		strings.TrimSpace(call.CallID) != "" && strings.TrimSpace(call.Name) != ""

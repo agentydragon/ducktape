@@ -158,7 +158,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if err != nil {
 		return err
 	}
-	if found.SourceRecord != call.SourceRecord || found.Name != call.Name || found.Input != call.Input || found.Encoding != call.Encoding {
+	if found != call {
 		return fmt.Errorf("tool invocation provenance changed for %q", call.CallID)
 	}
 	blocks, err := anthropicParts(parts)
