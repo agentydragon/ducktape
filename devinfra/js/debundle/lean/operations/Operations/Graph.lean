@@ -1448,4 +1448,50 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
     congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
     publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
 
+/-- Observe a public binding in the state left by normal completion or
+an uncaught throw. The address distinguishes aliases from equal values.
+A model stop or fuel exhaustion gives no observation. -/
+def ExportRead {w : World} (p : Program) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
+    (module name : String) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) : Prop :=
+  (∃ linked : CheckedLink p w display, ∃ cells,
+    EntryExports.resolve module linked.linked = .ok cells ∧ (name, addr) ∈ cells) ∧
+  ∃ final, attempt (link p >>= fun ms => DirectCallSchedule.run dispatch fuel (unitsOf ms))
+    (initialState w p.regions display) = .ok outcome final ∧ readCell addr final = reading
+
+/-- For every resolved original namespace, the same public reads are
+possible in both installed programs. Dispatch can reenter and update a
+binding or throw. Only resolution at link time is a premise, never a run. -/
+theorem GraphState.applyKeepGoing_exportReads {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {m : CoreJS.Module} (original : m ∈ state.before.modules)
+    {probe : CheckedLink state.installed World.probe []} {cells : EntryExports.Bindings}
+    (resolved : EntryExports.resolve m.name probe.linked = .ok cells)
+    {w : World} (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
+    (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) :
+    ExportRead state.installed display dispatch fuel m.name name addr outcome reading ↔
+      ExportRead next.layout.installed display dispatch fuel m.name name addr outcome reading := by
+  obtain ⟨_, before, after, _, _, exports⟩ := applyKeepGoing_checkedLayout initialized run ordered w display
+  have source : EntryExports.resolve m.name before.linked = .ok cells := by
+    rw [linkedScopes_eq before (probe.forWorld w display)]
+    exact resolved
+  obtain ⟨published, target, same⟩ := exports m original cells source
+  have member {p : Program} {table} (checked : CheckedLink p w display)
+      (found : EntryExports.resolve m.name checked.linked = .ok table) :
+      (∃ linked : CheckedLink p w display, ∃ bindings,
+        EntryExports.resolve m.name linked.linked = .ok bindings ∧ (name, addr) ∈ bindings) ↔
+        (name, addr) ∈ table := by
+    refine ⟨?_, fun h => ⟨checked, table, found, h⟩⟩
+    rintro ⟨linked, bindings, resolved', h⟩
+    rw [linkedScopes_eq linked checked, found] at resolved'
+    cases resolved'
+    exact h
+  have links := applyKeepGoing_orderedLinks run ordered
+  unfold ExportRead
+  rw [member before source, member after target, same.mem_iff]
+  simp only [attempt, links.directCalls w display dispatch fuel]
+
 end EsmSplit.Approaches.Operations

@@ -2348,6 +2348,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_exportReads",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",

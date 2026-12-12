@@ -1,7 +1,9 @@
 import Operations.Move
 import Operations.HostBranch
+import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.DirectCallSchedule
+import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
@@ -458,7 +460,78 @@ private def testMovedPrefix : IO Unit := do
         | _ => throw (IO.userError "the first reply failed")
     | _ => throw (IO.userError "expected two executable calls")
 
+/-- The entry re-exports a library binding under a different name. A call
+back into the moved function updates it even when dispatch then throws. -/
+private def testExportReads : IO Unit := do
+  let add (input : GraphInput) (name text : String) : Except String GraphInput := do
+    let parsed ← NativeJs.resolveSource text
+    input.push (← GraphModule.fromAST name parsed.program)
+  let entry := "entry.mjs"
+  let library := "library.mjs"
+  let input ← IO.ofExcept (add {} entry
+    ("import { live, twin, bump } from './library.mjs'; export { live as seen, twin }; " ++
+     "function invoke(fn) { return fn(); } export const result = invoke(bump);"))
+  let input ← IO.ofExcept (add input library
+    "export let live = 0; export const twin = 1; export function bump() { live += 1; return live; }")
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let op := Operation.move ⟨library, "worker.mjs", [0, 2], .exact []⟩
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match run : applyKeepGoing step (graph, #[]) [op] with
+    | ((next, _), []) =>
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "lost ordered evidence for the callback")
+      let probe ← IO.ofExcept (checkLink graph.installed)
+      let lib ← IO.ofExcept (EntryExports.resolve library probe.linked)
+      let some live := lib.lookup "live" | throw (IO.userError "missing live binding")
+      let some twin := lib.lookup "twin" | throw (IO.userError "missing twin")
+      let output := next.layout.installed
+      match found : graph.before.modules.find? (·.name == entry) with
+      | none => throw (IO.userError "missing original entry")
+      | some m =>
+        match resolved : EntryExports.resolve m.name probe.linked with
+        | .error why => throw (IO.userError why)
+        | .ok cells =>
+          let .isTrue alias := (inferInstance : Decidable (("seen", live) ∈ cells))
+            | throw (IO.userError "the entry did not re-export the live binding")
+          for raises in [false, true] do
+            let dispatch (n : Nat) : Call World.probe := fun _ _ args => do
+              let [callback] := args | unknown "missing callback"
+              let .num 0 ← readCell live | unknown "the callback already ran"
+              let reply ← callFn n callback .undef []
+              if raises then throwVal .null else pure reply
+            let execute (p : Program) := attempt (link p >>= fun ms =>
+              DirectCallSchedule.run dispatch 64 (unitsOf ms)) (initialState World.probe p.regions [])
+            match done : execute graph.installed with
+            | .ok outcome final =>
+              let observed := readCell live final
+              have original : ExportRead graph.installed [] dispatch 64 m.name "seen" live outcome observed :=
+                ⟨⟨probe, cells, resolved, alias⟩, final, done, rfl⟩
+              have _moved := (GraphState.applyKeepGoing_exportReads initialized run ordered
+                (List.mem_of_find?_eq_some found) resolved [] dispatch 64 "seen" live outcome observed).mp original
+              let .ok (.num 1) _ := observed | throw (IO.userError "missing callback write")
+              let .ok exit after := execute output | throw (IO.userError "the moved call stopped")
+              unless (if raises then exit matches .error .null else exit matches .ok ()) do
+                throw (IO.userError "dispatch outcome changed")
+              let .ok (.num 1) _ := readCell live after | throw (IO.userError "lost callback write")
+            | _ => throw (IO.userError "the original call stopped")
+          let wrong := { output with modules := output.modules.map fun md =>
+            if md.name != entry then md else
+              { md with exports := md.exports.map fun (name, loc) => (name, if name == "seen" then "twin" else loc) } }
+          for (p, addr) in [(output, live), (wrong, twin)] do
+            let some names := exports World.probe p | throw (IO.userError "missing entry exports")
+            unless live != twin && names.lookup "seen" == some addr do throw (IO.userError "wrong alias")
+            let .ok () final := runProgram World.probe [] 64 p | throw (IO.userError "callback failed")
+            let .ok (.num 1) _ := readCell addr final | throw (IO.userError "expected equal values")
+          let .error why := checkMoveSchedule [] graph.installed wrong true
+            | throw (IO.userError "accepted the unchanged twin in place of the live binding")
+          unless why.reason.startsWith "entry exports do not resolve to the same live cells" do
+            throw (IO.userError why.reason)
+    | (_, refusal :: _) => throw (IO.userError (toString refusal))
+
 def test : IO Unit := do
+  testExportReads
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
