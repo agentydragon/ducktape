@@ -69,6 +69,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
     assert serving_certificate["spec"]["uris"] == [CENTRAL_SAMPLER_URI]
     env = {entry["name"]: entry for entry in container["env"]}
+    assert env["OTEL_METRICS_EXPORTER"]["value"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"]["value"] == "cumulative"
     database = env["AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"]["valueFrom"]["secretKeyRef"]
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 

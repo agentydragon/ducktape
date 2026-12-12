@@ -37,6 +37,7 @@ go_library(
         "//agentplane/sampler/internal/promptimage",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/internal/providerrequest",
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
