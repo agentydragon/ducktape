@@ -80,7 +80,8 @@ The [PE model conventions](private_equity_model.md) describe the implemented
 issuance and fitter/runtime distinctions; they are not an adoption decision.
 
 Scale-dependent valuation drift is an optional model assumption, not a financial
-rule or proof of predictive quality. <../x/models/bayes_dilution.py> separates fixed
-shape priors from fitted parameters. Single-issuer observations confined to a
-narrow size regime do not establish the full maturation shape; any fit or claimed
-improvement needs its evidence window, priors and held-out evaluation identified.
+rule or proof of predictive quality. <../x/models/bayes_valuation.py> defines the shared
+valuation priors and distinguishes fixed from fitted drift shapes.
+Single-issuer observations confined to a narrow size regime cannot establish the
+full maturation shape. Identify the evidence window, priors and held-out evaluation
+for each fit or claimed improvement.
