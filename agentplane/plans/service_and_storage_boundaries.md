@@ -709,7 +709,7 @@ and preconditions, visibility, pagination, and distinction between command accep
 Action admission, execution profile, approval and receipt remain the outer contract. Choose which
 RPCs to publish explicitly. Handwritten facades can converge before the generator design is settled.
 
-`sessions` calls only the Session Dispatcher and `history` wraps the History Service, so a client
+Reads under `sessions` call only the Session Dispatcher and `history` wraps the History Service, so a client
 that wants the live record and the retained view asks each service for its own fact:
 `sessions/get_session` for the Dispatcher record, `history/get_session_summary` for the retained
 summary, and `history/wait_for_turn` for the next turn completion. `orchestration_v1` still composes
