@@ -217,7 +217,7 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Roll out the unified mailbox append RPC]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
@@ -359,17 +359,11 @@ failure and revocation behavior. Create implementation and rollout nodes only fo
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Unscheduled.** `AppendInboxEvent` accepts a provider identity, source event key, matched
-subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
-identity, sender idempotency key and message body, applying sender access and per-sender quota.
-Both use the same mailbox cursor and admission transaction. After both paths are stable, merge them
-behind one `AppendInboxEntry` operation with a typed content oneof and shared mailbox fencing. Keep
-source-specific deduplication, sender idempotency and authorization as separate typed branches.
-Test concurrent appends, duplicate source events, conflicting sender keys, quota exhaustion and
-cursor continuity across restart.
-
-**Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
-their distinct provenance or retry semantics.
+**Rollout.** Deploy Dispatcher with [`AppendMailboxEntry`](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+on all replicas before switching Notifications and the CLI. Keep the two old RPCs through
+the client roll, including CLIs installed in running Sandboxes. Verify event delivery and
+direct sends. Remove the old methods once no live caller or supported rollback needs them.
+Roll back clients before reverting Dispatcher support.
 
 ### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
 

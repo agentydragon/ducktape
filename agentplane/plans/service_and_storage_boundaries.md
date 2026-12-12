@@ -422,7 +422,7 @@ The Dispatcher can commit a mailbox entry and lose the reply before Notification
 progress. Both the [Action source](../notification_service/internal/sources/actions/source.go)
 and [GitHub fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
 append before advancing their source checkpoints. Replaying that work is safe because
-[`AppendMailboxEvent`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,
+[`AppendMailboxEntry`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,
 provider and source event key in the same transaction that assigns the mailbox cursor. Equal
 payload bytes reuse the entry and add any newly matching subscription; different bytes under
 that key are a conflict. Acknowledging a cursor does not delete the entry.

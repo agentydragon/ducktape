@@ -143,19 +143,23 @@ service SessionDispatcher {
   // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
   // another caller sees `NOT_FOUND`.
   rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {}
-  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
-  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
-  // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
-  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
-  // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
-  // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
-  // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
+  // Append one event or direct message to the Session's cursor sequence.
+  // Only Dispatcher services may append events. Replaying a provider and source_event_key
+  // with the same payload merges subscription_ids. A changed payload fails ALREADY_EXISTS.
+  //
+  // Retrying a sender's idempotency_key with the same body and from_session returns the
+  // existing entry. Changed content fails ALREADY_EXISTS. New messages beyond the sender's
+  // unacknowledged quota fail RESOURCE_EXHAUSTED.
   //
   // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
   // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
   // names an already verified sender instead.
+  rpc AppendMailboxEntry(AppendMailboxEntryRequest) returns (AppendMailboxEntryResponse) {}
+
+  // Retain the old method names during the Dispatcher and client rolls.
+  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
@@ -678,6 +682,18 @@ message AcknowledgeMailboxRequest {
 
 message AcknowledgeMailboxResponse {
   Mailbox mailbox = 1;
+}
+
+message AppendMailboxEntryRequest {
+  string session_id = 1;
+  oneof content {
+    MailboxEvent event = 2;
+    MailboxMessage message = 3;
+  }
+}
+
+message AppendMailboxEntryResponse {
+  MailboxEntry entry = 1;
 }
 
 message AppendMailboxEventRequest {

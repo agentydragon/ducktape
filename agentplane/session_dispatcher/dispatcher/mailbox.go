@@ -104,46 +104,66 @@ func (s *Service) AcknowledgeMailbox(ctx context.Context, request *dispatcherpb.
 }
 
 func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	event := request.GetEvent()
-	if err := required(request.GetSessionId(), event.GetProvider(), event.GetSourceEventKey()); err != nil {
-		return nil, err
-	}
-	caller, err := s.caller(ctx)
+	response, err := s.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: request.GetSessionId(),
+		Content:   &dispatcherpb.AppendMailboxEntryRequest_Event{Event: request.GetEvent()},
+	})
 	if err != nil {
 		return nil, err
 	}
-	entry, err := s.Store.AppendMailboxEvent(ctx, request.GetSessionId(), store.MailboxEvent{
-		Provider: event.GetProvider(), SourceEventKey: event.GetSourceEventKey(),
-		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
-	}, caller)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	described, err := describeMailboxEntry(entry)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return &dispatcherpb.AppendMailboxEventResponse{Entry: described}, nil
+	return &dispatcherpb.AppendMailboxEventResponse{Entry: response.GetEntry()}, nil
 }
 
 func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
-	message := request.GetMessage()
-	if err := required(request.GetSessionId(), message.GetIdempotencyKey()); err != nil {
-		return nil, err
-	}
-	admitted, err := auth.Admitted(ctx)
+	response, err := s.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: request.GetSessionId(),
+		Content:   &dispatcherpb.AppendMailboxEntryRequest_Message{Message: request.GetMessage()},
+	})
 	if err != nil {
 		return nil, err
 	}
-	var entry *store.MailboxEntry
-	if identity, ok := admitted.(auth.IdentityAdmission); ok {
-		entry, err = s.appendIdentityMessage(ctx, identity.Caller, request)
-	} else {
-		entry, err = s.appendServiceMessage(ctx, request)
+	return &dispatcherpb.AppendMailboxMessageResponse{Entry: response.GetEntry()}, nil
+}
+
+func (s *Service) AppendMailboxEntry(ctx context.Context, request *dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.AppendMailboxEntryResponse, error) {
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
 	}
-	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
-		// Use one message for missing Sessions and stale recipient placements.
-		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox")
+	var entry *store.MailboxEntry
+	var err error
+	switch content := request.GetContent().(type) {
+	case *dispatcherpb.AppendMailboxEntryRequest_Event:
+		event := content.Event
+		if err := required(event.GetProvider(), event.GetSourceEventKey()); err != nil {
+			return nil, err
+		}
+		caller, callerErr := s.caller(ctx)
+		if callerErr != nil {
+			return nil, callerErr
+		}
+		entry, err = s.Store.AppendMailboxEntry(ctx, request.GetSessionId(), store.MailboxEvent{
+			Provider: event.GetProvider(), SourceEventKey: event.GetSourceEventKey(),
+			SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
+		}, s.MailboxLimits, caller)
+	case *dispatcherpb.AppendMailboxEntryRequest_Message:
+		if err := required(content.Message.GetIdempotencyKey()); err != nil {
+			return nil, err
+		}
+		admitted, authErr := auth.Admitted(ctx)
+		if authErr != nil {
+			return nil, authErr
+		}
+		if identity, ok := admitted.(auth.IdentityAdmission); ok {
+			entry, err = s.appendIdentityMessage(ctx, identity.Caller, request)
+		} else {
+			entry, err = s.appendServiceMessage(ctx, request)
+		}
+		if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
+			// Use one message for missing Sessions and stale recipient placements.
+			return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox")
+		}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "mailbox entry requires an event or message")
 	}
 	if err != nil {
 		return nil, apiError(err)
@@ -152,11 +172,11 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	if err != nil {
 		return nil, apiError(err)
 	}
-	return &dispatcherpb.AppendMailboxMessageResponse{Entry: described}, nil
+	return &dispatcherpb.AppendMailboxEntryResponse{Entry: described}, nil
 }
 
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
-func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxEntryRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
 	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderSandbox()); err != nil {
 		return nil, err
@@ -165,7 +185,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 	if err != nil {
 		return nil, err
 	}
-	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
+	return s.Store.AppendMailboxEntry(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
 		SenderSandbox: message.GetSenderSandbox(), SenderSandboxUID: message.GetSenderSandboxUid(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
@@ -177,7 +197,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 // grant, as it could learn the same itself; any other sender needs a `session_inbox_access` rule that allows
 // `send_message` to the Session's exact Sandbox. A refused sender cannot tell a missing Session from a
 // Sandbox it has no grant for.
-func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxEntryRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
 	if message.GetSender() != nil || message.GetSenderSandbox() != "" || message.GetSenderSandboxUid() != "" {
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
@@ -196,7 +216,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 			return nil, err
 		}
 	}
-	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
+	return s.Store.AppendMailboxEntry(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
 		SenderSandbox: owner.Name, SenderSandboxUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,

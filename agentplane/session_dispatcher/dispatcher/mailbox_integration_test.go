@@ -61,9 +61,12 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("empty mailbox first frame: %v %v", frame, err)
 	}
-	appended, err := client.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{SessionId: session, Event: &dispatcherpb.MailboxEvent{
+	if _, err := client.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{SessionId: session}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing mailbox content: %v", err)
+	}
+	appended, err := client.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Event{Event: &dispatcherpb.MailboxEvent{
 		Provider: "github", SourceEventKey: "delivery-1", SubscriptionIds: []string{"sub-1"}, Payload: []byte("payload"),
-	}})
+	}}})
 	if err != nil || appended.GetEntry().GetCursor() != 1 {
 		t.Fatalf("append event: %v %v", appended, err)
 	}
@@ -84,13 +87,26 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatalf("live event frame: %v", entry)
 	}
 	label := "sender-session"
-	sent, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
+	sent, err := client.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{
 		Sender:         &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"},
 		SenderSandbox:  "sender-sandbox",
 		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
-	}})
+	}}})
 	if err != nil || sent.GetEntry().GetCursor() != 2 || sent.GetEntry().GetMessage().GetMessageId() == "" {
 		t.Fatalf("append message: %v %v", sent, err)
+	}
+	// During a roll a caller may retry either entry through an older RPC.
+	oldEvent, err := client.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
+		SessionId: session, Event: appended.GetEntry().GetEvent(),
+	})
+	if err != nil || oldEvent.GetEntry().GetCursor() != 1 {
+		t.Fatalf("legacy event retry: %v %v", oldEvent, err)
+	}
+	oldMessage, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{
+		SessionId: session, Message: sent.GetEntry().GetMessage(),
+	})
+	if err != nil || oldMessage.GetEntry().GetMessage().GetMessageId() != sent.GetEntry().GetMessage().GetMessageId() {
+		t.Fatalf("legacy message retry: %v %v", oldMessage, err)
 	}
 	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
 		t.Fatalf("live message frame: %v", entry)
@@ -149,7 +165,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	})
 	limits := store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 	for _, key := range []string{"a", "b"} {
-		if _, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
+		if _, err := queueStore.AppendMailboxEntry(ctx, session, store.MailboxMessage{
 			SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
 			SenderSandbox: "sender-sandbox", IdempotencyKey: key, Body: "x",
 		}, limits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
@@ -211,7 +227,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	if first := next(); first.GetWait() != dispatcherpb.MailboxNoticeWait_MAILBOX_NOTICE_WAIT_NONE || first.GetMailbox().GetSessionId() != session {
 		t.Fatalf("first frame: %v", first)
 	}
-	if _, err := queueStore.AppendMailboxMessage(t.Context(), session, store.MailboxMessage{
+	if _, err := queueStore.AppendMailboxEntry(t.Context(), session, store.MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
 		SenderSandbox: "sender-sandbox", IdempotencyKey: "a", Body: "x",
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
@@ -252,9 +268,15 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatal(err)
 	}
-	send := func(uri, key string) (*dispatcherpb.AppendMailboxMessageResponse, error) {
-		return dial(uri).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-			SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: key, Body: "hello"},
+	if _, err := dial(owner.URI).AppendMailboxEntry(t.Context(), &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: session,
+		Content:   &dispatcherpb.AppendMailboxEntryRequest_Event{Event: &dispatcherpb.MailboxEvent{Provider: "github", SourceEventKey: "spoof"}},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Identity forged a provider event: %v", err)
+	}
+	send := func(uri, key string) (*dispatcherpb.AppendMailboxEntryResponse, error) {
+		return dial(uri).AppendMailboxEntry(t.Context(), &dispatcherpb.AppendMailboxEntryRequest{
+			SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{IdempotencyKey: key, Body: "hello"}},
 		})
 	}
 
@@ -267,16 +289,16 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another Identity without a grant: %v", err)
 	}
-	if _, err := dial(owner.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderSandboxUid: string(sender.Sandbox.UID)},
+	if _, err := dial(owner.URI).AppendMailboxEntry(t.Context(), &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderSandboxUid: string(sender.Sandbox.UID)}},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender Sandbox UID: %v", err)
 	}
 	// A named sender is refused: the credential is the only sender.
-	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: session, Message: &dispatcherpb.MailboxMessage{
+	if _, err := dial(sender.URI).AppendMailboxEntry(t.Context(), &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{
 			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderSandbox: owner.Sandbox.Name,
-		},
+		}},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender: %v", err)
 	}
@@ -300,8 +322,8 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	}
 	policyError = nil
 	// A missing Session is a recipient resolution failure, not a missing command.
-	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
+	if _, err := dial(sender.URI).AppendMailboxEntry(t.Context(), &dispatcherpb.AppendMailboxEntryRequest{
+		SessionId: "test-no-such-session", Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"}},
 	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox" {
 		t.Fatalf("missing Session: %v", err)
 	}
@@ -319,9 +341,9 @@ func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), session, "test-facade-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.AppendMailboxEvent(t.Context(), session, store.MailboxEvent{
+	if _, err := queueStore.AppendMailboxEntry(t.Context(), session, store.MailboxEvent{
 		Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("payload"),
-	}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
+	}, store.MailboxLimits{}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{
