@@ -310,7 +310,7 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	for i, call := range s.calls {
 		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
 	}
-	if _, _, err := inspect([]message{m}); err != nil {
+	if err := inspect(&protocol.CallIndex{}, []message{m}, 0); err != nil {
 		// The model may have reached its limit inside a tool argument even when
 		// the provider reports tool_calls. No call from this sample has run.
 		if errors.Is(err, protocol.ErrInvalid) {
