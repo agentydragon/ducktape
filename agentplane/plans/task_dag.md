@@ -3942,11 +3942,13 @@ and serve lookup and display. Stored references and requests between services ca
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each:
 
-- **Environment references:** the acting Identity after `SANDBOX_RECORD_DB`, and the template.
+- **Environment references:** the acting Identity and template. The record move has landed.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
   KubernetesRoleSets; the name in the policy record key; unowned bindings and standing
   registrations that follow an Identity name.
-- **Attribution:** egress decision history and a mailbox message's sender Environment.
+- **Attribution:** [egress decisions](https://github.com/agentydragon/ducktape/pull/23560)
+  and [optional mailbox sender provenance](https://github.com/agentydragon/ducktape/pull/23558).
+  The authenticated Identity identifies the sender.
 - **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
   the CLI accepts names and shows the UIDs it resolved.
 
@@ -3955,6 +3957,21 @@ or `Always` per reference. Prefer `Always` for Ducktape declarations where Git m
 both ends and intends to follow replacements. Otherwise pin once. A grant can reactivate
 when a reconciler writes the replacement UID. A stored reference never follows a name on
 its own.
+
+**Removal follows each rollout (operator, 2026-12-11).** Track a cleanup for each reference
+as it moves. Roll out UID-aware readers, migrate writers and backfill only references with
+reliable evidence. Verify the deployed writers and readers have stopped relying on names.
+Then remove the former string reference fields, name-based joins and fallback lookups,
+temporary triggers and dual writes in a follow-up PR. Reserve retired protobuf field
+numbers and names. Test a fresh install and an upgrade with a same-name replacement.
+Keep display names only where a user needs them. Do not invent UIDs for historical rows.
+
+- Environment templates and acting Identities need the old-writer paths retired after the
+  controller rollout. A restart must never resolve a replacement by name.
+- Move egress callers to exact Identity queries before retiring the old name filter.
+  Keep legacy decisions with unknown attribution distinguishable.
+- Remove mandatory sender Sandbox names as part of the
+  [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
 
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.
