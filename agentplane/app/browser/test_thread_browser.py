@@ -1164,6 +1164,14 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     await expect(pencil).to_have_count(0)
     await page.goto(original_url.split("#")[0] + "#/")
     await expect(pencil).to_be_visible()
+    # An online return to this Thread can restore this tab's selected revision even
+    # when the server cannot answer. Sync still runs when the network recovers.
+    await page.route(path, lambda route: route.abort())
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+    await page.unroute(path)
+    await page.goto(original_url.split("#")[0] + "#/")
     await page.reload()
     await expect(pencil).to_be_visible()
     await page.goto(original_url)

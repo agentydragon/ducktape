@@ -8,6 +8,23 @@ type Observation = { account: string; any: boolean; other: boolean; pending: boo
 
 class DraftPresence extends Listeners {
   private account = "";
+  // Only a successful per-Thread draft read authorizes a warm restore in this document.
+  private verifiedThreads = new Set<string>();
+  private setAccount(account: string): void {
+    if (account !== this.account) {
+      this.verifiedThreads.clear();
+      this.remote.clear();
+      this.observations.clear();
+      this.account = account;
+    }
+  }
+  verifyThread(thread: string, account: string): void {
+    this.setAccount(account);
+    this.verifiedThreads.add(thread);
+  }
+  verifiedAccount(thread: string): string | null {
+    return this.verifiedThreads.has(thread) ? this.account : null;
+  }
   private remote = new Set<string>();
   private observations = new Map<string, Observation>();
   private active: string | null = null;
@@ -40,7 +57,7 @@ class DraftPresence extends Listeners {
           await fetchJson("/upstream/app/v1/draft-threads", { signal: controller.signal })
         );
         if (controller.signal.aborted || !summary.accountKey) return;
-        this.account = summary.accountKey;
+        this.setAccount(summary.accountKey);
         this.remote = new Set(summary.threadIds);
         for (const [thread, obs] of before) {
           if (

@@ -85,8 +85,27 @@ export class ComposerDrafts extends Listeners {
   private selectionChanged = false;
   private storageFailed = false;
 
-  constructor(private readonly threadId: string) {
+  constructor(
+    private readonly threadId: string,
+    private readonly presence: ReturnType<typeof useDraftPresence> = null
+  ) {
     super();
+    const account = presence?.verifiedAccount(threadId);
+    if (account) {
+      try {
+        this.restorePartition(account);
+      } catch {
+        this.storageFailed = true;
+      }
+    }
+  }
+
+  private restorePartition(account: string): void {
+    this.account = account;
+    this.restoreEditor();
+    this.restoreCachedList();
+    this.readPending();
+    this.publish();
   }
 
   restoreOffline = (): void => {
@@ -96,10 +115,8 @@ export class ComposerDrafts extends Listeners {
       if (account && !navigator.onLine) {
         // The same tab last verified this partition. Do not write to the server until a new
         // authenticated listing succeeds. A different account invalidates the restored view.
-        this.account = account;
-        this.restoreEditor();
-        this.restoreCachedList();
-        this.readPending();
+        this.restorePartition(account);
+        return;
       } else {
         const raw = sessionStorage.getItem(OFFLINE_SELECTION + this.threadId);
         if (raw) this.snapshot = { ...this.snapshot, editor: JSON.parse(raw) as Draft };
@@ -297,6 +314,7 @@ export class ComposerDrafts extends Listeners {
     const starting = !this.account || this.account !== payload.accountKey;
     const unverified = !this.account ? this.snapshot.editor : null;
     this.account = payload.accountKey;
+    this.presence?.verifyThread(this.threadId, this.account);
     try {
       sessionStorage.setItem(ACCOUNT_HINT, this.account);
     } catch {
@@ -478,8 +496,8 @@ export interface ComposerDraftState extends Snapshot {
 export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot): ComposerDraftState {
   // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
   const [pickerOpen, setPickerOpen] = useState(false);
-  const store = useMemo(() => new ComposerDrafts(threadId), [threadId]);
   const presence = useDraftPresence();
+  const store = useMemo(() => new ComposerDrafts(threadId, presence), [threadId, presence]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => store.observeOutbox(local), [store, local]);
   useEffect(() => {
@@ -496,6 +514,7 @@ export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot)
     };
     const unsubscribe = store.subscribe(publish);
     store.restoreOffline();
+    publish(); // A revisited Thread already has a selection on its first render.
     store.refresh();
     window.addEventListener("storage", store.externalUpdate);
     window.addEventListener("focus", store.refresh);
