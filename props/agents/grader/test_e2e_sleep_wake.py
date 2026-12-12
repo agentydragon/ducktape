@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from uuid import uuid4
 
 import pytest
 import pytest_bazel
@@ -29,7 +28,7 @@ from props.agents.grader.tools import EdgeSpec, FPRef, TPRef
 from props.db.database import Database
 from props.db.models import GradingEdge
 from props.testing.assertions import assert_no_pending
-from props.testing.fixtures.runs import make_fake_critic_run, make_reported_issues
+from props.testing.fixtures.runs import make_critic_report
 from props.testing.models import DEFAULT_TEST_MODEL
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
@@ -104,15 +103,14 @@ async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
         # --- Insert critic-1 BEFORE starting grader ---
-        critic_1_id = uuid4()
         with db.session() as session:
-            critic_1 = make_fake_critic_run(
-                session=session, example=all_files_scope, model=stack.model, agent_run_id=critic_1_id
+            critic_1_id = make_critic_report(
+                session=session,
+                example=all_files_scope,
+                model=stack.model,
+                issue_id="issue-1",
+                location_file="subtract.py",
             )
-            session.add(critic_1)
-            session.flush()
-            make_reported_issues(agent_run_id=critic_1_id, issue_ids=["issue-1"], session=session)
-            session.commit()
 
         assert get_drift(test_snapshot, db).grading, "grading_pending should have rows"
 
@@ -141,15 +139,14 @@ async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope
                 logger.info(f"Round 1 TP edge verified: credit={tp_edge_1.credit}")
 
             # --- Insert critic-2 while grader is sleeping (triggers pg_notify) ---
-            critic_2_id = uuid4()
             with db.session() as session:
-                critic_2 = make_fake_critic_run(
-                    session=session, example=all_files_scope, model=stack.model, agent_run_id=critic_2_id
+                critic_2_id = make_critic_report(
+                    session=session,
+                    example=all_files_scope,
+                    model=stack.model,
+                    issue_id="issue-2",
+                    location_file="subtract.py",
                 )
-                session.add(critic_2)
-                session.flush()
-                make_reported_issues(agent_run_id=critic_2_id, issue_ids=["issue-2"], session=session)
-                session.commit()
 
             logger.info("Critic-2 inserted, waiting for grader to wake and grade")
 

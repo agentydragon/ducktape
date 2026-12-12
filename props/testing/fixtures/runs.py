@@ -168,6 +168,19 @@ def make_reported_issues(
     return issues
 
 
+def make_critic_report(
+    *, session: Session, example: ExampleSpec, issue_id: str, location_file: str, model: str = DEFAULT_TEST_MODEL
+) -> UUID:
+    """Stage one completed critic run and its issue. The caller commits when the grader should see it."""
+    run = make_fake_critic_run(session=session, example=example, model=model)
+    session.add(run)
+    session.flush()
+    make_reported_issues(
+        agent_run_id=run.agent_run_id, issue_ids=[issue_id], session=session, location_file=location_file
+    )
+    return run.agent_run_id
+
+
 def _add_credited_issue(
     *,
     session: Session,
