@@ -4532,8 +4532,8 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
   agrees it is not a deliberate distinction. Source: [frontend TODO](../app/frontend/TODO.md#thread-view-ux).
-- **One result shape for executors:** the MCP edge's per-executor result rendering
-  (`mcp_edge/internal/mcpserver/results.go`) goes if the Sandbox executor answers as an MCP tool. Source:
+- **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/actionresult/results.go).
+  Remove its per-executor dispatch once all executors return MCP tool results. Source:
   [Action Service TODO](../action_service/TODO.md#executors-that-answer-as-mcp-tools).
 
 #### Authentication: waiting on a decision

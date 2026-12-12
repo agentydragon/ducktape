@@ -4,7 +4,6 @@ package actionresult
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -139,12 +138,8 @@ func StructuredResult(view any) (*mcp.CallToolResult, error) {
 }
 
 func keepWaiting(id uuid.UUID, maxWaitSeconds float64) string {
-	return fmt.Sprintf(` This is not its result: call get_action_result(request_id=%q, wait={"wait_seconds": %s}) to keep `+
-		"waiting.", id, seconds(maxWaitSeconds))
-}
-
-func seconds(value float64) string {
-	return strconv.FormatFloat(value, 'g', -1, 64)
+	return fmt.Sprintf(` This is not its result: call get_action_result(request_id=%q, wait={"wait_seconds": %g}) to keep `+
+		"waiting.", id, maxWaitSeconds)
 }
 
 func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.CallToolResult, error) {

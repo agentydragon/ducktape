@@ -7,7 +7,6 @@ go_library(
         "direct.go",
         "errors.go",
         "guides.go",
-        "results.go",
         "server.go",
         "tools.go",
         "views.go",
