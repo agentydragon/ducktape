@@ -492,25 +492,6 @@ def compose(situation: Situation, market: MarketPath) -> World:
     return world
 
 
-def _resolve_monthly_rent(rental: RentalIncomePlan, *, property_: Property) -> Decimal:
-    """Resolve full-property gross monthly rent for a landlord rental.
-
-    User-supplied `full_property_monthly_rent` wins. Otherwise fall back to the
-    deployment's `Property.rent_estimate`. The caller scales the resulting full-property
-    rent by `fraction_rented` and vacancy. If neither rent source is set, reject the request —
-    the deployment is missing data the scenario needs.
-    """
-
-    if rental.full_property_monthly_rent is not None:
-        return rental.full_property_monthly_rent
-    if property_.rent_estimate is None:
-        raise ValueError(
-            f"property {property_.id!r} has no rent_estimate and the scenario did not supply "
-            "full_property_monthly_rent; one or the other is required to model rental income"
-        )
-    return _amount(property_.rent_estimate)
-
-
 def _property_expenses(
     scenario_key: ScenarioKey, *, property_: Property, primary: AccountRef, currency: Currency
 ) -> Iterator[Obligation]:
@@ -664,29 +645,29 @@ def _wire_landlord_rental(
 
 
 def _rental_cashflow_terms(purchase: PropertyPurchase, *, property_: Property) -> _RentalCashflowTerms | None:
-    if purchase.initial_rental is not None:
-        return _RentalCashflowTerms(
-            base_monthly_rent=_resolve_monthly_rent(purchase.initial_rental, property_=property_),
-            vacancy_multiplier=Decimal(1) - Decimal(str(purchase.initial_rental.vacancy_pct)),
-        )
-    if not _has_positive_rented_fraction_event(purchase):
-        return None
-    if property_.rent_estimate is None:
+    plan = purchase.initial_rental
+    if plan is None:
+        if not any(
+            isinstance(event, SetRentedFractionEventWire) and event.rented_fraction > 0
+            for event in purchase.lifecycle_events
+        ):
+            return None
+        plan = RentalIncomePlan()
+
+    rent = plan.full_property_monthly_rent
+    if rent is None:
+        rent = property_.rent_estimate
+    if rent is None:
+        if purchase.initial_rental is None:
+            raise ValueError(
+                f"property {property_.id!r} has a future rented-fraction event but no rent_estimate; "
+                "set initial_rental.full_property_monthly_rent so product lowering knows full-property rent"
+            )
         raise ValueError(
-            f"property {property_.id!r} has a future rented-fraction event but no rent_estimate; "
-            "set initial_rental.full_property_monthly_rent so product lowering knows full-property rent"
+            f"property {property_.id!r} has no rent_estimate and the scenario did not supply "
+            "full_property_monthly_rent; one or the other is required to model rental income"
         )
-    return _RentalCashflowTerms(
-        base_monthly_rent=_amount(property_.rent_estimate),
-        vacancy_multiplier=Decimal(1) - Decimal(str(RentalIncomePlan().vacancy_pct)),
-    )
-
-
-def _has_positive_rented_fraction_event(purchase: PropertyPurchase) -> bool:
-    return any(
-        isinstance(event, SetRentedFractionEventWire) and float(event.rented_fraction) > 0.0
-        for event in purchase.lifecycle_events
-    )
+    return _RentalCashflowTerms(base_monthly_rent=rent, vacancy_multiplier=Decimal(1) - _amount(plan.vacancy_pct))
 
 
 def _rental_cashflow_segments(purchase: PropertyPurchase, *, horizon_months: int) -> tuple[_RentalCashflowSegment, ...]:
