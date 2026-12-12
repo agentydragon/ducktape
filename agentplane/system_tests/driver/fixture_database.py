@@ -1,14 +1,13 @@
 """SQL against the fixture's disposable PostgreSQL, for state the services' RPCs do not expose."""
 
-from agentplane.system_tests.driver.cluster import Cluster
-
-# The fixture's PostgreSQL Deployment, in the fixture namespace.
 POSTGRES = "deployment/postgres"
 
 
-def psql(database: str, statement: str) -> tuple[str, ...]:
-    """The command that runs statement in database inside the PostgreSQL Pod and prints bare tuples."""
-    return (
+def psql_command(database: str, statement: str | None = None) -> tuple[str, ...]:
+    """kubectl arguments for the fixture namespace. Omit the statement to read SQL from stdin."""
+    target = (
+        POSTGRES,
+        "--",
         "psql",
         "--host=/tmp",
         "--username=fixture_admin",
@@ -17,10 +16,7 @@ def psql(database: str, statement: str) -> tuple[str, ...]:
         "--tuples-only",
         "--no-align",
         "--set=ON_ERROR_STOP=1",
-        "--command",
-        statement,
     )
-
-
-async def fixture_sql(cluster: Cluster, database: str, statement: str) -> str:
-    return await cluster.exec(POSTGRES, *psql(database, statement))
+    if statement is None:
+        return ("exec", "--stdin", *target)
+    return ("exec", *target, "--command", statement)
