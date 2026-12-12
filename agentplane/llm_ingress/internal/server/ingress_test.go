@@ -661,50 +661,70 @@ func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	}
 }
 
-func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(t *testing.T) {
+// forwardingWarning exercises the HTTP response and the single diagnostic
+// emitted for a failed request when body logging is off.
+func forwardingWarning(t *testing.T, configure func(*ingressHandler)) map[string]any {
+	t.Helper()
 	caller := identityWorkload(t)
+	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
 	var logs bytes.Buffer
-	handler := newConfiguredIngressTestHandler(t, config{
-		LiteLLMURL: "http://upstream.invalid",
-		LiteLLMKey: testBackendKey,
-	})
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
-	handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
-		return nil, &url.Error{
-			Op:  "Post",
-			URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
-			Err: innerError,
-		}
-	})
+	configure(handler)
 	server := serveIngressTestHandler(t, handler)
-
-	client := server.client(t, caller.URI)
-	response, body := request(t, client, http.MethodPost,
+	response, body := request(t, server.client(t, caller.URI), http.MethodPost,
 		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
 		t.Fatalf("status=%d body=%s", response.StatusCode, body)
 	}
 	var record map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &record); err != nil {
-		t.Fatalf("warning log is not JSON: %v; logs=%s", err, logs.String())
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatalf("expected one JSON warning, got %s (%v)", logs.String(), err)
 	}
-	requestID, okay := record["id"].(string)
-	if record["msg"] != "llm backend forwarding failed" || !okay || requestID == "" ||
-		record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
-		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name || record["pod"] != caller.Subject.PodName {
-		t.Fatalf("warning log omitted request context: %v", record)
+	requestID, _ := record["id"].(string)
+	if record["level"] != "WARN" || requestID == "" || record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
+		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name ||
+		record["pod"] != caller.Subject.PodName || record["pod_uid"] != caller.Subject.PodUID {
+		t.Fatalf("warning omitted request context: %v", record)
 	}
-	if record["error"] != innerError.Error() {
-		t.Fatalf("warning log omitted the inner transport error: %v", record)
+	if _, ok := record["namespace"]; ok {
+		t.Fatalf("Identity caller logged an account namespace: %v", record)
 	}
 	for _, secret := range []string{
 		"backend-user", "backend-password", "api_key", "query-secret", "request_token",
 		"prompt-secret", testBackendKey,
 	} {
-		if strings.Contains(logs.String(), secret) {
-			t.Errorf("warning log leaked %q: %s", secret, logs.String())
+		if strings.Contains(logs.String(), secret) || bytes.Contains(body, []byte(secret)) {
+			t.Errorf("forwarding failure leaked %q in warning or response", secret)
 		}
+	}
+	return record
+}
+
+func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(t *testing.T) {
+	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
+	record := forwardingWarning(t, func(handler *ingressHandler) {
+		handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, &url.Error{
+				Op:  "Post",
+				URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
+				Err: innerError,
+			}
+		})
+	})
+	if record["msg"] != "llm backend forwarding failed" || record["error"] != innerError.Error() {
+		t.Fatalf("expected the inner transport error in the warning, got %v", record)
+	}
+}
+
+func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(t *testing.T) {
+	const timeout = time.Millisecond
+	record := forwardingWarning(t, func(handler *ingressHandler) {
+		handler.poolWaitTimeout = timeout
+		handler.pool = make(chan struct{}, 1)
+		handler.pool <- struct{}{}
+	})
+	if record["msg"] != "llm forwarding slot acquisition timed out" || record["timeout"] != timeout.String() {
+		t.Fatalf("expected the slot timeout in the warning, got %v", record)
 	}
 }
 
@@ -747,42 +767,6 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	}
 	if got := <-bodyRead; got != `{"prompt":"p"}` {
 		t.Fatalf("request body read after response headers = %q", got)
-	}
-}
-
-func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(t *testing.T) {
-	caller := identityWorkload(t)
-	var logs bytes.Buffer
-	handler := newConfiguredIngressTestHandler(t, config{
-		LiteLLMURL: "http://upstream.invalid",
-		LiteLLMKey: testBackendKey,
-	})
-	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	handler.poolWaitTimeout = time.Millisecond
-	handler.pool = make(chan struct{}, 1)
-	handler.pool <- struct{}{}
-	server := serveIngressTestHandler(t, handler)
-
-	client := server.client(t, caller.URI)
-	response, body := request(t, client, http.MethodPost,
-		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
-	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
-		t.Fatalf("status=%d body=%s", response.StatusCode, body)
-	}
-	var record map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &record); err != nil {
-		t.Fatalf("warning log is not JSON: %v; logs=%s", err, logs.String())
-	}
-	requestID, okay := record["id"].(string)
-	if record["msg"] != "llm forwarding slot acquisition timed out" || !okay || requestID == "" ||
-		record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
-		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name || record["pod"] != caller.Subject.PodName || record["timeout"] != "1ms" {
-		t.Fatalf("slot timeout warning omitted request context: %v", record)
-	}
-	for _, secret := range []string{"query-secret", "request_token", "prompt-secret", testBackendKey} {
-		if strings.Contains(logs.String(), secret) {
-			t.Errorf("slot timeout warning leaked %q: %s", secret, logs.String())
-		}
 	}
 }
 
@@ -1117,23 +1101,6 @@ func TestProtocolUpgradeIsNotForwardedToBackend(t *testing.T) {
 	if response.StatusCode == http.StatusSwitchingProtocols || len(got) != 1 ||
 		got[0].headers.Get("Upgrade") != "" || got[0].headers.Get("Connection") != "" {
 		t.Fatalf("status=%d backend requests=%+v", response.StatusCode, got)
-	}
-}
-
-func TestIdentityCallerIsLoggedByKindAndNameNotAsAnEmptyAccount(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-	attrs := requestLogAttrs("request-id", request, directCaller(auth.IdentityPrincipal{
-		Identity: auth.Identity{Name: "agent-a", UID: "identity-a-uid"}, PodName: "sandbox-a", PodUID: "pod-a-uid",
-	}))
-	logged := map[any]any{}
-	for i := 0; i+1 < len(attrs); i += 2 {
-		logged[attrs[i]] = attrs[i+1]
-	}
-	if logged["subject_kind"] != "identity" || logged["subject_name"] != "agent-a" || logged["pod"] != "sandbox-a" {
-		t.Fatalf("Identity caller log attributes = %v, want its kind, name and Pod", logged)
-	}
-	if _, ok := logged["namespace"]; ok {
-		t.Fatalf("Identity caller logged an account namespace: %v", logged)
 	}
 }
 
