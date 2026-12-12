@@ -80,4 +80,4 @@ send to you.
 
 ## Receive
 
-A message is an inbox entry; handle it as [inbox handling](/notifications/inbox_handling.md) says.
+A message is an inbox entry; handle it as `/notifications/inbox_handling.md`.
