@@ -1413,7 +1413,6 @@ lean_library(
 executable_test(
     name = "operations_selector_candidates_test",
     src = "Operations/SelectorCandidatesTest.lean",
-    meta_deps = [":operations_selector_candidates"],
     module_system = True,
     deps = [
         ":operations_selector_candidates",
@@ -1434,7 +1433,6 @@ executable_test(
 executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
-    meta_deps = [":operations_selector_spec_tree"],
     module_system = True,
     deps = [":operations_selector_spec_tree"],
 )

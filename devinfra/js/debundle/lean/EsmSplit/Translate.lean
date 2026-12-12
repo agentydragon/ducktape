@@ -1,16 +1,14 @@
 module
 
-public import EsmSplit.Cli
-public import EsmSplit.Correct
-public import EsmSplit.ESTree.Decode
-public import EsmSplit.Effects
-public import EsmSplit.ModulePath
-public import EsmSplit.TranslateInput
-public import Lean.Data.Json
-public import Std.Data.HashMap
-public import Std.Data.HashSet
-
-@[expose] public section
+import EsmSplit.Cli
+import EsmSplit.Correct
+import EsmSplit.ESTree.Decode
+import EsmSplit.Effects
+import EsmSplit.ModulePath
+import EsmSplit.TranslateInput
+import Lean.Data.Json
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-!
 # Is this output tree the bundle, renamed and reshuffled?
@@ -514,11 +512,11 @@ structure Result where
   /-- exports of the output entry beyond the bundle's -/
   extraExports : Nat
 
-structure OutputModule extends TranslateInput.Module where
+private structure OutputModule extends TranslateInput.Module where
   path : String
   deriving Inhabited
 
-def resolveSource (paths : Std.HashSet String) (path spec : String) : String :=
+private def resolveSource (paths : Std.HashSet String) (path spec : String) : String :=
   if !spec.startsWith "." then "ext:" ++ spec
   else
     let target := normalizePathFrom path spec
@@ -716,7 +714,7 @@ def bundleOfFootprints (fps : Array Lower.Footprint) : Bundle :=
       eager := f.eager, lazy := f.lazy, hoisted := f.hoisted, effect := f.effect }
 
 /-- `translate <bundle.json> <output.json> <cert.json> [--table <file>] [--premises <file>] [--obligations <file>]` -/
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   let (table?, args) := EsmSplit.takeFlag "--table" args
   let (premPath?, args) := EsmSplit.takeFlag "--premises" args
   let (obligationsPath?, args) := EsmSplit.takeFlag "--obligations" args
@@ -803,5 +801,3 @@ def main (args : List String) : IO UInt32 := do
     return 4
 
 end Translate
-
-end

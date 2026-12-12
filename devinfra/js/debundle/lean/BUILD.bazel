@@ -2998,12 +2998,7 @@ lean_library(
 lean_library(
     name = "corejs_reachability_examples",
     testonly = True,
-    # The existing proofs reduce private String.toNat? definitions.
     srcs = ["ReachabilityExamples.lean"],
-    meta_deps = [
-        ":corejs_request_frame",
-        ":corejs_request_property",
-    ],
     module_system = True,
     deps = [":corejs_request_frame"],
 )
@@ -3465,12 +3460,7 @@ lean_library(
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
     module_system = True,
-    deps = [
-        ":corejs_binding_moves",
-        ":corejs_linked_behavior",
-        ":exact_literal_move",
-        ":split",
-    ],
+    deps = [":exact_literal_move"],
 )
 
 lean_proof_test(

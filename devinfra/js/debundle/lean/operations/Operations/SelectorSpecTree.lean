@@ -2,7 +2,7 @@ module
 
 public import Operations.SelectorSpec
 
-@[expose] public section
+public section
 
 /-! Load authored module files by their configured chunk roots. The returned
 order is deterministic and matches the Rust spec tree's chunk/module ordering. -/
@@ -38,7 +38,7 @@ def validateRoots (roots : Array (String × String)) : Except String Unit := do
       if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
         throw s!"overlapping module roots: {root}, {other}"
 
-partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
+private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
   let mut files := #[]
   for entry in ← dir.readDir do
     let name := parentPath ++ entry.fileName

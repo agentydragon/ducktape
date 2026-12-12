@@ -1,10 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.ExactLiteralMove
-import EsmSplit.CoreJS.BindingMoves
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.Split
-@[expose] public section
+
+public section
 
 namespace CoreJS.ExactLiteralMove
 
@@ -35,7 +33,7 @@ def plan : EsmSplit.Plan :=
 def output (a b : Literal) : Program :=
   splitProgram (stmts a b) bundle plan
 
-public def sourceEnv : Env :=
+def sourceEnv : Env :=
   ⟨[("a", ⟨1, 0⟩), ("b", ⟨2, 0⟩), ("result", ⟨3, 0⟩)], .undef, none⟩
 
 private def rightEnv : Env :=
@@ -47,7 +45,7 @@ private def leftEnv : Env :=
 private def entryEnv : Env :=
   ⟨[("result", ⟨3, 0⟩), ("a", ⟨1, 0⟩)], .undef, none⟩
 
-public def ready (w : World) (display : Display) : State w :=
+def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
   { initialState w 3 display with cells := #[#[], frame, frame, frame] }
 
@@ -62,6 +60,15 @@ private def outputLinked (a b : Literal) : List (Module × Env) :=
     (⟨"entry.mjs", [⟨"right.mjs", []⟩, ⟨"left.mjs", [("a", "a")]⟩],
         [(2, .decl .const "result" (.var "a"))], [("result", "result")]⟩,
       entryEnv)]
+
+-- Linking sorts three statement identities. Use the public sort equations so
+-- the fixture does not rely on the implementation of List.mergeSort.
+attribute [local cbv_eval] List.mergeSort_pair List.cons_merge_cons List.nil_merge List.merge_right
+
+@[local cbv_eval] private theorem mergeSort_three {α : Type} (a b c : α) (le : α → α → Bool) :
+    [a, b, c].mergeSort le = List.merge ([a, b].mergeSort le) [c] le := by
+  rw [show [a, b, c] = [a, b] ++ [c] from rfl, List.mergeSort_append _ _ (by simp) (by simp),
+    List.mergeSort_singleton]
 
 private def sourceLink (w : World) (display : Display) (a b : Literal) : LinkedBehavior.CheckedLink (source a b) w display :=
   ⟨sourceLinked a b, ready w display, by cbv⟩
