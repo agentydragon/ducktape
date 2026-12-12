@@ -26,6 +26,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -341,13 +342,7 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 		CAFile: policyClient.CAFile, ServerURI: peertls.PolicyControllerURI,
 		CertFile: policyClient.CertFile, KeyFile: policyClient.KeyFile, ClientURI: peertls.HistoryIngressURI,
 	}}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- run(ctx, c) }()
-	t.Cleanup(func() {
-		cancel()
-		<-served
-	})
+	grpcserver.StartService(t, callDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	readTarget := readerListener.Addr().String()
 	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI}
 	security, err := clientTLS.Credentials()

@@ -18,9 +18,9 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"google.golang.org/grpc/health/grpc_health_v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -94,45 +94,16 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	c.PolicyService = policy.Peer()
 	c.OperatorReaderServices = []string{peertls.AppURI}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- run(ctx, c) }()
-	var runErr error
-	joined := false
-	stop := func() error {
-		cancel()
-		if !joined {
-			select {
-			case runErr = <-served:
-				joined = true
-			case <-time.After(noKubeCallDeadline):
-				runErr = errors.New("run did not stop after cancellation")
-				joined = true
-			}
+	server := grpcserver.StartService(t, noKubeCallDeadline, func(ctx context.Context) error { return run(ctx, c) })
+	defer func() {
+		if err := server.Stop(); !errors.Is(err, context.Canceled) {
+			t.Errorf("service stopped with %v, want context cancellation", err)
 		}
-		return runErr
-	}
-	t.Cleanup(func() {
-		if err := stop(); !errors.Is(err, context.Canceled) {
-			t.Errorf("run stopped with %v during cleanup, want context cancellation", err)
-		}
-	})
+	}()
 
 	connection := ca.Connect(t, grpcListener.Addr().String(), workloadURI, peertls.NotificationsURI)
 
-	deadline := time.Now().Add(noKubeCallDeadline)
-	for {
-		probeCtx, stopProbe := context.WithTimeout(t.Context(), time.Second)
-		response, probeErr := grpc_health_v1.NewHealthClient(connection).Check(probeCtx, &grpc_health_v1.HealthCheckRequest{})
-		stopProbe()
-		if probeErr == nil && response.GetStatus() == grpc_health_v1.HealthCheckResponse_SERVING {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("run did not start its gRPC health handler: %v", probeErr)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	server.WaitServing(t, connection)
 
 	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
 	defer stopCall()
@@ -143,9 +114,5 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	}
 	if len(response.GetSubscriptions()) != 0 {
 		t.Fatalf("authenticated Notifications call returned %d subscriptions, want an empty list", len(response.GetSubscriptions()))
-	}
-
-	if err := stop(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("run stopped with %v, want context cancellation", err)
 	}
 }

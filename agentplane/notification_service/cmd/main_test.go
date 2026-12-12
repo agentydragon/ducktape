@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -228,26 +227,9 @@ func restart(t *testing.T, tune func(*config)) running {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
-	var result error
-	var received sync.Once
-	wait := func() error {
-		received.Do(func() {
-			select {
-			case result = <-served:
-			case <-time.After(callDeadline):
-				result = errors.New("the service did not stop")
-			}
-		})
-		return result
-	}
-	stop := func() error {
-		cancel()
-		return wait()
-	}
-	t.Cleanup(func() { _ = stop() })
+	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
+		return serve(ctx, c, grpcListener, httpListener)
+	})
 	address := grpcListener.Addr().String()
 	security, err := (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.NotificationsURI}).Credentials()
 	if err != nil {
@@ -270,7 +252,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 	return running{
 		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
-		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.Actions.TokenFile, wait: wait, stop: stop,
+		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.Actions.TokenFile, wait: server.Wait, stop: server.Stop,
 	}
 }
 

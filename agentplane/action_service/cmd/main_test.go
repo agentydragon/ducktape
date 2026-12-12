@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +30,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -138,23 +138,9 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, cluster, rpcListener) }()
-	var result error
-	var stopped sync.Once
-	stop := func() error {
-		stopped.Do(func() {
-			cancel()
-			select {
-			case result = <-served:
-			case <-time.After(callDeadline):
-				result = errors.New("the service did not stop")
-			}
-		})
-		return result
-	}
-	t.Cleanup(func() { _ = stop() })
+	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
+		return serve(ctx, c, cluster, rpcListener)
+	})
 	clientCredentials, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +163,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),
 		operators: operator_action_servicepb.NewOperatorActionServiceClient(connection),
 		linkages:  linkage_servicepb.NewLinkageServiceClient(connection),
-		address:   rpcListener.Addr().String(), stop: stop,
+		address:   rpcListener.Addr().String(), stop: server.Stop,
 		Requests: dispatchtest.Requests{Store: store.New(db), Updates: updates},
 	}
 }
