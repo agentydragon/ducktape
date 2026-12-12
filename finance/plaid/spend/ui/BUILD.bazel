@@ -219,8 +219,8 @@ ts_library(
 ts_library(
     name = "transactions",
     srcs = [
-        "tabler_icons.d.ts",
         "transactions.tsx",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = ":tsconfig",
     deps = [

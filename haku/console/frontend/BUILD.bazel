@@ -66,6 +66,7 @@ typed_eslint_test(
     extra_data = [
         ":main_lib",
         ":typed_lint_program_data",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "tsconfig.json",
 )
@@ -205,10 +206,7 @@ ts_library(
     name = "icons",
     srcs = [
         "icons.tsx",
-        # Ambient module declarations for the @tabler/icons-react per-icon subpaths icons.tsx
-        # imports. A declaration file is type-only, so it joins this target's program without
-        # being emitted.
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,

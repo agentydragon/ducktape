@@ -30,8 +30,8 @@ route-specific cache headers.
   custom widget displays `haku_routine.launch_routine` instructions, validated against the schema
   exported from the historical Python request model. Other arguments and completed results use
   generic JSON views. The production `:bundle` excludes this subtree and its stylesheet inputs.
-- `icons.tsx` — shell icon defaults and renderer icon exports from **per-icon `@tabler` subpath
-  imports, never the barrel** (OOMs esbuild on RBE at ~8.7 GB); ambient types in `tabler_icons.d.ts`.
+- `icons.tsx` — shell icon defaults and renderer exports. Use
+  [individual Tabler imports](../../../util/frontend/README.md#tabler-icons).
 - `periodic_refresh.ts` — shared 30 s polling interval for Settings resources.
 - `index.html` — docroot template; `spa_bundle(fingerprint = True)` rewrites placeholders to hashed
   JS/CSS/logo URLs under `/_console/assets/`.
