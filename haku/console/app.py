@@ -13,12 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, Request, Response
@@ -51,31 +49,11 @@ REFERRER_POLICY = "no-referrer"
 # shell origin so neither is ever delegated to the framed haku-ui origin — the frame stays
 # unable to read location or capture the screen on its own (docs/containment.md).
 PERMISSIONS_POLICY = "geolocation=(self), display-capture=(self)"
-
-
-class _ConsoleStaticFiles(StaticFiles):
-    """Direct dev static serving that never conditionally reuses the SPA shell.
-
-    Bazel-normalized mtimes and same-sized shells can otherwise produce a false 304 after the
-    embedded fingerprint changes. Production nginx has the same contract via ``etag off`` and
-    ``if_modified_since off``.
-    """
-
-    def file_response(
-        self,
-        full_path: str | os.PathLike[str],
-        stat_result: os.stat_result,
-        scope: MutableMapping[str, Any],
-        status_code: int = 200,
-    ) -> Response:
-        path = Path(full_path)
-        if path.name == "index.html":
-            return Response(content=path.read_bytes(), media_type="text/html", status_code=status_code)
-        return super().file_response(full_path, stat_result, scope, status_code=status_code)
+_ASSETS = "/_console/assets"
 
 
 def _cache_control_for_path(path: str, status_code: int) -> str:
-    if path.startswith("/_console/assets/") and status_code in {200, 206, 304}:
+    if path.startswith(_ASSETS + "/") and status_code in {200, 206, 304}:
         return "public, max-age=31536000, immutable"
     return "no-store"
 
@@ -202,17 +180,18 @@ def create_app(settings: Settings) -> FastAPI:
     if settings.static_dir is not None and settings.static_dir.is_dir():
         index_file = settings.static_dir / "index.html"
 
-        # The production image exposes fingerprinted browser assets under the reserved console
-        # namespace even though they remain in dist/assets on disk. Mirror that mapping here;
-        # mounting it before the SPA fallback also keeps a missing asset a real 404.
+        # Reserve the same prefix as nginx even in a partial build. Falling through to the
+        # shell would cache HTML as an immutable bundle for a year.
         assets_dir = settings.static_dir / "assets"
-        if assets_dir.is_dir():
-            app.mount("/_console/assets", _ConsoleStaticFiles(directory=assets_dir), name="console-assets")
+        assets = StaticFiles(directory=assets_dir) if assets_dir.is_dir() else Response(status_code=404)
+        app.mount(_ASSETS, assets, name="console-assets")
 
         # Every other browser path is a client-side route: /_console/* selects trusted console
         # pages, while all other paths are mirrored Haku UI routes.
         @app.get("/{spa_path:path}")
         async def _spa_route(spa_path: str) -> Response:
+            # A same-size rebuild with Bazel-normalized mtimes can fool file validators.
+            # Always send the shell body, as nginx does with etag and if_modified_since off.
             return Response(content=index_file.read_bytes(), media_type="text/html")
 
     return app
