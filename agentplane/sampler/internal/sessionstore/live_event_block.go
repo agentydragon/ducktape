@@ -25,8 +25,8 @@ const liveJournalTailQuery = `
 		SELECT count(*) AS entry_count,min(sequence) AS first_sequence,max(sequence) AS last_sequence,
 			sum(stored_bytes+4) AS framed_bytes,
 			COALESCE(bool_and(CASE
-				WHEN stored_bytes >= 4096 THEN FALSE
-				ELSE substring(entry FROM 1 FOR 2) <> decode('1f8b','hex')
+				WHEN stored_bytes >= $8 THEN FALSE
+				ELSE substring(entry FROM 1 FOR octet_length($9::bytea)) <> $9
 			END),TRUE) AS known_small_raw
 		FROM tail
 	), guard AS (
@@ -54,41 +54,37 @@ type pendingJournalFrame struct {
 	frame    []byte
 }
 
+func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, through uint64, profile eventblock.Profile) ([]pendingJournalFrame, error) {
+	rows, err := q.QueryContext(ctx, liveJournalTailQuery,
+		sessionID, earliestJournalBlockStart(through), through, eventblock.MaxEntries,
+		profile.TargetBytes, profile.TargetEntries, eventblock.MaxStoredBytes, eventcodec.GzipThreshold, []byte(eventcodec.GzipHeader))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var frames []pendingJournalFrame
+	for rows.Next() {
+		var frame pendingJournalFrame
+		if err := rows.Scan(&frame.sequence, &frame.wire); err != nil {
+			return nil, err
+		}
+		frame.frame, err = eventcodec.UnpackPackableEntry(frame.wire)
+		if err != nil {
+			return nil, fmt.Errorf("unpack live event at cursor %d: %w", frame.sequence, err)
+		}
+		frames = append(frames, frame)
+	}
+	return frames, rows.Err()
+}
+
 // sealJournalTail evaluates only the bounded live tail. A tail remains in ordinary
 // rows until the profile seals it or a cursor gap ends its stream.
 func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, profile eventblock.Profile) error {
 	if err := profile.Validate(); err != nil {
 		return err
 	}
-	first := uint64(1)
-	if through >= eventblock.MaxEntries {
-		first = through - eventblock.MaxEntries + 1
-	}
-	rows, err := tx.QueryContext(ctx, liveJournalTailQuery,
-		sessionID, first, through, eventblock.MaxEntries,
-		profile.TargetBytes, profile.TargetEntries, eventblock.MaxBytes+(64<<10))
+	frames, err := readLiveTail(ctx, tx, sessionID, through, profile)
 	if err != nil {
-		return err
-	}
-	var frames []pendingJournalFrame
-	for rows.Next() {
-		var frame pendingJournalFrame
-		if err := rows.Scan(&frame.sequence, &frame.wire); err != nil {
-			rows.Close()
-			return err
-		}
-		frame.frame, err = eventcodec.UnpackPackableEntry(frame.wire)
-		if err != nil {
-			rows.Close()
-			return fmt.Errorf("unpack live event at cursor %d: %w", frame.sequence, err)
-		}
-		frames = append(frames, frame)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if len(frames) == 0 {

@@ -9,36 +9,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
-type liveTailQueryRow struct {
-	sequence uint64
-	wire     []byte
-}
-
-func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []liveTailQueryRow {
+func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []pendingJournalFrame {
 	t.Helper()
-	first := uint64(1)
-	if through >= eventblock.MaxEntries {
-		first = through - eventblock.MaxEntries + 1
-	}
-	rows, err := store.DB().QueryContext(t.Context(), liveJournalTailQuery,
-		sessionID, first, through, eventblock.MaxEntries,
-		profile.TargetBytes, profile.TargetEntries, eventblock.MaxBytes+(64<<10))
+	frames, err := readLiveTail(t.Context(), store.DB(), sessionID, through, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	var result []liveTailQueryRow
-	for rows.Next() {
-		var row liveTailQueryRow
-		if err := rows.Scan(&row.sequence, &row.wire); err != nil {
-			t.Fatal(err)
-		}
-		result = append(result, row)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return frames
 }
 
 func TestLiveTailGuardReturnsNoPayloadForSmallTail(t *testing.T) {

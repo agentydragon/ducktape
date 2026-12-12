@@ -23,9 +23,6 @@ import (
 
 const (
 	DefaultJournalBlocksPerTxn = 4
-	journalRepackBatchEntries  = eventblock.MaxEntries
-	journalRepackBatchBytes    = eventblock.MaxBytes
-	journalRepackStoredBytes   = eventblock.MaxBytes + (64 << 10)
 	DefaultJournalLockWait     = 5 * time.Second
 	DefaultJournalLockHold     = 250 * time.Millisecond
 )
@@ -68,8 +65,8 @@ func DefaultJournalCompactionOptions() JournalCompactionOptions {
 // Validate checks explicit values before the CLI opens the database. In-process
 // callers can omit the block limit and lock budget and let the store fill them in.
 func (o JournalCompactionOptions) Validate() error {
-	if o.MaxBlocksPerTxn < 1 || o.MaxBlocksPerTxn > journalRepackBatchEntries {
-		return fmt.Errorf("max-blocks-per-txn must be in [1,%d]", journalRepackBatchEntries)
+	if o.MaxBlocksPerTxn < 1 || o.MaxBlocksPerTxn > eventblock.MaxEntries {
+		return fmt.Errorf("max-blocks-per-txn must be in [1,%d]", eventblock.MaxEntries)
 	}
 	if o.BatchDelay < 0 || o.BatchDelay > time.Minute || o.ContentionRetries < 0 || o.ContentionRetries > 10 || o.RetryDelay < 0 || o.RetryDelay > time.Minute {
 		return errors.New("batch delay or contention retry settings are outside supported bounds")
@@ -310,7 +307,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 				CASE WHEN cumulative_bytes<=$4 THEN payload END,is_block,stored_bytes
 			FROM ordered
 			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<$4)
-			ORDER BY first_sequence`, sessionID, state.through, state.opening, journalRepackStoredBytes, journalRepackBatchEntries+1)
+			ORDER BY first_sequence`, sessionID, state.through, state.opening, eventblock.MaxStoredBytes, eventblock.MaxEntries+1)
 		if err != nil {
 			return err
 		}
@@ -322,7 +319,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if err := rows.Scan(&source.first, &source.last, &source.payload, &source.block, &storedBytes); err != nil {
 				return err
 			}
-			if len(sources) >= journalRepackBatchEntries {
+			if len(sources) >= eventblock.MaxEntries {
 				hasMore = true
 				break
 			}
@@ -334,7 +331,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if count > eventblock.MaxEntries {
 				return fmt.Errorf("journal storage span %d–%d exceeds codec limit", source.first, source.last)
 			}
-			if storedBytes > journalRepackStoredBytes || source.payload == nil {
+			if storedBytes > eventblock.MaxStoredBytes || source.payload == nil {
 				if len(sources) == 0 {
 					return fmt.Errorf("unsupported journal payload of %d stored bytes at cursor %d", storedBytes, source.first)
 				}
@@ -354,7 +351,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 	decodedBytes := 0
 	for i, source := range sources {
 		count := int(source.last - source.first + 1)
-		if len(entries)+count > journalRepackBatchEntries {
+		if len(entries)+count > eventblock.MaxEntries {
 			sources = sources[:i]
 			hasMore = true
 			break
@@ -367,12 +364,12 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		for _, entry := range decoded {
 			sourceDecodedBytes += len(entry.frame)
 		}
-		if len(entries) > 0 && decodedBytes+sourceDecodedBytes > journalRepackBatchBytes {
+		if len(entries) > 0 && decodedBytes+sourceDecodedBytes > eventblock.MaxBytes {
 			sources = sources[:i]
 			hasMore = true
 			break
 		}
-		if sourceDecodedBytes > journalRepackBatchBytes {
+		if sourceDecodedBytes > eventblock.MaxBytes {
 			return repackPlan{}, fmt.Errorf("decoded journal source %d–%d exceeds batch byte limit", source.first, source.last)
 		}
 		for j := range decoded {
