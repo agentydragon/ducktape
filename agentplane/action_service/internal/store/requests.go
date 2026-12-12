@@ -533,25 +533,16 @@ type ListFilter struct {
 // List returns the requests the reader may see, newest first. A caller sees its own; an operator and a service
 // reader see every owner's.
 func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, error) {
-	for _, state := range filter.States {
-		if _, known := actionstate.Stored(state); !known {
-			return nil, invalid("unknown state %q", state)
-		}
+	var q query
+	conditions, err := q.visibleRequests(principal, filter.States)
+	if err != nil {
+		return nil, err
 	}
 	if filter.Limit != nil && *filter.Limit < 1 {
 		return nil, invalid("limit must be at least 1")
 	}
 	var requests []ActionRequest
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		var q query
-		conditions := q.readableBy(principal)
-		if len(filter.States) > 0 {
-			states := make(pq.StringArray, len(filter.States))
-			for i, state := range filter.States {
-				states[i] = storedState(state)
-			}
-			conditions = append(conditions, "state = ANY("+q.arg(states)+")")
-		}
+	err = s.read(ctx, func(tx *sql.Tx) error {
 		if filter.IdempotencyKey != nil {
 			conditions = append(conditions, "idempotency_key = "+q.arg(*filter.IdempotencyKey))
 		}
@@ -580,16 +571,9 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 // empty. Every visible change to a request advances its version, so a watch compares them to find what changed.
 func (s *Store) Versions(ctx context.Context, principal ReadPrincipal, states []action_servicepb.ActionState) (map[uuid.UUID]int64, error) {
 	var q query
-	conditions := q.readableBy(principal)
-	if len(states) > 0 {
-		values := make(pq.StringArray, len(states))
-		for i, state := range states {
-			if _, known := actionstate.Stored(state); !known {
-				return nil, invalid("unknown state %q", state)
-			}
-			values[i] = storedState(state)
-		}
-		conditions = append(conditions, "state = ANY("+q.arg(values)+")")
+	conditions, err := q.visibleRequests(principal, states)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, version FROM action_request`+where(conditions), q.args...)
 	if err != nil {
@@ -631,6 +615,23 @@ type query struct{ args []any }
 func (q *query) arg(value any) string {
 	q.args = append(q.args, value)
 	return fmt.Sprintf("$%d", len(q.args))
+}
+
+// visibleRequests keeps the list and the watch's version scan on the same set of requests.
+func (q *query) visibleRequests(principal ReadPrincipal, states []action_servicepb.ActionState) ([]string, error) {
+	conditions := q.readableBy(principal)
+	if len(states) == 0 {
+		return conditions, nil
+	}
+	values := make(pq.StringArray, len(states))
+	for i, state := range states {
+		text, known := actionstate.Stored(state)
+		if !known {
+			return nil, invalid("unknown state %q", state)
+		}
+		values[i] = text
+	}
+	return append(conditions, "state = ANY("+q.arg(values)+")"), nil
 }
 
 // readableBy is the condition mayBeReadBy applies: a ServiceAccount reads requests by namespace/name, an Identity by
