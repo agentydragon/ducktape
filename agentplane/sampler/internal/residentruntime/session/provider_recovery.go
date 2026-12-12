@@ -260,10 +260,6 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	metadata, err := r.store.ProviderMetadata(ctx, owner)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
 	model := r.settings.Models[session.Model]
 	client, err := r.providerClients.Client(model.Connection)
 	if err != nil {
@@ -280,7 +276,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,
-		providerAttribution{SessionID: metadata.SessionID, Identity: identity}, compact, hooks)
+		providerAttribution{SessionID: session.ID, Identity: identity}, compact, hooks)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
