@@ -4,7 +4,7 @@ import {
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
-import { actionIdentity } from "../../presentation";
+import { actionIdentity, sessionReadPreview } from "../../presentation";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
 
@@ -51,6 +51,14 @@ interface PendingSummary {
   kind: "summary";
 }
 
+function requiresReview(request: ActionRequest): boolean {
+  const { group } = actionIdentity(request);
+  return (
+    (request.executionProfile !== undefined || group === "sessions" || group === "history") &&
+    !sessionReadPreview(request)
+  );
+}
+
 async function fetchPending(): Promise<ActionRequest[] | null> {
   try {
     return await listActionRequests(ActionState.DECISION_PENDING, fetch);
@@ -92,10 +100,12 @@ async function showPending(message: PushMessage): Promise<void> {
     const includeNames = names && (await notificationPreviewsEnabled());
     if (revision !== pendingRevision) return;
     const content = formatActionNotification(request, includeNames ? names : undefined);
-    if (request.executionProfile !== undefined) {
+    if (requiresReview(request)) {
       await self.registration.showNotification(content.title, {
         ...options,
-        body: `${content.text}\nExecution profile: ${request.executionProfile.id}. Open Agentplane to review the selected principal before deciding.`,
+        body: !request.executionProfile
+          ? "Open Agentplane to review the full request"
+          : `${content.text}\nExecution profile: ${request.executionProfile.id}. Open Agentplane to review the selected principal before deciding.`,
         renotify: message.kind === "show",
         silent: message.kind === "retract",
         data: { kind: "review", url: `/#/actions/${encodeURIComponent(request.id)}` } satisfies PushReview,
@@ -104,7 +114,9 @@ async function showPending(message: PushMessage): Promise<void> {
     }
     await self.registration.showNotification(content.title, {
       ...options,
-      body: content.text,
+      body: sessionReadPreview(request)
+        ? `${action.group}/${action.name} · ${sessionReadPreview(request)}`
+        : content.text,
       renotify: message.kind === "show",
       silent: message.kind === "retract",
       actions: [
@@ -155,14 +167,13 @@ self.addEventListener("notificationclick", (event) => {
       const detailsUrl = `/#/actions/${encodeURIComponent(message.action_id)}`;
       try {
         // An older installed worker may leave a decision notification behind after a request gains
-        // a profile. Re-read the receipt before acting; stale or profiled notifications
-        // now open full details instead.
+        // a profile. Check the current scope and principal again before deciding.
         const current = await getAction(message.action_id, fetch);
         if (
           current.id !== message.action_id ||
           current.state !== ActionState.DECISION_PENDING ||
           current.version !== BigInt(message.version) ||
-          current.executionProfile !== undefined
+          requiresReview(current)
         ) {
           await self.clients.openWindow(detailsUrl);
           return;

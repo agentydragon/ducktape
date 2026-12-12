@@ -312,6 +312,32 @@ describe("service worker notifications", () => {
     expect(worker.windows).toEqual([`/#/actions/${showMessage.action_id}`]);
   });
 
+  it("approves a profiled History page only while its complete scope is understood", async () => {
+    const pending = actionRequest({
+      action: { group: "history", name: "read_session_events" },
+      title: "Inspect events",
+      description: "Check progress",
+      arguments: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+    const notice = await show(worker);
+    expect(notice.body).toContain("Session session-1 · up to 30 events after 9007199254740993");
+    expect(notice.body).toContain("action_service · Agentplane Action Service workload");
+    expect(notice.actions).toBeDefined();
+    const notification = { data: notice.data, close: () => {} };
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
+    pending.arguments = { ...pending.arguments, all_sessions: true };
+    expect((await show(worker)).actions).toBeUndefined();
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
+  });
+
   it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
     const pending = actionRequest({
       action: { group: "sessions", name: "change_model" },

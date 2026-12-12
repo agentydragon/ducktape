@@ -155,6 +155,28 @@ it("expands a compact action preview and only offers a decision on the compact c
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${pod.id}`);
 });
 
+it("shows the principal and decisions on a profiled Dispatcher read", async () => {
+  const container = await mount(
+    <ActionsTestApp>
+      <ActionsSidebarSection />
+    </ActionsTestApp>
+  );
+  const read = {
+    ...request(ActionState.DECISION_PENDING, 22),
+    action: create(ActionIdentitySchema, { group: "sessions", name: "get_session" }),
+    arguments: { session_id: "test-session" },
+    executionProfile: create(ExecutionProfileSchema, {
+      id: "action_service",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    }),
+  };
+  await send([read]);
+  expect(container.textContent).toContain("test-session");
+  expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
+  for (const label of ["Approve", "Deny"])
+    expect(container.querySelector(`button[aria-label="${label} ${read.title}"]`)).not.toBeNull();
+});
+
 it("requires full details before deciding on a profiled Action", async () => {
   const container = await mount(
     <ActionsTestApp>

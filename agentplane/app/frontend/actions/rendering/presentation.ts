@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { z } from "zod";
 
+import type { ActionProfile } from "../presentation";
 import type { ArgumentsPreview, CallPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
@@ -43,7 +44,8 @@ export interface ActionPresentation {
     nativeResult?: ResultPreview | null;
   };
   /** A custom view does not grant decision buttons. The Action checks whether the current card shows enough to decide. */
-  offersCardDecisionButtons?: (args: unknown) => boolean;
+  // A plain true covers unprofiled calls only. Profile-aware predicates must opt in explicitly.
+  offersCardDecisionButtons?: (args: unknown, profile: ActionProfile) => boolean | "with-profile";
   /** When a preview depends on live data, use that same lookup to gate the decisions. */
   liveCardDecision?: { component: ComponentType<CardDecisionProps>; collapsed?: boolean };
   /** Whether this invocation's compact card has an expanded version; omitted, it does. Return false only when the

@@ -16,6 +16,14 @@ class TestActionPresentations(ActionPresentationCases):
     examples = (
         ActionExample(
             "history",
+            "read_session_events",
+            {"session_id": EXAMPLE_SESSION, "after_cursor": "12", "limit": 50},
+            {"entries": [], "last_cursor": "12"},
+            "Returned 0 events",
+            compact_card_expands=False,
+        ),
+        ActionExample(
+            "history",
             "wait_for_turn",
             {"session_id": EXAMPLE_SESSION, "after_cursor": "12", "wait_seconds": 15},
             {

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 
+import { supportsSessionReadProfile } from "../presentation";
+import { sessionReads } from "../schemas/session_reads";
 import { definePreview, type ArgumentsPreview } from "./entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
@@ -50,6 +52,16 @@ export function compactNativeRead(label: string, args: ArgumentsPreview, result:
     details: { arguments: args, nativeResult: result },
     compactCardExpands: expandsForRejectedArguments(args.schema),
     offersCardDecisionButtons: (input) => args.schema.safeParse(input).success,
+  };
+}
+
+function compactSessionRead(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
+  return {
+    ...compactNativeRead(label, args, result),
+    offersCardDecisionButtons: (input, profile) => {
+      if (!supportsSessionReadProfile(profile) || !args.schema.safeParse(input).success) return false;
+      return profile ? "with-profile" : true;
+    },
   };
 }
 
@@ -278,23 +290,20 @@ const sessionList = defineResultPreview(
   )
 );
 
-const sessionLookup = definePreview(sessionId.strict(), ({ args }) => (
+const sessionLookup = definePreview(sessionReads["sessions/get_session"], ({ args }) => (
   <SessionLink id={args.session_id} label={args.session_id} />
 ));
 
-const dispatchLookupArgs = definePreview(z.strictObject({ command_id: name }), ({ args }) => (
-  <Text size="sm">Input {args.command_id.slice(0, 8)}</Text>
+const dispatchLookupArgs = definePreview(sessionReads["sessions/get_dispatch"], ({ args }) => (
+  <Text size="sm">Input {args.command_id}</Text>
 ));
 
-const sessionListArgs = definePreview(
-  z.strictObject({ limit: z.int().min(1).max(100).optional(), page_token: z.string().optional() }),
-  ({ args }) => (
-    <Text size="sm">
-      {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
-      {args.page_token ? " · next page" : ""}
-    </Text>
-  )
-);
+const sessionListArgs = definePreview(sessionReads["sessions/list_sessions"], ({ args }) => (
+  <Text size="sm">
+    {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
+    {args.page_token ? " · next page" : ""}
+  </Text>
+));
 const coverage = z.object({ gaps: z.array(z.unknown()).nullish(), error: sourceError.optional() });
 function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
   return (
@@ -409,21 +418,18 @@ const sessionSummary = defineResultPreview(
   )
 );
 
-const turnWaitArgs = definePreview(
-  sessionId.strict().extend({ after_cursor: z.string().optional(), wait_seconds: z.number() }),
-  ({ args }) => (
-    <Stack gap={4}>
-      <SessionLink id={args.session_id} label={args.session_id} />
-      <Text size="sm">Wait up to {args.wait_seconds} seconds</Text>
-      {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
-    </Stack>
-  )
-);
+const turnWaitArgs = definePreview(sessionReads["history/wait_for_turn"], ({ args }) => (
+  <Stack gap={4}>
+    <SessionLink id={args.session_id} label={args.session_id} />
+    <Text size="sm">Wait up to {args.wait_seconds} seconds</Text>
+    {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
+  </Stack>
+));
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["create", presentation("Create Session", createSession, createdSession)],
-  ["get_session", compactNativeRead("Read Dispatcher Session", sessionLookup, sessionRecord)],
-  ["list_sessions", compactNativeRead("List Sessions", sessionListArgs, sessionList)],
-  ["get_dispatch", compactNativeRead("Read input delivery", dispatchLookupArgs, dispatchLookup)],
+  ["get_session", compactSessionRead("Read Dispatcher Session", sessionLookup, sessionRecord)],
+  ["list_sessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
+  ["get_dispatch", compactSessionRead("Read input delivery", dispatchLookupArgs, dispatchLookup)],
   [
     "submit_input",
     presentation(
@@ -477,24 +483,38 @@ export const sessionsPresentationGroup: readonly [string, typeof sessionRenderer
 const historyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "read_turns",
-    compactNativeRead(
+    compactSessionRead(
       "Read Session turns",
-      definePreview(
-        sessionId.strict().extend({ count: z.int().min(1).max(100), page_cursor: name.optional() }),
-        ({ args }) => (
-          <Stack gap={4}>
-            <SessionLink id={args.session_id} label={args.session_id} />
-            <Text size="sm">
-              Up to {args.count} turns from History{args.page_cursor ? " · next page" : ""}
-            </Text>
-          </Stack>
-        )
-      ),
+      definePreview(sessionReads["history/read_turns"], ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.session_id} label={args.session_id} />
+          <Text size="sm">
+            Up to {args.count} turns from History{args.page_cursor ? " · next page" : ""}
+          </Text>
+        </Stack>
+      )),
       turns
     ),
   ],
-  ["wait_for_turn", compactNativeRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],
-  ["get_session_summary", compactNativeRead("Read Session summary", sessionLookup, sessionSummary)],
+  [
+    "read_session_events",
+    compactSessionRead(
+      "Read Session events",
+      definePreview(sessionReads["history/read_session_events"], ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.session_id} label={args.session_id} />
+          <Text size="sm">
+            Up to {args.limit} events after cursor {args.after_cursor ?? "0"}
+          </Text>
+        </Stack>
+      )),
+      defineResultPreview(z.object({ entries: z.array(z.unknown()) }), ({ result }) => (
+        <Text size="sm">Returned {result.entries.length} events</Text>
+      ))
+    ),
+  ],
+  ["wait_for_turn", compactSessionRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],
+  ["get_session_summary", compactSessionRead("Read Session summary", sessionLookup, sessionSummary)],
 ]);
 
 export const historyPresentationGroup: readonly [string, typeof historyRenderers] = ["history", historyRenderers];

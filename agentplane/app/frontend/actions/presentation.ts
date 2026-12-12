@@ -1,3 +1,4 @@
+import { sessionReadScope } from "./schemas/session_reads";
 import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
@@ -24,6 +25,16 @@ export function executionResult(execution: Execution | undefined): JsonValue | u
 /** The typed error as its ProtoJSON, which the history view shows as is. */
 export function executionError(execution: Execution | undefined): JsonValue | undefined {
   return execution?.error === undefined ? undefined : toJson(ExecutionErrorSchema, execution.error);
+}
+
+export type ActionProfile = ActionRequest["executionProfile"];
+
+export function supportsSessionReadProfile(profile: ActionProfile): boolean {
+  return (
+    !profile ||
+    profile.mode === ExecutionProfileMode.CALLER_IDENTITY ||
+    profile.mode === ExecutionProfileMode.ACTION_SERVICE
+  );
 }
 
 export type PresentedAction = ActionIdentity & { presentationContract?: string };
@@ -98,6 +109,17 @@ export function executionPrincipal(
         unavailableReason: "The selected profile does not identify an execution principal this app can verify.",
       };
   }
+}
+
+/** Both quick-decision surfaces must identify the same read and execution authority. */
+export function sessionReadPreview(request: ActionRequest): string | undefined {
+  const action = actionIdentity(request);
+  if (action.presentationContract || !supportsSessionReadProfile(request.executionProfile)) return undefined;
+  const scope = sessionReadScope(`${action.group}/${action.name}`, actionArguments(request));
+  if (!scope || !request.executionProfile) return scope;
+  const principal = executionPrincipal(request);
+  if (!principal?.canApprove) return undefined;
+  return `${scope} · ${request.executionProfile.id} · ${principal.label}`;
 }
 
 export function mcpLifecycleLabel(value: McpLifecycle): string {

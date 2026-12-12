@@ -605,6 +605,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:presentation",
         "//agentplane/app/frontend/ui:shell_command_view",
         "//agentplane/app/frontend/ui:text_block",
     ],
@@ -618,6 +619,7 @@ ts_library(
         ":entry",
         ":result_entry",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:presentation",
     ],
 )
 

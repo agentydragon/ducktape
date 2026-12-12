@@ -54,10 +54,14 @@ ts_library(
 
 ts_library(
     name = "presentation",
-    srcs = ["presentation.ts"],
+    srcs = [
+        "presentation.ts",
+        "schemas/session_reads.ts",
+    ],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:action_service_pb",
     ],
 )
