@@ -3444,6 +3444,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_run",
+        ":corejs_runtime_ecmascript_startup",
         ":estree_decode",
     ],
 )

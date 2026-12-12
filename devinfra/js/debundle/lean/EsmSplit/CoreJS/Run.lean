@@ -25,7 +25,10 @@ resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
 An unsupported AST produces a `malformed` result with its reason.
 
-**The world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
+`corejs --ast-ecmascript dumps.jsonl` instead reads ambient bindings from the standalone ECMAScript
+world. No recording is needed or accepted. Unsupported operations stop with `unknown`.
+
+**The default world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
 a run of the program in Node made, in order, each with how it ended. The model runs in the world that answers exactly
 those calls: the next call of the model has to be the next one of the recording, the same function with the same
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
@@ -560,31 +563,40 @@ def report {W : World} (order : List String) (s : State W) (world : Replay)
         ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
+private def runAndReport (fuel : Nat) (program : Program) (W : World) (status : W.σ → Replay) : String :=
+  let order := program.evalOrder
+  let finish (s : State W) := report order s (status s.world.state)
+  match runProgram W [] fuel program with
+  | .ok () s => finish s "normal" ""
+  | .throw v s => finish s "throw" (describe s v)
+  | .unknown why s => finish s "unknown" why.message
+  | .fuel => finish (initialState W 0 []) "fuel" ""
+  | .violated promise => finish (initialState W 0 []) "violated" promise
+
 def runLine (fuel : Nat) (line : String)
-    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j) : String :=
+    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j)
+    (runtime : Option World := none) : String :=
+  let malformed (msg : String) :=
+    let state := initialState (replay [] []) 0 []
+    report [] state state.world.state "malformed" msg
   match
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
       pure
         (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
           ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
-  | .error msg =>
-    let state := initialState (replay [] []) 0 []
-    report [] state state.world.state "malformed" msg
+  | .error msg => malformed msg
   | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
-    let order := program.evalOrder
-    let recorded := HostPremises.ecmascript.specialize
-      (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-    match runProgram recorded [] fuel program with
-    | .ok () s => report order s s.world.state "normal" ""
-    | .throw v s => report order s s.world.state "throw" (describe s v)
-    | .unknown why s => report order s s.world.state "unknown" why.message
-    | .fuel =>
-      let state := initialState recorded 0 []
-      report order state state.world.state "fuel" ""
-    | .violated promise =>
-      let state := initialState recorded 0 []
-      report order state state.world.state "violated" promise
+    match runtime with
+    | some W =>
+      if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
+          hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
+        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+      else malformed "a standalone runtime cannot use a recording"
+    | none =>
+      let recorded := HostPremises.ecmascript.specialize
+        (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
+      runAndReport fuel program recorded (id (α := Replay))
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

@@ -123,7 +123,7 @@ export function runTest262Conformance(expectedFiles) {
     } catch (error) {
       throw harnessError(file, "write parsed AST", error);
     }
-    const result = runJsonTool(file, "CoreJS runner", process.env.TEST262_COREJS, ["--ast", ast]);
+    const result = runJsonTool(file, "CoreJS runner", process.env.TEST262_COREJS, ["--ast-ecmascript", ast]);
     assertCoreJSResult(file, result);
   }
 }
