@@ -8,12 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/lib/pq"
 )
+
+// Bound database work even for long, image-heavy contexts.
+const batchSize = 256
 
 // ContentReferences resolves the children of a stored content row.
 type ContentReferences func(content.ContentKind, json.RawMessage) ([]content.ContentID, error)
@@ -76,7 +80,7 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 	seen := map[content.ContentID]bool{}
 	for len(ids) > 0 {
 		level := make([]content.ContentID, 0, len(ids))
-		missing := []string{}
+		var missing []content.ContentID
 		for _, id := range ids {
 			if id == "" || seen[id] {
 				continue
@@ -84,32 +88,13 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 			seen[id] = true
 			level = append(level, id)
 			if _, ok := s.cache[id]; !ok {
-				missing = append(missing, string(id))
+				missing = append(missing, id)
 			}
 		}
-		for len(missing) > 0 {
-			n := min(len(missing), 256)
-			rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(missing[:n]))
-			if err != nil {
+		for batch := range slices.Chunk(missing, batchSize) {
+			if err := s.fetchBatch(batch); err != nil {
 				return err
 			}
-			for rows.Next() {
-				var stored content.StoredContent
-				if err := rows.Scan(&stored.ID, &stored.Kind, &stored.Payload); err != nil {
-					rows.Close()
-					return err
-				}
-				if err := s.cacheVerified(stored); err != nil {
-					rows.Close()
-					return err
-				}
-			}
-			err = rows.Err()
-			rows.Close()
-			if err != nil {
-				return err
-			}
-			missing = missing[n:]
 		}
 		ids = nil
 		for _, id := range level {
@@ -127,42 +112,52 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 	return nil
 }
 
-func (s *Store) Save() error {
-	ids := make([]content.ContentID, 0, len(s.pending))
-	for id := range s.pending {
-		ids = append(ids, id)
+func (s *Store) fetchBatch(ids []content.ContentID) error {
+	rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
+	if err != nil {
+		return err
 	}
-	slices.Sort(ids)
-	// Bound parameters and transaction memory even for a large image-heavy context.
-	for len(ids) > 0 {
-		n := min(len(ids), 256)
-		batch := ids[:n]
-		ids = ids[n:]
-		candidates := make([]string, 0, n)
-		for _, id := range batch {
-			candidates = append(candidates, string(id))
+	defer rows.Close()
+	for rows.Next() {
+		var stored content.StoredContent
+		if err := rows.Scan(&stored.ID, &stored.Kind, &stored.Payload); err != nil {
+			return err
 		}
-		rows, err := s.tx.QueryContext(s.ctx, `SELECT id FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(candidates))
+		if err := s.cacheVerified(stored); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Look up IDs first to avoid resending large payloads already stored.
+func (s *Store) existingContent(ids []content.ContentID) (map[content.ContentID]bool, error) {
+	rows, err := s.tx.QueryContext(s.ctx, `SELECT id FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	known := map[content.ContentID]bool{}
+	for rows.Next() {
+		var id content.ContentID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		known[id] = true
+	}
+	return known, rows.Err()
+}
+
+func (s *Store) Save() error {
+	ids := slices.Sorted(maps.Keys(s.pending))
+	for batch := range slices.Chunk(ids, batchSize) {
+		known, err := s.existingContent(batch)
 		if err != nil {
 			return err
 		}
-		known := map[content.ContentID]bool{}
-		for rows.Next() {
-			var id content.ContentID
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			known[id] = true
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		keys := make([]string, 0, n)
-		kinds := make([]string, 0, n)
-		payloads := make([][]byte, 0, n)
+		keys := make([]string, 0, len(batch))
+		kinds := make([]string, 0, len(batch))
+		payloads := make([][]byte, 0, len(batch))
 		for _, id := range batch {
 			if known[id] {
 				continue
