@@ -7,6 +7,7 @@ import type { Identity, PolicyBinding, PolicySet } from "../../../policy/v1/poli
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { IconArrowLeft } from "../ui/icons";
@@ -169,7 +170,8 @@ export function IdentityPage({
   onDeleted: () => void;
 }): JSX.Element {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "bindings" ? "bindings" : "sets";
+  const selected = params.get("tab");
+  const tab = selected === "bindings" || selected === "actions" ? selected : "sets";
   const inventory = useRequiredSandboxesLive();
   const sandboxes = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, error: identityError } = useIdentities();
@@ -237,7 +239,7 @@ export function IdentityPage({
             onChange={(value) => {
               if (!value) return;
               const next = new URLSearchParams(params);
-              if (value === "bindings") next.set("tab", value);
+              if (value !== "sets") next.set("tab", value);
               else next.delete("tab");
               setParams(next, { replace: true });
             }}
@@ -245,6 +247,7 @@ export function IdentityPage({
             <Tabs.List>
               <Tabs.Tab value="sets">Policy sets</Tabs.Tab>
               <Tabs.Tab value="bindings">Bindings</Tabs.Tab>
+              <Tabs.Tab value="actions">Action policy</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="sets" pt="sm">
               <Stack gap="xs">
@@ -267,6 +270,11 @@ export function IdentityPage({
                   sets={resources.sets}
                 />
               </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="actions" pt="sm">
+              {tab === "actions" && identity.identity?.uid && (
+                <ActionPolicyWatch subject={{ name, uid: identity.identity.uid }} />
+              )}
             </Tabs.Panel>
           </Tabs>
           <DeleteIdentity key={identity.identity?.uid} identity={identity} split={split} onDeleted={onDeleted} />

@@ -167,6 +167,7 @@ const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
+const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
 const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
 let watches: ServedWatch[] = [];
 type SessionDefaultsInit = MessageInitShape<typeof SessionDefaultsSchema>;
@@ -261,7 +262,7 @@ async function render(
       if (stream.url.pathname === EGRESS_WATCH) stream.send({ snapshot: { decisions: [] } });
     },
     fetchMock,
-    new Set([EGRESS_WATCH])
+    new Set([EGRESS_WATCH, ACTION_POLICY_WATCH])
   );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestFromFetchInput(input, init);
@@ -460,6 +461,9 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   await render(async () => Response.json([]));
   await act(async () => tab("Identity").click());
 
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("identity.name")).toBe("test-identity");
+  expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
@@ -522,6 +526,17 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
+it("does not show a same-name replacement's bindings or Action rules", async () => {
+  policyWatch.identities = [
+    create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: "successor" } }),
+  ];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Identity").click());
+  expect(policyWatch.selector).toBeUndefined();
+  expect(watches.some((stream) => stream.url.pathname === ACTION_POLICY_WATCH)).toBe(false);
+  expect(container.textContent).not.toContain("Manage Identity bindings");
+});
+
 it("uses the Sandbox's exact Identity UID for egress, even if its name has been reused", async () => {
   const replacedUid = "replacement-uid";
   policyWatch.identities = [
@@ -559,6 +574,8 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
     value: { namespace: "agentplane", name: "legacy-sandbox" },
   });
   expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("subject.name")).toBe("legacy-sandbox");
   expect(container.textContent).toContain("No binding names this ServiceAccount.");
 });
 

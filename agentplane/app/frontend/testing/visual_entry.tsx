@@ -2918,7 +2918,11 @@ routes.unshift(
         [
           toJson(
             GetActionPolicyResponseSchema,
-            actionPolicy(query.get("subject.namespace") ?? "", query.get("subject.name") ?? "")
+            actionPolicy(
+              query.has("identity.uid")
+                ? { name: query.get("identity.name") ?? "", uid: query.get("identity.uid") ?? "" }
+                : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
+            )
           ),
         ],
         signal

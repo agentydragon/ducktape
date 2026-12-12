@@ -271,7 +271,11 @@ generation keeps the binding "Not yet judged" until readers catch up. A current 
 missing selected PolicySet still shows "Refused".
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
-Action rule details come from the Action Service's current effective-policy view.
+The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
+Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
+name and UID. A missing or replaced binding never selects a successor's policy. Only a Sandbox
+without a bound Identity uses its execution ServiceAccount. A disconnected watch labels the
+last complete result until a new frame arrives.
 Egress catalog details come from PolicyService diagnostics.
 Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name
 opens that set's full details inline; activating it again or pressing Escape closes the details.
