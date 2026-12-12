@@ -821,9 +821,15 @@ async def test_session_pending_failed(
 async def test_session_pending_controls(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
     await app.mount_thread(RUNNING_THREAD)
-    await view.page.wait_for_selector('[data-command-id="queued-interrupt"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
-    await view.capture()
+    model = view.page.locator('[data-command-id="queued-model"]')
+    interrupt = view.page.locator('[data-command-id="queued-interrupt"]')
+    await expect(model).to_be_in_viewport(ratio=1)
+    await expect(interrupt).to_be_in_viewport(ratio=1)
+    # The two rows span the history width. Frame the controls from the first indicator to the last label.
+    await view.capture(
+        target=model.locator(".transcript-user-message-aside"), include=interrupt.locator(".transcript-user-bubble")
+    )
 
 
 @MOBILE_ONLY
