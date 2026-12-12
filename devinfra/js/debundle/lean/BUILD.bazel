@@ -686,6 +686,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_callback_reentry",
+    srcs = ["EsmSplit/CoreJS/CallbackReentry.lean"],
+    module_system = True,
+    deps = [":corejs_retained_callback"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_reentry_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackReentry"],
+    required_theorems = [
+        "CoreJS.CallbackReentry.converse_call",
+        "CoreJS.CallbackReentry.deliver",
+        "CoreJS.CallbackReentry.repeated_reads",
+        "CoreJS.CallbackReentry.early_write_detected",
+    ],
+    deps = [":corejs_callback_reentry"],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
