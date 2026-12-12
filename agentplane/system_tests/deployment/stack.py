@@ -157,14 +157,19 @@ def _resolve_on_node(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> Non
     hosts.write_text("\n".join(kept) + "\n")
 
 
+def _pod_images(spec: dict[str, Any]) -> set[str]:
+    # The runner disk is mounted as an image volume, independently of the container image.
+    return {container["image"] for container in spec.get("initContainers", []) + spec["containers"]} | {
+        volume["image"]["reference"] for volume in spec.get("volumes", []) if "image" in volume
+    }
+
+
 def _deployment_images(objects: list[dict[str, Any]]) -> set[str]:
     return {
-        container["image"]
+        image
         for doc in objects
         if doc["kind"] == "Deployment"
-        for container in (
-            doc["spec"]["template"]["spec"].get("initContainers", []) + doc["spec"]["template"]["spec"]["containers"]
-        )
+        for image in _pod_images(doc["spec"]["template"]["spec"])
     }
 
 
@@ -182,12 +187,7 @@ def _runtime_images(objects: list[dict[str, Any]]) -> set[str]:
 
 
 def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
-    return {
-        container["image"]
-        for doc in objects
-        if doc["kind"] == "PodTemplate"
-        for container in (doc["template"]["spec"].get("initContainers", []) + doc["template"]["spec"]["containers"])
-    }
+    return {image for doc in objects if doc["kind"] == "PodTemplate" for image in _pod_images(doc["template"]["spec"])}
 
 
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
