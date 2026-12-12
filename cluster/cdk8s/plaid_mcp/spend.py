@@ -18,7 +18,7 @@ from cluster.cdk8s.pod_policy import harden
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 from finance.plaid.spend.settings import SpendSettings
 from util.settings_contract import env_name
@@ -42,11 +42,7 @@ _DESKTOP_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-d
 _DESKTOP_CLIENT_ID = "plaid-spend-desktop"
 _WEB_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-web/"
 _WEB_PUBLIC_BASE_URL = f"https://{_HOST}"
-_WEB = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-)
+_WEB = ServiceRef.for_app(namespace=NAMESPACE, name=_NAME, port=Port(name="http", number=8080))
 _CONFIG = {
     env_name(SpendSettings, "config_path"): str(_CONFIG_PATH),
     "PLAID_SPEND_API_OIDC_ISSUER": _DESKTOP_OIDC_ISSUER,

@@ -36,13 +36,13 @@ from cluster.cdk8s.monitoring.home_switch import MONITORING_PASSWORD
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.node_scheduling import OPTIPLEX
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "mktxp"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/{NAME}"
 _CONFIG_MAP = f"{NAME}-config"
 _HTTP = Port(name="http", number=49090)
-_SERVICE = ServiceRef(name=NAME, port=_HTTP, pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)))
+_SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=_HTTP)
 _IMAGE = "ghcr.io/akpw/mktxp:2.1.1@sha256:d041c929d704a47ebf58990950516a5fb5984733bbcfb38010315d02edfa7100"
 # The image's own user.
 _UID = 1000

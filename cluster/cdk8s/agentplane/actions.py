@@ -63,7 +63,6 @@ from cluster.cdk8s.settings_file import SettingsFile
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "actions"
 _ACTIONS_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-action-service"
-_LABELS = {"app.kubernetes.io/name": NAME}
 
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
@@ -81,9 +80,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The Action Service in one environment's namespace."""
-    return ServiceRef(
-        name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
 def orchestration_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:

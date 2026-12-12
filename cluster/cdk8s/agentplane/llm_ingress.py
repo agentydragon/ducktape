@@ -23,13 +23,12 @@ from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _NAME = "llm-ingress"
 _IMAGE_NAME = "git.allegedly.works/ducktape-ci/agentplane-llm-ingress"
-_LABELS = {"app.kubernetes.io/name": _NAME}
 # The Codex catalog is its own ConfigMap, so a catalog edit does not change the settings file.
 _CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
 
@@ -40,9 +39,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The LLM ingress in one environment's namespace."""
-    return ServiceRef(
-        name=_NAME, port=Port(name="rpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=_NAME, port=Port(name="rpc", number=8080))
 
 
 def proxied_url(namespace: str) -> str:

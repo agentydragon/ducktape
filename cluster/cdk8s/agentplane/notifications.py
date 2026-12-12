@@ -34,7 +34,6 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "notifications"
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-notification-service"
-_LABELS = {"app.kubernetes.io/name": NAME}
 # The health service whose verdict is "the process answers"; the empty name is readiness. Keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
@@ -46,16 +45,12 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The gRPC listener: the servicers and health."""
-    return ServiceRef(
-        name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
 def webhook_service(namespace: str) -> ServiceRef:
     """The HTTP listener, used only for the signed GitHub webhook."""
-    return ServiceRef(
-        name=NAME, port=Port(name="http", number=8081), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8081))
 
 
 class Notifications(Construct):
@@ -161,7 +156,7 @@ class Notifications(Construct):
             self,
             "network-policy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
-            endpoint_selector=_LABELS,
+            endpoint_selector=endpoint.pods.selector,
             ingress=[
                 *(pods.admit(endpoint.pod_port) for pods in self.callers),
                 IngressRule.from_endpoints(cilium.endpoint_labels(env.namespace, "egress"), ports=[endpoint.pod_port]),

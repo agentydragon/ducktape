@@ -13,7 +13,7 @@ from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 _IMAGE = "docker.io/electricsql/electric:1.8.1@sha256:9b4cebe2d8f51fb3ebaeb156e443ba09deaa7c9e731f146e81f7e48238bae211"
 _STORAGE_DIR = "/var/lib/electric"
@@ -34,11 +34,7 @@ _REPLICAS = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), min_
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME,
-        port=Port(name="http", number=3000),
-        pods=Pods(namespace=namespace, labels=(("app.kubernetes.io/name", NAME),)),
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=3000))
 
 
 class Electric(Construct):

@@ -52,11 +52,7 @@ def add_vpa(scope: Construct, namespace: str) -> None:
 
 def service(namespace: str) -> ServiceRef:
     """The HTTP(S) proxy the job Pods name."""
-    return ServiceRef(
-        name=NAME,
-        port=Port(name="proxy", number=3128),
-        pods=Pods(namespace=namespace, labels=(("app.kubernetes.io/name", NAME),)),
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="proxy", number=3128))
 
 
 def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: Sequence[Pods]) -> Identity:

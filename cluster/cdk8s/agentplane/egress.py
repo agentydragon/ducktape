@@ -93,7 +93,6 @@ _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
 POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
-_LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
@@ -149,7 +148,7 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 
 def _pods(namespace: str) -> Pods:
-    return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
+    return Pods.for_app(namespace=namespace, name=NAME)
 
 
 def proxy(namespace: str) -> ServiceRef:
@@ -845,7 +844,9 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
+            node_scheduling.set_topology_spread(
+                workload.deployment, node_scheduling.zone_spread(zones, self.proxy.pods.selector)
+            )
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
         public_web_pki.mount(self, workload.container)

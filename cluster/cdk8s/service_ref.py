@@ -54,6 +54,10 @@ class Pods:
     namespace: str
     labels: tuple[tuple[str, str], ...]
 
+    @staticmethod
+    def for_app(*, namespace: str, name: str) -> Pods:
+        return Pods(namespace=namespace, labels=(("app.kubernetes.io/name", name),))
+
     @property
     def selector(self) -> dict[str, str]:
         return dict(self.labels)
@@ -119,6 +123,13 @@ class ServiceRef(_Service):
     sharing `name` and `pods`."""
 
     target_port: int | None = None  # the Pods' port where it differs from `port` (a Helm chart's 80 -> 8080)
+
+    @staticmethod
+    def for_app(*, namespace: str, name: str, port: Port, target_port: int | None = None) -> ServiceRef:
+        """The Service name is also the Pods' app.kubernetes.io/name."""
+        return ServiceRef(
+            name=name, port=port, pods=Pods.for_app(namespace=namespace, name=name), target_port=target_port
+        )
 
     @property
     def pod_port(self) -> int:

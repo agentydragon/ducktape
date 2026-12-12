@@ -45,7 +45,6 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "policy-controller"
-_LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller"
 _HEALTH_PORT = 8081
 _TLS_PORT = 8083
@@ -66,17 +65,11 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
 
 
 def metrics(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME, port=Port(name="metrics", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="metrics", number=8080))
 
 
 def tls_service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME,
-        port=Port(name="grpc-tls", number=_TLS_PORT),
-        pods=Pods(namespace=namespace, labels=tuple(_LABELS.items())),
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc-tls", number=_TLS_PORT))
 
 
 class PolicyController(Construct):

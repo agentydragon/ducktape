@@ -32,7 +32,7 @@ from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cli-proxy-api"
@@ -40,11 +40,7 @@ NAME = "cli-proxy-api"
 NAMESPACE = "cli-proxy-api"
 _IMAGE = "git.allegedly.works/ducktape-ci/cli-proxy-api:unset"
 PORT = 8317
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=PORT),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=PORT))
 _CONFIG_SECRET = "cli-proxy-api-config"
 _DATA_CLAIM = "cli-proxy-api-state"
 _INIT_RESOURCES = container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi")
