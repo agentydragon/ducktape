@@ -8,13 +8,12 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     last_value,
     merged_table,
     mimir,
-    mimir_multi_variable,
     mimir_query,
     mimir_table_query,
     series_options,
     storage_bar_fields,
     storage_bar_options,
-    storage_tier_variable,
+    storage_machine_variables,
 )
 
 _MOUNT_MEDIA = '(topk by (node, device) (1, disk_usage:mount:info{node=~"$node"}) * on (node, device) group_left (media) disk_usage:filesystem:info{node=~"$node"})'
@@ -258,14 +257,5 @@ def build_dashboard() -> dashboard.Dashboard:
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bytes")),
             ),
         ],
-        templating=dashboard.DashboardDashboardTemplating(
-            list_val=[
-                storage_tier_variable(),
-                mimir_multi_variable(
-                    name="node",
-                    label="Machine",
-                    query='label_values(kube_node_labels{label_storage_allegedly_works_tier=~"$storage_tier"}, node)',
-                ),
-            ]
-        ),
+        templating=dashboard.DashboardDashboardTemplating(list_val=storage_machine_variables()),
     )

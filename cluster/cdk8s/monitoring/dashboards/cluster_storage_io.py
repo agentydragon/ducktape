@@ -3,6 +3,8 @@
 from grafana_foundation_sdk.models import common, dashboard, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    STORAGE_TIER_LABEL,
+    STORAGE_TIER_MATCHER,
     hide_time,
     last_value,
     loki_datasource,
@@ -17,7 +19,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
 )
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_POD, pod_node_join
 
-_STORAGE_TIER = 'max by (node, label_storage_allegedly_works_tier) (kube_node_labels{node=~"$node", label_storage_allegedly_works_tier=~"$storage_tier"})'
+_STORAGE_TIER = f'max by (node, {STORAGE_TIER_LABEL}) (kube_node_labels{{node=~"$node", {STORAGE_TIER_MATCHER}}})'
 _EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_POD)
 
 

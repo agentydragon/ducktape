@@ -9,7 +9,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     mimir_query,
     mimir_table_query,
     series_options,
-    storage_tier_variable,
+    storage_machine_variables,
 )
 from cluster.cdk8s.monitoring.pod_nodes import pod_node_join
 
@@ -231,12 +231,7 @@ def build_dashboard() -> dashboard.Dashboard:
         ],
         templating=dashboard.DashboardDashboardTemplating(
             list_val=[
-                storage_tier_variable(),
-                mimir_multi_variable(
-                    name="node",
-                    label="Machine",
-                    query='label_values(kube_node_labels{label_storage_allegedly_works_tier=~"$storage_tier"}, node)',
-                ),
+                *storage_machine_variables(),
                 mimir_multi_variable(
                     name="pg_namespace",
                     label="PG namespace",

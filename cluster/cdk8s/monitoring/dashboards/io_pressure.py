@@ -4,6 +4,7 @@ from grafana_foundation_sdk.models import bargauge, common, dashboard, table, te
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     SELECTED_NODE_EXPORTER_JOIN,
+    STORAGE_TIER_MATCHER,
     field_override,
     last_value,
     mimir,
@@ -332,7 +333,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_multi_variable(
                     name="node",
                     label="Node",
-                    query=f'query_result(max by (node) (node_pressure_io_stalled_seconds_total * {NODE_EXPORTER_JOIN} * on (node) group_left () max by (node) (kube_node_labels{{label_storage_allegedly_works_tier=~"$storage_tier"}})))',
+                    query=f"query_result(max by (node) (node_pressure_io_stalled_seconds_total * {NODE_EXPORTER_JOIN} * on (node) group_left () max by (node) (kube_node_labels{{{STORAGE_TIER_MATCHER}}})))",
                     refresh=dashboard.VariableRefresh.ON_TIME_RANGE_CHANGED,
                     regex='/node="([^"]+)"/',
                 ),
