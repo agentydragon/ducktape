@@ -207,6 +207,21 @@ remains outside this JavaScript-level subset: CoreJS cannot inspect the host
 The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.
 
+## Test262 execution
+
+The shared runner executes each selected case as strict code with
+`corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
+world, which runs the modeled built-ins and rejects recordings. Node runs the
+strict and sloppy controls separately. [`ast_ecmascript_test`](BUILD.bazel)
+checks that only the ordinary `--ast` replay can satisfy a deliberately incorrect
+assertion using a recorded result, and that missing entropy stops execution
+even inside a catch clause.
+
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs the pinned
+`String.prototype.codePointAt` case `return-utf16-decode.js` through that path.
+It checks UTF-16 decoding, including unpaired code units. Object-valued index
+coercion remains unsupported.
+
 The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
 as `unsupported`; these still fail for every selected case. Node control failures
 and broken parser/CoreJS invocations are reported as `harness error`. If Node's
