@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Self
 
 import numpy as np
 from pydantic import Field, model_validator
@@ -16,46 +16,39 @@ from finance.augur.model.series import IssuerId, LevelSeriesKey, PrivateEquityEv
 
 class PercentileBound(FrozenModel):
     percentile: float = Field(ge=0.0, le=100.0)
-    month: int = Field(ge=0)
     lower: float | None = None
     upper: float | None = None
+
+    @property
+    def label(self) -> str:
+        return f"p{self.percentile:g}"
 
 
 class PercentileRangeBound(FrozenModel):
     lower_percentile: float = Field(ge=0.0, le=100.0)
     upper_percentile: float = Field(ge=0.0, le=100.0)
+    lower: float
+    upper: float
+
+    @model_validator(mode="after")
+    def _validate_ordering(self) -> Self:
+        if self.lower_percentile > self.upper_percentile:
+            raise ValueError("lower_percentile must be <= upper_percentile")
+        if self.lower > self.upper:
+            raise ValueError("lower must be <= upper")
+        return self
+
+    @property
+    def label(self) -> str:
+        return f"p{self.lower_percentile:g}..p{self.upper_percentile:g}"
+
+
+class MonthlyPercentileBound(PercentileBound):
     month: int = Field(ge=0)
-    lower: float
-    upper: float
-
-    @model_validator(mode="after")
-    def _validate_ordering(self) -> PercentileRangeBound:
-        if self.lower_percentile > self.upper_percentile:
-            raise ValueError("lower_percentile must be <= upper_percentile")
-        if self.lower > self.upper:
-            raise ValueError("lower must be <= upper")
-        return self
 
 
-class EventCountPercentileBound(FrozenModel):
-    percentile: float = Field(ge=0.0, le=100.0)
-    lower: float | None = None
-    upper: float | None = None
-
-
-class EventCountPercentileRangeBound(FrozenModel):
-    lower_percentile: float = Field(ge=0.0, le=100.0)
-    upper_percentile: float = Field(ge=0.0, le=100.0)
-    lower: float
-    upper: float
-
-    @model_validator(mode="after")
-    def _validate_ordering(self) -> EventCountPercentileRangeBound:
-        if self.lower_percentile > self.upper_percentile:
-            raise ValueError("lower_percentile must be <= upper_percentile")
-        if self.lower > self.upper:
-            raise ValueError("lower must be <= upper")
-        return self
+class MonthlyPercentileRangeBound(PercentileRangeBound):
+    month: int = Field(ge=0)
 
 
 class LevelThresholdProbabilityBound(FrozenModel):
@@ -82,25 +75,32 @@ class LevelThresholdProbabilityBound(FrozenModel):
         return self
 
 
-class LevelSeriesSanityCheck(FrozenModel):
-    key: LevelSeriesKey
+class _SeriesCheck(FrozenModel):
     initial_value: float | None = None
     initial_atol: float = Field(default=1e-6, ge=0.0)
     initial_rtol: float = Field(default=1e-9, ge=0.0)
     require_positive: bool = True
-    value_percentile_bounds: tuple[PercentileBound, ...] = ()
-    value_percentile_ranges: tuple[PercentileRangeBound, ...] = ()
-    ratio_percentile_bounds: tuple[PercentileBound, ...] = ()
-    ratio_percentile_ranges: tuple[PercentileRangeBound, ...] = ()
+    ratio_percentile_bounds: tuple[MonthlyPercentileBound, ...] = ()
+    ratio_percentile_ranges: tuple[MonthlyPercentileRangeBound, ...] = ()
     threshold_probability_bounds: tuple[LevelThresholdProbabilityBound, ...] = ()
+
+
+class LevelSeriesSanityCheck(_SeriesCheck):
+    key: LevelSeriesKey
+    value_percentile_bounds: tuple[MonthlyPercentileBound, ...] = ()
+    value_percentile_ranges: tuple[MonthlyPercentileRangeBound, ...] = ()
+
+
+class PrivateEquityMarkSanityCheck(_SeriesCheck):
+    issuer_id: IssuerId
 
 
 class EventSeriesSanityCheck(FrozenModel):
     """Sanity check on the `sale_opportunity_active` channel of one PE issuer."""
 
     issuer_id: IssuerId
-    active_count_percentile_bounds: tuple[EventCountPercentileBound, ...] = ()
-    active_count_percentile_ranges: tuple[EventCountPercentileRangeBound, ...] = ()
+    active_count_percentile_bounds: tuple[PercentileBound, ...] = ()
+    active_count_percentile_ranges: tuple[PercentileRangeBound, ...] = ()
 
 
 class EventKindObservedCheck(FrozenModel):
@@ -136,32 +136,9 @@ class PrivateEquityProtocolSanityCheck(FrozenModel):
     allowed_event_kind_codes: tuple[int, ...] = ()
 
 
-class PrivateEquityMarkSanityCheck(FrozenModel):
-    """Sanity check on the `mark_usd_per_unit` channel of one PE issuer.
-
-    Same statistical shape as `LevelSeriesSanityCheck` but sourced from the
-    typed `PrivateEquityBundle` instead of the level matrix, since PE marks
-    are not level series.
-    """
-
-    issuer_id: IssuerId
-    initial_value: float | None = None
-    initial_atol: float = Field(default=1e-6, ge=0.0)
-    initial_rtol: float = Field(default=1e-9, ge=0.0)
-    require_positive: bool = True
-    ratio_percentile_bounds: tuple[PercentileBound, ...] = ()
-    ratio_percentile_ranges: tuple[PercentileRangeBound, ...] = ()
-    threshold_probability_bounds: tuple[LevelThresholdProbabilityBound, ...] = ()
-
-
 class SampleSanitySpec(FrozenModel):
-    """Reasonableness-band specification for a deployment's sampled bundle.
-
-    The set of series/issuers to attempt is derived from the `*_checks` fields — each check
-    declares the key/issuer it bounds and is therefore implicitly a request to sample that
-    series. A check whose key the model can't emit is surfaced as `unmodeled` per band rather
-    than treated as a hard sampling failure: a sanity-band YAML listing a series the deployment's
-    model doesn't cover renders as a "(not modeled)" row, not a 400 on the calibration tab.
+    """Each check requests a series or issuer from the deployment's model.
+    Calibration uses the live request's dimensions and seed when sampling.
     """
 
     horizon_months: int = Field(ge=0)
@@ -172,10 +149,6 @@ class SampleSanitySpec(FrozenModel):
     event_kind_observed_checks: tuple[EventKindObservedCheck, ...] = ()
     private_equity_protocol_checks: tuple[PrivateEquityProtocolSanityCheck, ...] = ()
     private_equity_mark_checks: tuple[PrivateEquityMarkSanityCheck, ...] = ()
-
-    @property
-    def rollout_seeds(self) -> tuple[int, ...]:
-        return tuple(range(self.rollout_seed_start, self.rollout_seed_start + self.rollout_count))
 
     @property
     def attempted_level_keys(self) -> frozenset[LevelSeriesKey]:
@@ -249,27 +222,18 @@ def evaluate_sample_checks(
     unmodeled_level_keys: Collection[LevelSeriesKey] = (),
     unmodeled_pe_issuers: Collection[IssuerId] = (),
 ) -> list[CalibrationSanityBand]:
-    """Evaluate every check in `spec` against an already-sampled bundle.
-
-    Pure: uses the passed-in `rollout_count`/`horizon_months` (the actual sampled
-    dimensions), not `spec.rollout_count`/`spec.horizon_months`, so callers reusing
-    rollouts sampled at a different count/horizon get correct indexing. Any check
-    whose month exceeds `horizon_months` yields a `status="skipped"` result rather
-    than indexing out of bounds.
-
-    Checks whose series/issuer is in the `unmodeled_*` partition collapse to a single
-    `status="unmodeled"` summary row instead of running their bands — there's nothing in
-    the bundle to evaluate against, and one row per unmodeled check keeps the calibration
-    page legible (compare to the 5-10 per-band rows a fully-modeled check produces).
+    """Use the actual sampled dimensions, which may differ from the spec.
+    Skip bands beyond the horizon and summarize each unmodeled check in one row.
     """
 
     results: list[CalibrationSanityBand] = []
     for level_check in spec.level_checks:
         if level_check.key in unmodeled_level_keys:
-            results.append(_unmodeled_level_row(level_check))
+            series_id = level_check.key.wire_id
+            results.append(_unmodeled_row(series_id, source=f"level series {series_id!r}"))
             continue
         results.extend(
-            _evaluate_level_check(level_check, sampled, rollout_count=rollout_count, horizon_months=horizon_months)
+            _evaluate_series(level_check, sampled, rollout_count=rollout_count, horizon_months=horizon_months)
         )
     for event_kind_check in spec.event_kind_observed_checks:
         if event_kind_check.issuer_id in unmodeled_pe_issuers:
@@ -285,7 +249,7 @@ def evaluate_sample_checks(
             results.append(_unmodeled_pe_row(mark_check.issuer_id, kind_label="mark"))
             continue
         results.extend(
-            _evaluate_mark_check(mark_check, sampled, rollout_count=rollout_count, horizon_months=horizon_months)
+            _evaluate_series(mark_check, sampled, rollout_count=rollout_count, horizon_months=horizon_months)
         )
     for event_check in spec.event_checks:
         if event_check.issuer_id in unmodeled_pe_issuers:
@@ -306,225 +270,102 @@ def evaluate_sample_checks(
     return results
 
 
-def _unmodeled_level_row(level_check: LevelSeriesSanityCheck) -> CalibrationSanityBand:
-    series_id = level_check.key.wire_id
-    return CalibrationSanityBand(
-        label=f"{series_id} (not modeled)",
-        series_id=series_id,
-        kind="unmodeled",
-        month=None,
-        expected_lower=None,
-        expected_upper=None,
-        observed=(),
-        observed_labels=(),
-        status=SanityStatus.UNMODELED,
-        detail=f"level series {series_id!r} is not produced by the deployment's preset",
-    )
-
-
 def _unmodeled_pe_row(issuer_id: IssuerId, *, kind_label: str) -> CalibrationSanityBand:
-    series_id = f"PE issuer {issuer_id!r} {kind_label}"
+    source = f"PE issuer {issuer_id!r}"
+    return _unmodeled_row(f"{source} {kind_label}", source=source)
+
+
+def _unmodeled_row(series_id: str, *, source: str) -> CalibrationSanityBand:
     return CalibrationSanityBand(
         label=f"{series_id} (not modeled)",
         series_id=series_id,
         kind="unmodeled",
-        month=None,
-        expected_lower=None,
-        expected_upper=None,
-        observed=(),
-        observed_labels=(),
         status=SanityStatus.UNMODELED,
-        detail=f"PE issuer {issuer_id!r} is not produced by the deployment's preset",
+        detail=f"{source} is not produced by the deployment's preset",
     )
 
 
-def _evaluate_level_check(
-    level_check: LevelSeriesSanityCheck, sampled: SampledExogenousBundle, *, rollout_count: int, horizon_months: int
+def _evaluate_series(
+    check: LevelSeriesSanityCheck | PrivateEquityMarkSanityCheck,
+    sampled: SampledExogenousBundle,
+    *,
+    rollout_count: int,
+    horizon_months: int,
 ) -> list[CalibrationSanityBand]:
-    series_id = level_check.key.wire_id
-    levels = sampled.level_matrix(level_check.key, rollout_count=rollout_count, horizon_months=horizon_months)
-    # Finiteness / positivity are correctness invariants, not reasonableness bands: a NaN/inf or
-    # non-positive level/mark is a model bug, not a tunable expectation. Enforce them as hard
-    # runtime assertions (raise) rather than surfacing soft pass/fail rows on the calibration page.
+    if isinstance(check, LevelSeriesSanityCheck):
+        series_id = check.key.wire_id
+        levels = sampled.level_matrix(check.key, rollout_count=rollout_count, horizon_months=horizon_months)
+    else:
+        series_id = f"PE issuer {check.issuer_id!r} mark"
+        levels = sampled.private_equity.issuer_float_matrix(
+            check.issuer_id, "mark_usd_per_unit", rollout_count=rollout_count, horizon_months=horizon_months
+        )
     _assert_finite(levels, series_id=series_id)
-    if level_check.require_positive:
+    if check.require_positive:
         _assert_positive(levels, series_id=series_id)
+
     results: list[CalibrationSanityBand] = []
-    if level_check.initial_value is not None:
+    if check.initial_value is not None:
         results.append(
             _check_anchor(
                 levels,
                 series_id=series_id,
-                initial_value=level_check.initial_value,
-                atol=level_check.initial_atol,
-                rtol=level_check.initial_rtol,
+                initial_value=check.initial_value,
+                atol=check.initial_atol,
+                rtol=check.initial_rtol,
                 rollout_count=rollout_count,
             )
         )
-    for value_bound in level_check.value_percentile_bounds:
-        label = f"{series_id} value m{value_bound.month}"
-        if value_bound.month > horizon_months:
-            results.append(
-                _skip_percentile_bound(
-                    value_bound,
-                    series_id=series_id,
-                    label=label,
-                    month=value_bound.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        results.append(
-            _check_percentile_bound(levels[:, value_bound.month], value_bound, series_id=series_id, label=label)
+    if isinstance(check, LevelSeriesSanityCheck):
+        value_bands: tuple[MonthlyPercentileBound | MonthlyPercentileRangeBound, ...] = (
+            *check.value_percentile_bounds,
+            *check.value_percentile_ranges,
         )
-    for value_range in level_check.value_percentile_ranges:
-        label = f"{series_id} value m{value_range.month}"
-        if value_range.month > horizon_months:
-            results.append(
-                _skip_percentile_range_bound(
-                    value_range,
-                    series_id=series_id,
-                    label=label,
-                    month=value_range.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        results.append(
-            _check_percentile_range_bound(levels[:, value_range.month], value_range, series_id=series_id, label=label)
+        results.extend(
+            _monthly_percentile(levels, bound, series_id=series_id, ratio=False, horizon_months=horizon_months)
+            for bound in value_bands
         )
-    for ratio_bound in level_check.ratio_percentile_bounds:
-        label = f"{series_id} ratio m{ratio_bound.month}/m0"
-        if ratio_bound.month > horizon_months:
-            results.append(
-                _skip_percentile_bound(
-                    ratio_bound,
-                    series_id=series_id,
-                    label=label,
-                    month=ratio_bound.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        ratios = levels[:, ratio_bound.month] / levels[:, 0]
-        results.append(_check_percentile_bound(ratios, ratio_bound, series_id=series_id, label=label))
-    for ratio_range in level_check.ratio_percentile_ranges:
-        label = f"{series_id} ratio m{ratio_range.month}/m0"
-        if ratio_range.month > horizon_months:
-            results.append(
-                _skip_percentile_range_bound(
-                    ratio_range,
-                    series_id=series_id,
-                    label=label,
-                    month=ratio_range.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        ratios = levels[:, ratio_range.month] / levels[:, 0]
-        results.append(_check_percentile_range_bound(ratios, ratio_range, series_id=series_id, label=label))
-    for threshold_bound in level_check.threshold_probability_bounds:
-        if threshold_bound.month > horizon_months:
-            results.append(
-                _skip_threshold_probability_bound(threshold_bound, series_id=series_id, horizon_months=horizon_months)
-            )
-            continue
-        results.append(
-            _check_threshold_probability_bound(
-                levels, threshold_bound, series_id=series_id, rollout_count=rollout_count
-            )
-        )
-    return results
-
-
-def _evaluate_mark_check(
-    mark_check: PrivateEquityMarkSanityCheck,
-    sampled: SampledExogenousBundle,
-    *,
-    rollout_count: int,
-    horizon_months: int,
-) -> list[CalibrationSanityBand]:
-    series_id = f"PE issuer {mark_check.issuer_id!r} mark"
-    marks = sampled.private_equity.issuer_float_matrix(
-        mark_check.issuer_id, "mark_usd_per_unit", rollout_count=rollout_count, horizon_months=horizon_months
+    ratio_bands: tuple[MonthlyPercentileBound | MonthlyPercentileRangeBound, ...] = (
+        *check.ratio_percentile_bounds,
+        *check.ratio_percentile_ranges,
     )
-    # See `_evaluate_level_check`: finiteness/positivity are hard invariants, asserted not banded.
-    _assert_finite(marks, series_id=series_id)
-    if mark_check.require_positive:
-        _assert_positive(marks, series_id=series_id)
-    results: list[CalibrationSanityBand] = []
-    if mark_check.initial_value is not None:
-        results.append(
-            _check_anchor(
-                marks,
-                series_id=series_id,
-                initial_value=mark_check.initial_value,
-                atol=mark_check.initial_atol,
-                rtol=mark_check.initial_rtol,
-                rollout_count=rollout_count,
-            )
+    results.extend(
+        _monthly_percentile(levels, bound, series_id=series_id, ratio=True, horizon_months=horizon_months)
+        for bound in ratio_bands
+    )
+    results.extend(
+        _check_threshold_probability_bound(
+            levels, bound, series_id=series_id, rollout_count=rollout_count, horizon_months=horizon_months
         )
-    for ratio_bound in mark_check.ratio_percentile_bounds:
-        label = f"{series_id} ratio m{ratio_bound.month}/m0"
-        if ratio_bound.month > horizon_months:
-            results.append(
-                _skip_percentile_bound(
-                    ratio_bound,
-                    series_id=series_id,
-                    label=label,
-                    month=ratio_bound.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        ratios = marks[:, ratio_bound.month] / marks[:, 0]
-        results.append(_check_percentile_bound(ratios, ratio_bound, series_id=series_id, label=label))
-    for ratio_range in mark_check.ratio_percentile_ranges:
-        label = f"{series_id} ratio m{ratio_range.month}/m0"
-        if ratio_range.month > horizon_months:
-            results.append(
-                _skip_percentile_range_bound(
-                    ratio_range,
-                    series_id=series_id,
-                    label=label,
-                    month=ratio_range.month,
-                    horizon_months=horizon_months,
-                )
-            )
-            continue
-        ratios = marks[:, ratio_range.month] / marks[:, 0]
-        results.append(_check_percentile_range_bound(ratios, ratio_range, series_id=series_id, label=label))
-    for threshold_bound in mark_check.threshold_probability_bounds:
-        if threshold_bound.month > horizon_months:
-            results.append(
-                _skip_threshold_probability_bound(threshold_bound, series_id=series_id, horizon_months=horizon_months)
-            )
-            continue
-        results.append(
-            _check_threshold_probability_bound(marks, threshold_bound, series_id=series_id, rollout_count=rollout_count)
-        )
+        for bound in check.threshold_probability_bounds
+    )
     return results
 
 
-def _event_kind_phrase(count_op: str, kind_names: str) -> str:
-    if count_op == "exactly_zero":
-        return f"no {kind_names}"
-    return kind_names
-
-
-def _evaluate_event_kind_check(
-    event_kind_check: EventKindObservedCheck,
-    sampled: SampledExogenousBundle,
+def _monthly_percentile(
+    levels: np.ndarray,
+    bound: MonthlyPercentileBound | MonthlyPercentileRangeBound,
     *,
-    rollout_count: int,
+    series_id: str,
+    ratio: bool,
     horizon_months: int,
 ) -> CalibrationSanityBand:
-    event_kind_codes = sampled.private_equity.issuer_int_matrix(
-        event_kind_check.issuer_id, "event_kind_code", rollout_count=rollout_count, horizon_months=horizon_months
-    )
-    if event_kind_check.by_month > horizon_months:
-        return _skip_event_kind_observed(event_kind_check, horizon_months=horizon_months)
-    return _check_event_kind_observed(event_kind_codes, event_kind_check)
+    month = bound.month
+    label = f"{series_id} ratio m{month}/m0" if ratio else f"{series_id} value m{month}"
+    if month > horizon_months:
+        return _skipped(
+            series_id=series_id,
+            label=f"{label} {bound.label}",
+            kind="percentile_bound" if isinstance(bound, MonthlyPercentileBound) else "percentile_range",
+            month=month,
+            horizon_months=horizon_months,
+            lower=bound.lower,
+            upper=bound.upper,
+        )
+    values = levels[:, month]
+    if ratio:
+        values = values / levels[:, 0]
+    return _check_percentile(values, bound, series_id=series_id, label=label, month=month)
 
 
 def _evaluate_event_check(
@@ -535,28 +376,16 @@ def _evaluate_event_check(
         event_check.issuer_id, "sale_opportunity_active", rollout_count=rollout_count, horizon_months=horizon_months
     )
     active_counts = events.astype(np.int64).sum(axis=1)
-    results: list[CalibrationSanityBand] = []
-    for active_count_bound in event_check.active_count_percentile_bounds:
-        value = float(np.percentile(active_counts, active_count_bound.percentile))
-        results.append(
-            _bound_result(
-                value,
-                lower=active_count_bound.lower,
-                upper=active_count_bound.upper,
-                kind="count_range",
-                series_id=series_id,
-                month=None,
-                label=f"{event_check.issuer_id} active-count p{active_count_bound.percentile:g}",
-                observed_label=f"p{active_count_bound.percentile:g}",
-            )
-        )
-    results.extend(
-        _check_percentile_count_range_bound(
-            active_counts, active_count_range, series_id=series_id, label=f"{event_check.issuer_id} active-count"
-        )
-        for active_count_range in event_check.active_count_percentile_ranges
+    count_bands: tuple[PercentileBound | PercentileRangeBound, ...] = (
+        *event_check.active_count_percentile_bounds,
+        *event_check.active_count_percentile_ranges,
     )
-    return results
+    return [
+        _check_percentile(
+            active_counts, bound, series_id=series_id, label=f"{event_check.issuer_id} active-count", month=None
+        )
+        for bound in count_bands
+    ]
 
 
 def _evaluate_protocol_check(
@@ -637,11 +466,6 @@ def _check_codes_allowed(values: np.ndarray, *, allowed: frozenset[int], series_
         label=f"{series_id} codes",
         series_id=series_id,
         kind="codes_allowed",
-        month=None,
-        expected_lower=None,
-        expected_upper=None,
-        observed=(),
-        observed_labels=(),
         status=SanityStatus.PASS if not unexpected else SanityStatus.FAIL,
         detail=""
         if not unexpected
@@ -649,54 +473,37 @@ def _check_codes_allowed(values: np.ndarray, *, allowed: frozenset[int], series_
     )
 
 
-def _check_percentile_bound(
-    values: np.ndarray, bound: PercentileBound, *, series_id: str, label: str
+def _check_percentile(
+    values: np.ndarray, bound: PercentileBound | PercentileRangeBound, *, series_id: str, label: str, month: int | None
 ) -> CalibrationSanityBand:
-    value = float(np.percentile(values, bound.percentile))
-    return _bound_result(
-        value,
-        lower=bound.lower,
-        upper=bound.upper,
-        kind="percentile_bound",
+    label = f"{label} {bound.label}"
+    if isinstance(bound, PercentileBound):
+        return _bound_result(
+            float(np.percentile(values, bound.percentile)),
+            lower=bound.lower,
+            upper=bound.upper,
+            kind="count_range" if month is None else "percentile_bound",
+            series_id=series_id,
+            month=month,
+            label=label,
+            observed_label=bound.label,
+        )
+    low = float(np.percentile(values, bound.lower_percentile))
+    high = float(np.percentile(values, bound.upper_percentile))
+    out_of_range = low < bound.lower or high > bound.upper
+    return CalibrationSanityBand(
+        label=label,
         series_id=series_id,
-        month=bound.month,
-        label=f"{label} p{bound.percentile:g}",
-        observed_label=f"p{bound.percentile:g}",
-    )
-
-
-def _check_percentile_range_bound(
-    values: np.ndarray, bound: PercentileRangeBound, *, series_id: str, label: str
-) -> CalibrationSanityBand:
-    lower_value = float(np.percentile(values, bound.lower_percentile))
-    upper_value = float(np.percentile(values, bound.upper_percentile))
-    return _range_result(
-        lower_value,
-        upper_value,
-        lower=bound.lower,
-        upper=bound.upper,
-        series_id=series_id,
-        month=bound.month,
-        label=f"{label} p{bound.lower_percentile:g}..p{bound.upper_percentile:g}",
+        kind="count_range" if month is None else "percentile_range",
+        month=month,
+        expected_lower=bound.lower,
+        expected_upper=bound.upper,
+        observed=(low, high),
         observed_labels=(f"p{bound.lower_percentile:g}", f"p{bound.upper_percentile:g}"),
-    )
-
-
-def _check_percentile_count_range_bound(
-    values: np.ndarray, bound: EventCountPercentileRangeBound, *, series_id: str, label: str
-) -> CalibrationSanityBand:
-    lower_value = float(np.percentile(values, bound.lower_percentile))
-    upper_value = float(np.percentile(values, bound.upper_percentile))
-    return _range_result(
-        lower_value,
-        upper_value,
-        lower=bound.lower,
-        upper=bound.upper,
-        series_id=series_id,
-        month=None,
-        label=f"{label} p{bound.lower_percentile:g}..p{bound.upper_percentile:g}",
-        observed_labels=(f"p{bound.lower_percentile:g}", f"p{bound.upper_percentile:g}"),
-        kind="count_range",
+        status=SanityStatus.FAIL if out_of_range else SanityStatus.PASS,
+        detail=f"[{low:g}, {high:g}] is outside expected range [{bound.lower:g}, {bound.upper:g}]"
+        if out_of_range
+        else "",
     )
 
 
@@ -704,8 +511,27 @@ _LEVEL_COMPARATORS = {"lt": np.less, "le": np.less_equal, "gt": np.greater, "ge"
 
 
 def _check_threshold_probability_bound(
-    levels: np.ndarray, bound: LevelThresholdProbabilityBound, *, series_id: str, rollout_count: int
+    levels: np.ndarray,
+    bound: LevelThresholdProbabilityBound,
+    *,
+    series_id: str,
+    rollout_count: int,
+    horizon_months: int,
 ) -> CalibrationSanityBand:
+    label = (
+        f"{series_id} P(level {bound.comparison} {bound.threshold:g}"
+        f"{' * initial' if bound.threshold_kind == 'ratio_of_initial' else ''} at m{bound.month})"
+    )
+    if bound.month > horizon_months:
+        return _skipped(
+            series_id=series_id,
+            label=label,
+            kind="threshold_probability",
+            month=bound.month,
+            horizon_months=horizon_months,
+            lower=bound.probability_lower,
+            upper=bound.probability_upper,
+        )
     if bound.threshold_kind == "absolute":
         threshold = np.full(rollout_count, bound.threshold, dtype=np.float64)
     else:
@@ -713,10 +539,6 @@ def _check_threshold_probability_bound(
     comparator = _LEVEL_COMPARATORS[bound.comparison]
     successes = comparator(levels[:, bound.month], threshold)
     probability = float(successes.mean())
-    label = (
-        f"{series_id} P(level {bound.comparison} {bound.threshold:g}"
-        f"{' * initial' if bound.threshold_kind == 'ratio_of_initial' else ''} at m{bound.month})"
-    )
     return _bound_result(
         probability,
         lower=bound.probability_lower,
@@ -729,16 +551,31 @@ def _check_threshold_probability_bound(
     )
 
 
-def _check_event_kind_observed(event_kind_codes: np.ndarray, bound: EventKindObservedCheck) -> CalibrationSanityBand:
+def _evaluate_event_kind_check(
+    bound: EventKindObservedCheck, sampled: SampledExogenousBundle, *, rollout_count: int, horizon_months: int
+) -> CalibrationSanityBand:
+    event_kind_codes = sampled.private_equity.issuer_int_matrix(
+        bound.issuer_id, "event_kind_code", rollout_count=rollout_count, horizon_months=horizon_months
+    )
+    kind_names = ",".join(PrivateEquityEventKindCode(code).name for code in bound.event_kind_codes)
+    series_id = f"private-equity issuer {bound.issuer_id!r} event_kind_code"
+    event_phrase = f"no {kind_names}" if bound.count_op == "exactly_zero" else kind_names
+    label = f"private-equity issuer {bound.issuer_id!r} P({event_phrase} by m{bound.by_month})"
+    if bound.by_month > horizon_months:
+        return _skipped(
+            series_id=series_id,
+            label=label,
+            kind="event_kind_probability",
+            month=bound.by_month,
+            horizon_months=horizon_months,
+            lower=bound.probability_lower,
+            upper=bound.probability_upper,
+        )
     window = event_kind_codes[:, : bound.by_month + 1]
     occurrence_mask = np.isin(window, np.asarray(bound.event_kind_codes, dtype=window.dtype))
     occurs_per_rollout = occurrence_mask.any(axis=1)
     successes = occurs_per_rollout if bound.count_op == "at_least_one" else ~occurs_per_rollout
     probability = float(successes.mean())
-    kind_names = ",".join(PrivateEquityEventKindCode(code).name for code in bound.event_kind_codes)
-    series_id = f"private-equity issuer {bound.issuer_id!r} event_kind_code"
-    event_phrase = _event_kind_phrase(bound.count_op, kind_names)
-    label = f"private-equity issuer {bound.issuer_id!r} P({event_phrase} by m{bound.by_month})"
     return _bound_result(
         probability,
         lower=bound.probability_lower,
@@ -782,24 +619,9 @@ def _bound_result(
     )
 
 
-def _range_result(
-    lower_value: float,
-    upper_value: float,
-    *,
-    lower: float,
-    upper: float,
-    series_id: str,
-    month: int | None,
-    label: str,
-    observed_labels: tuple[str, str],
-    kind: str = "percentile_range",
+def _skipped(
+    *, series_id: str, label: str, kind: str, month: int, horizon_months: int, lower: float | None, upper: float | None
 ) -> CalibrationSanityBand:
-    out_of_range = lower_value < lower or upper_value > upper
-    detail = (
-        ""
-        if not out_of_range
-        else f"[{lower_value:g}, {upper_value:g}] is outside expected range [{lower:g}, {upper:g}]"
-    )
     return CalibrationSanityBand(
         label=label,
         series_id=series_id,
@@ -807,82 +629,6 @@ def _range_result(
         month=month,
         expected_lower=lower,
         expected_upper=upper,
-        observed=(lower_value, upper_value),
-        observed_labels=observed_labels,
-        status=SanityStatus.PASS if not out_of_range else SanityStatus.FAIL,
-        detail=detail,
-    )
-
-
-def _skip_percentile_bound(
-    bound: PercentileBound, *, series_id: str, label: str, month: int, horizon_months: int
-) -> CalibrationSanityBand:
-    return CalibrationSanityBand(
-        label=f"{label} p{bound.percentile:g}",
-        series_id=series_id,
-        kind="percentile_bound",
-        month=month,
-        expected_lower=bound.lower,
-        expected_upper=bound.upper,
-        observed=(),
-        observed_labels=(),
         status=SanityStatus.SKIPPED,
         detail=f"month {month} > sampled horizon {horizon_months}",
-    )
-
-
-def _skip_percentile_range_bound(
-    bound: PercentileRangeBound, *, series_id: str, label: str, month: int, horizon_months: int
-) -> CalibrationSanityBand:
-    return CalibrationSanityBand(
-        label=f"{label} p{bound.lower_percentile:g}..p{bound.upper_percentile:g}",
-        series_id=series_id,
-        kind="percentile_range",
-        month=month,
-        expected_lower=bound.lower,
-        expected_upper=bound.upper,
-        observed=(),
-        observed_labels=(),
-        status=SanityStatus.SKIPPED,
-        detail=f"month {month} > sampled horizon {horizon_months}",
-    )
-
-
-def _skip_threshold_probability_bound(
-    bound: LevelThresholdProbabilityBound, *, series_id: str, horizon_months: int
-) -> CalibrationSanityBand:
-    label = (
-        f"{series_id} P(level {bound.comparison} {bound.threshold:g}"
-        f"{' * initial' if bound.threshold_kind == 'ratio_of_initial' else ''} at m{bound.month})"
-    )
-    return CalibrationSanityBand(
-        label=label,
-        series_id=series_id,
-        kind="threshold_probability",
-        month=bound.month,
-        expected_lower=bound.probability_lower,
-        expected_upper=bound.probability_upper,
-        observed=(),
-        observed_labels=(),
-        status=SanityStatus.SKIPPED,
-        detail=f"month {bound.month} > sampled horizon {horizon_months}",
-    )
-
-
-def _skip_event_kind_observed(bound: EventKindObservedCheck, *, horizon_months: int) -> CalibrationSanityBand:
-    kind_names = ",".join(PrivateEquityEventKindCode(code).name for code in bound.event_kind_codes)
-    series_id = f"private-equity issuer {bound.issuer_id!r} event_kind_code"
-    event_phrase = _event_kind_phrase(bound.count_op, kind_names)
-    label = f"private-equity issuer {bound.issuer_id!r} P({event_phrase} by m{bound.by_month})"
-    return CalibrationSanityBand(
-        label=label,
-        series_id=series_id,
-        kind="event_kind_probability",
-        month=bound.by_month,
-        expected_lower=bound.probability_lower,
-        expected_upper=bound.probability_upper,
-        observed=(),
-        observed_labels=(),
-        status=SanityStatus.SKIPPED,
-        detail=f"month {bound.by_month} > sampled horizon {horizon_months}",
     )

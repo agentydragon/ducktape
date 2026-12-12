@@ -225,6 +225,7 @@ py_test(
         "//finance/augur/model:exogenous",
         "//finance/augur/model:series",
         "//finance/augur/model:testing",
+        "@pypi//numpy",
         "@pypi//pytest_bazel",
     ],
 )
