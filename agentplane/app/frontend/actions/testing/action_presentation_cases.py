@@ -362,7 +362,7 @@ class ActionPresentationCases:
                 f"Set reasoning effort to {example.arguments['effort']} for future turns"
             )
         if example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
-            session_link = pending.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
+            session_link = pending.get_by_role("link", name="Open Session", exact=True)
             await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         await expect(pending.get_by_text("Details shown as recorded data", exact=True)).to_have_count(0)
         if example.key == "gmail.threads_modify_labels":
@@ -443,7 +443,9 @@ class ActionPresentationCases:
             "sessions.change_model",
             "sessions.change_reasoning_effort",
         }:
-            session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
+            session_link = receipt.get_by_role(
+                "link", name=EXAMPLE_SESSION if example.key == "sessions.list_sessions" else "Open Session", exact=True
+            )
             await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:
             await _expect_live_preview(receipt, example)
