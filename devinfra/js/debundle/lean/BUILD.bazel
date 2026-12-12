@@ -533,6 +533,25 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_global_resolution",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/GlobalResolution.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_proof_test(
+    name = "global_resolution_axioms_test",
+    modules = ["EsmSplit.CoreJS.GlobalResolution"],
+    required_theorems = [
+        "CoreJS.GlobalResolution.absent",
+        "CoreJS.GlobalResolution.definedUndefined",
+        "CoreJS.GlobalResolution.declined",
+    ],
+    deps = [":corejs_global_resolution"],
+)
+
+lean_library(
     name = "corejs_fuel",
     srcs = ["EsmSplit/CoreJS/Fuel.lean"],
     module_system = True,
