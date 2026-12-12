@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -45,6 +47,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	sessionRules := sessionaccess.NewIndex()
+	sessionRules.PutIdentity(other.Identity)
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	rules.PutIdentity(other.Identity)
@@ -74,7 +78,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
 		Store: queueStore, DispatcherServices: sets.New(actor), Sandboxes: inventory,
-		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
+		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &CentralTarget{Target: "sampler.example:8080"},
 	})
 	serverAddr := grpcserver.Serve(t, server)
@@ -181,6 +185,53 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}}}},
 	}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
+	}
+
+	grant := func(op string) {
+		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: identityKey(ownerIdentity).UID}}}}})
+	}
+	sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"sessions"}}})
+	grant("read")
+	if len(list(otherIdentity)) != 1 {
+		t.Fatal("read grant did not expose the dispatch")
+	}
+	req := &dispatcherpb.SubmitInputRequest{SessionId: owned, CommandId: uuid.NewString(), Text: "shared"}
+	if _, err := client.SubmitInput(actingFor(otherIdentity), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("read-only input: %v", err)
+	}
+	grant("control")
+	if _, err := client.SubmitInput(actingFor(otherIdentity), req); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := queueStore.GetDispatch(t.Context(), req.CommandId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !proto.Equal(a.Identity, otherIdentity) {
+		t.Fatalf("shared attribution: %#v", shared.Attribution)
+	}
+	lease, err := queueStore.AcquireSessionLease(t.Context(), owned)
+	if err != nil || lease == nil {
+		t.Fatalf("lease: %v", err)
+	}
+	worker := &DeliveryWorker{Store: queueStore, SessionRules: sessionRules, PolicyReady: func() error { return nil }}
+	session, err := queueStore.GetSession(t.Context(), owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := worker.checkControl(t.Context(), shared, *lease, session); err != nil || !allowed {
+		t.Fatalf("control: %v, %v", allowed, err)
+	}
+	sessionRules.DeleteBinding("sessions")
+	if len(list(otherIdentity)) != 0 {
+		t.Fatal("revoked reader still sees dispatch")
+	}
+	if allowed, err := worker.checkControl(t.Context(), shared, *lease, session); err != nil || allowed {
+		t.Fatalf("revoked control: %v, %v", allowed, err)
+	}
+	shared, err = queueStore.GetDispatch(t.Context(), req.CommandId)
+	if err != nil || shared.State != store.FailedState {
+		t.Fatalf("revoked dispatch: %v, %v", shared, err)
 	}
 	// A different Identity can create on this Sandbox only under a grant naming its bound Identity.
 	rules.PutPolicySet(&policyapi.PolicySet{

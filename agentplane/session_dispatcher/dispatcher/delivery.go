@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
@@ -64,12 +67,14 @@ type SessionDelivery interface {
 }
 
 type DeliveryWorker struct {
-	Store    *store.Store
-	Catalog  SandboxCatalog
-	Wake     WakeRequester
-	Delivery SessionDelivery
-	Hub      *wakeups.Hub
-	Logger   *slog.Logger
+	SessionRules *reader.Index[sessionaccess.Rule]
+	PolicyReady  func() error
+	Store        *store.Store
+	Catalog      SandboxCatalog
+	Wake         WakeRequester
+	Delivery     SessionDelivery
+	Hub          *wakeups.Hub
+	Logger       *slog.Logger
 	// Claims releases the Identity claims of the Sessions a deleted Sandbox ends; nil when `identity_claims` is disabled.
 	Claims *SessionClaims
 	// Ready closes after the first complete inventory and pending-work scan.
@@ -422,6 +427,9 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 			w.enqueue(sessionID)
 		}
 	} else {
+		if allowed, err := w.checkControl(ctx, head, owner, principalSession); !allowed || err != nil {
+			return err
+		}
 		ready, err := w.prepareDispatch(ctx, head, sandbox, owner)
 		if err != nil || !ready {
 			return err
@@ -602,6 +610,13 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		})
 		return true
 	}
+	if allowed, err := w.checkControl(ctx, head, owner, session); !allowed || err != nil {
+		if err != nil {
+			w.Logger.Error("cannot check Session control", "error", err)
+			w.backoff(head.SessionID, head.CommandID)
+		}
+		return true
+	}
 	claimed, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.DeliveringState, "", nil)
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "dispatch claim failed")
@@ -701,4 +716,28 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		w.clearRetry(session.SessionID)
 	}
 	return true
+}
+
+// checkControl runs before wake and again before claiming a queued command.
+// A service acting for an Identity needs the same authority as its subject.
+func (w *DeliveryWorker) checkControl(ctx context.Context, head *store.Dispatch, owner store.SessionOwner, session *store.Session) (bool, error) {
+	var subject *identitypb.Identity
+	switch a := head.Attribution.(type) {
+	case *store.IdentityAttribution:
+		subject = a.Identity
+	case *store.ServiceAttribution:
+		subject = a.Identity
+	}
+	if subject == nil || store.SameIdentity(subject, session.ExecutionIdentity) {
+		return true, nil
+	}
+	if w.PolicyReady == nil || w.PolicyReady() != nil {
+		w.backoff(head.SessionID, head.CommandID)
+		return false, w.Store.NoteWaiting(ctx, head.CommandID, owner, "session_policy_unavailable")
+	}
+	if sessionaccess.Resolve(w.SessionRules, identityKey(subject)).Allows(identityKey(session.ExecutionIdentity), sessionaccess.Control) {
+		return true, nil
+	}
+	_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, "session_access_revoked", nil)
+	return false, err
 }
