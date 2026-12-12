@@ -40,10 +40,9 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
 
 - **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
   Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.
-- **Thrive** — check whether the scraper image with push rejection handling shipped after the Gaffer billing
-  blocker. A successful push only tested the success path.
-- **Finance** — remove the obsolete Secret write grants in `cluster/cdk8s/forgejo/crossplane_roots.py`
-  after confirming the retired Secrets have left controller state.
+- **Thrive** — the push rejection handling (gaffer-private #1723) has not shipped. On December 12 the CronJob
+  still ran `thrive-scrape:main-20261204033718-5f270f8`, and gaffer-private's GitHub Actions cannot publish
+  images. A successful push only tested the success path.
 - **Personal Git access** — keep SSH on port 2223. Consider HTTPS with OAuth later.
 
 ## Resume haku/haku-state
