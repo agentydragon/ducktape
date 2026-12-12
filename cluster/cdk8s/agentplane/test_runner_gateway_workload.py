@@ -34,7 +34,7 @@ from cluster.cdk8s.agentplane import (
     sandbox_controller,
     staging,
 )
-from cluster.cdk8s.agentplane.environment import SessionDelegationProps
+from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 
@@ -176,12 +176,12 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
                     mode="action_service", description="Request an operator-reviewed model or effort change."
                 )
             },
-            session_delegation=SessionDelegationProps(
-                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()},
-                action_profiles_by_group={"sessions": {"change_model": frozenset({"broker-reviewed"})}}
-                if service_profile
-                else {},
+            environments=None,
+            sessions=ServiceActionGroupProps(
+                direct_tools=frozenset(),
+                action_profiles={"change_model": frozenset({"broker-reviewed"})} if service_profile else {},
             ),
+            history=None,
         ),
     )
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)

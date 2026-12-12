@@ -933,7 +933,7 @@ def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
     assert central_deployments == mcp_deployments - {"dex", "mcp-everything", "oauth-fixture"}
 
     # This preset takes the existing test-operator issuer path. The full MCP fixture gets its
-    # operator token from Dex instead, while the recovery services retain identical config.
+    # operator token from Dex instead, and also exercises delegated service Actions.
     central_app = yaml.safe_load(_resource(central.objects, "ConfigMap", "app-config")["data"]["config.yaml"])
     mcp_app = yaml.safe_load(_resource(mcp_fixture.objects, "ConfigMap", "app-config")["data"]["config.yaml"])
     assert central_app["oidc"]["issuer"] == central.operator_tokens.issuer
@@ -943,8 +943,19 @@ def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
     for component in ("central-sampler", "sessions", "history-service"):
         for kind in ("Deployment", "Service"):
             assert _resource(central.objects, kind, component) == _resource(mcp_fixture.objects, kind, component)
-    for config in ("central-sampler-settings", "sessions-settings", "history-service-config"):
-        assert _resource(central.objects, "ConfigMap", config) == _resource(mcp_fixture.objects, "ConfigMap", config)
+    assert _resource(central.objects, "ConfigMap", "central-sampler-settings") == _resource(
+        mcp_fixture.objects, "ConfigMap", "central-sampler-settings"
+    )
+    # Only the MCP fixture exposes service Actions. Direct orchestration needs no delegation grant.
+    for config, filename, grant in (
+        ("sessions-settings", "settings.yaml", "dispatcher_service_delegation"),
+        ("history-service-config", "config.yaml", "service_delegation"),
+    ):
+        direct = yaml.safe_load(_resource(central.objects, "ConfigMap", config)["data"][filename])
+        delegated = yaml.safe_load(_resource(mcp_fixture.objects, "ConfigMap", config)["data"][filename])
+        assert grant not in direct
+        assert delegated.pop(grant)["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+        assert direct == delegated
 
 
 @pytest.mark.parametrize(

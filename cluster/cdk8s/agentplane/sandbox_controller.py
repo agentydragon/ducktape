@@ -142,9 +142,9 @@ def environment_service_authority(
     )
 
 
-def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
-    """The Action account that owns optional environment management and Session groups."""
-    if env.actions.orchestration_v1 is None and env.actions.session_delegation is None:
+def environment_service_delegation_actor(env: Environment) -> ServiceAccountRef | None:
+    """The Action account allowed to forward caller Identity to the Environment Service."""
+    if not actions.environment_service_delegation_enabled(env):
         return None
     return ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
 
