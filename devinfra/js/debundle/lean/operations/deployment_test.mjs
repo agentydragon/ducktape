@@ -358,6 +358,32 @@ test("Window presence observations distinguish absent, present and omitted prope
   assert.match(omitted.verdict.reference.reason, /netscape/);
 });
 
+test("feature probes and DOM interfaces must agree on presence and global type", () => {
+  const clipboard = { available: true, item: false };
+  const interfaces = (name) => ({ windowInterfaces: [name] });
+  for (const [fields, reason] of [
+    [{ features: { clipboard, windowPresence: { ClipboardItem: true } } }, /features\.clipboard\.item/],
+    [{ features: { clipboard }, dom: interfaces("ClipboardItem") }, /dom\.windowInterfaces: ClipboardItem/],
+    [{ features: { workerType: "undefined" }, dom: interfaces("Worker") }, /dom\.windowInterfaces: Worker/],
+    [
+      { features: { workerType: "function" }, startup: { undefinedGlobals: ["Worker"] } },
+      /startup\.undefinedGlobals: Worker/,
+    ],
+  ]) {
+    const { status, verdict, out } = split({ version: 1, profile: "window", ...fields });
+    assert.equal(status, 1);
+    assert.match(verdict.reason, reason);
+    assert.equal(existsSync(out), false);
+  }
+  const features = { workerType: "function", clipboard, windowPresence: { ClipboardItem: false } };
+  const control = split(
+    { version: 1, profile: "window", features, dom: interfaces("Worker") },
+    [],
+    'if (typeof Worker !== "function" || "ClipboardItem" in window) throw 1; export const marker = 1;'
+  );
+  assert.equal(control.status, 0, JSON.stringify(control.verdict));
+});
+
 test("invalid Window presence and contradictions with the profile are refused", () => {
   for (const [windowPresence, reason] of [
     [{ ResizeObserver: "true" }, /features\.windowPresence: ResizeObserver/],

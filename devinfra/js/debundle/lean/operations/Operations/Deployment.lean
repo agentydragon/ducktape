@@ -130,6 +130,9 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
   if let (some picker, some present) := (openFilePicker, (presence.getD []).lookup "showOpenFilePicker") then
     unless picker == present do
       throw "features.windowPresence.showOpenFilePicker: conflicts with features.openFilePicker"
+  if let (some item, some present) := (clipboard.bind (·.item), (presence.getD []).lookup "ClipboardItem") then
+    unless item == present do
+      throw "features.windowPresence.ClipboardItem: conflicts with features.clipboard.item"
   return {
     workerType := workerType
     clipboard
@@ -143,9 +146,13 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
     (← value.getArr?).toList.mapM Json.getStr?
   let interfaces := interfaces.getD []
+  let features := window.specialize World.probe
   for name in interfaces do
-    if window.windowPresence.lookup name == some false then
-      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence"
+    if let some (false, _) := features.hostIn "window" name features.init then
+      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
+    if let some tag := window.premises.typeofBindings.lookup name then
+      unless tag == .function do
+        throw s!"dom.windowInterfaces: {name} conflicts with the declared global type"
     if HostPremises.windowStartup.typeofIdentities.lookup name == some .object then
       throw s!"dom.windowInterfaces: {name} is an object in the Window profile"
   let document ← optionalField "dom" json "documentPresence" parsePresence
@@ -305,6 +312,9 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   -- contradict a value already available in the initial Window world.
   let initial := initialState deployment.world 1 []
   for name in config.undefinedGlobals do
+    if let some tag := window.premises.typeofBindings.lookup name then
+      unless tag == .undefined do
+        throw s!"startup.undefinedGlobals: {name} conflicts with the declared global type"
     match (Startup.Bindings.ambient []).read (callFn 0) ⟨[], .undef, none⟩ name initial with
     | .ok .undef _ | .unknown (.unansweredHostRef _) _ => pure ()
     | .ok _ _ => throw s!"startup.undefinedGlobals: {name} has a non-undefined startup binding"
