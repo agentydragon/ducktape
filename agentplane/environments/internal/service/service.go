@@ -147,6 +147,7 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     identityRead,
 		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    identityRead,
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       identityRead,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 identityRead,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         rule,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     identityRead,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    identityRead,
@@ -177,6 +178,7 @@ func WithServiceCallers(
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	}, readers)
@@ -409,6 +411,18 @@ func (s *Service) GetEnvironment(ctx context.Context, request *environmentpb.Get
 	return descriptor, err
 }
 
+func (s *Service) GetEnvironmentByName(ctx context.Context, request *environmentpb.GetEnvironmentByNameRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	identity, err := environmentSubject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "environment name is required")
+	}
+	descriptor, _, err := s.readEnvironment(ctx, request.GetName(), "", identity)
+	return descriptor, err
+}
+
 func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
 	if _, err := s.GetEnvironment(ctx, request); err != nil {
 		return nil, err
@@ -447,7 +461,13 @@ func (s *Service) getEnvironment(
 	if target.GetNamespace() != s.namespace {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
 	}
-	view, err := s.sandboxes.Get(ctx, target.GetName())
+	return s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
+}
+
+// readEnvironment accepts an empty expected UID only for explicit name discovery. Even then the
+// descriptor is authorized and revalidated against the exact record first read.
+func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string, identity environmentCaller) (*environmentpb.EnvironmentDescriptor, string, error) {
+	view, err := s.sandboxes.Get(ctx, name)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -456,7 +476,10 @@ func (s *Service) getEnvironment(
 		return nil, "", status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	broad := s.broadReader(ctx, identity)
-	if view.Identity.Uid != target.GetUid() || (deleting(view.Resource) && !broad) {
+	if expectedUID != "" && view.Identity.Uid != expectedUID {
+		return nil, "", status.Error(codes.NotFound, "environment not found")
+	}
+	if deleting(view.Resource) && (!broad || expectedUID == "") {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
 	}
 	if !broad {

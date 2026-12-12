@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -22,6 +23,15 @@ type environmentFixture struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	unaryLog
 	resumeErr error
+}
+
+func (f *environmentFixture) GetEnvironmentByName(
+	_ context.Context,
+	request *environmentpb.GetEnvironmentByNameRequest,
+) (*environmentpb.EnvironmentDescriptor, error) {
+	return &environmentpb.EnvironmentDescriptor{
+		Target: &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: request.GetName(), Uid: "sandbox-uid-1"},
+	}, nil
 }
 
 func (f *environmentFixture) GetEnvironment(
@@ -58,6 +68,25 @@ func environmentVars(endpoint string) map[string]string {
 	return map[string]string{
 		"AGENTPLANE_ENVIRONMENTS_URL":        endpoint,
 		"AGENTPLANE_ENVIRONMENTS_CREDENTIAL": testCredential,
+	}
+}
+
+func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		fixture := &environmentFixture{}
+		args := []string{"environments", "get", "sandbox-one"}
+		want := "uid=sandbox-uid-1"
+		if asJSON {
+			args = append([]string{"--json"}, args...)
+			want = `"uid":"sandbox-uid-1"`
+		}
+		code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), args...)
+		if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+			t.Fatalf("get by name: exit %d stdout %q stderr %q; want %s", code, stdout, stderr, want)
+		}
+		if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "sandbox-one" {
+			t.Fatalf("lookup name = %q; want sandbox-one", got)
+		}
 	}
 }
 

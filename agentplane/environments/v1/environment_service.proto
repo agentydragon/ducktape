@@ -32,6 +32,10 @@ service EnvironmentService {
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
     option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}"};
   }
+  // Discovers a live, caller-visible Environment by name. Use the returned target for exact requests.
+  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (EnvironmentDescriptor) {
+    option (google.api.http) = {get: "/v1/environments:lookup"};
+  }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"};
@@ -170,6 +174,10 @@ message EnvironmentChunk {
 message GetEnvironmentRequest {
   // All three fields are required. A same-name replacement is not the requested target.
   agentplane.proto.EnvironmentTarget target = 1;
+}
+
+message GetEnvironmentByNameRequest {
+  string name = 1;
 }
 
 message GetRuntimeDiagnosticsRequest {

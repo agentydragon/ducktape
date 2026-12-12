@@ -54,7 +54,7 @@ group, so another service joins as one more group under them.
 | `history get-session-summary SESSION_ID`                                                                                                                                                          | `HistoryService.GetSessionSummary`                                |
 | `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                             | `HistoryService.ReadSessionEvents`                                |
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                   | `EnvironmentService.ListEnvironments`                             |
-| `environments get NAMESPACE NAME UID`                                                                                                                                                             | `EnvironmentService.GetEnvironment`                               |
+| `environments get {NAME \| NAMESPACE NAME UID}`                                                                                                                                                   | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`     |
 | `environments resume NAMESPACE NAME UID --resume-token TOKEN`                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                            |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                          | `Notifications.CreateSubscription`                                |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                                                           | `Notifications.CreateSubscription` from protobuf JSON             |
@@ -73,8 +73,9 @@ Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--
 
 `environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
 `AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
-`get` is an immediate current-state read: it reports readiness and resume eligibility as observed, and never
-waits or resumes. Watch-based wait adapters are future work. Use the fresh descriptor's
+`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get NAMESPACE NAME UID`
+to refresh that exact Sandbox even if its name is later reused. Both forms report current readiness and
+resume eligibility. Use the fresh descriptor's
 `resume_eligibility`, `wake_generation`, and opaque `resume_token` before calling
 `resume` with the exact namespace/name/UID. The token is a precondition, not authority; the backend
 rechecks current caller policy and state. `REQUESTED` means desired running state was accepted, not
