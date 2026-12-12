@@ -5,6 +5,10 @@
 +        # Promote Lean's admission diagnostic without failing unrelated warnings.
 +        args.add("--error=hasSorry")
          args.add("--setup", setup)
+@@ -253,1 +253,2 @@
+-import Lean
++import Lean.Elab.BuiltinCommand
++import Lean.Util.CollectAxioms
 @@ -264,10 +266,26 @@
    let mut checked : Nat := 0
 -  for (name, _) in env.constants.map₁.toList do
