@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import asyncpg
@@ -12,7 +12,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from finance.plaid.db.errors import AccountNotDetachedError, ItemSyncQueuedError, SyncAlreadyRunningError
+from finance.plaid.db.errors import (
+    AccountDeletionPreviewChangedError,
+    AccountNotDetachedError,
+    ItemSyncQueuedError,
+    SyncAlreadyRunningError,
+)
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
 from finance.plaid.db.testing import record_holdings_event
 from util.db_url import render_postgresql_url
@@ -395,6 +400,28 @@ async def test_deletion_preview_shows_the_listed_account_and_counts_all_balance_
             accounts=[{**account, "balances": {"current": current, "iso_currency_code": "USD"}}],
             captured_at=captured_at,
         )
+    await storage.apply_transaction_delta(
+        item_id=item_id,
+        added=[
+            {
+                "transaction_id": "fee",
+                "account_id": "old",
+                "date": "2026-05-01",
+                "amount": 5,
+                "name": "Fee",
+                "pending": False,
+            }
+        ],
+        modified=[],
+        removed=[{"transaction_id": "fee"}],
+        next_cursor="next",
+        captured_at=captured_at,
+    )
+    await storage.upsert_investment_transactions(
+        item_id=item_id,
+        transactions=[{"investment_transaction_id": "buy", "account_id": "old", "date": "2026-05-31"}],
+        captured_at=captured_at,
+    )
     detached_at = captured_at + timedelta(days=1)
     await storage.apply_accounts(item_id=item_id, accounts=[], captured_at=detached_at)
 
@@ -406,6 +433,11 @@ async def test_deletion_preview_shows_the_listed_account_and_counts_all_balance_
     preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
     assert preview.account == listed
     assert preview.balance_snapshot_records == 2
+    assert preview.transaction_records == preview.investment_transaction_records == 1
+    assert listed.transaction_count == 0
+    assert listed.investment_transaction_count == 1
+    assert preview.earliest_history_date == date(2026, 5, 1)
+    assert listed.earliest_transaction_date == preview.latest_history_date == date(2026, 5, 31)
 
 
 @pytest.mark.parametrize("running", [False, True], ids=["queued", "running"])
@@ -463,6 +495,19 @@ async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_p
     )
     await storage.apply_accounts(item_id=item_id, accounts=[first_accounts[1]], captured_at=later_observation)
     preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="account-detached")
+
+    assert preview.holding_snapshot_records == 1
+    assert preview.liability_snapshot_records == 0
+    await storage.append_liability_snapshots(
+        item_id=item_id,
+        liabilities={kind: [{"account_id": "account-detached"}] for kind in ("credit", "mortgage", "student")},
+        captured_at=later_observation,
+    )
+    with pytest.raises(AccountDeletionPreviewChangedError):
+        await storage.delete_detached_account(item_id=item_id, account_id="account-detached", expected_preview=preview)
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="account-detached")
+    assert preview.liability_snapshot_records == 3
+    assert preview.holding_snapshot_records == 1
 
     await storage.delete_detached_account(item_id=item_id, account_id="account-detached", expected_preview=preview)
 

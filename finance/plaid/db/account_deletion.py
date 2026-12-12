@@ -13,21 +13,26 @@ from finance.plaid.db.errors import (
     SyncAlreadyRunningError,
 )
 from finance.plaid.db.models import (
+    ACCOUNT_HISTORY_ROWS,
+    LIABILITY_SNAPSHOT_ROWS,
     AccountRow,
     BalanceSnapshotRow,
     HoldingCaptureAccountRow,
     HoldingSnapshotRow,
     InvestmentTransactionRow,
     ItemSyncQueueRow,
-    LiabilityCreditSnapshotRow,
-    LiabilityMortgageSnapshotRow,
-    LiabilityStudentSnapshotRow,
     LinkRow,
     SyncRunRow,
     TransactionRow,
 )
 from finance.plaid.db.read_model import BALANCE_NEWEST_FIRST, account_inventory
 from finance.plaid.models import AccountDeletionPreview
+
+_SNAPSHOT_ACCOUNTS = (
+    ("balance", BalanceSnapshotRow.account_id),
+    ("holding", HoldingSnapshotRow.account_id),
+    *(("liability", row.account_id) for _, row in LIABILITY_SNAPSHOT_ROWS),
+)
 
 
 async def preview_account_deletion(session: AsyncSession, *, item_id: str, account_id: str) -> AccountDeletionPreview:
@@ -62,15 +67,7 @@ async def delete_detached_account(
     if current_preview != expected_preview:
         raise AccountDeletionPreviewChangedError
 
-    for row_type in (
-        LiabilityCreditSnapshotRow,
-        LiabilityMortgageSnapshotRow,
-        LiabilityStudentSnapshotRow,
-        HoldingSnapshotRow,
-        InvestmentTransactionRow,
-        TransactionRow,
-        BalanceSnapshotRow,
-    ):
+    for row_type in ACCOUNT_HISTORY_ROWS:
         await session.execute(delete(row_type).where(row_type.account_id == account_id))
     await session.execute(
         delete(HoldingCaptureAccountRow).where(
@@ -103,66 +100,33 @@ async def _checked_preview(session: AsyncSession, link: LinkRow, account: Accoun
             InvestmentTransactionRow.date.label("history_date"),
             InvestmentTransactionRow.removed.label("removed"),
         ).where(InvestmentTransactionRow.account_id == account.account_id),
-        select(
-            literal("balance").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(BalanceSnapshotRow.account_id == account.account_id),
-        select(
-            literal("holding").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(HoldingSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_credit").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityCreditSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_mortgage").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityMortgageSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_student").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityStudentSnapshotRow.account_id == account.account_id),
+        *(
+            select(
+                literal(kind).label("record_type"),
+                literal(None, type_=SQLDate).label("history_date"),
+                literal(False).label("removed"),
+            ).where(account_id == account.account_id)
+            for kind, account_id in _SNAPSHOT_ACCOUNTS
+        ),
     ).subquery()
-    transaction_history = records.c.record_type.in_(("transaction", "investment_transaction"))
-    stats = (
-        (
-            await session.execute(
-                select(
-                    func.count().filter(records.c.record_type == "transaction").label("transaction_records"),
-                    func.count()
-                    .filter(records.c.record_type == "investment_transaction")
-                    .label("investment_transaction_records"),
-                    func.count().filter(records.c.record_type == "balance").label("balance_snapshot_records"),
-                    func.count().filter(records.c.record_type == "holding").label("holding_snapshot_records"),
-                    func.count()
-                    .filter(records.c.record_type.in_(("liability_credit", "liability_mortgage", "liability_student")))
-                    .label("liability_snapshot_records"),
-                    func.count()
-                    .filter(and_(records.c.record_type == "transaction", records.c.removed.is_(False)))
-                    .label("active_transactions"),
-                    func.count()
-                    .filter(and_(records.c.record_type == "investment_transaction", records.c.removed.is_(False)))
-                    .label("active_investment_transactions"),
-                    func.min(records.c.history_date)
-                    .filter(and_(transaction_history, records.c.removed.is_(False)))
-                    .label("active_earliest_history_date"),
-                    func.max(records.c.history_date)
-                    .filter(and_(transaction_history, records.c.removed.is_(False)))
-                    .label("active_latest_history_date"),
-                    func.min(records.c.history_date).filter(transaction_history).label("earliest_history_date"),
-                    func.max(records.c.history_date).filter(transaction_history).label("latest_history_date"),
-                ).select_from(records)
-            )
-        )
-        .mappings()
-        .one()
-    )
+    active = records.c.removed.is_(False)
+    # Only transactions carry a history date. MIN and MAX ignore the NULL snapshot dates.
+    query = select(
+        func.count().filter(records.c.record_type == "transaction").label("transaction_records"),
+        func.count().filter(records.c.record_type == "investment_transaction").label("investment_transaction_records"),
+        func.count().filter(records.c.record_type == "balance").label("balance_snapshot_records"),
+        func.count().filter(records.c.record_type == "holding").label("holding_snapshot_records"),
+        func.count().filter(records.c.record_type == "liability").label("liability_snapshot_records"),
+        func.count().filter(and_(records.c.record_type == "transaction", active)).label("active_transactions"),
+        func.count()
+        .filter(and_(records.c.record_type == "investment_transaction", active))
+        .label("active_investment_transactions"),
+        func.min(records.c.history_date).filter(active).label("active_earliest_history_date"),
+        func.max(records.c.history_date).filter(active).label("active_latest_history_date"),
+        func.min(records.c.history_date).label("earliest_history_date"),
+        func.max(records.c.history_date).label("latest_history_date"),
+    ).select_from(records)
+    stats = (await session.execute(query)).mappings().one()
     balance = await session.scalar(
         select(BalanceSnapshotRow)
         .where(BalanceSnapshotRow.account_id == account.account_id)
