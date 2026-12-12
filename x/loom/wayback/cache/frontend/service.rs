@@ -6,11 +6,11 @@ use http::StatusCode;
 use log::warn;
 use prometheus::{HistogramOpts, HistogramVec, Registry};
 
+use crate::DEFAULT_MAX_QUEUE_WAIT;
 use crate::path::{parse_metadata_request, parse_replay_path};
 use crate::response::{ArchiveResponse, stored_metadata_response, stored_replay_response};
 use crate::store::ArchiveStore;
-use crate::types::{Endpoint, FillRequest, MetadataKey, MetadataRequest, ReplayKey};
-use crate::{DEFAULT_MAX_QUEUE_WAIT, RETRY_AFTER_SECONDS};
+use crate::types::{Endpoint, FillRequest};
 
 const WAIT_BUCKETS: [f64; 12] = [
     0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
@@ -45,16 +45,28 @@ impl ArchiveInputService {
     }
 
     pub async fn handle_request(&self, path: &str, query: Option<&str>) -> ArchiveResponse {
-        if let Some(request) = parse_metadata_request(path, query) {
-            return self.handle_metadata(request).await;
-        }
-        let Some(key) = parse_replay_path(path) else {
+        let fill = if let Some(request) = parse_metadata_request(path, query) {
+            FillRequest::Metadata(request)
+        } else if let Some(key) = parse_replay_path(path) {
+            FillRequest::Replay(key)
+        } else {
             return ArchiveResponse::text(
                 StatusCode::NOT_FOUND,
                 "unsupported wayback cache path\n",
             );
         };
-        self.handle_replay(key).await
+        match self.cached(&fill).await {
+            Ok(Some(response)) | Err(response) => return response,
+            Ok(None) => {}
+        }
+        if let Err(error) = self.store.enqueue_fill(fill.clone()).await {
+            warn!(
+                "fill enqueue failed endpoint={} key={fill} error={error:#}",
+                fill.endpoint().as_str()
+            );
+            return ArchiveResponse::text(StatusCode::BAD_GATEWAY, "cache fill enqueue failed\n");
+        }
+        self.wait_for_fill(&fill).await
     }
 
     pub async fn metrics(&self) -> Result<String> {
@@ -63,128 +75,54 @@ impl ArchiveInputService {
         crate::metrics::encode(&registry)
     }
 
-    async fn handle_metadata(&self, request: MetadataRequest) -> ArchiveResponse {
-        match self.store.get_metadata(&request.key).await {
-            Ok(Some(metadata)) => return stored_metadata_response(metadata),
-            Ok(None) => {}
-            Err(error) => {
-                warn!(
-                    "metadata cache read failed key={} error={error:#}",
-                    request.key
-                );
-                return ArchiveResponse::text(
-                    StatusCode::BAD_GATEWAY,
-                    "archive metadata cache read failed\n",
-                );
-            }
-        }
-        let fill = FillRequest::Metadata(request.clone());
-        if let Err(error) = self.store.enqueue_fill(fill.clone()).await {
-            warn!(
-                "metadata fill enqueue failed key={} error={error:#}",
-                request.key
-            );
-            return ArchiveResponse::text(StatusCode::BAD_GATEWAY, "cache fill enqueue failed\n");
-        }
-        self.wait_for_metadata(fill, &request.key).await
-    }
-
-    async fn handle_replay(&self, key: ReplayKey) -> ArchiveResponse {
-        match self.store.get_replay(&key).await {
-            Ok(Some(replay)) => return stored_replay_response(replay),
-            Ok(None) => {}
-            Err(error) => {
-                warn!("replay cache read failed key={key} error={error:#}");
-                return ArchiveResponse::text(
-                    StatusCode::BAD_GATEWAY,
-                    "archive cache read failed\n",
-                );
-            }
-        }
-        let fill = FillRequest::Replay(key.clone());
-        if let Err(error) = self.store.enqueue_fill(fill.clone()).await {
-            warn!("replay fill enqueue failed key={key} error={error:#}");
-            return ArchiveResponse::text(StatusCode::BAD_GATEWAY, "cache fill enqueue failed\n");
-        }
-        self.wait_for_replay(fill, &key).await
-    }
-
-    async fn wait_for_metadata(&self, fill: FillRequest, key: &MetadataKey) -> ArchiveResponse {
-        let started = Instant::now();
-        let deadline = started + self.queue_wait;
-        let lease_key = fill.lease_key();
-        loop {
-            match self.store.get_metadata(key).await {
-                Ok(Some(metadata)) => {
-                    self.record_fill_wait(key.endpoint, "filled", started.elapsed());
-                    return stored_metadata_response(metadata);
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    warn!("metadata cache read failed key={key} error={error:#}");
-                    return ArchiveResponse::text(
+    async fn cached(&self, fill: &FillRequest) -> Result<Option<ArchiveResponse>, ArchiveResponse> {
+        match fill {
+            FillRequest::Metadata(request) => self
+                .store
+                .get_metadata(&request.key)
+                .await
+                .map(|record| record.map(stored_metadata_response))
+                .map_err(|error| {
+                    warn!("metadata cache read failed key={fill} error={error:#}");
+                    ArchiveResponse::text(
                         StatusCode::BAD_GATEWAY,
                         "archive metadata cache read failed\n",
-                    );
-                }
-            }
-            let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
-                self.record_fill_wait(key.endpoint, "timeout", started.elapsed());
-                return ArchiveResponse::retry_after_duration(
-                    key.endpoint,
-                    Some(Duration::from_secs(RETRY_AFTER_SECONDS)),
-                );
-            };
-            match self.store.wait_for_fill_change(&lease_key, wait).await {
-                Ok(_) => {}
-                Err(error) => {
-                    warn!("fill wait failed key={lease_key} error={error:#}");
-                    self.record_fill_wait(key.endpoint, "error", started.elapsed());
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "cache fill wait failed\n",
-                    );
-                }
-            }
+                    )
+                }),
+            FillRequest::Replay(key) => self
+                .store
+                .get_replay(key)
+                .await
+                .map(|record| record.map(stored_replay_response))
+                .map_err(|error| {
+                    warn!("replay cache read failed key={fill} error={error:#}");
+                    ArchiveResponse::text(StatusCode::BAD_GATEWAY, "archive cache read failed\n")
+                }),
         }
     }
 
-    async fn wait_for_replay(&self, fill: FillRequest, key: &ReplayKey) -> ArchiveResponse {
+    async fn wait_for_fill(&self, fill: &FillRequest) -> ArchiveResponse {
         let started = Instant::now();
         let deadline = started + self.queue_wait;
         let lease_key = fill.lease_key();
+        let endpoint = fill.endpoint();
         loop {
-            match self.store.get_replay(key).await {
-                Ok(Some(replay)) => {
-                    self.record_fill_wait(Endpoint::Replay, "filled", started.elapsed());
-                    return stored_replay_response(replay);
+            match self.cached(fill).await {
+                Ok(Some(response)) => {
+                    self.record_fill_wait(endpoint, "filled", started.elapsed());
+                    return response;
                 }
                 Ok(None) => {}
-                Err(error) => {
-                    warn!("replay cache read failed key={key} error={error:#}");
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "archive cache read failed\n",
-                    );
-                }
+                Err(response) => return response,
             }
             let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
-                self.record_fill_wait(Endpoint::Replay, "timeout", started.elapsed());
-                return ArchiveResponse::retry_after_duration(
-                    Endpoint::Replay,
-                    Some(Duration::from_secs(RETRY_AFTER_SECONDS)),
-                );
+                self.record_fill_wait(endpoint, "timeout", started.elapsed());
+                return ArchiveResponse::fill_timeout();
             };
-            match self.store.wait_for_fill_change(&lease_key, wait).await {
-                Ok(_) => {}
-                Err(error) => {
-                    warn!("fill wait failed key={lease_key} error={error:#}");
-                    self.record_fill_wait(Endpoint::Replay, "error", started.elapsed());
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "cache fill wait failed\n",
-                    );
-                }
+            if let Err(error) = self.store.wait_for_fill_change(&lease_key, wait).await {
+                warn!("fill wait failed key={lease_key} error={error:#}");
+                self.record_fill_wait(endpoint, "error", started.elapsed());
+                return ArchiveResponse::text(StatusCode::BAD_GATEWAY, "cache fill wait failed\n");
             }
         }
     }

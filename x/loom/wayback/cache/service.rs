@@ -11,11 +11,10 @@ use crate::limiter::{AcquisitionOutcome, AdaptiveLimiter, LimiterConfig};
 use crate::metrics::{
     AcquisitionFailureReason, ArchiveMetrics, LimiterWaitOutcome, UpstreamFetchResult,
 };
-use crate::response::{ArchiveResponse, stored_metadata_response, stored_replay_response};
 use crate::store::ArchiveStore;
 use crate::types::{
-    Endpoint, FillAttemptResult, FillRequest, MetadataRecord, MetadataRequest, ReplayKey,
-    ReplayRecord, StoredMetadata, StoredReplay,
+    Endpoint, FillAttemptResult, FillRequest, MetadataRecord, ReplayRecord, StoredMetadata,
+    StoredReplay,
 };
 use crate::util::sha256_hex;
 use crate::{DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_METADATA_BYTES};
@@ -112,12 +111,7 @@ impl ArchiveService {
             &["endpoint"],
         )?;
         for endpoint in Endpoint::ALL {
-            let limiter = match endpoint {
-                Endpoint::Availability => self.availability_limiter.clone(),
-                Endpoint::Cdx => self.cdx_limiter.clone(),
-                Endpoint::Replay => self.replay_limiter.clone(),
-            };
-            let snapshot = limiter.snapshot().await;
+            let snapshot = self.limiter(endpoint).snapshot().await;
             let labels = &[endpoint.as_str()];
             limit
                 .with_label_values(labels)
@@ -151,318 +145,205 @@ impl ArchiveService {
         crate::metrics::encode(&registry)
     }
 
-    pub async fn process_fill_request(&self, request: FillRequest) -> FillAttemptResult {
-        let response = match request {
-            FillRequest::Metadata(request) => self.fill_metadata(request).await,
-            FillRequest::Replay(key) => self.fill_replay(key).await,
-        };
-        fill_response_result(&response)
-    }
-
-    async fn fill_metadata(&self, request: MetadataRequest) -> ArchiveResponse {
-        let limiter = self.metadata_limiter(request.key.endpoint);
-        let limiter_wait_started = Instant::now();
-        let Some(permit) = limiter.clone().acquire().await else {
-            self.metrics.record_limiter_wait_duration(
-                request.key.endpoint,
-                LimiterWaitOutcome::Timeout,
-                limiter_wait_started.elapsed(),
-            );
-            warn!(
-                "acquisition failed endpoint={} reason={} status=none key={}",
-                request.key.endpoint.as_str(),
-                AcquisitionFailureReason::LimiterQueueTimeout.as_str(),
-                request.key
-            );
-            self.metrics.record_acquisition_failure(
-                request.key.endpoint,
-                AcquisitionFailureReason::LimiterQueueTimeout,
-                None,
-            );
-            return ArchiveResponse::retry_after_duration(
-                request.key.endpoint,
-                limiter.retry_after().await,
-            );
-        };
-        self.metrics.record_limiter_wait_duration(
-            request.key.endpoint,
-            LimiterWaitOutcome::Acquired,
-            limiter_wait_started.elapsed(),
-        );
-        self.metrics
-            .record_acquisition_attempt(request.key.endpoint);
-        let upstream_started = Instant::now();
-        let upstream = self
-            .client
-            .fetch_metadata(&request, self.max_metadata_bytes)
-            .await;
-        let upstream_duration = upstream_started.elapsed();
-        match upstream {
-            Ok(response) if response.body.len() > self.max_metadata_bytes => {
-                self.metrics.record_upstream_fetch_duration(
-                    request.key.endpoint,
-                    UpstreamFetchResult::BodyTooLarge,
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                permit.record(AcquisitionOutcome::Healthy);
-                let metadata = StoredMetadata::BodyTooLarge {
-                    key: request.key,
-                    observed_size: response.body.len(),
-                };
-                if self.store.put_metadata(metadata.clone()).await.is_err() {
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "archive metadata cache write failed\n",
-                    );
-                }
-                stored_metadata_response(metadata)
-            }
-            Ok(response) if is_transient_metadata_failure(&response) => {
-                let retry_after = retry_after_duration(&response.headers);
-                let reason = if retry_after.is_some() {
-                    AcquisitionFailureReason::UpstreamRetryAfter
-                } else {
-                    AcquisitionFailureReason::UpstreamTransientStatus
-                };
-                self.metrics.record_upstream_fetch_duration(
-                    request.key.endpoint,
-                    UpstreamFetchResult::from_upstream_failure(reason),
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                warn!(
-                    "acquisition failed endpoint={} reason={} status={} key={} retry_after={:?}",
-                    request.key.endpoint.as_str(),
-                    reason.as_str(),
-                    response.status.as_u16(),
-                    request.key,
-                    retry_after
-                );
-                self.metrics.record_acquisition_failure(
-                    request.key.endpoint,
-                    reason,
-                    Some(response.status.as_u16()),
-                );
-                permit.record(
-                    retry_after
-                        .map(AcquisitionOutcome::RetryAfter)
-                        .unwrap_or(AcquisitionOutcome::TransientFailure),
-                );
-                ArchiveResponse::retry_after_duration(request.key.endpoint, retry_after)
-            }
-            Ok(response) => {
-                self.metrics.record_upstream_fetch_duration(
-                    request.key.endpoint,
-                    UpstreamFetchResult::Stored,
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                permit.record(AcquisitionOutcome::Healthy);
-                let record = MetadataRecord {
-                    key: request.key,
-                    status: response.status,
-                    headers: selected_metadata_headers(&response.headers),
-                    sha256: sha256_hex(&response.body),
-                    body_size: response.body.len(),
-                    body: response.body,
-                };
-                let metadata = StoredMetadata::Response(record);
-                if self.store.put_metadata(metadata.clone()).await.is_err() {
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "archive metadata cache write failed\n",
-                    );
-                }
-                stored_metadata_response(metadata)
-            }
-            Err(error) => {
-                let reason = upstream_error_reason(&error);
-                self.metrics.record_upstream_fetch_duration(
-                    request.key.endpoint,
-                    UpstreamFetchResult::from_upstream_failure(reason),
-                    None,
-                    upstream_duration,
-                );
-                warn!(
-                    "acquisition failed endpoint={} reason={} status=none key={} error={error:#}",
-                    request.key.endpoint.as_str(),
-                    reason.as_str(),
-                    request.key
-                );
-                self.metrics
-                    .record_acquisition_failure(request.key.endpoint, reason, None);
-                permit.record(AcquisitionOutcome::TransientFailure);
-                ArchiveResponse::retry_after(request.key.endpoint)
-            }
-        }
-    }
-
-    async fn fill_replay(&self, key: ReplayKey) -> ArchiveResponse {
-        let limiter = self.replay_limiter.clone();
-        let limiter_wait_started = Instant::now();
-        let Some(permit) = limiter.clone().acquire().await else {
-            self.metrics.record_limiter_wait_duration(
-                Endpoint::Replay,
-                LimiterWaitOutcome::Timeout,
-                limiter_wait_started.elapsed(),
-            );
-            warn!(
-                "acquisition failed endpoint={} reason={} status=none key={}",
-                Endpoint::Replay.as_str(),
-                AcquisitionFailureReason::LimiterQueueTimeout.as_str(),
-                key
-            );
-            self.metrics.record_acquisition_failure(
-                Endpoint::Replay,
-                AcquisitionFailureReason::LimiterQueueTimeout,
-                None,
-            );
-            return ArchiveResponse::retry_after_duration(
-                Endpoint::Replay,
-                limiter.retry_after().await,
-            );
-        };
-        self.metrics.record_limiter_wait_duration(
-            Endpoint::Replay,
-            LimiterWaitOutcome::Acquired,
-            limiter_wait_started.elapsed(),
-        );
-        self.metrics.record_acquisition_attempt(Endpoint::Replay);
-        let upstream_started = Instant::now();
-        let upstream = self.client.fetch_replay(&key, self.max_body_bytes).await;
-        let upstream_duration = upstream_started.elapsed();
-        match upstream {
-            Ok(response) if response.body.len() > self.max_body_bytes => {
-                self.metrics.record_upstream_fetch_duration(
-                    Endpoint::Replay,
-                    UpstreamFetchResult::BodyTooLarge,
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                permit.record(AcquisitionOutcome::Healthy);
-                let replay = StoredReplay::BodyTooLarge {
-                    key,
-                    observed_size: response.body.len(),
-                };
-                if self.store.put_replay(replay.clone()).await.is_err() {
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "archive cache write failed\n",
-                    );
-                }
-                stored_replay_response(replay)
-            }
-            Ok(response) if is_transient_replay_failure(&response) => {
-                let retry_after = retry_after_duration(&response.headers);
-                let reason = if retry_after.is_some() {
-                    AcquisitionFailureReason::UpstreamRetryAfter
-                } else {
-                    AcquisitionFailureReason::UpstreamTransientStatus
-                };
-                self.metrics.record_upstream_fetch_duration(
-                    Endpoint::Replay,
-                    UpstreamFetchResult::from_upstream_failure(reason),
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                warn!(
-                    "acquisition failed endpoint={} reason={} status={} key={} retry_after={:?}",
-                    Endpoint::Replay.as_str(),
-                    reason.as_str(),
-                    response.status.as_u16(),
-                    key,
-                    retry_after
-                );
-                self.metrics.record_acquisition_failure(
-                    Endpoint::Replay,
-                    reason,
-                    Some(response.status.as_u16()),
-                );
-                permit.record(
-                    retry_after
-                        .map(AcquisitionOutcome::RetryAfter)
-                        .unwrap_or(AcquisitionOutcome::TransientFailure),
-                );
-                ArchiveResponse::retry_after_duration(Endpoint::Replay, retry_after)
-            }
-            Ok(response) => {
-                self.metrics.record_upstream_fetch_duration(
-                    Endpoint::Replay,
-                    UpstreamFetchResult::Stored,
-                    Some(response.status.as_u16()),
-                    upstream_duration,
-                );
-                permit.record(AcquisitionOutcome::Healthy);
-                let record = ReplayRecord {
-                    key,
-                    status: response.status,
-                    headers: selected_headers(&response.headers),
-                    blob_key: None,
-                    sha256: sha256_hex(&response.body),
-                    body_size: response.body.len(),
-                    body: response.body,
-                };
-                let replay = StoredReplay::Capture(record);
-                if self.store.put_replay(replay.clone()).await.is_err() {
-                    return ArchiveResponse::text(
-                        StatusCode::BAD_GATEWAY,
-                        "archive cache write failed\n",
-                    );
-                }
-                stored_replay_response(replay)
-            }
-            Err(error) => {
-                let reason = upstream_error_reason(&error);
-                self.metrics.record_upstream_fetch_duration(
-                    Endpoint::Replay,
-                    UpstreamFetchResult::from_upstream_failure(reason),
-                    None,
-                    upstream_duration,
-                );
-                warn!(
-                    "acquisition failed endpoint={} reason={} status=none key={} error={error:#}",
-                    Endpoint::Replay.as_str(),
-                    reason.as_str(),
-                    key
-                );
-                self.metrics
-                    .record_acquisition_failure(Endpoint::Replay, reason, None);
-                permit.record(AcquisitionOutcome::TransientFailure);
-                ArchiveResponse::retry_after(Endpoint::Replay)
-            }
-        }
-    }
-
-    fn metadata_limiter(&self, endpoint: Endpoint) -> Arc<AdaptiveLimiter> {
+    fn limiter(&self, endpoint: Endpoint) -> &Arc<AdaptiveLimiter> {
         match endpoint {
-            Endpoint::Availability => self.availability_limiter.clone(),
-            Endpoint::Cdx => self.cdx_limiter.clone(),
-            Endpoint::Replay => self.replay_limiter.clone(),
+            Endpoint::Availability => &self.availability_limiter,
+            Endpoint::Cdx => &self.cdx_limiter,
+            Endpoint::Replay => &self.replay_limiter,
+        }
+    }
+
+    pub async fn process_fill_request(&self, request: FillRequest) -> FillAttemptResult {
+        let endpoint = request.endpoint();
+        let limiter = self.limiter(endpoint);
+        let wait_started = Instant::now();
+        let Some(permit) = limiter.clone().acquire().await else {
+            self.metrics.record_limiter_wait_duration(
+                endpoint,
+                LimiterWaitOutcome::Timeout,
+                wait_started.elapsed(),
+            );
+            let reason = AcquisitionFailureReason::LimiterQueueTimeout;
+            warn!(
+                "acquisition failed endpoint={} reason={} status=none key={request}",
+                endpoint.as_str(),
+                reason.as_str()
+            );
+            self.metrics
+                .record_acquisition_failure(endpoint, reason, None);
+            return backoff(endpoint, limiter.retry_after().await);
+        };
+        self.metrics.record_limiter_wait_duration(
+            endpoint,
+            LimiterWaitOutcome::Acquired,
+            wait_started.elapsed(),
+        );
+        self.metrics.record_acquisition_attempt(endpoint);
+        let started = Instant::now();
+        let (upstream, limit) = match &request {
+            FillRequest::Metadata(metadata) => (
+                self.client
+                    .fetch_metadata(metadata, self.max_metadata_bytes)
+                    .await,
+                self.max_metadata_bytes,
+            ),
+            FillRequest::Replay(key) => (
+                self.client.fetch_replay(key, self.max_body_bytes).await,
+                self.max_body_bytes,
+            ),
+        };
+        let elapsed = started.elapsed();
+        let response = match upstream {
+            Ok(response) => response,
+            Err(error) => {
+                let reason = upstream_error_reason(&error);
+                self.metrics.record_upstream_fetch_duration(
+                    endpoint,
+                    UpstreamFetchResult::from_upstream_failure(reason),
+                    None,
+                    elapsed,
+                );
+                warn!(
+                    "acquisition failed endpoint={} reason={} status=none key={request} error={error:#}",
+                    endpoint.as_str(),
+                    reason.as_str()
+                );
+                self.metrics
+                    .record_acquisition_failure(endpoint, reason, None);
+                permit.record(AcquisitionOutcome::TransientFailure);
+                return backoff(endpoint, None);
+            }
+        };
+
+        let status = Some(response.status.as_u16());
+        // An oversized body is a stable policy result even on a transient HTTP status.
+        let too_large = response.body.len() > limit;
+        let transient = match &request {
+            FillRequest::Metadata(_) => is_transient_metadata_failure(&response),
+            FillRequest::Replay(_) => is_transient_replay_failure(&response),
+        };
+        if !too_large && transient {
+            let retry_after = retry_after_duration(&response.headers);
+            let reason = if retry_after.is_some() {
+                AcquisitionFailureReason::UpstreamRetryAfter
+            } else {
+                AcquisitionFailureReason::UpstreamTransientStatus
+            };
+            self.metrics.record_upstream_fetch_duration(
+                endpoint,
+                UpstreamFetchResult::from_upstream_failure(reason),
+                status,
+                elapsed,
+            );
+            warn!(
+                "acquisition failed endpoint={} reason={} status={} key={request} retry_after={retry_after:?}",
+                endpoint.as_str(),
+                reason.as_str(),
+                response.status.as_u16()
+            );
+            self.metrics
+                .record_acquisition_failure(endpoint, reason, status);
+            permit.record(
+                retry_after
+                    .map(AcquisitionOutcome::RetryAfter)
+                    .unwrap_or(AcquisitionOutcome::TransientFailure),
+            );
+            return backoff(endpoint, retry_after);
+        }
+
+        self.metrics.record_upstream_fetch_duration(
+            endpoint,
+            if too_large {
+                UpstreamFetchResult::BodyTooLarge
+            } else {
+                UpstreamFetchResult::Stored
+            },
+            status,
+            elapsed,
+        );
+        permit.record(AcquisitionOutcome::Healthy);
+        self.store_fill(request, response, too_large).await
+    }
+
+    async fn store_fill(
+        &self,
+        request: FillRequest,
+        response: UpstreamResponse,
+        too_large: bool,
+    ) -> FillAttemptResult {
+        let status = response.status;
+        let body_size = response.body.len();
+        let write = match request {
+            FillRequest::Metadata(metadata) => {
+                let key = metadata.key;
+                let stored = if too_large {
+                    StoredMetadata::BodyTooLarge {
+                        key,
+                        observed_size: body_size,
+                    }
+                } else {
+                    StoredMetadata::Response(MetadataRecord {
+                        key,
+                        status,
+                        headers: selected_metadata_headers(&response.headers),
+                        sha256: sha256_hex(&response.body),
+                        body_size,
+                        body: response.body,
+                    })
+                };
+                self.store.put_metadata(stored).await
+            }
+            FillRequest::Replay(key) => {
+                let stored = if too_large {
+                    StoredReplay::BodyTooLarge {
+                        key,
+                        observed_size: body_size,
+                    }
+                } else {
+                    StoredReplay::Capture(ReplayRecord {
+                        key,
+                        status,
+                        headers: selected_headers(&response.headers),
+                        blob_key: None,
+                        sha256: sha256_hex(&response.body),
+                        body_size,
+                        body: response.body,
+                    })
+                };
+                self.store.put_replay(stored).await
+            }
+        };
+        // Preserve the queue's status policy even for a stored historical error.
+        // Replay records never forward the archived site's Retry-After header.
+        let retry_status = if write.is_err() {
+            StatusCode::BAD_GATEWAY
+        } else if !too_large
+            && matches!(
+                status,
+                StatusCode::BAD_GATEWAY
+                    | StatusCode::SERVICE_UNAVAILABLE
+                    | StatusCode::GATEWAY_TIMEOUT
+            )
+        {
+            status
+        } else {
+            return FillAttemptResult::Completed;
+        };
+        FillAttemptResult::RetryAfter {
+            status: Some(retry_status.as_u16()),
+            retry_after: None,
         }
     }
 }
 
-fn fill_response_result(response: &ArchiveResponse) -> FillAttemptResult {
-    if response.status == StatusCode::SERVICE_UNAVAILABLE
-        || response.status == StatusCode::BAD_GATEWAY
-        || response.status == StatusCode::GATEWAY_TIMEOUT
-    {
-        return FillAttemptResult::RetryAfter {
-            retry_after: retry_after_response_duration(response),
-            status: Some(response.status.as_u16()),
-        };
+fn backoff(endpoint: Endpoint, delay: Option<Duration>) -> FillAttemptResult {
+    let seconds = delay
+        .map(crate::util::ceil_seconds)
+        .unwrap_or_else(|| endpoint.retry_after_seconds());
+    FillAttemptResult::RetryAfter {
+        status: Some(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
+        retry_after: Some(Duration::from_secs(seconds)),
     }
-    FillAttemptResult::Completed
-}
-
-fn retry_after_response_duration(response: &ArchiveResponse) -> Option<Duration> {
-    response
-        .headers
-        .get("retry-after")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-        .map(Duration::from_secs)
 }
 
 fn selected_headers(headers: &HeaderMap) -> HeaderMap {

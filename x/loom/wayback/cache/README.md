@@ -23,11 +23,12 @@ Runtime settings are mounted as YAML; database and S3 credentials and the
 optional bearer token are env-backed.
 
 Availability, CDX, and replay have separate adaptive in-flight limiters per pod,
-so throttling one node's egress IP need not stop other nodes. Queue waits are
-bounded and over-budget requests return `503` with `Retry-After`. Archived error
-responses carrying `Memento-Datetime` are historical content; upstream errors
-without it are transient or stable-negative signals. Metrics distinguish
-limiter waits, acquisition failures, upstream status, and cache hits/misses.
+so throttling one node's egress IP need not stop other nodes. When the input
+pod stops waiting for a fill it returns `503` with `Retry-After: 30`. The filler
+schedules its own retries independently. Replay errors carrying
+`Memento-Datetime` are historical content. Some stored errors still trigger a
+retry (see <PLAN.md#reliability-after-revival>). Metrics distinguish input
+fill waits, limiter waits, acquisition failures and upstream status.
 
 **Gotcha:** Cold CDX misses have saturated the endpoint limiter and exhausted the
 queue budget even when Availability and replay records were already present.
