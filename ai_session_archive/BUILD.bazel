@@ -1,9 +1,8 @@
 # gazelle:resolve py ai_session_archive.ingest_test_image //ai_session_archive:ingest_test_image
 
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("//devinfra/oci:defs.bzl", "oci_layout_py")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
@@ -194,21 +193,10 @@ aspect_py_binary(
     deps = [":cli"],
 )
 
-py_image_layer(
-    name = "ingest_image_layers",
-    binary = ":ingest_image_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "ingest_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("ingest_image_bin"),
-    env = py_image_env(binary_name = "ingest_image_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":ingest_image_layers"],
-    user = "1000:1000",
+    binary_name = "ingest_image_bin",
+    layer_name = "ingest_image_layers",
     visibility = ["//visibility:public"],
 )
 
@@ -463,21 +451,10 @@ aspect_py_binary(
     deps = [":web_main"],
 )
 
-py_image_layer(
-    name = "web_image_layers",
-    binary = ":web_image_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "web_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("web_image_bin"),
-    env = py_image_env(binary_name = "web_image_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":web_image_layers"],
-    user = "1000:1000",
+    binary_name = "web_image_bin",
+    layer_name = "web_image_layers",
     visibility = ["//visibility:public"],
 )
 
