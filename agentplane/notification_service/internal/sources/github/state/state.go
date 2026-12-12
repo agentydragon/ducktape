@@ -25,7 +25,10 @@ const githubIngressLock = 0x474854504E
 func Lock(ctx context.Context, tx transaction.Tx) error {
 	started := time.Now()
 	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock)
-	recordLockWait(ctx, time.Since(started), err)
+	if err == nil {
+		tx.MarkGitHubLockAcquired()
+	}
+	recordLockWait(ctx, tx.Operation(), time.Since(started), err)
 	return err
 }
 
@@ -274,7 +277,7 @@ const refreshLease = 30 * time.Second
 // not passed.
 func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, error) {
 	var acquired *RefreshLease
-	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
+	err := g.runner.RunNamed(ctx, transaction.OperationRefreshAcquire, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -428,7 +431,7 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 // holds.
 func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry time.Duration) (time.Time, error) {
 	var next time.Time
-	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
+	err := g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}

@@ -68,6 +68,11 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
 	}
+	started := time.Now()
+	defer func() {
+		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
+	}()
+	family := matchingEventFamily(match.Filters)
 	var args argList
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
@@ -161,7 +166,26 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		delivery.Fact = payload
 		deliveries = append(deliveries, delivery)
 	}
-	return deliveries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	transaction.RecordMatch(ctx, family, len(deliveries))
+	return deliveries, nil
+}
+
+func matchingEventFamily(filters []githubmodel.EventFilter) transaction.EventFamily {
+	var family transaction.EventFamily
+	for _, filter := range filters {
+		current := githubEventFamily(string(filter.Event))
+		if family == transaction.EventFamilyUnknown {
+			family = current
+			continue
+		}
+		if family != current {
+			return transaction.EventFamilyOther
+		}
+	}
+	return family
 }
 
 // Recording is the outcome of matching a GitHub subscription, to be recorded under the worker's claim.
@@ -239,7 +263,7 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim, recording Recording) error {
 	var allowed recordingCheck
 	var pending page
-	if err := c.runner.Run(ctx, func(tx transaction.Tx) error {
+	if err := c.runner.RunNamed(ctx, transaction.OperationPagePreparation, func(tx transaction.Tx) error {
 		var err error
 		allowed, err = c.checkRecording(ctx, tx, claim, recording)
 		if err != nil || !allowed.current {
@@ -266,7 +290,11 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			}
 		}
 	}
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+	checkpointStarted := time.Now()
+	defer func() {
+		transaction.RecordPhase(ctx, transaction.OperationCheckpoint, transaction.PhaseCheckpointWork, time.Since(checkpointStarted))
+	}()
+	return c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
 		check, err := c.checkRecording(ctx, tx, claim, recording)
 		if err != nil || check.skip {
 			return err
