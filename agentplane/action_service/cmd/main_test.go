@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -32,6 +31,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -239,7 +239,7 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 
 func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
-	target := nettest.RefusingAddress(t)
+	target := listenertest.RefusingAddress(t)
 	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.PolicyService.Target = target
 	})

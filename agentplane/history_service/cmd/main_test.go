@@ -338,7 +338,7 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	c.RPC.ListenAddress = readerAddressFD
 	// The PolicyService is never dialed successfully; the view only starts.
 	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
-	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
+	c.PolicyService = identitycache.Peer{Target: listenertest.RefusingAddress(t), TLS: peertls.ClientTLS{
 		CAFile: policyClient.CAFile, ServerURI: peertls.PolicyControllerURI,
 		CertFile: policyClient.CertFile, KeyFile: policyClient.KeyFile, ClientURI: peertls.HistoryIngressURI,
 	}}

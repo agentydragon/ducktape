@@ -1,11 +1,12 @@
-package nettest
+package listenertest
 
 import (
 	"errors"
 	"net"
-	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestRefusingAddressStaysUnavailableToConnectionsAndBinders(t *testing.T) {
@@ -15,7 +16,7 @@ func TestRefusingAddressStaysUnavailableToConnectionsAndBinders(t *testing.T) {
 		connection.Close()
 		t.Fatal("refusing endpoint accepted a connection")
 	}
-	if !errors.Is(err, syscall.ECONNREFUSED) {
+	if !errors.Is(err, unix.ECONNREFUSED) {
 		t.Fatalf("connect: %v", err)
 	}
 	listener, err := net.Listen("tcp", address)
@@ -23,7 +24,7 @@ func TestRefusingAddressStaysUnavailableToConnectionsAndBinders(t *testing.T) {
 		listener.Close()
 		t.Fatal("another listener acquired the refusing endpoint")
 	}
-	if !errors.Is(err, syscall.EADDRINUSE) {
+	if !errors.Is(err, unix.EADDRINUSE) {
 		t.Fatalf("competing bind: %v", err)
 	}
 }

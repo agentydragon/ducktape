@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -336,7 +337,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 type workloadRouteHealth struct {
 	healthpb.UnimplementedHealthServer
 	expectedURI string
-	seenToken   string
+	checked     atomic.Bool
 }
 
 func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
@@ -353,9 +354,10 @@ func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheck
 		return nil, fmt.Errorf("SVID=%q, want %q: %w", identity, h.expectedURI, err)
 	}
 	values, _ := metadata.FromIncomingContext(ctx)
-	if tokens := values.Get("authorization"); len(tokens) > 0 {
-		h.seenToken = tokens[0]
+	if tokens := values.Get("authorization"); len(tokens) != 1 || tokens[0] != "Bearer inert-placeholder" {
+		return nil, fmt.Errorf("native gRPC authorization = %q, want only inert CLI placeholder", tokens)
 	}
+	h.checked.Store(true)
 	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
 }
 
@@ -373,17 +375,10 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	}
 	serverTLS.NextProtos = []string{"h2"}
 	clientCredential := ca.Issue(t, uri)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	probe := &workloadRouteHealth{expectedURI: uri}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	healthpb.RegisterHealthServer(server, probe)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-
-	destination := listener.Addr().String()
+	destination := grpcserver.Serve(t, server)
 	central, observed := workloadCentral(t, ca, uri, destination)
 	target := "session-dispatcher.test.invalid:8080"
 	proxyAddress := workloadSidecarFor(t, central, clientCredential, target, workloadRouteConfig{
@@ -410,8 +405,8 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	if _, err := healthpb.NewHealthClient(connection).Check(callCtx, &healthpb.HealthCheckRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if probe.seenToken != "Bearer inert-placeholder" {
-		t.Fatalf("native gRPC metadata = %q, want inert CLI placeholder", probe.seenToken)
+	if !probe.checked.Load() {
+		t.Fatal("workload destination did not receive the health check")
 	}
 	select {
 	case hop := <-observed:
