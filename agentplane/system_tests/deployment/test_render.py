@@ -834,9 +834,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
         entry for entry in container["env"] if entry["name"] == env_name(CentralSamplerSettings, "database_url")
     )
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
-    settings = CentralSamplerSettings.model_validate_json(
-        find_resource(docs, "ConfigMap", f"{central_sampler.NAME}-settings")["data"]["settings.json"]
-    )
+    settings = CentralSamplerSettings.model_validate_json(mounted_settings.central_sampler_json(docs))
     assert settings.executor_reconnect_timeout_seconds is None
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.actions is not None

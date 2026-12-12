@@ -12,8 +12,9 @@ from agentplane.llm_ingress.settings import Settings as IngressSettings
 from agentplane.mcp_edge.settings import Settings as McpEdgeSettings
 from agentplane.notification_service.settings import Settings as NotificationSettings
 from agentplane.policy_controller.settings import Settings as PolicySettings
+from agentplane.sampler.settings import Settings as SamplerSettings
 from agentplane.session_dispatcher.settings import Settings as SessionSettings
-from cluster.cdk8s.testing.manifests import mounted_config_yaml
+from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
 
@@ -24,6 +25,10 @@ def actions(docs: Sequence[Document]) -> Document:
 
 def app(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, "app", "app", AppSettings.config_file_env)
+
+
+def central_sampler_json(docs: Sequence[Document]) -> str:
+    return mounted_config_text(docs, "central-sampler", "central-sampler", SamplerSettings.config_file_env)
 
 
 def egress(docs: Sequence[Document]) -> Document:

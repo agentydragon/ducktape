@@ -74,9 +74,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     database = env["AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"]["valueFrom"]["secretKeyRef"]
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 
-    config = json.loads(
-        find_resource(staging_manifests, "ConfigMap", "central-sampler-settings")["data"]["settings.json"]
-    )
+    config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
