@@ -19,6 +19,9 @@ at `memory/procedures/run.md`.
 - `tea` is installed and should be logged in as the `haku` Forgejo account via
   `~/.config/tea/config.yml` from `haku-sandbox/haku-forgejo-tea`. Check with
   `tea whoami`; if missing, re-run `haku/runtime/claude_web_env/bootstrap.sh`.
+- Your GitLab account (`haku-agent`, from `haku-sandbox/haku-gitlab`) is in `~/.netrc`
+  for `gitlab.allegedly.works`, in glab's config, and in `HAKU_GITLAB_USERNAME` /
+  `HAKU_GITLAB_TOKEN` (written to `~/.config/haku/gitlab.env`).
 - Discover your other credentials from `haku-sandbox` secrets and your full
   cluster perimeter from the ducktape repo you have checked out — grep
   `oidc-ksbx-groups:haku` under `cluster/k8s` for every binding (write CRUD in

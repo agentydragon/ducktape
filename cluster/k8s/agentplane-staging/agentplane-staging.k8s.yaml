@@ -5484,7 +5484,7 @@ data:
         model: tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
         cwd: /state/workspaces/{session_id}/haku-state
         reasoning_effort: medium
-        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
+        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
         setup_script: |
           #!/bin/sh
           # The image ships no git identity and the Pod inherits none, so the first `git commit` fails with
@@ -5494,6 +5494,21 @@ data:
           # already written under.
           git config --global user.name haku
           git config --global user.email haku@allegedly.works
+          # Haku's GitLab account (haku-agent, tf/gitops/gitlab). The token is the placeholder the haku-gitlab
+          # egress policy substitutes. Setup runs in its own shell, so the variables go in a file to source.
+          install -d -m 700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
+          cat >"$HOME/.config/glab-cli/config.yml" <<'EOF'
+          host: gitlab.allegedly.works
+          hosts:
+            gitlab.allegedly.works:
+              api_host: gitlab.allegedly.works
+              api_protocol: https
+              git_protocol: https
+              token: agentplane-credential-haku-gitlab
+              user: haku-agent
+          EOF
+          chmod 600 "$HOME/.config/glab-cli/config.yml"
+          printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
           git clone --depth 1 --branch main --single-branch http://haku:agentplane-credential-forgejo-haku@forgejo-http.forgejo.svc.cluster.local:3000/haku/haku-state.git .
           git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
       finance-agent-codex:
@@ -5930,6 +5945,7 @@ data:
           - k8s-account-shared-diagnostics
           - forgejo-haku
           - finance-agent-haku
+          - haku-gitlab
           - packages
           - google-readonly
           - activitywatch-read
@@ -11586,6 +11602,7 @@ data:
                   - k8s-account-shared-diagnostics
                   - forgejo-haku
                   - finance-agent-haku
+                  - haku-gitlab
                   - packages
                   - google-readonly
                   - activitywatch-read
@@ -11621,7 +11638,7 @@ data:
                   model: tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
                   cwd: /state/workspaces/{session_id}/haku-state
                   reasoning_effort: medium
-                  instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
+                  instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
                 setup_script: |
                   #!/bin/sh
                   # The image ships no git identity and the Pod inherits none, so the first `git commit` fails with
@@ -11631,6 +11648,21 @@ data:
                   # already written under.
                   git config --global user.name haku
                   git config --global user.email haku@allegedly.works
+                  # Haku's GitLab account (haku-agent, tf/gitops/gitlab). The token is the placeholder the haku-gitlab
+                  # egress policy substitutes. Setup runs in its own shell, so the variables go in a file to source.
+                  install -d -m 700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
+                  cat >"$HOME/.config/glab-cli/config.yml" <<'EOF'
+                  host: gitlab.allegedly.works
+                  hosts:
+                    gitlab.allegedly.works:
+                      api_host: gitlab.allegedly.works
+                      api_protocol: https
+                      git_protocol: https
+                      token: agentplane-credential-haku-gitlab
+                      user: haku-agent
+                  EOF
+                  chmod 600 "$HOME/.config/glab-cli/config.yml"
+                  printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
                   git clone --depth 1 --branch main --single-branch http://haku:agentplane-credential-forgejo-haku@forgejo-http.forgejo.svc.cluster.local:3000/haku/haku-state.git .
                   git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
             finance-agent:
@@ -17936,6 +17968,7 @@ spec:
       - inference-experiments
       - forgejo-haku
       - finance-agent-haku
+      - haku-gitlab
       - packages
       - google-readonly
       - activitywatch-read
@@ -18078,6 +18111,7 @@ spec:
       - inference-experiments
       - forgejo-haku
       - finance-agent-haku
+      - haku-gitlab
       - packages
       - google-readonly
       - activitywatch-read
@@ -18744,6 +18778,112 @@ spec:
           name: forgejo-haku
         hosts:
           - git.allegedly.works
+        type: egress
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-haku-gitlab-reader
+  namespace: gitlab
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - haku-gitlab
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-haku-gitlab-reader
+  namespace: gitlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-haku-gitlab-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-haku-gitlab-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: gitlab
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: haku-gitlab
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: haku-gitlab
+        property: token
+      secretKey: token
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-haku-gitlab-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: haku-gitlab
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: haku-gitlab
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: The api + write_repository personal access token of `haku-agent`, Haku's GitLab service account (tf/gitops/gitlab). It acts with that account's project memberships, the GitLab counterpart of `forgejo-haku`. Git sends it as the Basic password; the API takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses.
+    source:
+      secretRef:
+        key: token
+        name: haku-gitlab
+    targets:
+      - header: Authorization
+        method: basicPassword
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+      - header: PRIVATE-TOKEN
+        method: wholeValue
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: haku-gitlab
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: haku-gitlab
+        hosts:
+          - gitlab.allegedly.works
         type: egress
 ---
 apiVersion: rbac.authorization.k8s.io/v1

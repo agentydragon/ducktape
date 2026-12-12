@@ -4,8 +4,9 @@
 # Single profile background command (after_env, so K8S_* exports are in scope):
 #   1. Materialize ~/.kube/config from the SOPS-encrypted haku JWT. This is the
 #      one and only place the kubeconfig is built — no second writer to race.
-#   2. Read the haku-forgejo-git secret from haku-sandbox and write a
-#      ~/.netrc so git needs no inline credentials.
+#   2. Read haku-forgejo-git (Forgejo) and haku-gitlab (Haku's GitLab account)
+#      from haku-sandbox and write a ~/.netrc so git needs no inline credentials,
+#      plus glab's config and ~/.config/haku/gitlab.env (HAKU_GITLAB_USERNAME/TOKEN).
 #   3. Read haku-forgejo-tea from haku-sandbox and write tea's config when the
 #      token rotator has published it.
 #   4. Read haku-mail-token and write himalaya's config with the current mail
@@ -43,9 +44,18 @@ python3 "$CLAUDE_PROJECT_DIR/devinfra/k8s/kubeconfig.py" --write ~/.kube/config
 
 u=$(kubectl -n "$ns" get secret haku-forgejo-git -o jsonpath='{.data.username}' | base64 -d)
 p=$(kubectl -n "$ns" get secret haku-forgejo-git -o jsonpath='{.data.password}' | base64 -d)
+gu=$(kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.username}' | base64 -d)
+gp=$(kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.token}' | base64 -d)
 
 umask 077
-printf 'machine git.allegedly.works login %s password %s\n' "$u" "$p" >~/.netrc
+printf 'machine git.allegedly.works login %s password %s\nmachine gitlab.allegedly.works login %s password %s\n' \
+  "$u" "$p" "$gu" "$gp" >~/.netrc
+
+# Haku's GitLab account: glab's config, and the variables haku-state scripts read. profile.yaml's
+# env_exports source the file, so commands after this script finishes see them.
+install -d -m700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
+kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.config\.yml}' | base64 -d >"$HOME/.config/glab-cli/config.yml"
+printf 'export HAKU_GITLAB_USERNAME=%q\nexport HAKU_GITLAB_TOKEN=%q\n' "$gu" "$gp" >"$HOME/.config/haku/gitlab.env"
 
 if kubectl -n "$ns" get secret haku-forgejo-tea >/dev/null 2>&1; then
   install -d -m700 "$HOME/.config/tea"
