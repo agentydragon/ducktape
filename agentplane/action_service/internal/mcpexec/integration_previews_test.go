@@ -2,15 +2,18 @@ package mcpexec
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -197,6 +200,17 @@ func TestGrocySummariesMatchExactTypedReferences(t *testing.T) {
 	}
 }
 
+type previewLinkages struct {
+	rotated atomic.Bool
+}
+
+func (l *previewLinkages) Token(context.Context, string) (*linkage.Token, error) {
+	if l.rotated.Load() {
+		return &linkage.Token{AccessToken: "replacement"}, nil
+	}
+	return &linkage.Token{AccessToken: "original"}, nil
+}
+
 func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "gmail-preview-test"}, nil)
 	for _, name := range []string{"messages_get", "threads_get"} {
@@ -216,6 +230,7 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 			return &mcp.CallToolResult{StructuredContent: map[string]any{"id": params.ID}}, nil
 		})
 	}
+	linkages := new(previewLinkages)
 	labelCalls := make(chan string, 3)
 	server.AddTool(&mcp.Tool{Name: "labels_get", InputSchema: json.RawMessage(`{
 		"type": "object",
@@ -229,6 +244,9 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 		}
 		select {
 		case labelCalls <- params.ID:
+			if params.ID == "rotate" {
+				linkages.rotated.Store(true)
+			}
 		default:
 			t.Error("unexpected label read")
 		}
@@ -236,6 +254,9 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	})
 
 	executor := previewExecutor(t, "mail-alias", server)
+	executor.current.linked = &linkedToken{
+		linkages: linkages, serverID: "mail-alias", bound: time.Second, fingerprint: sha256.Sum256([]byte("original")),
+	}
 	for _, thread := range []bool{false, true} {
 		got := executor.GmailMailLabelNames(t.Context(), "current-account", thread, []string{"Label_19"})
 		if len(got) != 1 || got[0].GetTitle() != "Deployments/Reviewed" {
@@ -245,13 +266,19 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	if got := executor.GmailMailLabelNames(t.Context(), "former-account", false, []string{"Label_19"}); len(got) != 0 {
 		t.Errorf("receipt from former mailbox produced %v", got)
 	}
+	// Rotate while a valid result is in flight, then try to reuse the stale session.
+	for _, label := range []string{"rotate", "stale"} {
+		if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{label}); len(got) != 0 {
+			t.Errorf("label %q returned metadata after token rotation: %v", label, got)
+		}
+	}
 	close(labelCalls)
 	var ids []string
 	for id := range labelCalls {
 		ids = append(ids, id)
 	}
-	if len(ids) != 2 || ids[0] != "Label_19" || ids[1] != "Label_19" {
-		t.Errorf("label reads = %q, want exactly two Label_19 reads", ids)
+	if want := []string{"Label_19", "Label_19", "rotate"}; !slices.Equal(ids, want) {
+		t.Errorf("label reads = %q, want %q", ids, want)
 	}
 }
 

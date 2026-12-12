@@ -8,27 +8,21 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func (e *Executor) GrocyReferenceSummaries(ctx context.Context, keys []string, changedFields map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary {
-	if e == nil || len(keys) == 0 {
+	if len(keys) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	s := e.pin()
-	if s == nil {
-		return nil
-	}
-	defer s.calls.Done()
-	tools, _, err := e.list(ctx, s)
-	if err != nil {
-		return nil
-	}
+	return readPreview(ctx, e, sessionPreview, func(ctx context.Context, p previewSession) []*operator_action_servicepb.GrocyReferenceSummary {
+		return p.grocyReferences(ctx, keys, changedFields)
+	})
+}
+
+func (p previewSession) grocyReferences(ctx context.Context, keys []string, changedFields map[string][]string) []*operator_action_servicepb.GrocyReferenceSummary {
 	var entityKeys, entryKeys []string
 	for _, key := range keys {
 		if strings.HasPrefix(key, "stock_entries/") {
@@ -40,12 +34,12 @@ func (e *Executor) GrocyReferenceSummaries(ctx context.Context, keys []string, c
 	var entries []*operator_action_servicepb.GrocyReferenceSummary
 	var reads sync.WaitGroup
 	reads.Go(func() {
-		entries = readOfferedSummaries(ctx, e, s, tools, entryKeys, "stock_entries_list", func(key string) map[string]any {
+		entries = readOfferedSummaries(ctx, p, entryKeys, "stock_entries_list", func(key string) map[string]any {
 			_, id := grocyReference(key)
 			return map[string]any{"entry_ids": []int64{id}}
 		}, grocyStockEntrySummary)
 	})
-	entities := grocyEntities(ctx, e, s, tools, entityKeys)
+	entities := p.grocyEntities(ctx, entityKeys)
 	reads.Wait()
 
 	// Derive old references only from the exact product rows and fields the Action changes.
@@ -63,7 +57,7 @@ func (e *Executor) GrocyReferenceSummaries(ctx context.Context, keys []string, c
 			}
 		}
 	}
-	return append(append(entities, grocyEntities(ctx, e, s, tools, linkedKeys)...), entries...)
+	return append(append(entities, p.grocyEntities(ctx, linkedKeys)...), entries...)
 }
 
 func grocyProductLink(product *operator_action_servicepb.GrocyProductEditCurrent, field string) string {
@@ -99,7 +93,7 @@ func grocyEntityType(kind string) string {
 	return kind
 }
 
-func grocyEntities(ctx context.Context, e *Executor, s *session, tools map[string]tool, keys []string) []*operator_action_servicepb.GrocyReferenceSummary {
+func (p previewSession) grocyEntities(ctx context.Context, keys []string) []*operator_action_servicepb.GrocyReferenceSummary {
 	byType := make(map[string][]string)
 	for _, key := range keys {
 		kind, _ := grocyReference(key)
@@ -112,7 +106,7 @@ func grocyEntities(ctx context.Context, e *Executor, s *session, tools map[strin
 			batches = append(batches, grocyEntityBatch{kind: kind, keys: chunk})
 		}
 	}
-	responses := readOfferedSummaries(ctx, e, s, tools, batches, "entities_get", func(batch grocyEntityBatch) map[string]any {
+	responses := readOfferedSummaries(ctx, p, batches, "entities_get", func(batch grocyEntityBatch) map[string]any {
 		ids := make([]int64, 0, len(batch.keys))
 		for _, key := range batch.keys {
 			_, id := grocyReference(key)

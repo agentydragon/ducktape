@@ -97,6 +97,14 @@ type session struct {
 	failed bool
 }
 
+func (s *session) checkCredential(ctx context.Context) error {
+	if s.linked == nil {
+		return nil
+	}
+	_, err := s.linked.read(ctx)
+	return err
+}
+
 // New is the Executor of the catalog's group key, which binding binds to an MCP server. It withdraws the group's
 // Actions until its server lists them; each change to the group is an Update of groups. linkages read the token of a
 // server its config authorizes through an operator's OAuth linkage.
@@ -273,9 +281,9 @@ func (e *Executor) refresh(ctx context.Context, s *session, invalidation uint64)
 	e.mu.Unlock()
 	listing, cancel := context.WithTimeout(ctx, e.timing.Lifecycle)
 	tools, skip, err := e.list(listing, s)
-	if err == nil && s.linked != nil {
+	if err == nil {
 		// The last page might have been in flight when the credential changed.
-		_, err = s.linked.read(listing)
+		err = s.checkCredential(listing)
 	}
 	cancel()
 	if ctx.Err() != nil {
@@ -568,16 +576,14 @@ func (e *Executor) call(ctx context.Context, request store.ExecutionRequest, lea
 		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA, "arguments no longer match the current tool schema"), nil
 	}
-	if s.linked != nil {
-		// A missed linkage notification must not send a call under a different account.
-		// The transport repeats the check when it sets the actual request's bearer.
-		if _, err := s.linked.read(ctx); err != nil {
-			if ctx.Err() != nil {
-				return store.ExecutionOutcome{}, ctx.Err()
-			}
-			e.sessionFailed(s, err)
-			return unavailable(), nil
+	// A missed linkage notification must not send a call under a different account.
+	// The transport repeats the check when it sets the actual request's bearer.
+	if err := s.checkCredential(ctx); err != nil {
+		if ctx.Err() != nil {
+			return store.ExecutionOutcome{}, ctx.Err()
 		}
+		e.sessionFailed(s, err)
+		return unavailable(), nil
 	}
 	if err := lease.Renew(ctx); err != nil {
 		return store.ExecutionOutcome{}, err

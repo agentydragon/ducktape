@@ -42,6 +42,7 @@ go_test(
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
+        "//agentplane/action_service/internal/linkage",
         "@com_github_modelcontextprotocol_go_sdk//mcp",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
     ],
