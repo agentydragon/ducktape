@@ -75,12 +75,6 @@ class _Control:
         self.events.append("control stop")
 
 
-class _FailingStopControl(_Control):
-    async def stop(self):
-        self.events.append("control stop failed")
-        raise RuntimeError("synthetic listener shutdown failure")
-
-
 @asynccontextmanager
 async def _owner_lifespan(events: list[str]):
     events.append("owner start")
@@ -207,21 +201,27 @@ async def test_body_failure_still_releases_after_successful_owner_exit(tmp_path)
     successor.close()
 
 
-async def test_listener_shutdown_failure_retains_ownership(tmp_path):
+@pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
+async def test_listener_shutdown_failure_retains_ownership(tmp_path, failure):
+    class FailingStopControl(_Control):
+        async def stop(self):
+            self.events.append("control stop failed")
+            raise failure("synthetic listener shutdown failure")
+
     events: list[str] = []
     state_dir = tmp_path / "instance-state"
     ownership = create_instance_ownership([SimpleNamespace(id="member", state_dir=state_dir)])
     service = _ClosingService(events, ownership)
 
-    with pytest.raises(RuntimeError, match="listener shutdown failure"):
+    with pytest.raises(failure, match="listener shutdown failure"):
         async with provider_control_lifespan(
-            _owner_lifespan(events), lambda: service, _FailingStopControl(events), lambda _: None
+            _owner_lifespan(events), lambda: service, FailingStopControl(events), lambda _: None
         ):
             pass
 
-    assert events == ["owner start", "control start", "drain", "control stop failed", "owner stop"]
     with pytest.raises(Timeout):
         InstanceOwnership(state_dir / "imports")
+    assert events == ["owner start", "control start", "drain", "control stop failed", "owner stop"]
     await service.close()
     successor = InstanceOwnership(state_dir / "imports")
     successor.close()
