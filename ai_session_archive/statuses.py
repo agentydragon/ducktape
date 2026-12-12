@@ -39,3 +39,6 @@ class SnapshotFileStatus(StrEnum):
     COMPLETE = "complete"
     PARTIAL = "partial"
     FAILED = "failed"
+
+
+RETRYABLE_FILES = (SnapshotFileStatus.PENDING, SnapshotFileStatus.FAILED)

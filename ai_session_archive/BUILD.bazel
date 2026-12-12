@@ -729,7 +729,6 @@ py_library(
     deps = [
         ":database",
         ":record_payloads",
-        ":restic",
         ":session_projection",
         ":snapshot_inventory",
         ":source_paths",

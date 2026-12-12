@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -13,6 +15,7 @@ from ai_session_archive.database import ResticSnapshotRow, SessionRow, SnapshotF
 from ai_session_archive.restic import ResticChange, ResticFile, ResticRepository, ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot, SourceLocation, classify_source_path
 from ai_session_archive.statuses import (
+    RETRYABLE_FILES,
     CodexMetadataStatus,
     SnapshotCaptureStatus,
     SnapshotFileStatus,
@@ -40,6 +43,69 @@ def assert_snapshot_identity(row: ResticSnapshotRow, snapshot: ResticSnapshot) -
 def error_text(exc: Exception) -> str:
     message = str(exc).strip() or type(exc).__name__
     return f"{type(exc).__name__}: {message}"[:4000]
+
+
+@dataclass(frozen=True)
+class SnapshotFileIdentity:
+    change_kind: str
+    file_type: str
+    byte_size: int
+    modified_at: datetime | None
+    session_id: UUID | None
+
+
+@dataclass(frozen=True)
+class PendingFile:
+    """Ledger facts that must survive the unlocked Restic dump and parsing steps."""
+
+    machine_id: str
+    snapshot: ResticSnapshot
+    path: str
+    identity: SnapshotFileIdentity
+    inventory_status: str
+    comparison_snapshot_id: str | None
+
+    def recheck(self, db: DbSession, *, after: str) -> SnapshotFileRow | None:
+        locked = lock_pending_file(db, self.machine_id, self.snapshot, self.path)
+        if locked is None:
+            return None
+        current, row = locked
+        if current.identity != self.identity:
+            raise RuntimeError(f"snapshot file identity changed while {after} {self.path}")
+        # A retried inventory may have chosen another diff parent. Leave the file for the next pass.
+        if (
+            current.inventory_status != self.inventory_status
+            or current.comparison_snapshot_id != self.comparison_snapshot_id
+        ):
+            return None
+        return row
+
+
+def lock_pending_file(
+    db: DbSession, machine_id: str, snapshot: ResticSnapshot, path: str
+) -> tuple[PendingFile, SnapshotFileRow] | None:
+    ledger = db.get(ResticSnapshotRow, (machine_id, snapshot.id), with_for_update=True)
+    if ledger is None:
+        raise RuntimeError(f"snapshot row disappeared for {snapshot.id}")
+    assert_snapshot_identity(ledger, snapshot)
+    row = db.get(SnapshotFileRow, (machine_id, snapshot.id, path), with_for_update=True)
+    if row is None or row.status not in RETRYABLE_FILES:
+        return None
+    pending = PendingFile(
+        machine_id=machine_id,
+        snapshot=snapshot,
+        path=path,
+        identity=SnapshotFileIdentity(
+            change_kind=row.change_kind,
+            file_type=row.file_type,
+            byte_size=row.byte_size,
+            modified_at=row.modified_at,
+            session_id=row.session_id,
+        ),
+        inventory_status=ledger.inventory_status,
+        comparison_snapshot_id=ledger.comparison_snapshot_id,
+    )
+    return pending, row
 
 
 class SnapshotInventory:
