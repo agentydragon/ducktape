@@ -39,16 +39,6 @@ def _spec(name: str = "sandbox", uid: str = "sandbox-uid") -> session_pb2.Sessio
     return spec
 
 
-def _accepted() -> session_dispatcher_pb2.GetSessionResponse:
-    return session_dispatcher_pb2.GetSessionResponse(
-        session=session_dispatcher_pb2.Session(
-            status=session_dispatcher_pb2.SessionStatus(
-                materialization=session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-            )
-        )
-    )
-
-
 def _session(
     dispatcher: SessionDispatcherClient,
     history: HistoryServiceClient,
@@ -131,17 +121,21 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     dispatcher, history = _clients()
     session_id = uuid4()
     spec = _spec()
-    dispatcher.unary.side_effect = [session_dispatcher_pb2.CreateSessionResponse(), _accepted()]
+    accepted = session_dispatcher_pb2.Session(session_id=str(session_id))
+    accepted.status.materialization = session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+    waiting = session_dispatcher_pb2.Session(session_id=str(session_id))
+    waiting.status.materialization = session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
+    dispatcher.get_session.side_effect = [waiting, accepted]
 
     session = await Session.create(dispatcher, history, spec=spec, identity=_IDENTITY, session_id=session_id)
-    create_call, create_request = dispatcher.unary.call_args_list[0].args
-    get_call, get_request = dispatcher.unary.call_args_list[1].args
+    dispatcher.unary.assert_awaited_once()
+    create_call, create_request = dispatcher.unary.call_args.args
     assert create_call is dispatcher.stub.CreateSession
     assert create_request == session_dispatcher_pb2.CreateSessionRequest(
         session_id=str(session_id), spec=spec, identity=_IDENTITY
     )
-    assert get_call is dispatcher.stub.GetSession
-    assert get_request == session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
+    assert dispatcher.get_session.await_count == 2
+    assert all(attempt.args == (str(session_id),) for attempt in dispatcher.get_session.await_args_list)
 
     spec.placement.environment_hosted.environment.name = "replacement"
     spec.placement.environment_hosted.environment.uid = "replacement-uid"

@@ -18,8 +18,12 @@ from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import command_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
+    admitted,
+    create_and_wait,
+)
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
@@ -171,14 +175,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    session_id = str(uuid4())
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, identity=sandbox.execution_identity
-        ),
-    )
-    await accepted_session(session_dispatcher, UUID(session_id))
+    session_id = await create_and_wait(session_dispatcher, spec, sandbox.execution_identity)
     await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", sandbox.uid, "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = sandbox_control.runner(sandbox.destination)

@@ -14,7 +14,11 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
+from agentplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
+    create_and_wait,
+)
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -33,13 +37,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
 ) -> None:
     # No app HTTP request created this Session; History owns its record independently of App metadata.
     session_id = uuid4()
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id), spec=spec, identity=sandbox.execution_identity
-        ),
-    )
-    await accepted_session(session_dispatcher, session_id)
+    await create_and_wait(session_dispatcher, spec, sandbox.execution_identity, session_id=str(session_id))
     # History records the Session, while the App has no metadata row for this History-only Session.
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
@@ -80,8 +78,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     assert opened.status_code == 201, opened.text
     assert opened.json()["sessionId"] == str(session_id)
 
-    await accepted_session(session_dispatcher, session_id)
-    accepted = await session_dispatcher.get_session(str(session_id))
+    accepted = await accepted_session(session_dispatcher, session_id)
     assert accepted.session_id == str(session_id)
     assert accepted.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
     assert accepted.placement == spec.placement

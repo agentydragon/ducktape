@@ -7,7 +7,7 @@ import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import pytest_bazel
@@ -24,14 +24,14 @@ from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_cont
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import event_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.native_gateway_fixtures import runtime_control
 from agentplane.testing.scripted_model import ScriptedModel, Text
+from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -118,24 +118,6 @@ async def start_runtime(
             return process, boot_id
 
         yield start
-
-
-async def _recorded_turn(
-    history: GoHistoryService,
-    session_id: str,
-    after_cursor: int,
-    predicate: Callable[[event_log_pb2.EventEntry], bool] = events.turn_completed,
-) -> list[event_log_pb2.EventEntry]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
-        with attempt:
-            entries = list(
-                (await history.reader.read_session_events(session_id, after_cursor=after_cursor, limit=1000)).entries
-            )
-            assert any(predicate(entry) for entry in entries)
-            return entries
-    raise AssertionError("History did not commit the expected Runtime event")
 
 
 async def _wait_for_file[T](path: Path, expected: str, *, task: asyncio.Task[T] | None = None) -> None:
@@ -226,14 +208,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     spec: session_pb2.SessionSpec,
 ) -> None:
     process, original_boot_id = await start_runtime(sandbox)
-    session_id = str(uuid4())
-    await dispatcher.unary(
-        dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, identity=sandbox.execution_identity
-        ),
-    )
-    await accepted_session(dispatcher, UUID(session_id))
+    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
 
     seed_id = str(uuid4())
     seed = await dispatcher.submit_input(session_id, seed_id, sandbox.uid, "Reply SEAL-SEED")
@@ -241,7 +216,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     seed_request = await model.request()
     assert seed_request.user_texts[-1] == "Reply SEAL-SEED"
     await model.reply(seed_request, Text("SEED COMPLETE"))
-    seed_entries = await _recorded_turn(history_service, session_id, seed_admission.cursor - 1)
+    seed_entries = await recorded(history_service, session_id, seed_admission.cursor - 1, timeout_s=30)
     assert [
         entry.event.item_completed.text
         for entry in events.of_kind(seed_entries, "item_completed")
@@ -263,8 +238,12 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     assert initial_snapshot.spec.placement == spec.placement
     assert spec.instructions in initial_snapshot.spec.instructions
     await model.hold(active_request)
-    active_entries = await _recorded_turn(
-        history_service, session_id, active_admission.cursor - 1, events.is_kind("harness_user_message_confirmed")
+    active_entries = await recorded(
+        history_service,
+        session_id,
+        active_admission.cursor - 1,
+        events.is_kind("harness_user_message_confirmed"),
+        timeout_s=30,
     )
     active_turn_id = events.of_kind(active_entries, "harness_user_message_confirmed")[
         -1
@@ -372,7 +351,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         assert successor_request.user_texts[-1] == "Reply after successor adoption"
         await model.reply(successor_request, Text("SUCCESSOR COMPLETE"))
         # The successor's local admission can precede its export. History has already committed the seal.
-        await _recorded_turn(history_service, session_id, sealed_cursor)
+        await recorded(history_service, session_id, sealed_cursor, timeout_s=30)
 
         resumed_page = await _history_page(history_service, session_id)
         resumed_entries = list(resumed_page.entries)
