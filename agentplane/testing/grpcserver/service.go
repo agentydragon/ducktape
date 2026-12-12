@@ -5,6 +5,9 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 // Service runs a component's own server loop. The test supplies its listeners and clients.
@@ -49,4 +52,28 @@ func (s *Service) Wait() error {
 func (s *Service) Stop() error {
 	s.cancel()
 	return s.Wait()
+}
+
+// WaitServing checks overall health over the caller's authenticated connection.
+// Report an early exit even when the inherited listener still accepts connections.
+func (s *Service) WaitServing(t testing.TB, conn grpc.ClientConnInterface) {
+	t.Helper()
+	client := healthpb.NewHealthClient(conn)
+	ctx, cancel := context.WithTimeout(t.Context(), s.timeout)
+	defer cancel()
+	for {
+		probe, stopProbe := context.WithTimeout(ctx, time.Second)
+		response, err := client.Check(probe, &healthpb.HealthCheckRequest{})
+		stopProbe()
+		if err == nil && response.GetStatus() == healthpb.HealthCheckResponse_SERVING {
+			return
+		}
+		select {
+		case <-s.done:
+			t.Fatalf("service exited before becoming ready: %v", s.err)
+		case <-ctx.Done():
+			t.Fatalf("service did not become ready: last health status %v, error %v", response.GetStatus(), err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }

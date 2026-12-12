@@ -74,7 +74,8 @@ here or in the owning service's `testing/`.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`listenertest`](listenertest/): hold a TCP listener and hand an independently owned `fd:` address to a service.
 - [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. Use `StartService` for a
-  component’s own server loop. `Wait` observes an independent exit and `Stop` requests cancellation first.
+  component’s own server loop. `WaitServing` probes health over the test client connection.
+  `Wait` observes an independent exit and `Stop` requests cancellation first.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
   policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
