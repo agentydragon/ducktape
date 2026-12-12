@@ -2,20 +2,14 @@
  {
   "name": "get_guide",
   "title": "Read an Agentplane guide",
-  "description": "Read one Agentplane workflow guide without a shell, HTTP client, or execution environment. Start with name=\"index\", then fetch only the guide relevant to your task; use \"session_delegation\" for environment discovery, child Sessions, inputs, results and recovery. Returns the guide name and Markdown as structured content with the same JSON text fallback. This reads static documentation bundled with MCP Edge, performs no Action, and grants no access; discover current tools, schemas and policy separately. Follow a linked guide by its filename stem, such as get_guide(name=\"recovery\").",
+  "description": "Read one Agentplane workflow guide without a shell, HTTP client, or execution environment. Start with name=\"index\", then fetch only the guide relevant to your task; use \"session_delegation\" for environment discovery, child Sessions, inputs, results and recovery. Returns the guide name and Markdown as structured content with the same JSON text fallback. This reads the shared docs service, performs no Action, and grants no access; discover current tools, schemas and policy separately. Follow a linked guide by its filename stem, such as get_guide(name=\"recovery\").",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
    "properties": {
     "name": {
      "type": "string",
-     "enum": [
-      "index",
-      "session_delegation",
-      "action_lifecycle",
-      "recovery",
-      "kubernetes"
-     ],
+     "pattern": "^[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)?$",
      "description": "Read index to choose a workflow, then request that guide by name."
     }
    },

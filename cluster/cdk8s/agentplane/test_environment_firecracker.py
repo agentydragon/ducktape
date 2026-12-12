@@ -87,11 +87,13 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     assert proxy.hostname == environment_firecracker.GATEWAY
     assert relay_settings["listen_address"] == f"[::]:{proxy.port}"
     assert relay_settings["postgres_listen_address"] == f"[::]:{POSTGRES_LISTEN_PORT}"
-    assert "postgres_listen_address" not in legacy_relay_settings
-    assert {
-        **legacy_relay_settings,
-        "postgres_listen_address": relay_settings["postgres_listen_address"],
-    } == relay_settings
+    routes = relay_settings["workload_routes"].copy()
+    docs = next(host for host, route in routes.items() if route["server_uri"] == "spiffe://agentplane/docs")
+    assert routes.pop(docs)["server_only"] is True
+    assert legacy_relay_settings == {
+        **{k: v for k, v in relay_settings.items() if k != "postgres_listen_address"},
+        "workload_routes": routes,
+    }
     platform = relay_settings["platform_routes"]
     assert {"environments", "history"} <= platform["routes"].keys()
     assert "/agentplane.llm_ingress.v1.ModelConfigService/" in platform["routes"]["model-config"]["service_prefixes"]

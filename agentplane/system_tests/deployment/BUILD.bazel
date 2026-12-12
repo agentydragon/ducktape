@@ -298,6 +298,7 @@ py_library(
         "//cluster/cdk8s/agentplane:central_sampler_workload",
         "//cluster/cdk8s/agentplane:chart",
         "//cluster/cdk8s/agentplane:command_sandbox",
+        "//cluster/cdk8s/agentplane:docs",
         "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:egress_credentials",
         "//cluster/cdk8s/agentplane:environment",

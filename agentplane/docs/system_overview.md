@@ -50,6 +50,7 @@ flowchart LR
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
+        docsserver[Static docs server: HTTP 8080 and TLS 8443]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
         egress[Egress proxy]
         egressRules[Rules and EgressAdmin TLS gRPC :8081]
@@ -121,6 +122,7 @@ flowchart LR
     app -->|mTLS plus operator authority: Action and MCP Linkage RPCs| actions
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
+    edge -->|static guide HTTP| docsserver
     edge -->|authenticated ActionService gRPC| actions
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|Action history: gRPC mTLS, Notifications SVID| actions
@@ -182,6 +184,9 @@ flowchart LR
     sidecar -.->|service SVID TLS through CONNECT| egress
     guest_agent -.->|local Rules gRPC :3130| relay
     relay -.->|service SVID TLS through CONNECT| egress
+    agent -.->|guide HTTP via sidecar| sidecar
+    guest_agent -.->|guide HTTP via relay| relay
+    egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
     egress -.->|opaque Sandbox SVID TLS: EnvironmentService via environments:8082| sandboxctl
     runner -.->|OTLP/gRPC telemetry route| sidecar

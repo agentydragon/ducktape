@@ -22,10 +22,12 @@ const (
 
 // config is the standalone edge's non-secret deployment contract. DatabaseURL is supplied separately from a Secret.
 type config struct {
-	ActionsTLS    *peertls.ClientTLS         `yaml:"actions_tls,omitempty"`
-	RPCTLS        *peertls.ServerTLSListener `yaml:"rpc_tls,omitempty"`
-	DatabaseURL   string                     `mapstructure:"-" yaml:"-"`
-	ActionsTarget string                     `yaml:"actions_target"`
+	ActionsTLS         *peertls.ClientTLS         `yaml:"actions_tls,omitempty"`
+	RPCTLS             *peertls.ServerTLSListener `yaml:"rpc_tls,omitempty"`
+	DatabaseURL        string                     `mapstructure:"-" yaml:"-"`
+	ActionsTarget      string                     `yaml:"actions_target"`
+	DocsURL            string                     `yaml:"docs_url"`
+	DocsTimeoutSeconds float64                    `yaml:"docs_timeout_seconds"`
 	// PolicyService supplies Identities through PolicyService.WatchIdentities.
 	PolicyService identitycache.Peer `yaml:"policy_service"`
 	// ActionsTokenFile is the rotating Action-audience token.
@@ -116,10 +118,17 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	for _, required := range []struct{ name, value string }{{"database_url", c.DatabaseURL}, {"actions_target", c.ActionsTarget}, {"host", c.Host}} {
+	for _, required := range []struct{ name, value string }{{"database_url", c.DatabaseURL}, {"actions_target", c.ActionsTarget}, {"docs_url", c.DocsURL}, {"host", c.Host}} {
 		if strings.TrimSpace(required.value) == "" {
 			return errors.New(required.name + " is required")
 		}
+	}
+	guideURL, err := url.Parse(c.DocsURL)
+	if err != nil || guideURL.Host == "" || guideURL.User != nil || guideURL.RawQuery != "" || guideURL.Fragment != "" || (guideURL.Scheme != "http" && guideURL.Scheme != "https") {
+		return errors.New("docs_url must be an HTTP origin without credentials, query, or fragment")
+	}
+	if c.DocsTimeoutSeconds <= 0 || math.IsNaN(c.DocsTimeoutSeconds) || math.IsInf(c.DocsTimeoutSeconds, 0) {
+		return errors.New("docs_timeout_seconds must be finite and positive")
 	}
 	if err := c.PolicyService.Validate(peertls.MCPEdgeURI); err != nil {
 		return err

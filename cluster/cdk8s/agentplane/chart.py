@@ -24,6 +24,7 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     central_sampler_workload,
     database,
+    docs,
     egress,
     electric,
     environment_firecracker,
@@ -119,6 +120,7 @@ def environment_chart(
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(env.namespace),
+            docs.tls_service(env.namespace),
         ],
     ).add_platform_resources()
     sandbox_pod.add_tool_config(chart, env)
@@ -160,6 +162,7 @@ def environment_chart(
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
     frontend.Frontend(chart, "frontend", env).add_platform_resources()
+    docs.Docs(chart, "docs", env)
     runner_scope = Construct(chart, "runner-sandbox")
     runner_template = environment_sandbox.EnvironmentSandboxTemplate(
         runner_scope,

@@ -164,15 +164,15 @@ func TestEgressGuidesAreAvailableWithoutServiceConfiguration(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"egress", "guide"}, "# Agentplane egress"},
-		{[]string{"egress", "guide", "credentials"}, "# Use credentials through the proxy"},
+		{[]string{"egress", "guide"}, "/egress/llms.txt"},
+		{[]string{"egress", "guide", "credentials"}, "/egress/credentials.md"},
 	} {
-		code, stdout, stderr := invoke(nil, tc.args...)
+		code, stdout, stderr := invoke(guideEnv(t), tc.args...)
 		if code != 0 || !strings.Contains(stdout, tc.want) {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", tc.args, code, stdout, stderr)
 		}
 	}
-	code, _, _ := invoke(nil, "egress", "guide", "unknown")
+	code, _, _ := invoke(guideEnv(t), "egress", "guide", "unknown")
 	if code != 2 {
 		t.Errorf("unknown guide: exit %d, want 2", code)
 	}

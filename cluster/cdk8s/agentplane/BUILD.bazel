@@ -528,6 +528,7 @@ py_library(
     srcs = ["platform_instructions.py"],
     deps = [
         ":actions",
+        ":docs",
         ":environment",
         ":platform_routes",
         ":runner_gateway",
@@ -627,6 +628,7 @@ py_library(
         ":actions",
         ":app",
         ":database",
+        ":docs",
         ":environment",
         ":mcp_routes",
         ":policy_controller",
@@ -802,6 +804,33 @@ py_library(
 )
 
 py_library(
+    name = "docs",
+    srcs = ["docs.py"],
+    data = [
+        "//agentplane/action_service/docs:guide_files",
+        "//agentplane/egress/docs:guide_files",
+        "//agentplane/guides:index.md",
+        "//agentplane/guides:platform.md",
+        "//agentplane/notification_service/docs:guide_files",
+    ],
+    deps = [
+        ":egress",
+        ":environment",
+        ":service_workload",
+        ":workload_tls",
+        "//agentplane/net/peertls:config",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:probes",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
     name = "chart",
     srcs = ["chart.py"],
     deps = [
@@ -810,6 +839,7 @@ py_library(
         ":central_sampler_workload",
         ":codex_config",
         ":database",
+        ":docs",
         ":egress",
         ":electric",
         ":environment",
@@ -1634,6 +1664,7 @@ py_library(
     srcs = ["workload_routes.py"],
     deps = [
         ":actions",
+        ":docs",
         ":llm_ingress",
         ":runner_gateway",
         "//agentplane/egress:sidecar_config",

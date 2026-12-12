@@ -228,7 +228,7 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
         assert _resource(fixture.objects, kind, name) == _resource(full.objects, kind, name)
     egress_settings = mounted_config_yaml(fixture.objects, "egress", "proxy", EgressSettings.config_file_env)
     passthrough = {target.rsplit(":", 1)[0].split(".", 1)[0] for target in egress_settings["tls_passthrough_targets"]}
-    assert passthrough == {"egress-admin", "actions", "sessions", "environments", "llm-ingress"}
+    assert passthrough == {"egress-admin", "actions", "sessions", "environments", "llm-ingress", "docs"}
 
 
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_FIXTURE_RLOCATION"])

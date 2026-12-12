@@ -16,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	notificationdocs "github.com/agentydragon/ducktape/agentplane/notification_service/docs"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -50,19 +49,19 @@ func (a *commands) notificationsCommand() *cobra.Command {
 			Short: "Read a Notification workflow guide",
 			Args:  cobra.MaximumNArgs(1),
 			RunE: func(_ *cobra.Command, args []string) error {
-				name := "llms.txt"
+				name := "notifications"
 				if len(args) == 1 {
-					guides := map[string]string{"subscriptions": "subscriptions.md", "inbox": "inbox_handling.md", "github": "github.md", "messages": "messages.md"}
-					var ok bool
-					if name, ok = guides[args[0]]; !ok {
-						return invocation.UsageFailure("unknown notifications guide %q", args[0])
+					page := args[0]
+					if page == "inbox" {
+						page = "inbox_handling"
 					}
+					name += "/" + page
 				}
-				content, err := notificationdocs.Agents.ReadFile("agents/" + name)
+				guide, err := a.ReadGuide(name)
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprint(a.Stdout(), string(content))
+				_, err = fmt.Fprint(a.Stdout(), guide.Markdown)
 				return err
 			},
 		},

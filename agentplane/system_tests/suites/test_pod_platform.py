@@ -7,6 +7,7 @@ Environment-created Sandbox descriptors and exercise the real controller and pro
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,7 @@ from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.scenarios import cert_manager_reissue, egress_native, workload_trust
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
@@ -73,6 +75,23 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
         args = ("exec", pod, "-c", "environment-runtime", "--", CLI)
         await cluster.kubectl(*args, "session-dispatcher", "list", "--limit", "1")
         await cluster.kubectl(*args, "environments", "list", "--limit", "1")
+        try:
+            guide = await cluster.kubectl(*args, "actions", "guide")
+            assert "# Agentplane Actions" in guide
+            guide = await cluster.kubectl(*args, "egress", "guide", "credentials")
+            assert "# Use credentials through the proxy" in guide
+            guide = await cluster.kubectl(*args, "notifications", "guide")
+            assert "# Agentplane notifications" in guide
+        except Exception:
+            for name, target, container in (
+                ("sidecar", pod, "egress-sidecar"),
+                ("proxy", "deployment/egress", "proxy"),
+                ("docs", "deployment/docs", "docs"),
+            ):
+                with suppress(Exception):
+                    logs = await cluster.kubectl("logs", target, "-c", container)
+                    (undeclared_outputs_dir() / f"guide-{name}.log").write_text(logs, encoding="utf-8")
+            raise
 
 
 async def test_cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> None:

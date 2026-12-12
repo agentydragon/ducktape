@@ -29,7 +29,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
 )
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import actions, app as app_component, database, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import actions, app as app_component, database, docs, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.mcp_routes import add_public_route
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
@@ -124,6 +124,8 @@ class McpEdge(Construct):
             operator_services=[APP_URI],
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
             actions_target=actions.service(env.namespace).authority,
+            docs_url=f"http://{docs.http_service(env.namespace).authority}",
+            docs_timeout_seconds=10,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
@@ -188,9 +190,17 @@ class McpEdge(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 database.egress(namespace),
                 actions.service(namespace).egress(),
+                docs.http_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 *self.env.mcp_edge.extra_egress,
             ],
+        )
+        NetworkPolicy(
+            self,
+            "docs-ingress",
+            metadata=ApiObjectMetadata(name="docs-from-mcp-edge", namespace=namespace),
+            endpoint_selector=docs.http_service(namespace).pods.selector,
+            ingress=[self.http.pods.admit(docs.http_service(namespace).pod_port)],
         )
         ServiceMonitor(
             self,

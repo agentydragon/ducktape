@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
-	"github.com/agentydragon/ducktape/agentplane/egress/docs"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -19,18 +18,15 @@ func (a *app) egressCommand() *cobra.Command {
 			Short: "Read the egress workflow guide",
 			Args:  cobra.MaximumNArgs(1),
 			RunE: func(_ *cobra.Command, args []string) error {
-				name := "agents/llms.txt"
+				name := "egress"
 				if len(args) == 1 {
-					if args[0] != "credentials" {
-						return invocation.UsageFailure("unknown egress guide %q", args[0])
-					}
-					name = "agents/credentials.md"
+					name = "egress/" + args[0]
 				}
-				content, err := docs.Agents.ReadFile(name)
+				guide, err := a.ReadGuide(name)
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprint(a.Stdout(), string(content))
+				_, err = fmt.Fprint(a.Stdout(), guide.Markdown)
 				return err
 			},
 		},

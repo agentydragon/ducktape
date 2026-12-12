@@ -190,6 +190,12 @@ async def the_model_call_itself_goes_through_the_proxy(
     assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
         rules_turn.transcript
     )
+    guides_turn = await model.run_shell(
+        agent.run, "agentplane actions guide && agentplane egress guide credentials && agentplane notifications guide"
+    )
+    assert "# Agentplane Actions" in guides_turn.tool_outputs[-1], guides_turn.transcript
+    assert "# Use credentials through the proxy" in guides_turn.tool_outputs[-1], guides_turn.transcript
+    assert "# Agentplane notifications" in guides_turn.tool_outputs[-1], guides_turn.transcript
     notifications_turn = await model.run_shell(
         agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
     )

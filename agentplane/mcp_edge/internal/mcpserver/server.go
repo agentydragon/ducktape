@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +35,8 @@ type toolDefinition struct {
 
 // Options configures the /mcp handler.
 type Options struct {
+	DocsURL     string
+	DocsTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
 	MaxWaitSeconds float64
 	// DirectWaitSeconds is how long a direct tool call waits for its Action to finish before answering with the
@@ -45,14 +48,15 @@ type Options struct {
 }
 
 // NewHandler serves /mcp. A request needs a bearer the verifier accepts; Action tools call core with that request's
-// context, which carries the verified auth.TokenInfo, and attach no credential of their own. Guide reads use local
-// assets. Cross-origin browser requests are refused, and go-sdk's DNS-rebinding protection guards a loopback listener.
+// context, which carries the verified auth.TokenInfo, and attach no credential of their own. Guide reads use the shared documentation service. Cross-origin browser requests are refused, and go-sdk's DNS-rebinding protection guards a loopback listener.
 func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, options Options) http.Handler {
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
 	t := &tools{
 		core:              core,
+		docsURL:           options.DocsURL,
+		docsTimeout:       options.DocsTimeout,
 		maxWaitSeconds:    options.MaxWaitSeconds,
 		directWaitSeconds: min(options.DirectWaitSeconds, options.MaxWaitSeconds),
 	}

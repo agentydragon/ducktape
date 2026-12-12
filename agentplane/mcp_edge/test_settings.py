@@ -27,6 +27,8 @@ def _policy_service(**overrides: object) -> dict[str, object]:
 def _settings_source() -> dict[str, object]:
     return {
         "actions_target": "actions:8080",
+        "docs_url": "http://docs:8080",
+        "docs_timeout_seconds": 10,
         "policy_service": _policy_service(),
         "rpc_tls": {
             "listen": "0.0.0.0:8443",

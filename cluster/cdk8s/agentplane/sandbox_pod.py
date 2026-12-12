@@ -177,12 +177,14 @@ def add_sidecar_settings(
         settings.listen_address = listen_address
     # Keep the old name and content available to existing Pods. An old Sandbox can be restarted
     # from a template that still reads this map, so only newly rendered templates use the suffixed
-    # map below.
+    # map below. Legacy sidecars also reject server-only routes such as docs.
+    legacy_routes = {key: route for key, route in settings.workload_routes.items() if not route.server_only}
+    legacy_settings = settings.model_copy(update={"postgres_listen_address": None, "workload_routes": legacy_routes})
     SettingsFile(
         scope,
         f"{name}-settings",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-        content=yaml_config(settings.model_copy(update={"postgres_listen_address": None}), exclude_none=True),
+        content=yaml_config(legacy_settings, exclude_none=True),
         path=_SIDECAR_SETTINGS_PATH,
     )
     # TODO(SERVICE_SETTINGS_RETHINK): Retire legacy maps after no old Sandbox incarnations can use

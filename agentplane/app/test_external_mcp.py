@@ -240,6 +240,8 @@ async def external_mcp(
             ),
             operator_services=[APP_URI],
             actions_target=action_target,
+            docs_url=echo_origin,
+            docs_timeout_seconds=5,
             policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",
             http_port=edge_http_port,
