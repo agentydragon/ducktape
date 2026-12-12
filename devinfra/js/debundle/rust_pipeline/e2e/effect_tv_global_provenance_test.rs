@@ -2,7 +2,7 @@
 //! conservative provenance.
 
 use debundle_e2e_graph_support::effect_validation::*;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_at_ordinal};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_at_ordinal, node_execution};
 use debundle_e2e_support::*;
 use serde_json::Value;
 
@@ -457,11 +457,7 @@ fn complete_execution_does_not_erase_missing_global_or_host_coverage() {
     let graph = fixture.dependency_graph();
     let first = node_at_ordinal(&graph, 1);
     assert!(
-        first
-            .synchronous_execution
-            .as_ref()
-            .expect("execution summary")
-            .complete,
+        node_execution(first).complete,
         "control must exercise complete execution: {first:#?}"
     );
     let report = fixture.effect_translation_validation();

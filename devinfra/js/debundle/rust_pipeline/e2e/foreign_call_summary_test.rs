@@ -3,7 +3,9 @@
 //! importer; anything that can run other code stays conservative.
 
 use analysis_vocabulary::provenance::InferenceRule;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, execution_for, node_declaring, node_execution, source_unit_for_binding,
+};
 use debundle_e2e_support::*;
 
 const BOX: &str = "export class Box {\n  #callback;\n  #cache = new WeakMap();\n  constructor(callback, label) { this.#callback = callback; }\n  invoke() { return this.#callback(); }\n}\n";
@@ -43,10 +45,7 @@ fn derived_constructor_retains_its_callback_until_instance_use() {
     );
     let graph = fixture.dependency_graph();
     let wrapped = node_declaring(&graph, "wrapped");
-    let execution = wrapped
-        .synchronous_execution
-        .as_ref()
-        .expect("synchronous execution");
+    let execution = node_execution(wrapped);
     assert!(execution.complete);
     assert!(
         execution
@@ -829,13 +828,8 @@ fn equal_retained_inputs_do_not_prove_result_identity_or_shape() {
     );
     assert_preserved_entry_output(&fixture, "false true\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected");
     assert!(
-        !selected
-            .synchronous_execution
-            .as_ref()
-            .expect("execution")
-            .complete,
+        !execution_for(&graph, "selected").complete,
         "an opaque returned carrier must not prove an ordinary own-data read"
     );
 }

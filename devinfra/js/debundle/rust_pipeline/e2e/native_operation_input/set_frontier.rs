@@ -4,7 +4,8 @@ use super::selected_native_input;
 use analysis_model::DepKind;
 use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, node_declaring, source_unit_for_binding, source_unit_for_ordinal,
+    FixtureGraphExt, execution_for, node_declaring, node_execution, source_unit_for_binding,
+    source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
 use js_ast::StatementKind;
@@ -134,13 +135,8 @@ fn borrowed_and_static_member_sets_keep_their_existing_frontier() {
         "borrowed array's live frontier disappeared: {graph:#?}"
     );
     for binding in ["seed", "unique"] {
-        let node = node_declaring(&graph, binding);
-        assert!(
-            node.synchronous_execution
-                .as_ref()
-                .is_some_and(|execution| execution.complete),
-            "{node:#?}"
-        );
+        let execution = execution_for(&graph, binding);
+        assert!(execution.complete, "{execution:#?}");
     }
     assert!(
         node_declaring(&graph, "unique").purity.is_pure(),
@@ -181,13 +177,8 @@ fn direct_borrowed_root_keeps_its_runtime_prefix_and_contents_frontier() {
         }),
         "the borrowed input keeps its live ArrayContents frontier: {graph:#?}"
     );
-    let node = node_declaring(&graph, "result");
-    assert!(
-        node.synchronous_execution
-            .as_ref()
-            .is_some_and(|execution| execution.complete),
-        "{node:#?}"
-    );
+    let execution = execution_for(&graph, "result");
+    assert!(execution.complete, "{execution:#?}");
 }
 
 #[test]
@@ -230,10 +221,7 @@ fn inferred_set_spread_preserves_factory_callback_composition() {
     assert_preserved_entry_output(&fixture, "2 LaterError\n");
     let graph = fixture.dependency_graph();
     let merged = node_declaring(&graph, "merged");
-    let execution = merged
-        .synchronous_execution
-        .as_ref()
-        .expect("Set spread execution");
+    let execution = node_execution(merged);
     assert!(
         execution
             .inference_uses

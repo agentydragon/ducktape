@@ -1,7 +1,7 @@
 //! Retained local instances must not be confused with escaped class members.
 use analysis_vocabulary::execution_evidence::ConstructionRejection;
 use analysis_vocabulary::report_schema::RecordFactoryRejectionReason;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for};
 use debundle_e2e_support::*;
 use serde_json::Value as JsonValue;
 
@@ -236,10 +236,7 @@ fn modules(bindings: &[&'static str]) -> Vec<LogicalModuleEntry> {
 }
 
 fn assert_factory_complete(graph: &graph::report::DependencyGraphReport, binding: &str) {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("factory execution report");
+    let execution = execution_for(graph, binding);
     assert!(execution.complete, "{execution:#?}");
     assert_eq!(
         execution.local_record_factory_uses.len(),
@@ -256,10 +253,7 @@ fn assert_class_members_escape_refusal(
     graph: &graph::report::DependencyGraphReport,
     binding: &str,
 ) {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory execution report");
+    let execution = execution_for(graph, binding);
     let [rejection] = execution.local_record_factory_rejections.as_slice() else {
         panic!("expected the later factory proof to be refused: {execution:#?}");
     };
@@ -278,10 +272,7 @@ fn class_members_escape_rejection<'a>(
     graph: &'a graph::report::DependencyGraphReport,
     binding: &str,
 ) -> &'a analysis_vocabulary::report_schema::LocalRecordFactoryRejection {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory execution report");
+    let execution = execution_for(graph, binding);
     let [rejection] = execution.local_record_factory_rejections.as_slice() else {
         panic!("expected the later factory proof to be refused: {execution:#?}");
     };
@@ -308,10 +299,7 @@ fn mapping_a_retained_instance_does_not_publish_class_members() {
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
 
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
     assert!(selected.precision_losses.is_empty(), "{selected:#?}");
 
@@ -439,10 +427,7 @@ fn projected_primitive_does_not_gain_constructed_instance_kind() {
     assert_preserved_entry_output(&fixture, "undefined 8\n");
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -455,10 +440,7 @@ fn repeated_aliases_are_iterated_without_claiming_unique_instances() {
     ));
     assert_preserved_entry_output(&fixture, "7 7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
     assert_factory_complete(&graph, "again");
 }
@@ -477,10 +459,7 @@ fn opaque_consumer_of_mapped_callbacks_still_publishes_class_capabilities() {
     );
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -495,15 +474,9 @@ fn invoking_an_opaque_mapped_element_preserves_callback_reach() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
-    let invoked = node_declaring(&graph, "invoked")
-        .synchronous_execution
-        .as_ref()
-        .expect("element invocation report");
+    let invoked = execution_for(&graph, "invoked");
     assert!(!invoked.complete, "{invoked:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -516,15 +489,9 @@ fn mutation_during_iteration_invalidates_the_instance_read_proof() {
     ));
     assert_preserved_entry_output(&fixture, "10 10 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    let again = node_declaring(&graph, "again")
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory report");
+    let again = execution_for(&graph, "again");
     assert!(
         !again.local_record_factory_rejections.is_empty(),
         "{again:#?}"
@@ -544,10 +511,7 @@ fn replaced_array_map_keeps_the_opaque_callback_path() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -563,10 +527,7 @@ fn instance_getter_runs_and_refuses_the_own_data_read_proof() {
     ));
     assert_preserved_entry_output(&fixture, "7 8 2\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -579,10 +540,7 @@ fn array_slot_mutation_during_iteration_invalidates_the_source_receipt() {
     ));
     assert_preserved_entry_output(&fixture, "7 99 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -598,10 +556,7 @@ fn unknown_array_slot_prevents_instance_only_iteration() {
     );
     assert_preserved_entry_output(&fixture, "7 19 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
     assert_class_members_escape_refusal(&graph, "again");
 }
@@ -617,15 +572,9 @@ fn class_prototype_mutation_during_iteration_revokes_constructor_proof() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    let again = node_declaring(&graph, "again")
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory report");
+    let again = execution_for(&graph, "again");
     assert!(
         !again.local_record_factory_rejections.is_empty(),
         "{again:#?}"

@@ -1,6 +1,6 @@
 //! Source-defined record factories defer members until later use or publication.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for};
 use debundle_e2e_support::*;
 
 #[test]
@@ -60,8 +60,7 @@ fn source_empty_map_record_factory_defers_members_and_getter() {
         "static/peer.js"
     );
     assert!(record.members[2].captures.contains("readLater"));
-    let queue = node_declaring(&graph, "queue");
-    let execution = queue.synchronous_execution.as_ref().unwrap();
+    let execution = execution_for(&graph, "queue");
     assert!(execution.inference_uses.contains(
         &analysis_vocabulary::report_schema::InferenceUseReport::from(&record.inference)
     ));

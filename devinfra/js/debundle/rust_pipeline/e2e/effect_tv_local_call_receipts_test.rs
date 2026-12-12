@@ -3,7 +3,7 @@
 
 use debundle_e2e_graph_support::effect_validation::*;
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, node_at_ordinal, node_declaring, source_unit_for_binding,
+    FixtureGraphExt, node_at_ordinal, node_declaring, node_execution, source_unit_for_binding,
 };
 use debundle_e2e_support::*;
 
@@ -20,11 +20,7 @@ fn local_cell_read_effects_compose_without_an_allocation_result() {
     let graph = fixture.dependency_graph();
     let result = node_at_ordinal(&graph, 2);
     assert!(
-        result
-            .synchronous_execution
-            .as_ref()
-            .expect("execution summary")
-            .complete,
+        node_execution(result).complete,
         "the missing proof concerns effect domains, not execution: {result:#?}"
     );
     let execution = execution_report(result);
@@ -553,13 +549,7 @@ fn local_call_receipts_retain_consumed_host_prefix_prerequisites_when_reordered(
         "{execution:#}"
     );
     let result = node_declaring(&graph, "result");
-    assert!(
-        result
-            .synchronous_execution
-            .as_ref()
-            .expect("result execution")
-            .complete
-    );
+    assert!(node_execution(result).complete);
     let report = fixture.effect_translation_validation();
     assert_eq!(
         report["swapped_pairs"], 1,

@@ -7,6 +7,7 @@ pub use graph_fixture::GraphFixture;
 
 use analysis_model::DepKind;
 use analysis_vocabulary::execution_evidence::ExecutionPrecisionLossReason;
+use analysis_vocabulary::report_schema::SynchronousExecutionReport;
 use debundle_e2e_support::saved_analysis::StagedInvocation;
 use debundle_e2e_support::{Fixture, RejectedFixture, read_gzip_json, read_json};
 use graph::report::{DependencyGraphReport, ProgramGraphReport};
@@ -140,6 +141,23 @@ pub fn node_declaring<'a>(graph: &'a DependencyGraphReport, binding: &str) -> &'
         })
 }
 
+/// Require execution evidence for a node, including when checking for an incomplete execution.
+#[track_caller]
+pub fn node_execution(node: &SourceUnitReport) -> &SynchronousExecutionReport {
+    node.synchronous_execution
+        .as_ref()
+        .unwrap_or_else(|| panic!("missing execution evidence: {node:#?}"))
+}
+
+/// The execution report of the source unit declaring `binding`.
+#[track_caller]
+pub fn execution_for<'a>(
+    graph: &'a DependencyGraphReport,
+    binding: &str,
+) -> &'a SynchronousExecutionReport {
+    node_execution(node_declaring(graph, binding))
+}
+
 /// SourceUnit-graph node id that declares `binding`.
 pub fn source_unit_for_binding<'a>(graph: &'a DependencyGraphReport, binding: &str) -> &'a str {
     node_declaring(graph, binding).id.as_str()
@@ -212,12 +230,7 @@ pub fn module_path_for_unit<'a>(graph: &'a DependencyGraphReport, unit_id: &str)
 
 /// Require execution evidence even when the test expects no unknown call.
 pub fn has_unknown_call_target(graph: &DependencyGraphReport, binding: &str) -> bool {
-    let node = node_declaring(graph, binding);
-    let execution = node
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} execution: {node:#?}"));
-    execution
+    execution_for(graph, binding)
         .precision_losses
         .iter()
         .any(|loss| loss.reason == ExecutionPrecisionLossReason::UnknownCallTarget)

@@ -2,7 +2,9 @@
 //! coercion of operands whose types cannot throw is pure.
 use analysis_model::DepKind;
 use analysis_vocabulary::report_schema::{BindingEffectAuthorityReport, LexicalBindingEffectBody};
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, execution_for, node_declaring, node_execution, source_unit_for_binding,
+};
 use debundle_e2e_support::*;
 
 fn source(import: &str, expression: &str) -> String {
@@ -88,10 +90,7 @@ fn assert_primitive(peer: &str, import: &str, expression: &str, expected: &str) 
 fn assert_root_read_receipt(fixture: &Fixture, binding: &str) {
     let graph = fixture.dependency_graph();
     let node = node_declaring(&graph, binding);
-    let execution = node
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing execution report for {binding}: {node:#?}"));
+    let execution = node_execution(node);
     assert!(execution.complete, "{execution:#?}");
     let Some(analysis_vocabulary::report_schema::BindingEffectAuthorityReport::OperationReceipt {
         receipt,
@@ -111,7 +110,7 @@ fn assert_root_read_receipt(fixture: &Fixture, binding: &str) {
 fn assert_called_operation_receipt(fixture: &Fixture, binding: &str, callee: &str) {
     let graph = fixture.dependency_graph();
     let owner = node_declaring(&graph, binding);
-    let execution = owner.synchronous_execution.as_ref().unwrap();
+    let execution = node_execution(owner);
     assert!(execution.complete, "{execution:#?}");
     let Some(BindingEffectAuthorityReport::OperationReceipt { receipt }) =
         execution.binding_effect_authority.as_ref()
@@ -221,10 +220,7 @@ fn imported_primitive_read_uses_only_admitted_builtin_provider_closures() {
     );
     let graph = conservative.dependency_graph();
     let computed = node_declaring(&graph, "computed");
-    let execution = computed
-        .synchronous_execution
-        .as_ref()
-        .expect("computed owner execution report");
+    let execution = node_execution(computed);
     assert!(
         !execution.complete,
         "the unadmitted primitive read must leave this exact owner incomplete: {execution:#?}"
@@ -275,11 +271,7 @@ fn called_primitive_template_return_has_a_receipt_for_an_actual_inversion() {
 
 fn assert_uncovered_root_read(fixture: &Fixture, binding: &str) {
     let graph = fixture.dependency_graph();
-    let node = node_declaring(&graph, binding);
-    let execution = node
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing execution report for {binding}: {node:#?}"));
+    let execution = execution_for(&graph, binding);
     assert!(
         matches!(
             execution.binding_effect_authority.as_ref(),
@@ -424,7 +416,7 @@ fn local_copies_preserve_imported_primitive_callback_timing() {
     assert_preserved_entry_output(&fixture, "264 42\n");
     let graph = fixture.dependency_graph();
     let node = node_declaring(&graph, "computed");
-    assert!(node.synchronous_execution.as_ref().unwrap().complete);
+    assert!(node_execution(node).complete);
     assert!(
         node.purity.is_pure(),
         "local copies keep the imported Number type: {:?}",
