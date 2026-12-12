@@ -809,19 +809,27 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
         with pytest.raises(IntegrityError):
             _start_interaction(engine, client, code_challenge=challenge)
 
+        delete_reservation = text(
+            "DELETE FROM enrollment_correlation_reservations WHERE interaction_id = :interaction_id"
+        )
+        # The interaction has expired, but its reservation must still prevent replay.
+        now = _now()
+        held_challenge = f"held-{uuid4()}"
+        held_id = _start_interaction(
+            engine, client, code_challenge=held_challenge, created_at=now - datetime.timedelta(hours=1)
+        )
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(delete_reservation, {"interaction_id": held_id})
+        with pytest.raises(IntegrityError):
+            _start_interaction(engine, client, code_challenge=held_challenge)
+
+        released_challenge = f"released-{uuid4()}"
         released_interaction_id = _start_interaction(
-            engine, client, code_challenge=f"released-{uuid4()}", created_at=_now() - datetime.timedelta(hours=4)
+            engine, client, code_challenge=released_challenge, created_at=now - datetime.timedelta(hours=4)
         )
         with engine.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    DELETE FROM enrollment_correlation_reservations
-                    WHERE interaction_id = :interaction_id
-                    """
-                ),
-                {"interaction_id": released_interaction_id},
-            )
+            conn.execute(delete_reservation, {"interaction_id": released_interaction_id})
+        _start_interaction(engine, client, code_challenge=released_challenge)
         with engine.connect() as conn:
             audit_counts = (
                 conn.execute(
