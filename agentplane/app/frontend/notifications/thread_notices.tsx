@@ -1,9 +1,10 @@
 /** Live per-Session inbox state; reading it never acknowledges an entry. */
-import { Badge, Indicator, Tooltip } from "@mantine/core";
+import { Tooltip } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useState, type JSX } from "react";
 
+import { IconBadge } from "../ui/icon_with_badges";
 import { clockTime } from "../ui/format_time";
 import { followMailboxStatus } from "./mailbox_watch";
 import {
@@ -66,21 +67,13 @@ function noticeError(status: MailboxStatus): string | undefined {
   }
 }
 
-export function ThreadNoticeIndicator({
-  status,
-  live,
-  children,
-}: {
-  status?: MailboxStatus;
-  live: boolean;
-  children: ReactNode;
-}): JSX.Element {
-  if (!status) return <>{children}</>;
+export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
+  if (!status) return null;
   const queued = Number(status.unannouncedCount);
   const pending = Number(status.unacknowledgedCount);
   const unacknowledged = Math.max(0, pending - queued);
   const error = noticeError(status);
-  if (error === undefined && pending === 0) return <>{children}</>;
+  if (error === undefined && pending === 0) return null;
   // The latest notice has not yet reached the Session while the Dispatcher still holds or is delivering it.
   const sending =
     unacknowledged > 0 &&
@@ -101,38 +94,18 @@ export function ThreadNoticeIndicator({
     live ? null : "Notification status disconnected; this may be out of date.",
   ].filter((line): line is string => line !== null);
   return (
-    <Indicator
-      inline
-      position="bottom-end"
-      offset={2}
-      size={10}
-      label={
-        <Tooltip label={lines.join("\n")} multiline style={{ whiteSpace: "pre-line" }} withArrow>
-          <Badge
-            className="agentplane-thread-list-row-notices"
-            data-state={error === undefined ? "pending" : "error"}
-            variant="filled"
-            color={error === undefined ? "gray.5" : "red.4"}
-            aria-label={lines.join(". ")}
-            style={live ? undefined : { opacity: 0.5 }}
-          >
-            {pending === 0 ? "!" : pending}
-          </Badge>
-        </Tooltip>
-      }
-      styles={{
-        indicator: {
-          width: "max-content",
-          minWidth: 0,
-          height: "max-content",
-          padding: 0,
-          border: 0,
-          background: "transparent",
-          color: "inherit",
-        },
-      }}
-    >
-      {children}
-    </Indicator>
+    <Tooltip label={lines.join("\n")} multiline style={{ whiteSpace: "pre-line" }} withArrow>
+      <IconBadge
+        className="agentplane-thread-list-row-notices"
+        data-state={error === undefined ? "pending" : "error"}
+        aria-label={lines.join(". ")}
+        style={{
+          backgroundColor: error === undefined ? "var(--mantine-color-gray-5)" : "var(--mantine-color-red-4)",
+          opacity: live ? undefined : 0.5,
+        }}
+      >
+        {pending === 0 ? "!" : pending}
+      </IconBadge>
+    </Tooltip>
   );
 }

@@ -1,6 +1,7 @@
 import { Fragment, type JSX, useEffect, useRef, useState } from "react";
 import { Popover } from "@mantine/core";
 import { ResourcePercentages, ResourceWarningBadge, useResourceWarnings, warningPresentation } from "./resources";
+import { IconBadge, IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
@@ -109,27 +110,19 @@ export function SandboxStatusTrigger({
             cursor: "pointer",
           }}
         >
-          <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
-          {icons.size > 0 && (
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                marginInlineStart: -5,
-                marginTop: 9,
-                padding: 1,
-                borderRadius: 10,
-                color: "var(--mantine-color-white)",
-                backgroundColor: "var(--mantine-color-red-8)",
-                boxShadow: "0 0 0 1px var(--mantine-color-body)",
-                position: "relative",
-              }}
-            >
-              {Array.from(icons, ([Icon, label]) => (
-                <Icon key={label} size={11} role="img" aria-label={label} />
-              ))}
-            </span>
-          )}
+          <IconWithBadges
+            lowerEnd={
+              icons.size > 0 && (
+                <IconBadge style={{ backgroundColor: "var(--mantine-color-red-8)" }}>
+                  {Array.from(icons, ([Icon, label]) => (
+                    <Icon key={label} size={11} role="img" aria-label={label} />
+                  ))}
+                </IconBadge>
+              )
+            }
+          >
+            <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+          </IconWithBadges>
         </button>
       </Popover.Target>
       <Popover.Dropdown

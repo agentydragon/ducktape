@@ -2,9 +2,10 @@
 import { Box, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
+import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { THREAD_STATUS_MARKS, type ThreadStatusKind } from "../ui/status_mark";
-import { ThreadNoticeIndicator } from "../notifications/thread_notices";
+import { ThreadNoticeBadge } from "../notifications/thread_notices";
 import type { MailboxStatus } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import "./thread_status_indicator.css";
 
@@ -23,7 +24,16 @@ export function ThreadStatusIndicator({
 }): JSX.Element {
   return (
     <span className="agentplane-thread-status-indicator" data-status={kind} aria-label={label}>
-      <ThreadNoticeIndicator status={status} live={live}>
+      <IconWithBadges
+        lowerStart={
+          closed && (
+            <svg aria-hidden="true" className="agentplane-thread-closed-mark" viewBox="0 0 16 16">
+              <path d="M2 4 8 1l6 3v8l-6 3-6-3zM2 4l6 3 6-3M8 7v8" />
+            </svg>
+          )
+        }
+        lowerEnd={<ThreadNoticeBadge status={status} live={live} />}
+      >
         <Tooltip label={label} events={{ hover: true, focus: true, touch: true }}>
           <Box
             component="span"
@@ -34,14 +44,9 @@ export function ThreadStatusIndicator({
             className="agentplane-thread-status-mark"
           >
             <MarkGlyph mark={THREAD_STATUS_MARKS[kind]} size="small" />
-            {closed && (
-              <svg aria-hidden="true" className="agentplane-thread-closed-mark" viewBox="0 0 16 16">
-                <path d="M2 4 8 1l6 3v8l-6 3-6-3zM2 4l6 3 6-3M8 7v8" />
-              </svg>
-            )}
           </Box>
         </Tooltip>
-      </ThreadNoticeIndicator>
+      </IconWithBadges>
     </span>
   );
 }

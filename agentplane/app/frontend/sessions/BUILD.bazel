@@ -896,6 +896,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/notifications:thread_notices",
+        "//agentplane/app/frontend/ui:icon_with_badges",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",

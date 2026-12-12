@@ -168,6 +168,22 @@ js_library(
 )
 
 ts_library(
+    name = "icon_with_badges",
+    srcs = ["icon_with_badges.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":icon_with_badges_css",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "icon_with_badges_css",
+    srcs = ["icon_with_badges.css"],
+)
+
+ts_library(
     name = "mark_glyph",
     srcs = [
         "mark_glyph.tsx",
