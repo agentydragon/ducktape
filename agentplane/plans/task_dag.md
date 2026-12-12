@@ -787,6 +787,12 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
+**Decision: [Identity-scoped Session access](../policy/sessionaccess/README.md).** Migrate
+Dispatcher and History reads together, then control, creation and launcher grants. Use the
+Session's recorded Identity for authorization regardless of placement. Keep the creator and
+controller attributable. Retire Sandbox-scoped broker checks only when the caller's replacement
+grant is enforced by the receiving service.
+
 **Ready in slices.** Use the [service facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services)
 to review these first changes. Each can be tried with a handwritten unary adapter.
 
