@@ -1,5 +1,7 @@
+use analysis_model::DepKind;
+use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, GraphFixture, json_node_declaring, source_unit_for_binding,
+    FixtureGraphExt, GraphFixture, node_declaring, source_unit_for_binding,
 };
 use debundle_e2e_support::*;
 
@@ -17,8 +19,8 @@ export {};
         )],
     ));
     assert_preserved_entry_output(&fixture, "before\nafter 3\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let copied = json_node_declaring(&graph, "copied");
+    let graph = fixture.dependency_graph();
+    let copied = node_declaring(&graph, "copied");
     if let Some(output) = std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR") {
         std::fs::write(
             std::path::PathBuf::from(output).join("primitive_set_copied.json"),
@@ -26,20 +28,18 @@ export {};
         )
         .unwrap();
     }
-    assert_eq!(copied["synchronous_execution"]["complete"], true);
+    let execution = copied
+        .synchronous_execution
+        .as_ref()
+        .expect("copied Set execution");
+    assert!(execution.complete, "{copied:#?}");
+    assert!(execution.precision_losses.is_empty(), "{copied:#?}");
     assert!(
-        !copied["synchronous_execution"]["precision_losses"]
-            .as_array()
-            .is_some_and(|losses| !losses.is_empty()),
-        "{copied}"
-    );
-    assert!(
-        copied["synchronous_execution"]["inference_uses"]
-            .as_array()
-            .unwrap()
+        execution
+            .inference_uses
             .iter()
-            .any(|proof| proof["conclusion"] == "primitive_set_iteration"),
-        "{copied}"
+            .any(|proof| proof.conclusion == InferenceRule::PrimitiveSetIteration),
+        "{copied:#?}"
     );
     assert_module_exports(
         &fixture.out_root,
@@ -60,7 +60,17 @@ console.log(copied.size);
             logical_module("copy", &[Member::new("copied")]),
         ],
     ));
-    assert!(!rejected.atomic_group_conflicts().is_empty());
+    rejected.assert_atomic_conflict(&["source", "copy"], &[]);
+}
+
+fn assert_incomplete_copy(fixture: &Fixture) {
+    let graph = fixture.dependency_graph();
+    let copied = node_declaring(&graph, "copied");
+    let execution = copied
+        .synchronous_execution
+        .as_ref()
+        .expect("copied Set execution");
+    assert!(!execution.complete, "{copied:#?}");
 }
 
 #[test]
@@ -74,9 +84,7 @@ console.log("after", copied.size);
         vec![],
     ).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "before\niterate\nafter 2\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let copied = json_node_declaring(&graph, "copied");
-    assert_eq!(copied["synchronous_execution"]["complete"], false);
+    assert_incomplete_copy(&fixture);
 }
 
 #[test]
@@ -100,17 +108,14 @@ console.log([...copied].join(","), [...seed].join(","));
         ],
     ));
     assert_preserved_entry_output(&fixture, "a,c a,late\n");
-    let graph_report = fixture.dependency_graph();
-    let copied = source_unit_for_binding(&graph_report, "copied").to_owned();
-    let updated = source_unit_for_binding(&graph_report, "updated").to_owned();
-    let graph = serde_json::to_value(graph_report).unwrap();
+    let graph = fixture.dependency_graph();
+    let copied = source_unit_for_binding(&graph, "copied");
+    let updated = source_unit_for_binding(&graph, "updated");
     assert!(
-        graph["edges"].as_array().unwrap().iter().any(|edge| {
-            edge["source"] == updated
-                && edge["target"] == copied
-                && edge["edge_kind"] == "sequenced"
+        graph.edges.iter().any(|edge| {
+            edge.source == updated && edge.target == copied && edge.edge_kind == DepKind::Sequenced
         }),
-        "the copy's SetContents read must stay before the later source write: {graph}"
+        "the copy's SetContents read must stay before the later source write: {graph:#?}"
     );
 }
 
@@ -132,9 +137,7 @@ console.log([...copied].join(","));
         .with_import_order(&["residual"]),
     );
     assert_preserved_entry_output(&fixture, "iterator getter\nvalue\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let copied = json_node_declaring(&graph, "copied");
-    assert_eq!(copied["synchronous_execution"]["complete"], false);
+    assert_incomplete_copy(&fixture);
 }
 
 #[test]
@@ -153,9 +156,7 @@ console.log("after", calls, copied.size);
         .with_import_order(&["residual"]),
     );
     assert_preserved_entry_output(&fixture, "source 1\nafter 1 2\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let copied = json_node_declaring(&graph, "copied");
-    assert_eq!(copied["synchronous_execution"]["complete"], false);
+    assert_incomplete_copy(&fixture);
 }
 
 #[test]
