@@ -43,11 +43,8 @@ import (
 )
 
 const (
-	processConfigEnv                      = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
-	testNamespace                         = "notification-process-test"
-	processWorkloadName                   = "notification-process-owner"
-	processWorkloadCredentialID           = "0123456789abcdef0123456789abcdef"
-	processWorkloadPodUID       types.UID = "notification-process-pod"
+	processConfigEnv = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
+	testNamespace    = "notification-process-test"
 )
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
@@ -55,13 +52,13 @@ type processConfig struct {
 	DatabaseURL string `json:"database_url"`
 	Namespace   string `json:"namespace"`
 	// The Go test owns a live PolicyService so it can rotate the caller's credential.
-	// The Python test asks the child to provide both the policy and the owner.
-	PolicyService      identitycache.Peer `json:"policy_service"`
-	Owner              model.Identity     `json:"owner"`
-	LocalPolicyService bool               `json:"local_policy_service,omitempty"`
-	ServerCertFile     string             `json:"server_cert_file"`
-	ServerKeyFile      string             `json:"server_key_file"`
-	ClientCAFile       string             `json:"client_ca_file"`
+	// The Python test asks the child to register the URI from its caller certificate in a local PolicyService.
+	PolicyService    identitycache.Peer `json:"policy_service"`
+	Owner            model.Identity     `json:"owner"`
+	LocalWorkloadURI string             `json:"local_workload_uri,omitempty"`
+	ServerCertFile   string             `json:"server_cert_file"`
+	ServerKeyFile    string             `json:"server_key_file"`
+	ClientCAFile     string             `json:"client_ca_file"`
 }
 
 type seededSubscription struct {
@@ -174,7 +171,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	}
 	process.ready.Subscription.checkListed(t, listed)
 
-	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: processWorkloadCredentialID}).URI()
+	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: workload.Record.Status.CredentialID}).URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +231,6 @@ func TestNotificationProcessDriver(t *testing.T) {
 			t.Fatalf("driver configuration field %q is required", name)
 		}
 	}
-	if !input.LocalPolicyService && (strings.TrimSpace(input.Owner.Name) == "" || strings.TrimSpace(input.Owner.UID) == "") {
-		t.Fatal("the external PolicyService requires a subscription owner with a name and UID")
-	}
 
 	c := defaultConfig()
 	c.DatabaseURL = input.DatabaseURL
@@ -257,8 +251,11 @@ func TestNotificationProcessDriver(t *testing.T) {
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
 	c.PolicyService = input.PolicyService
 	owner := input.Owner
-	if input.LocalPolicyService {
-		c.PolicyService, owner = localProcessPolicyService(t, input.Namespace)
+	if input.LocalWorkloadURI != "" {
+		c.PolicyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
+	}
+	if strings.TrimSpace(owner.Name) == "" || strings.TrimSpace(owner.UID) == "" {
+		t.Fatal("the subscription owner needs a name and UID")
 	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
@@ -309,23 +306,26 @@ func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscr
 	return seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
 }
 
-func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
+func localProcessPolicyService(t *testing.T, namespace, uri string) (identitycache.Peer, model.Identity) {
 	t.Helper()
-	policy := processPolicy(t, processPostgres(t).URL, namespace)
-	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
-	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}
-	uri, err := id.URI()
+	id, err := workloadid.Parse(uri)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if id.Namespace != namespace {
+		t.Fatalf("local workload namespace %q differs from service namespace %q", id.Namespace, namespace)
+	}
+	policy := processPolicy(t, processPostgres(t).URL, namespace)
+	identity := policy.CreateIdentityAndWait(t, id.Name)
+	binding := &workloadapi.Binding{PodUID: "notification-process-pod"}
 	workload := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: processWorkloadName},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: id.Name},
 		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
 			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}, Binding: &workloadapi.Binding{PodUID: processWorkloadPodUID}},
+		}, Binding: binding},
 		Status: workloadapi.WorkloadCredentialStatus{
-			CredentialID: processWorkloadCredentialID, URI: uri,
-			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
+			CredentialID: id.CredentialID, URI: uri,
+			AcceptedBinding: binding,
 		},
 	}
 	policy.RegisterWorkload(t, workload)
