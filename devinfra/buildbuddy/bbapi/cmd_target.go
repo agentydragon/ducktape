@@ -75,18 +75,12 @@ func targetHistorySubCmd() *cobra.Command {
 		Use:   "history",
 		Short: "Show pass/fail/flake history for targets",
 		RunE: withClient(func(c *client, _ []string) error {
-			repo, err := resolveRepoURL(repo)
-			if err != nil {
-				return err
-			}
-			groupID, err := c.resolveGroupID(repo)
+			repo, requestContext, err := c.targetContext(repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetHistoryRequest{
-				RequestContext: &ctxpb.RequestContext{
-					GroupId: groupID,
-				},
+				RequestContext: requestContext,
 				Query: &targetpb.TargetQuery{
 					RepoUrl: repo,
 				},
@@ -213,38 +207,53 @@ func filterTargetHistoryStatuses(statuses []*targetpb.TargetStatus, failuresOnly
 	return filtered
 }
 
+func (c *client) targetContext(override string) (string, *ctxpb.RequestContext, error) {
+	repo, err := resolveRepoURL(override)
+	if err != nil {
+		return "", nil, err
+	}
+	groupID, err := c.resolveGroupID(repo)
+	if err != nil {
+		return "", nil, err
+	}
+	return repo, &ctxpb.RequestContext{GroupId: groupID}, nil
+}
+
+type flakeFilters struct {
+	repo, branch                string
+	startedAfter, startedBefore *timestamppb.Timestamp
+}
+
+func (f *flakeFilters) bind(cmd *cobra.Command) {
+	var since, until string
+	cmd.Flags().StringVar(&f.repo, "repo", "", "Repository URL (default: auto-detect)")
+	cmd.Flags().StringVar(&f.branch, "branch", "", "Filter to invocations on this branch")
+	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
+	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+
+	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
+		var err error
+		f.startedAfter, f.startedBefore, err = parseTargetTimeRange(since, until, time.Now())
+		return err
+	}
+}
+
 func targetStatsSubCmd() *cobra.Command {
-	var repo string
-	var branch string
-	var since string
-	var until string
+	var filters flakeFilters
 	cmd := &cobra.Command{
 		Use:   "stats",
 		Short: "Show flake statistics for targets",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			startedAfter, startedBefore, err := parseTargetTimeRange(since, until, time.Now())
-			if err != nil {
-				return err
-			}
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
-			repo, err := resolveRepoURL(repo)
-			if err != nil {
-				return err
-			}
-			groupID, err := c.resolveGroupID(repo)
+		RunE: withClient(func(c *client, _ []string) error {
+			repo, requestContext, err := c.targetContext(filters.repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetStatsRequest{
-				RequestContext: &ctxpb.RequestContext{GroupId: groupID},
+				RequestContext: requestContext,
 				Repo:           repo,
-				BranchName:     branch,
-				StartedAfter:   startedAfter,
-				StartedBefore:  startedBefore,
+				BranchName:     filters.branch,
+				StartedAfter:   filters.startedAfter,
+				StartedBefore:  filters.startedBefore,
 			}
 			resp, err := c.rpc.GetTargetStats(context.Background(), req)
 			if err != nil {
@@ -268,49 +277,30 @@ func targetStatsSubCmd() *cobra.Command {
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect)")
-	cmd.Flags().StringVar(&branch, "branch", "", "Filter to invocations on this branch")
-	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
-	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+	filters.bind(cmd)
 	return cmd
 }
 
 func targetFlakesSubCmd() *cobra.Command {
-	var repo string
-	var branch string
-	var since string
-	var until string
+	var filters flakeFilters
 	cmd := &cobra.Command{
 		Use:   "flakes <target-label>",
 		Short: "Show flake samples for a target",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			startedAfter, startedBefore, err := parseTargetTimeRange(since, until, time.Now())
-			if err != nil {
-				return err
-			}
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
-			repo, err := resolveRepoURL(repo)
-			if err != nil {
-				return err
-			}
-			groupID, err := c.resolveGroupID(repo)
+		RunE: withClient(func(c *client, args []string) error {
+			repo, requestContext, err := c.targetContext(filters.repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetFlakeSamplesRequest{
-				RequestContext: &ctxpb.RequestContext{GroupId: groupID},
+				RequestContext: requestContext,
 				Label:          args[0],
 				Repo:           repo,
-				BranchName:     branch,
-				StartedAfter:   startedAfter,
-				StartedBefore:  startedBefore,
+				BranchName:     filters.branch,
+				StartedAfter:   filters.startedAfter,
+				StartedBefore:  filters.startedBefore,
 			}
 			resp, err := fetchAllTargetFlakeSamples(c, req)
 			if err != nil {
@@ -330,12 +320,9 @@ func targetFlakesSubCmd() *cobra.Command {
 				fmt.Println("No flake samples found")
 			}
 			return nil
-		},
+		}),
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect)")
-	cmd.Flags().StringVar(&branch, "branch", "", "Filter to invocations on this branch")
-	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
-	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+	filters.bind(cmd)
 	return cmd
 }
 

@@ -256,6 +256,7 @@ func TestTargetStatsPassesFiltersAndPreservesDefaultWindow(t *testing.T) {
 			setJSONOutput(t, true)
 
 			cmd := targetStatsSubCmd()
+			cmd.SetArgs([]string{})
 			if err := cmd.Flags().Set("repo", "https://repo.test/project"); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +265,7 @@ func TestTargetStatsPassesFiltersAndPreservesDefaultWindow(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := captureStdout(t, func() error { return cmd.RunE(cmd, nil) }); err != nil {
+			if _, err := captureStdout(t, cmd.Execute); err != nil {
 				t.Fatalf("run target stats: %v", err)
 			}
 			if len(service.statsRequests) != 1 {
@@ -316,6 +317,7 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 	setJSONOutput(t, true)
 
 	cmd := targetFlakesSubCmd()
+	cmd.SetArgs([]string{"//pkg:flaky"})
 	for name, value := range map[string]string{
 		"repo":   "https://repo.test/project",
 		"branch": "devel",
@@ -327,7 +329,7 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 		}
 	}
 	runStarted := time.Now()
-	output, err := captureStdout(t, func() error { return cmd.RunE(cmd, []string{"//pkg:flaky"}) })
+	output, err := captureStdout(t, cmd.Execute)
 	runFinished := time.Now()
 	if err != nil {
 		t.Fatalf("run target flakes: %v", err)
@@ -388,10 +390,11 @@ func TestTargetFlakesRejectsRepeatedPageTokenBeforeOutput(t *testing.T) {
 	setJSONOutput(t, true)
 
 	cmd := targetFlakesSubCmd()
+	cmd.SetArgs([]string{"//pkg:flaky"})
 	if err := cmd.Flags().Set("repo", "https://repo.test/project"); err != nil {
 		t.Fatal(err)
 	}
-	output, err := captureStdout(t, func() error { return cmd.RunE(cmd, []string{"//pkg:flaky"}) })
+	output, err := captureStdout(t, cmd.Execute)
 	if err == nil {
 		t.Fatal("run target flakes with a repeated page token succeeded")
 	}
