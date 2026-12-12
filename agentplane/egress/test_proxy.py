@@ -46,10 +46,9 @@ from agentplane.egress.platform_routes import (
 )
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.settings import PostgresSettings, Settings
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
 from agentplane.policy.v1 import policy_service_pb2
@@ -277,6 +276,14 @@ def _require_container_success(container: Any, command: list[str], *, user: str 
     return output
 
 
+def _upstream_sql(container: Any, *statements: str) -> str:
+    # Separate -c arguments keep ALTER SYSTEM and CREATE DATABASE out of a transaction block.
+    command = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"]
+    for statement in statements:
+        command.extend(["-c", statement])
+    return _require_container_success(container, command, user="postgres")
+
+
 def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory: Path) -> None:
     directory.mkdir()
     certificate, key = issue_leaf(ca, "localhost", directory)
@@ -287,27 +294,12 @@ def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory:
     _require_container_success(
         container, ["chown", "-R", "postgres:postgres", "/tmp/agentplane-test-files"], user="root"
     )
-    for setting, path in (
-        ("ssl", "on"),
-        ("ssl_cert_file", "/tmp/agentplane-test-files/server.crt"),
-        ("ssl_key_file", "/tmp/agentplane-test-files/server.key"),
-    ):
-        _require_container_success(
-            container,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"ALTER SYSTEM SET {setting} = '{path}'",
-            ],
-            user="postgres",
-        )
+    _upstream_sql(
+        container,
+        "ALTER SYSTEM SET ssl = 'on'",
+        "ALTER SYSTEM SET ssl_cert_file = '/tmp/agentplane-test-files/server.crt'",
+        "ALTER SYSTEM SET ssl_key_file = '/tmp/agentplane-test-files/server.key'",
+    )
     wrapped.restart(timeout=30)
     deadline = time.monotonic() + 30
     while True:
@@ -317,9 +309,7 @@ def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory:
         if time.monotonic() >= deadline:
             raise RuntimeError("PostgreSQL did not become ready after the TLS restart")
         time.sleep(0.2)
-    output = _require_container_success(
-        container, ["psql", "-XAt", "-U", "postgres", "-d", "postgres", "-c", "SHOW ssl"], user="postgres"
-    )
+    output = _upstream_sql(container, "SHOW ssl")
     if output.strip() != "on":
         raise RuntimeError("PostgreSQL did not enable TLS after restart")
 
@@ -348,7 +338,8 @@ def _container_network_gateway(container: Any) -> str:
     return gateway
 
 
-def _run_psql(container: Any, conninfo: str, password: str, query: str) -> tuple[int, str]:
+def _query_identity(container: Any, conninfo: str, password: str) -> tuple[int, str]:
+    query = "SELECT current_user || '|' || current_database()"
     return _container_exec(
         container,
         ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", conninfo, "-c", query],
@@ -390,12 +381,7 @@ async def _cancel_psql_with_sigint(
     try:
         async with asyncio.timeout(15):
             while not running.done():
-                output = await asyncio.to_thread(
-                    _require_container_success,
-                    upstream_container,
-                    ["psql", "-XAt", "-U", "postgres", "-d", "postgres", "-c", active_query],
-                    user="postgres",
-                )
+                output = await asyncio.to_thread(_upstream_sql, upstream_container, active_query)
                 if output.strip() == "1":
                     break
                 await asyncio.sleep(0.1)
@@ -549,6 +535,7 @@ class Egress:
     interception_ca: CertificateAuthority
     upstream_ca: CertificateAuthority
     runtime_ca: CertificateAuthority
+    runtime_ca_file: Path
     upstream: RecordingUpstream
     opaque_upstream: AdmissionUpstream
     sandbox_uid: str
@@ -603,13 +590,14 @@ async def egress(
         client_certificate = issue_workload_leaf(runtime_ca, seeded.runner.uri, client_directory)
         client_tls = ssl.create_default_context(cadata=(runtime_ca.cert_pem + interception_ca.cert_pem).decode())
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
+        runtime_ca_file = write_ca(runtime_ca, tmp_path, "runtime")[0]
         settings = replica_settings(
             api_config=api.kubeconfig,
             policy=policy.peer(EGRESS_PROXY_URI),
             ca=write_ca(interception_ca, tmp_path, "interception"),
             upstream_ca_file=write_ca(upstream_ca, tmp_path, "upstream")[0],
             svid_cert=svid_server,
-            svid_ca_file=write_ca(runtime_ca, tmp_path, "runtime")[0],
+            svid_ca_file=runtime_ca_file,
         )
         settings = settings.model_copy(update={"tls_passthrough_targets": [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]})
         async with go_replica(settings, database_url=history_db_url, directory=tmp_path, tunnel_rules=True) as running:
@@ -622,6 +610,7 @@ async def egress(
                 interception_ca=interception_ca,
                 upstream_ca=upstream_ca,
                 runtime_ca=runtime_ca,
+                runtime_ca_file=runtime_ca_file,
                 upstream=upstream,
                 opaque_upstream=opaque_upstream,
                 sandbox_uid=seeded.sandbox_uid,
@@ -633,9 +622,7 @@ async def egress(
             )
 
 
-def issue_runner_svid(
-    egress: Egress, directory: Path, *, valid_for: datetime.timedelta | None = None
-) -> tuple[Path, Path]:
+def issue_runner_svid(egress: Egress, directory: Path, *, valid_for: datetime.timedelta) -> tuple[Path, Path]:
     directory.mkdir()
     return issue_workload_leaf(
         egress.runtime_ca, egress.runner.uri, directory, dns_name="localhost", valid_for=valid_for
@@ -692,37 +679,11 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
     async with postgres_tls_upstream(
         egress.upstream_ca, postgres_image, egress.tmp_path / "postgres-upstream-tls"
     ) as upstream:
-        _require_container_success(
+        await asyncio.to_thread(
+            _upstream_sql,
             upstream,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"CREATE ROLE {role} LOGIN PASSWORD '{actual_password}'",
-            ],
-            user="postgres",
-        )
-        _require_container_success(
-            upstream,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"CREATE DATABASE {database} OWNER {role}",
-            ],
-            user="postgres",
+            f"CREATE ROLE {role} LOGIN PASSWORD '{actual_password}'",
+            f"CREATE DATABASE {database} OWNER {role}",
         )
 
         core = k8s_client.CoreV1Api(egress.api.api)
@@ -774,16 +735,11 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 "/tmp", _container_archive({"interception-ca.crt": (client_ca, 0o644)})
             )
             runner_ip = _container_network_gateway(postgres_container)
-            certificate, key = issue_runner_svid(egress, egress.tmp_path / "postgres-sidecar-client")
-            runtime_ca = write_ca(egress.runtime_ca, egress.tmp_path, "postgres-sidecar-runtime")[0]
             async with sidecar_process(
-                proxy=Proxy(
-                    connect_handshake_timeout_seconds=10,
-                    max_connect_refusal_body_bytes=64 * 1024,
-                    address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-                    transport=TLSProxyTransport(
-                        ca_file=runtime_ca, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)
-                    ),
+                proxy=sidecar_proxy(
+                    f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+                    ca_file=egress.runtime_ca_file,
+                    certificate=egress.client_certificate,
                 ),
                 postgres_listener_host="0.0.0.0",
             ) as sidecar:
@@ -798,11 +754,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.25), reraise=True):
                     with attempt:
                         code, output = await asyncio.to_thread(
-                            _run_psql,
-                            postgres_container,
-                            conninfo(),
-                            placeholder,
-                            "SELECT current_user || '|' || current_database()",
+                            _query_identity, postgres_container, conninfo(), placeholder
                         )
                         assert code == 0, output
                         assert output.strip() == f"{role}|{database}"
@@ -813,11 +765,10 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                     (role, database, actual_password, "password authentication failed"),
                 ):
                     code, output = await asyncio.to_thread(
-                        _run_psql,
+                        _query_identity,
                         postgres_container,
                         conninfo(username=requested_user, dbname=requested_db),
                         password,
-                        "SELECT current_user || '|' || current_database()",
                     )
                     assert code != 0, output
                     assert expected_error in output
@@ -857,17 +808,14 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
 
 
 async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credentials(egress: Egress) -> None:
-    certificate, key = issue_runner_svid(egress, egress.tmp_path / "rules-sidecar-client")
-    root = write_ca(egress.runtime_ca, egress.tmp_path, "rules-sidecar-root")[0]
     caller_token = await egress.api.workload_token(
         ServiceAccountRef(namespace=SANDBOX_NAMESPACE, name=SANDBOX_B), ["ignored-caller-token"]
     )
     async with sidecar_process(
-        proxy=Proxy(
-            connect_handshake_timeout_seconds=10,
-            max_connect_refusal_body_bytes=64 * 1024,
-            address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-            transport=TLSProxyTransport(ca_file=root, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)),
+        proxy=sidecar_proxy(
+            f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+            ca_file=egress.runtime_ca_file,
+            certificate=egress.client_certificate,
         ),
         platform_routes=PlatformRoutes(
             listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -921,15 +869,13 @@ async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> 
 
 
 async def test_svid_listener_maps_live_sandbox_and_ignores_forged_subject_header(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     async with aiohttp.ClientSession() as client:
-        status, _ = await svid_request(client, egress, proxy_tls, "/public/svid")
+        status, _ = await svid_request(client, egress, egress.client_tls, "/public/svid")
         assert status == 200
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/private-b-only",
             headers={"X-Agentplane-Subject": f"{SANDBOX_NAMESPACE}/{SANDBOX_B}"},
         )
@@ -947,9 +893,8 @@ async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress,
         await request_registration(
             egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=egress.runner_owner)
         )
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "svid-client"))
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/revoked")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/revoked")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
@@ -961,18 +906,16 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
     records = egress.policy.sandbox_records
     assert records is not None
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
     assert deleting["metadata"]["deletionTimestamp"]
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/deleting")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/deleting")
     assert status == 200, headers
 
     await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
     await revoke_registration(egress.policy, egress.runner_owner)
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/removed")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
@@ -987,19 +930,18 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
         egress.api, egress.policy, sandbox_a_owner(replacement["metadata"]["uid"], egress.identity_uid), egress.pod_uid
     )
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/replaced")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/replaced")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
 
 
 async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) -> None:
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "header-client"))
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/public/untrusted-header",
             headers={"X-Agentplane-Workload-Token": "attacker-controlled token"},
         )
@@ -1709,14 +1651,10 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
     async with (
         recording_grpc_upstream(keypair, finished=finished) as (port, requests),
         sidecar_process(
-            proxy=Proxy(
-                connect_handshake_timeout_seconds=10,
-                max_connect_refusal_body_bytes=64 * 1024,
-                address=f"localhost:{egress.proxy_listener.port}",
-                transport=TLSProxyTransport(
-                    ca_file=egress.tmp_path / "runtime-cert.pem",
-                    auth=SpiffeProxyAuth(cert_file=egress.client_certificate[0], key_file=egress.client_certificate[1]),
-                ),
+            proxy=sidecar_proxy(
+                f"localhost:{egress.proxy_listener.port}",
+                ca_file=egress.runtime_ca_file,
+                certificate=egress.client_certificate,
             )
         ) as sidecar,
     ):

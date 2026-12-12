@@ -11,8 +11,8 @@ import aiohttp
 import pytest
 import pytest_bazel
 
-from agentplane.egress.sidecar_config import READINESS_PATH, Proxy, SpiffeProxyAuth, TLSProxyTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.sidecar_config import READINESS_PATH, Proxy
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.testing.tls import (
     CertificateAuthority,
@@ -60,14 +60,9 @@ async def central(ca: CertificateAuthority, tmp_path: Path) -> AsyncIterator[Lis
 def proxy_config(central: Listener, ca: CertificateAuthority, tmp_path: Path) -> Proxy:
     directory = tmp_path / "sidecar"
     directory.mkdir()
-    cert_file, key_file = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), directory)
-    return Proxy(
-        connect_handshake_timeout_seconds=10,
-        max_connect_refusal_body_bytes=64 * 1024,
-        address=f"{central.host}:{central.port}",
-        transport=TLSProxyTransport(
-            ca_file=write_ca(ca, tmp_path, "root")[0], auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)
-        ),
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), directory)
+    return sidecar_proxy(
+        f"{central.host}:{central.port}", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate
     )
 
 
