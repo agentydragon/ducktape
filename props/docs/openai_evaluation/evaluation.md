@@ -1,25 +1,18 @@
-# Running Props Evaluation with the OpenAI API
+# OpenAI evaluation configuration
 
-End-to-end procedure for running the props critic and grader against committed
-specimen snapshots using the OpenAI Responses API (e.g., `gpt-5-mini`).
+For [local evaluation setup](../evaluation_setup.md), set `grader_model = "gpt-5-mini"`
+at the top level and append this example to the config copy. Check authorization,
+prices and token limits for the intended model before use. These are example values
+from the original evaluation. Props uses them for accounting.
 
-See <../local_llm_evaluation/evaluation.md> for the local LLM variant.
-
-## Prerequisites
-
-- A running props stack: PostgreSQL, OCI registry, backend with agent images
-  pushed. The `/test_props setup` skill automates this.
-- `OPENAI_API_KEY` environment variable set with a valid OpenAI key
-
-## OpenAI-Specific Configuration
-
-Declare both the OpenAI upstream and every model that may use it in the config
-file. Props has no implicit direct-OpenAI fallback:
+Supply the OpenAI key as `PROPS_EVAL_KEY` to the LLM proxy. For another deployment,
+set `api_key_env` to the variable it provides (for example, `OPENAI_API_KEY`).
+The [proxy](../../llm_proxy/routes.py) appends `/responses` to the upstream URL.
 
 ```toml
 [upstreams.openai]
 url = "https://api.openai.com/v1"
-api_key_env = "OPENAI_API_KEY"
+api_key_env = "PROPS_EVAL_KEY"
 
 [[models]]
 name = "gpt-5-mini"
@@ -31,8 +24,6 @@ output_usd_per_1m_tokens = 2.0
 context_window_tokens = 400000
 max_output_tokens = 128000
 ```
-
-The upstream URL must include `/v1`: the LLM proxy appends `/responses`.
 
 ## Running Critics
 
