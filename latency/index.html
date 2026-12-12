@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "94df58bcf9ccb53d0e15b2f90f87371e840983bd457a0accbbb1bbee6b007896";
+        "4931f480be9bbfd5b6566452ef32e02fba1d065e72625a00dcaf2b1bfa57d33f";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -154,6 +154,7 @@
         );
       const get = (n) => e.cases.find((r) => r.pr == n);
       const path = (n) => inv(get(n).inv, "#" + n + " path");
+      const ops = e.interventions.operations;
       const sel = e.interventions.selection;
       const proof = e.proof_invalidation;
       const lean = e.lean_configurations;
@@ -211,7 +212,7 @@
                 unobserved<//
               >
               <${Group} mt="sm"
-                >${link("#opportunities", "Top ten changes")}${link("#selection", "Test selection")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
+                >${link("#opportunities", "Top ten changes")}${link("#operations", "Operations replay")}${link("#selection", "Test selection")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
               >
             </header>
             ${section(
@@ -397,7 +398,9 @@
                   `${repo}/blob/${proof.commit}/patches/martianoff_rules_lean_module_system.patch`,
                   "rules_lean patch",
                 ),
-                " already separates ordinary imports from private proofs. Finish the module conversions first. On the fresh tactic run, compiling the edited file took 15.4 s and the audit took another 24.0 s on a 42.2 s Bazel path. Profile that audit before changing the build rules.",
+                " already separates ordinary imports from private proofs. Finish the module conversions first. On the fresh tactic run, compiling the edited file took 15.4 s and the audit took another 24.0 s on a 42.2 s Bazel path. The ",
+                link("#operations", "full CLI replay"),
+                " tests this behavior on the real dependency chain.",
               ),
               disclosure(
                 "Six runs comparing proof edits with a definition change",
@@ -657,6 +660,112 @@
                 p(
                   "All events including pushes. Completed assigned jobs only, hours clipped to the week. The fork imports confirmation and the underlying build are different jobs. Creation to start includes dependencies. The 90-minute Actions cross-check on 11 December from 22:30 UTC found 92 runs, 189 attempts and peak occupancy eight. CI workflow assigned-job waits were 2 / 2 s (11). The changing count of older active runs prevented a reliable unfinished sweep.",
                 ),
+              ),
+            )}
+            ${section(
+              "operations",
+              "What rebuilt after a proof edit?",
+              p(
+                "On 12 December, changing only the proof of CoreJS.total_pure triggered 54 downstream Lean compiles on ",
+                link(repo + "/tree/" + ops.commit, "devel at 1ab87d5577"),
+                ". All 162 of their outputs matched the baseline byte for byte. A local prototype using the ongoing public-module migration eliminated all 54. Keep the full audit and finish the migration before considering a rules_lean rewrite.",
+              ),
+              table(
+                [
+                  "Build and edit",
+                  "Bazel path (s)",
+                  "Downstream Lean compiles",
+                  "CLI links",
+                ],
+                [
+                  ["base", "Devel · unchanged"],
+                  ["proof", "Devel · proof"],
+                  ["def", "Devel · definition"],
+                  ["mbase", "Prototype · unchanged"],
+                  ["mproof", "Prototype · same proof"],
+                  ["fresh", "Prototype · fresh proof"],
+                  ["mpublic", "Prototype · definition"],
+                  ["final", "Prototype + both PRs · fresh proof"],
+                ].map(([key, name]) => {
+                  const r = ops.runs[key];
+                  return [
+                    inv(r.inv, name),
+                    r.path,
+                    r.downstream,
+                    r.spawns.LeanLink || 0,
+                  ];
+                }),
+                580,
+              ),
+              p(
+                "The counts include compiler actions that found cached outputs. The edited module itself builds in two configurations and is excluded. The same proof hit disk cache for those two actions on the prototype. The fresh proof ran both compiles remotely. All tests ran on every measured edit. These are individual focused builds under varying load, so the times show what happened on these runs and cannot predict a weekly CI speedup.",
+              ),
+              disclosure(
+                "Trace the 54 compiles and inspect the controls",
+                p(
+                  "FreshEnum and 26 other modules in each configuration still consumed ReadyCompletion.olean.private and ReadyCompletion.olean.server. Those were the only changed outputs from earlier Lean actions among their inputs. ReadyCompletion.olean and the emitted C stayed identical. The 355 s path ran through the pivot certificate, Schedule, Move, Graph, GraphTrace, DeploymentStartup and Main to Cli. Changing a public definition instead reached 32 downstream modules per configuration and triggered materialization in both builds.",
+                ),
+                p(
+                  "We warmed each tree, forced the three tests with --nocache_test_results and kept the build cache. The ",
+                  inv(ops.runs.def.inv, "public edit"),
+                  " swapped the operands of a Boolean disjunction and adjusted its proof. It overlapped a ",
+                  inv(ops.runs.public.inv, "repeat"),
+                  " that shared 40 compile executions with it. Of 66 compiler actions in the prototype definition run, 12 hit disk cache. Compare fanout, not the timing difference.",
+                ),
+                p(
+                  "The ",
+                  inv(ops.prototype.failed, "first integration attempt"),
+                  " failed in ReachabilityExamples. We kept that test-only module and its BUILD rule at devel and reran the entire audit. The 64-file prototype is a development snapshot. The ",
+                  inv(ops.audit.legacy, "original"),
+                  " and ",
+                  inv(ops.audit.prototype, "converted"),
+                  " audits checked 6,656 and 6,537 declarations. After accounting for private name prefixes, every name found only in the original had a compiler-style underscore component. The name comparison alone cannot prove equivalence.",
+                ),
+                p(
+                  "Within each build, the proof edits preserved both CLI binaries. The public definition edit changed the binaries. All successful test variants produced the same 408 files and the same verdict JSON. Excalidraw accepted a layout up to the point where the reference stopped. The separate publication tests required all-outcomes certification for a smaller program and refused an incomplete execution.",
+                ),
+                p(
+                  "The ",
+                  link("./evidence.json", "operations evidence"),
+                  " records the edits, configurations, BuildBuddy runs, action counts, name comparison, path and output hashes. The two controls use warm servers. No test selection, GitHub queue or parallel check is included.",
+                ),
+              ),
+              sub("Which serial dependencies can go?"),
+              p(
+                pr(23838),
+                " moves the shared placement records into a small module. SelectorOutput now imports 33 local modules transitively, down from 221. The selector no longer waits for Resolved and Graph. A matched edit to Resolved took ",
+                inv(ops.selector.before, "120.57 s before"),
+                " and ",
+                inv(ops.selector.after, "77.89 s after"),
+                ". The baseline spent 30.26 s on the two selector compiles. Other actions varied too.",
+              ),
+              p(
+                pr(23839),
+                " moves the process entry point into Main. The only other executable that imported the driver stopped doing so in ",
+                pr(23385),
+                ". A change to CLI help now avoids a second Lean compile. For two comment edits, the old wrapper was already cached.",
+              ),
+              table(
+                [
+                  "Edit to Main",
+                  "Before (s)",
+                  "After (s)",
+                  "Fresh compiles before → after",
+                ],
+                ops.wrapper.pairs.map((r) => [
+                  r.edit,
+                  inv(r.before.inv, r.before.path),
+                  inv(r.after.inv, r.after.path),
+                  r.before.remote_new.LeanCompile +
+                    " → " +
+                    r.after.remote_new.LeanCompile,
+                ]),
+                560,
+              ),
+              p(
+                "The last table measures the target CLI alone. The ",
+                inv(ops.combined.inv, "combined build"),
+                " applies both changes to the prototype with a public entry point and both current Graph imports preserved. The old selector and wrapper costs can overlap other work. Adding the measured differences would overstate the benefit.",
               ),
             )}
             ${section(
@@ -1051,9 +1160,11 @@
               row(
                 "1. Finish the public Lean module boundary",
                 "Debundle · medium effort · strong local evidence · no new capacity",
-                "Convert the remaining initializer and pivot imports bottom-up, then Operations. Keep private proof bodies out of ordinary inputs. Repeat the ",
+                "Finish the migration through Operations. Repeat the ",
                 link("#proof-invalidation", "proof edit experiment"),
-                " on the full CLI. See the ",
+                " after the last changes land. The ",
+                link("#operations", "full CLI prototype"),
+                " eliminated all 54 downstream proof recompiles. See the ",
                 link("#follow-up", "audit profile"),
                 ". Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
                 source("devinfra/js/debundle/lean/BUILD.bazel", "Targets"),
@@ -1062,7 +1173,7 @@
               row(
                 "2. Separate proof checking from executable invalidation",
                 "CoreJS and Operations · high effort · potentially minutes · design to test",
-                "First check what still rebuilds with public imports. Where a proof change still invalidates an executable, isolate theorem-only dependencies if the checker needs only the computational definition. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
+                "The full CLI replay kept both executables unchanged on proof edits. Defer a separate proof pipeline unless another case still invalidates the executable. If it does, isolate theorem-only dependencies where safe. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
                 path(23415),
                 " and a proof-only edit. Reject any split that changes the theorem or reuses a stale certificate.",
               ),
