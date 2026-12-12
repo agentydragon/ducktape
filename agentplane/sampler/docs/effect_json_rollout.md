@@ -84,10 +84,31 @@ binaries that read the legacy column cannot.
 
 ## Related storage cutovers
 
-The main-branch migrations also switched these boundaries to plain JSON: Action request
-arguments and execution results/errors (15–17), History summary and entity fields (22–27),
-[PolicySet documents](https://github.com/agentydragon/ducktape/pull/23233),
-[registered OAuth client metadata](https://github.com/agentydragon/ducktape/pull/23232),
-and [Action OAuth scope snapshots](https://github.com/agentydragon/ducktape/pull/23235).
-Several retain compatibility copies; the schema changes do not establish that all legacy
-columns are gone or that every service's rollout was verified in staging.
+These migrations landed on `devel`. The staging checks above cover the sampler only.
+
+| Store                                                               | Plain JSON cutover and cleanup                                                                                                                                  |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Actions](../../action_service/migrations/actions)                  | 15–17 moved request arguments and execution results and errors. 18–20 moved MCP OAuth scopes. 21 dropped all six legacy copies.                                 |
+| [History](../../history_service/internal/migrations/history)        | 22–27 moved summary attachments, endings and entity state. 28 dropped the three legacy copies.                                                                  |
+| [MCP edge](../../mcp_edge/migrations/mcp_edge)                      | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
+| [Policy](../../policy_controller/internal/identitystore/migrations) | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
+
+## Remaining JSONB uses
+
+The remaining columns serve different purposes. A column's type alone does not establish
+that a tool result or other arbitrary input can reach it.
+
+- [Browser sessions](../../app/internal/auth/auth.go) store pending login attempts. The app
+  generates the state, nonce, PKCE verifier and expiry. The payload contains no conversation data.
+- [MCP connections](../../mcp_edge/internal/connections/store.go) encode Identity names and UIDs.
+  [Migration 2](../../mcp_edge/migrations/mcp_edge/00002_identity_connection_bindings.sql)
+  retired the old caller binding and retained historical attribution.
+  [Dispatcher attribution](../../session_dispatcher/internal/store/service_attribution.go)
+  records the service SPIFFE ID and optional Identity and Action identifiers.
+- [Action execution profiles](../../action_service/migrations/actions/00014_execution_profiles.sql),
+  [Sandbox records and templates](../../environments/internal/recordstore/migrations) and
+  [PolicyBinding checks](../../policy_controller/internal/identitystore/migrations/00013_drop_binding_jsonb_copy.sql)
+  still use JSONB columns or casts. Check which fields callers can supply before proposing migrations.
+- [GitHub delivery ingestion](../../notification_service/internal/sources/github/state/ingest.go)
+  casts both the raw webhook body and its derived fact to JSONB. These have different fidelity
+  requirements. The raw body can contain externally authored text.
