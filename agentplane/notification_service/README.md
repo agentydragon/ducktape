@@ -4,7 +4,7 @@ Notification Service provides Actions and GitHub App subscriptions and their sta
 each subscription and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
-- [Agent workflows](docs/agents/llms.txt) are available from the shared guide service through `agentplane notifications guide`.
+- [Agent workflows](docs/agents/index.md) are available from the shared guide service through `agentplane guide /notifications/index.md`.
 - [API](docs/api.md) covers caller authentication, subscription ownership and source outcomes.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.

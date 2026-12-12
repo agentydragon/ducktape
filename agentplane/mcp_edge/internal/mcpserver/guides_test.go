@@ -14,6 +14,10 @@ import (
 
 func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.md" {
+			_, _ = w.Write([]byte("# Guides"))
+			return
+		}
 		if r.URL.Path != "/egress/credentials.md" {
 			http.NotFound(w, r)
 			return
@@ -23,7 +27,12 @@ func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
 	defer server.Close()
 	recorder := &recordingCore{}
 	session := newHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30, DocsURL: server.URL, DocsTimeout: time.Second}).connect(t, callerToken)
-	result := callTool(t, session, "get_guide", `{"name":"egress/credentials"}`)
+	index := callTool(t, session, "get_guide", `{}`)
+	var root guides.Guide
+	if err := json.Unmarshal([]byte(text(t, index)), &root); err != nil || root.Path != "/index.md" || root.Markdown != "# Guides" {
+		t.Fatalf("default guide = %#v, %v", root, err)
+	}
+	result := callTool(t, session, "get_guide", `{"path":"/egress/credentials.md"}`)
 	if result.IsError {
 		t.Fatal(text(t, result))
 	}
@@ -31,7 +40,7 @@ func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
 	if err := json.Unmarshal([]byte(text(t, result)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "egress/credentials" || got.Markdown != "# Credentials" {
+	if got.Path != "/egress/credentials.md" || got.Markdown != "# Credentials" {
 		t.Fatalf("guide = %#v", got)
 	}
 	if !reflect.DeepEqual(decoded(t, result.StructuredContent), decoded(t, got)) {
@@ -43,9 +52,9 @@ func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
 	}
 }
 
-func TestGuideNamesCannotSelectFilesOrURLs(t *testing.T) {
-	for _, name := range []string{"", "../llms.txt", "session_delegation.md", "https://example.com/guide.md"} {
-		result, err := (&tools{}).getGuide(t.Context(), getGuideInput{Name: name})
+func TestGuideRejectsInvalidPaths(t *testing.T) {
+	for _, name := range []string{"/../index.md", "//example.com/p.md", "session_delegation.md", "https://example.com/guide.md"} {
+		result, err := (&tools{}).getGuide(t.Context(), getGuideInput{Path: name})
 		var refusal toolError
 		if result != nil || !errors.As(err, &refusal) {
 			t.Errorf("get_guide(%q) = %v, %v", name, result, err)

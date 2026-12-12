@@ -6,7 +6,7 @@ Caller-provided provenance never assigns authority. A caller-scoped idempotency 
 once: a repeated key is refused, and the request it named is recovered by looking it up by key,
 never by another submission.
 
-The `agentplane actions guide` command and MCP Edge's read-only `get_guide` tool use the shared
+The `agentplane guide /actions/index.md` command and MCP Edge's read-only `get_guide` tool use the shared
 agent-facing Markdown guide assets. Documentation describes
 workflows; live Action schemas, policy and backend admission determine current capabilities and access.
 

@@ -1,7 +1,7 @@
 # Actions on existing Environments and Sessions
 
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
-`agentplane actions guide session_delegation` and MCP `get_guide(name="session_delegation")`.
+`agentplane guide /actions/session_delegation.md` and MCP `get_guide(path="/actions/session_delegation.md")`.
 
 The `session_delegation` executor routes reads by owning service: `environments/*` to Environment
 Service, `sessions/*` to Session Dispatcher and `history/*` to History Service. Some Session commands

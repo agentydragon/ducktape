@@ -24,7 +24,7 @@ import (
 const subscriptionID = "00000000-0000-0000-0000-0000000000b1"
 
 func TestNotificationsGuideIsAvailableWithoutServiceConfiguration(t *testing.T) {
-	code, stdout, stderr := invoke(guideEnv(t), "notifications", "guide", "inbox")
+	code, stdout, stderr := invoke(guideEnv(t), "guide", "/notifications/inbox_handling.md")
 	if code != 0 || !strings.Contains(stdout, "/notifications/inbox_handling.md") {
 		t.Fatalf("guide: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

@@ -19,10 +19,10 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     assert "http://test-actions.invalid" in guide
     assert "http://test-sessions.invalid" in guide
     assert "agentplane egress rules" in guide
-    assert "agentplane actions guide" in guide
+    assert "/actions/session_delegation.md" in guide
     assert "Notifications HTTP" not in guide
     assert "Notification Service HTTP listener is reserved for the signed GitHub webhook." in guide
-    assert "http://docs:8080/platform.md" in guide
+    assert "agentplane guide /platform.md" in guide
     assert "Runner Gateway" not in guide
     match runtime:
         case SessionRuntime.NATIVE_HARNESS:

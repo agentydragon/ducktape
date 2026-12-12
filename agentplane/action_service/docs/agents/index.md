@@ -9,12 +9,9 @@ not select an owner or grant access. The operator routes are not a workload API.
 Find operations with `agentplane actions list` and fetch the chosen Action's argument schema with
 `agentplane actions show GROUP/ACTION`. Check `agentplane actions policy` for your current
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
-`agentplane actions --help` lists every command. The docs service serves this index and its guides:
-use `agentplane actions guide` for this index or `agentplane actions guide NAME` for one guide.
-MCP clients can read this
-index with `get_guide(name="actions")` and another guide with `get_guide(name="session_delegation")`,
-for example. A guide name is its filename without `.md`. Read current Action descriptions and schemas
-with `get_action`; documentation is not a live catalogue.
+`agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or
+`get_guide(path="/actions/index.md")` for this page. Pass a workflow path below unchanged to either
+client. Read current Action descriptions and schemas with `get_action`.
 
 Execution-profile Actions show their accepted IDs in `agentplane actions show` or MCP `get_action`.
 Discover profiles with `agentplane actions profiles` or MCP `list_execution_profiles`, and inspect one
@@ -22,7 +19,7 @@ with `agentplane actions profile ID` or MCP `get_execution_profile`. Submit a mu
 with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Session and Environment results reflect the selected principal. Follow pagination within that scope.
-An empty list or `NOT_FOUND` can mean the target is outside your view. See `session_delegation` for
+An empty list or `NOT_FOUND` can mean the target is outside your view. See `/actions/session_delegation.md` for
 the scopes of Environment, Dispatcher and History reads and for operator-approved lookup.
 
 Prefer your own Kubernetes access, allowed egress credentials, or matching auto-approved Actions
@@ -31,7 +28,7 @@ execution result are authoritative; approval alone is not success.
 
 ## Workflows
 
-- `session_delegation`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
-- `action_lifecycle`: Read before submitting an Action or following its result.
-- `recovery`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
-- `kubernetes`: Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.
+- `/actions/session_delegation.md`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
+- `/actions/action_lifecycle.md`: Read before submitting an Action or following its result.
+- `/actions/recovery.md`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
+- `/actions/kubernetes.md`: Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.

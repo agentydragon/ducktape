@@ -231,7 +231,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   calls require TLS on that same port. Probes and independently authorized operator methods use
   the same TLS gRPC server. Operator callers verify the proxy service SVID and retain their bearer
   audience/account policy; a Sandbox SVID never authorizes an operator method. Plaintext is refused.
-- `agentplane egress guide` and `agentplane egress guide credentials` read Markdown workflow guides from the shared guide service. Effective access comes from the live
+- `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` read Markdown workflow guides from the shared guide service. Effective access comes from the live
   authenticated rules response.
 - The admitted host is resolved by the proxy, never by the sandbox. A host with any address that
   is not globally reachable unicast — loopback, private, link-local, carrier-grade NAT, multicast,

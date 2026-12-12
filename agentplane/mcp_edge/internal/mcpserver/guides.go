@@ -10,15 +10,18 @@ import (
 )
 
 type getGuideInput struct {
-	Name string `json:"name"`
+	Path string `json:"path,omitempty"`
 }
 
 func (t *tools) getGuide(ctx context.Context, input getGuideInput) (*mcp.CallToolResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, t.docsTimeout)
 	defer cancel()
-	guide, err := guides.Read(ctx, t.docsURL, input.Name)
+	if input.Path == "" {
+		input.Path = guides.Index
+	}
+	guide, err := guides.Read(ctx, t.docsURL, input.Path)
 	if errors.Is(err, guides.ErrUnknownGuide) {
-		return nil, toolError(`Unknown guide; use get_guide(name="index") to discover the published guides.`)
+		return nil, toolError(`Unknown guide; use get_guide() to discover the published guides.`)
 	}
 	if err != nil {
 		return nil, toolError("Docs service unavailable; try again later.")

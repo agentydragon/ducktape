@@ -20,7 +20,7 @@ import (
 
 const dispatcherHelp = `Calls the SessionDispatcher gRPC API (AGENTPLANE_SESSIONS_URL; optional AGENTPLANE_SESSIONS_CREDENTIAL bearer).
 These commands operate on existing Environments and use the Dispatcher's caller authorization.
-For combined Dispatcher and History reads, use agentplane actions guide session_delegation.`
+For combined Dispatcher and History reads, use agentplane guide /actions/session_delegation.md.`
 
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,

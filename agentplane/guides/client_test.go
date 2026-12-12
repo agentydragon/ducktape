@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestReadUsesServiceAndRejectsUnsafeNames(t *testing.T) {
+func TestReadUsesServiceAndRejectsUnsafePaths(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/egress/credentials.md" {
 			http.NotFound(w, r)
@@ -17,16 +17,16 @@ func TestReadUsesServiceAndRejectsUnsafeNames(t *testing.T) {
 		_, _ = w.Write([]byte("# credentials"))
 	}))
 	defer server.Close()
-	guide, err := Read(context.Background(), server.URL, "egress/credentials")
+	guide, err := Read(context.Background(), server.URL, "/egress/credentials.md")
 	if err != nil || guide.Markdown != "# credentials" {
 		t.Fatalf("guide = %#v, %v", guide, err)
 	}
-	for _, name := range []string{"../secrets", "https://example.com/", "egress/../x", "other/foo", ""} {
+	for _, name := range []string{"/../index.md", "https://example.com/", "/egress/../x.md", "/a%2fb.md", "/healthz", "/a.md?x", "/a.md#x", "//host/x.md", "index.md", ""} {
 		if _, err := Read(context.Background(), server.URL, name); !errors.Is(err, ErrUnknownGuide) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	if _, err := Read(context.Background(), server.URL, "missing"); !errors.Is(err, ErrUnknownGuide) {
+	if _, err := Read(context.Background(), server.URL, "/missing.md"); !errors.Is(err, ErrUnknownGuide) {
 		t.Fatalf("missing: %v", err)
 	}
 }

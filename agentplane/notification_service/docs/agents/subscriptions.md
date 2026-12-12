@@ -34,7 +34,7 @@ Subscribe immediately when useful; a synchronous wait need not time out first. P
 for approval waits, extended execution, or work that can proceed in parallel. Do independent work;
 do not perform dependent steps until their prerequisites succeeded. If nothing useful remains,
 report what is waiting and end your turn. A notice arrives as an automated user message, starting
-another turn when your harness is idle. Read [inbox handling](inbox_handling.md) on receipt.
+another turn when your harness is idle. Read [inbox handling](/notifications/inbox_handling.md) on receipt.
 
 A notice announces retained updates; check the originating service for current status and results
 before proceeding. For Actions, approval is not execution success. For GitHub, an activity event is

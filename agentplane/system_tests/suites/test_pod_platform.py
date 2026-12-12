@@ -76,11 +76,11 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
         await cluster.kubectl(*args, "session-dispatcher", "list", "--limit", "1")
         await cluster.kubectl(*args, "environments", "list", "--limit", "1")
         try:
-            guide = await cluster.kubectl(*args, "actions", "guide")
+            guide = await cluster.kubectl(*args, "guide", "/actions/index.md")
             assert "# Agentplane Actions" in guide
-            guide = await cluster.kubectl(*args, "egress", "guide", "credentials")
+            guide = await cluster.kubectl(*args, "guide", "/egress/credentials.md")
             assert "# Use credentials through the proxy" in guide
-            guide = await cluster.kubectl(*args, "notifications", "guide")
+            guide = await cluster.kubectl(*args, "guide", "/notifications/index.md")
             assert "# Agentplane notifications" in guide
         except Exception:
             for name, target, container in (

@@ -18,8 +18,7 @@ import (
 
 const actionsHelp = `Live commands call the generated ActionService client (AGENTPLANE_ACTIONS_URL; optional AGENTPLANE_ACTIONS_CREDENTIAL bearer).
 
-Read Action workflow guidance from the docs service with guide [NAME]. Omit NAME for the
-index, or choose session_delegation, action_lifecycle, recovery, or kubernetes.
+Read agentplane guide /actions/index.md for Action workflows.
 
 Discover with groups, list, show and policy; submit an Action and follow it with submit --wait, wait,
 result, get and events; withdraw it with cancel. Approval is not success: wait and result exit 0 only
@@ -29,7 +28,7 @@ ran out first. Whatever a succeeded Action's result says, the exit status is 0.`
 func (a *commands) actionsCommand() *cobra.Command {
 	return invocation.Group("actions", "Discover, submit, follow and cancel Actions", actionsHelp,
 		a.groupsCommand(), a.listCommand(), a.showCommand(), a.profilesCommand(), a.profileCommand(), a.policyCommand(),
-		a.actionsGuideCommand(), a.submitCommand(), a.getCommand(), a.resultCommand(),
+		a.submitCommand(), a.getCommand(), a.resultCommand(),
 		a.waitCommand(), a.requestsCommand(), a.eventsCommand(), a.cancelCommand())
 }
 

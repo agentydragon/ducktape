@@ -107,7 +107,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if !toolListed(listed.Tools, "remote__echo") {
 		t.Fatalf("tools/list omitted permitted remote__echo: %v", toolNames(listed.Tools))
 	}
-	guide := callToolJSON(t, session, "get_guide", map[string]any{"name": "egress/credentials"})
+	guide := callToolJSON(t, session, "get_guide", map[string]any{"path": "/egress/credentials.md"})
 	if guide["markdown"] != "# Credentials" {
 		t.Fatalf("unexpected guide: %v", guide)
 	}

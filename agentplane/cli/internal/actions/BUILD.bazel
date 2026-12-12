@@ -4,7 +4,6 @@ go_library(
     name = "actions",
     srcs = [
         "actions.go",
-        "actions_guide.go",
         "doc.go",
         "text.go",
         "wait.go",

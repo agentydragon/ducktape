@@ -1,14 +1,19 @@
 # Agentplane guides
 
-These guides describe Agentplane workflows. Live service APIs provide current operations,
-permissions and deployment-specific settings.
+Run `agentplane guide` or call `get_guide()` to read this index. Pass any path below unchanged,
+for example `agentplane guide /egress/credentials.md` or `get_guide(path="/egress/credentials.md")`.
+Live APIs describe current operations, permissions and deployment settings.
 
-- [Operating guidance](platform.md): platform rules and waiting for notifications.
-- [Actions](actions/llms.txt): discovery, submission, delegation and recovery.
-- [Egress](egress/llms.txt): credentials and proxy refusals.
-- [Notifications](notifications/llms.txt): subscriptions, inboxes, GitHub and messages.
-
-CLI: `agentplane actions guide`, `agentplane egress guide`, or `agentplane notifications guide`.
-MCP: `get_guide(name="actions")`, `get_guide(name="egress")`, or
-`get_guide(name="notifications")`; request a page by its relative name, for example
-`get_guide(name="egress/credentials")`.
+- `/platform.md` — operating guidance and permissions.
+- `/actions/index.md` — discover Actions and check policy.
+  - `/actions/action_lifecycle.md` — submit and follow an Action.
+  - `/actions/recovery.md` — recover after timeouts or lost responses.
+  - `/actions/session_delegation.md` — delegate work and read Session history.
+  - `/actions/kubernetes.md` — check Kubernetes access and request grants.
+- `/egress/index.md` — network access.
+  - `/egress/credentials.md` — present credentials and diagnose refusals.
+- `/notifications/index.md` — subscriptions and inboxes.
+  - `/notifications/subscriptions.md` — follow Actions and manage subscriptions.
+  - `/notifications/inbox_handling.md` — handle notices and acknowledge entries.
+  - `/notifications/github.md` — follow GitHub activity.
+  - `/notifications/messages.md` — exchange messages with other agents.
