@@ -18,6 +18,7 @@ go_library(
         "intents.go",
         "inventory_journal.go",
         "journal_batch.go",
+        "journal_packing.go",
         "leases.go",
         "live_event_block.go",
         "native_context.go",

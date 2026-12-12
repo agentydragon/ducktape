@@ -15,10 +15,11 @@ import (
 // dictionary-free zstd over a sequence of uint32-length-prefixed frames.
 // Reader limits are format constants, independent of the current writer profile.
 const (
-	magic      = "APB\x01"
-	header     = len(magic) + 4
-	MaxBytes   = 8 << 20
-	MaxEntries = 256
+	magic          = "APB\x01"
+	header         = len(magic) + 4
+	MaxBytes       = 8 << 20
+	MaxEntries     = 256
+	MaxStoredBytes = MaxBytes + (64 << 10)
 )
 
 // Profile configures APB encoding in both History YAML and Sampler JSON.
@@ -139,7 +140,7 @@ var ErrUnsupportedVersion = errors.New("unsupported APB block version")
 
 // Decode returns views into one decoded allocation. Callers treat the views as immutable.
 func Decode(b []byte) ([][]byte, error) {
-	if len(b) < header || string(b[:len(magic)]) != magic || len(b) > MaxBytes+(64<<10) {
+	if len(b) < header || string(b[:len(magic)]) != magic || len(b) > MaxStoredBytes {
 		if IsBlock(b) && !bytes.HasPrefix(b, []byte(magic)) {
 			return nil, ErrUnsupportedVersion
 		}

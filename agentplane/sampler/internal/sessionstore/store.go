@@ -476,12 +476,11 @@ func (s *Store) journalInsertBatchBytes() int {
 	if !s.eventBlockV2Writes {
 		return maxBytes
 	}
-	// sealJournalTail's descending lookback admits at most MaxBytes+64 KiB of
+	// The live tail query admits at most eventblock.MaxStoredBytes of
 	// stored rows. A pending partial block can consume up to TargetBytes of that
 	// budget before the new rows are considered.
-	lookbackBytes := eventblock.MaxBytes + (64 << 10)
 	priorTailBytes := min(max(s.eventBlockProfile.TargetBytes, 0), eventblock.MaxBytes)
-	return max(1, min(maxBytes, lookbackBytes-priorTailBytes))
+	return max(1, min(maxBytes, eventblock.MaxStoredBytes-priorTailBytes))
 }
 
 func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
