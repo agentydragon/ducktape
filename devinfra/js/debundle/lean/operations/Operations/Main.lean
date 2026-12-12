@@ -465,7 +465,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let publish (state : GraphState) := do
     let layout ← graphOutput state.checked originalParse
     let checked : Option (Σ d : WindowDeployment,
-        DeploymentStartup state.promises ((CoreJS.HostPromise.premisesFor state.promises).specialize d.world)
+        DeploymentStartup state.promises d state.installed
           state.checked.program state.templates) ← (guarantees.referenceDeployment.filter (·.checkStartup)).mapM fun d => do
       let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
       pure ⟨d, startup⟩

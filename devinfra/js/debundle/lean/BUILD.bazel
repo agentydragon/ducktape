@@ -2400,6 +2400,7 @@ lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
+        "Operations.DeploymentStartup",
         "Operations.Graph",
         "Operations.GraphTrace",
         "Operations.Rename",
@@ -2415,6 +2416,7 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
+        "EsmSplit.Approaches.Operations.deploymentFinal",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certifiedStartup",
@@ -2448,6 +2450,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkMoveSchedule_ordered",
     ],
     deps = [
+        "//devinfra/js/debundle/lean/operations:operations_deployment_startup",
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
