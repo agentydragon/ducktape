@@ -32,7 +32,7 @@ class TestActionPresentations(ActionPresentationCases):
             {
                 "host": "archive.example.com",
                 "user": "backup",
-                "command": "cd /srv/backups; ls -lh | tail -5; df -h /srv | tail -1",
+                "command": "bash -lc 'cd /srv/backups; ls -lh | tail -5; df -h /srv | tail -1'",
                 "timeout_seconds": 30,
             },
             {
@@ -47,7 +47,11 @@ class TestActionPresentations(ActionPresentationCases):
             "daily.tar.zst",
             live_preview=(
                 "shell-command-preview",
-                {"shellText": "cd /srv/backups\nls -lh | tail -5\ndf -h /srv | tail -1\n", "changed": True},
+                {
+                    "program": "bash -lc",
+                    "shellText": "cd /srv/backups\nls -lh | tail -5\ndf -h /srv | tail -1\n",
+                    "changed": True,
+                },
                 "ls -lh | tail -5",
             ),
         ),

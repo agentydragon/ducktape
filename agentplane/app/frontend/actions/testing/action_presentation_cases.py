@@ -266,7 +266,11 @@ class ActionPresentationCases:
             await expect(sidebar).not_to_contain_text(read_limit)
         if shell_contract and example.live_preview:
             await expect(sidebar).to_contain_text("Formatted preview")
-            lines = example.live_preview[1]["shellText"]
+            _, payload, _ = example.live_preview
+            program = payload.get("program")
+            if isinstance(program, str):
+                await expect(sidebar.get_by_text(program, exact=True)).to_be_visible()
+            lines = payload["shellText"]
             assert isinstance(lines, str)
             first_lines = "\n".join(lines.splitlines()[:3])
             await expect(sidebar.locator(".agentplane-actions-sidebar-summary code").last).to_have_text(first_lines)

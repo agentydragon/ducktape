@@ -87,14 +87,18 @@ class TestActionPresentations(ActionPresentationCases):
                 "name": "web-0",
                 "namespace": "apps",
                 "container": "main",
-                "command": ["sh", "-c", "cd /var/log; printf %s hello world"],
+                "command": ["bash", "-euc", 'cd /var/log; printf "%s\\n" "$1"', "bash", "hello world"],
             },
             "hello world",
             "hello world",
             live_preview=(
                 "shell-command-preview",
-                {"program": "sh -c", "shellText": "cd /var/log\nprintf %s hello world\n", "changed": True},
-                "printf %s hello world",
+                {
+                    "program": "bash -euc \u2039script\u203a bash 'hello world'",
+                    "shellText": 'cd /var/log\nprintf "%s\\n" "$1"\n',
+                    "changed": True,
+                },
+                'printf "%s\\n" "$1"',
             ),
         ),
         ActionExample(
