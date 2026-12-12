@@ -31,7 +31,6 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "history-service"
-_LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
@@ -54,9 +53,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
 class HistoryService(Construct):

@@ -1,13 +1,9 @@
 """Sessions Service address."""
 
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "sessions"
 
 
 def sessions_service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME,
-        port=Port(name="grpc", number=8080),
-        pods=Pods(namespace=namespace, labels=(("app.kubernetes.io/name", NAME),)),
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))

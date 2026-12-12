@@ -14,7 +14,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "kubectl-passthrough-mcp"
@@ -22,11 +22,7 @@ _CPU_REQUEST = "50m"
 _MEMORY_REQUEST = "192Mi"
 _MEMORY_LIMIT = "384Mi"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/kubectl-passthrough-mcp/app"
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAME, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=8080))
 _CONFIG_MAP = "public"
 _CONFIG_FILE = "00-public.toml"
 _CONFIG_DIR = "/etc/kubectl-passthrough-mcp"

@@ -11,7 +11,7 @@ SYSLOG_NAME = "alloy-syslog"
 
 def _pods(name: str) -> Pods:
     # The Helm chart sets this label from the release name or its nameOverride.
-    return Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", name),))
+    return Pods.for_app(namespace=NAMESPACE, name=name)
 
 
 CENTRAL = _pods(CENTRAL_NAME)

@@ -38,9 +38,7 @@ OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
 HOSTNAME = "ai-session-backups.allegedly.works"
 _HDD_CLAIM = "session-backup-data-hdd"
 REST_SERVER_AUTH_SECRET = "session-backup-rest-server-auth"
-SERVER = ServiceRef(
-    name=NAME, port=Port(name="http", number=8000), pods=Pods(NAMESPACE, (("app.kubernetes.io/name", NAME),))
-)
+SERVER = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8000))
 
 
 def chart(app: App, *, importer: Pods) -> Chart:

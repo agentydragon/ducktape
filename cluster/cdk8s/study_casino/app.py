@@ -52,7 +52,7 @@ from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMat
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/study-casino"
 VPA_NAME = "study-casino-vpa"
@@ -60,11 +60,7 @@ VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/study-casino-image-pins"
 _NAME = "study-casino"
 _NAMESPACE = "study-casino"
-_SERVICE = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-)
+_SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=_NAME, port=Port(name="http", number=8080))
 POSTGRES = cluster.PostgresRef.generated(name="study-casino-db", namespace=_NAMESPACE)
 _OIDC = SecretRef(namespace=_NAMESPACE, name="study-casino-oidc")
 _DATABASE = "studycasino"

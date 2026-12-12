@@ -12,17 +12,13 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.scripts import nebula_mesh
 
 NAME = "proxmox-proxy"
 NAMESPACE = "proxmox-proxy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/proxmox-proxy"
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 _CONFIG_MAP_NAME = "proxmox-proxy-config"
 _PROXMOX_HOST = "atlas"
 _PROXMOX_UI_PORT = 8006

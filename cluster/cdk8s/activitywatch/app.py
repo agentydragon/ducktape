@@ -40,7 +40,7 @@ _BEARER_CONFIG = ConfigMapArgs(
     name="activitywatch-bearer-proxy", namespace=_NAMESPACE, files=["default.conf.template=bearer-proxy.conf.template"]
 )
 CONFIG_MAPS = (_READONLY_CONFIG, _BEARER_CONFIG)
-_PODS = Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
+_PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # The three Services share one Service port, each in front of a different sidecar port.
 _HTTP = Port(name="http", number=5600)
 # The read-only nginx, which the Authentik embedded outpost proxies to.

@@ -21,9 +21,7 @@ NAMESPACE = "atuin"
 OUTPUT_DIR = f"{GENERATED_ROOT}/atuin"
 DATABASE = cluster.PostgresRef.generated(name="atuin-db", namespace=NAMESPACE)
 SERVER = ServiceRef(
-    name="server",
-    port=Port(name="http", number=8888),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
+    name="server", port=Port(name="http", number=8888), pods=Pods.for_app(namespace=NAMESPACE, name=NAME)
 )
 
 

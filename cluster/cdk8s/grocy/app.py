@@ -42,11 +42,10 @@ from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.volsync.replication_source import ReplicationSource
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
 
 _NAME = "grocy"
-_LABELS = {"app.kubernetes.io/name": _NAME}
 _IMAGE = "lscr.io/linuxserver/grocy:v4.6.0-ls318"
 _CONFIG_CLAIM = "grocy-config-piraeus"
 _BACKUP = "grocy-config-piraeus-backup"
@@ -64,7 +63,7 @@ def output_dir(household: str) -> str:
 
 
 def service(household: str) -> ServiceRef:
-    return ServiceRef(name=_NAME, port=_HTTP, pods=Pods(namespace=f"grocy-{household}", labels=tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=f"grocy-{household}", name=_NAME, port=_HTTP)
 
 
 def hostname(household: str) -> str:
@@ -85,18 +84,20 @@ def _from_namespace_pod(namespace: str, pod_labels: dict[str, str]) -> k8s.Netwo
     )
 
 
-def _server(chart: Chart, namespace: str) -> None:
+def _server(chart: Chart, endpoint: ServiceRef) -> None:
+    namespace = endpoint.pods.namespace
+    labels = endpoint.pods.selector
     login_probe = k8s.HttpGetAction(path="/login", port=k8s.IntOrString.from_number(_HTTP.number))
     k8s.KubeDeployment(
         chart,
         "deployment",
-        metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace, labels=_LABELS),
+        metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace, labels=labels),
         spec=k8s.DeploymentSpec(
             replicas=1,
-            selector=k8s.LabelSelector(match_labels=_LABELS),
+            selector=k8s.LabelSelector(match_labels=labels),
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=_LABELS),
+                metadata=k8s.ObjectMeta(labels=labels),
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
@@ -104,7 +105,7 @@ def _server(chart: Chart, namespace: str) -> None:
                         k8s.Container(
                             name=_NAME,
                             image=_IMAGE,
-                            ports=[_HTTP.k8s_container_port()],
+                            ports=[endpoint.k8s_container_port()],
                             env=[
                                 k8s.EnvVar(name="PUID", value="1000"),
                                 k8s.EnvVar(name="PGID", value="1000"),
@@ -156,7 +157,7 @@ def _server(chart: Chart, namespace: str) -> None:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace),
-        spec=k8s.ServiceSpec(selector=_LABELS, ports=[_HTTP.k8s_service_port()], type="ClusterIP"),
+        spec=k8s.ServiceSpec(selector=labels, ports=[endpoint.k8s_service_port()], type="ClusterIP"),
     )
     ConfigMap(
         chart,
@@ -184,7 +185,7 @@ def _server(chart: Chart, namespace: str) -> None:
         "networkpolicy",
         metadata=k8s.ObjectMeta(name="grocy-ingress", namespace=namespace),
         spec=k8s.NetworkPolicySpec(
-            pod_selector=k8s.LabelSelector(match_labels=_LABELS),
+            pod_selector=k8s.LabelSelector(match_labels=labels),
             policy_types=["Ingress"],
             ingress=[
                 _from_namespace_pod(authentik.SERVER.pods.namespace, authentik.SERVER.pods.selector),
@@ -236,10 +237,11 @@ def _source_mover_security_context() -> ReplicationSourceSpecRsyncTlsMoverSecuri
 
 
 def household_chart(app: App, *, household: str) -> Chart:
-    namespace = service(household).pods.namespace
+    endpoint = service(household)
+    namespace = endpoint.pods.namespace
     chart = Chart(app, namespace, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=namespace, vpa=Vpa.AUTO)
-    _server(chart, namespace)
+    _server(chart, endpoint)
     volume_claim(
         chart,
         "config-claim",
