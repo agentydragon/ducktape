@@ -67,35 +67,14 @@ _MONTHS_PER_YEAR = 12.0
 
 @dataclass(frozen=True)
 class BayesianDilutionPriors(ValuationPriors):
-    """Hyperparameters of the informative priors (see finance/augur/docs/calibration.md).
+    """Estimate one annual rate for both financing rounds and employee equity.
 
-    Governing philosophy -- every default below is a FORWARD belief about a high-growth private
-    company maturing toward a mega-cap, NOT an in-sample fit to the observed boom. The handful of
-    (price, valuation) points a single issuer gives us all sit in one explosive growth episode;
-    fit naively (the OLS prior) they extrapolate ~240%/yr drift and ~0.48 dilution forever and
-    blow out the 10-year mark by ~1000x. The priors here are the regularizers that pull the
-    forward path back to something a maturing company plausibly does, and they come in two
-    flavors:
-
-      * IDENTIFIABLE-from-this-issuer (the posterior moves these): level `log_v0`, volatility
-        `sigma_v`, share count `log_shares0`, dilution `log1p_r`. Their priors are deliberately
-        WIDE -- weak anchors that let the data speak.
-      * SHAPE-of-the-reversion (mu_mature, mu_young, onset, scale): a single issuer whose data is
-        all in one size regime CANNOT identify these (fitting them diverges), so in the default
-        `fit_scale_reversion_shape=False` mode they are FIXED at the centers in `ValuationPriors`. Their values
-        are therefore load-bearing educated guesses, justified per-field, to be replaced by a
-        population/hierarchical fit.
-
-    Numbers are monthly log-units unless noted; annualized figures use `exp(12*mu)-1` for drift
-    and `sigma*sqrt(12)` for vol. Override per issuer reference class.
+    The default fit holds the drift shape fixed at the ValuationPriors centers.
+    It estimates initial value, share count, volatility and dilution. The wide
+    Normal prior on log(1 + r) lets the observed price and valuation paths
+    determine the rate. Volatility has a tighter prior shared by both fits.
     """
 
-    # --- Annual dilution rate (IDENTIFIABLE; the primary quantity of interest) ----------------
-    # Prior on log(1+r) ~ Normal(log(1+0.20), 0.30). Center r=0.20 = a 20%/yr baseline unit mint
-    # (new rounds + employee equity) for a high-growth private company. sigma=0.30 in log-space is
-    # WIDE: 1 sigma spans r in ~[-11%, +62%], so the data dominates -- on the openai evidence the
-    # posterior sharpens to r~0.27 with a small log-SD (~0.05). Wide on purpose: dilution is the
-    # whole point of the fit, so we let the observations, not the prior, determine it.
     annual_dilution_rate_mu: float = 0.20
     log1p_r_sigma: float = 0.30
 
