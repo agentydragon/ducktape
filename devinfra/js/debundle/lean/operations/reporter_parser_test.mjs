@@ -63,7 +63,9 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
   );
   const out = path.join(root, "out-" + round);
   const report = JSON.parse(
-    execFileSync(process.env.OPERATIONS, ["--frame-map", path.join(dir, entry), operations, out], { encoding: "utf8" })
+    execFileSync(process.env.OPERATIONS, ["--placement-only", "--frame-map", path.join(dir, entry), operations, out], {
+      encoding: "utf8",
+    })
   );
   assert.equal(report.status, "accepted");
   // The nested owner must request the same sibling from its new directory.
