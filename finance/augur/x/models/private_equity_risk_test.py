@@ -30,6 +30,7 @@ from finance.augur.x.models.private_equity_risk import (
     _sample_company_valuation_and_shares_with_rounds_vectorized,
     _sample_company_valuation_vectorized,
     _sample_issuer,
+    _sample_latent_paths,
     _scale_reverting_drift,
 )
 from finance.augur.x.models.provider_config import ProviderConfig
@@ -568,33 +569,14 @@ def test_scale_reversion_validator_rejects_young_below_mature() -> None:
         )
 
 
-def _deterministic_dilution_factor(*, rate: float, horizon_months: int) -> np.ndarray:
-    """The M2.2-A per-rollout `_dilution_factor` at sigma=0 over a single rollout, as a
-    `(T+1,)` row -- i.e. the legacy deterministic factor recovered through the unified path."""
-
-    return np.asarray(
-        _dilution_factor(
-            annual_dilution_rate=rate,
-            annual_dilution_rate_log_sigma=0.0,
-            rollout_seeds=(7,),
-            issuer_id=ACME,
-            rollout_count=1,
-            horizon_months=horizon_months,
-        )[0]
-    )
-
-
 def test_dilution_factor_shape_and_values() -> None:
-    """`dilution_factor(t) = (1+rate)^(t/12)`, with t=0 ⇒ 1 and t=12 ⇒ 1+rate."""
-
+    request = ExogenousSamplingRequest(horizon_months=24, rollout_seeds=(7,))
     rate = 0.30
-    factor = _deterministic_dilution_factor(rate=rate, horizon_months=24)
-    assert factor.shape == (25,)
-    assert factor[0] == pytest.approx(1.0)
-    assert factor[12] == pytest.approx(1.0 + rate)
-    assert factor[24] == pytest.approx((1.0 + rate) ** 2)
-    # Zero dilution ⇒ identity row.
-    np.testing.assert_allclose(_deterministic_dilution_factor(rate=0.0, horizon_months=6), np.ones(7))
+    factor = _dilution_factor(ACME, _valuation_issuer(annual_dilution_rate=rate), request)
+    assert factor.shape == (1, 25)
+    assert factor[0, 0] == pytest.approx(1.0)
+    assert factor[0, 12] == pytest.approx(1.0 + rate)
+    assert factor[0, 24] == pytest.approx((1.0 + rate) ** 2)
 
 
 def test_valuation_channel_off_is_byte_identical_to_pre_m2_baseline() -> None:
@@ -675,65 +657,27 @@ def _dilution_issuer(**overrides: object) -> PrivateEquityRiskIssuerConfig:
     return _issuer(**{**_DILUTION_ISSUER_KWARGS, **overrides})
 
 
-def _sample_dilution_paths(issuer: PrivateEquityRiskIssuerConfig, *, rollout_count: int, horizon_months: int):
-    """Run `_sample_issuer` directly over `rollout_count` rollouts (one seed each)."""
-
-    request = ExogenousSamplingRequest(
+def _dilution_request(*, rollout_count: int, horizon_months: int) -> ExogenousSamplingRequest:
+    return ExogenousSamplingRequest(
         horizon_months=horizon_months,
         rollout_seeds=tuple(range(1, rollout_count + 1)),
         required_private_equity_issuers=frozenset({ACME}),
     )
-    return _sample_issuer(ACME, issuer, request)
-
-
-def _latent_coupled_mark(
-    issuer: PrivateEquityRiskIssuerConfig, *, rollout_count: int, horizon_months: int
-) -> np.ndarray:
-    """Reconstruct the sampler's LATENT coupled mark `current_mark * (V(t)/V0) / dilution(t)`.
-
-    The observed `_IssuerPaths.mark` channel is piecewise-constant between observation events
-    (it only refreshes when a tender/admin/public-market/forced-sale event fires), so it does
-    NOT continuously track the latent mark. These dilution tests probe the continuous coupling,
-    so they reconstruct the latent mark from the same building blocks the sampler composes,
-    using the same `:pe_risk_valuation` / `:pe_risk_dilution` seed streams.
-    """
-
-    assert issuer.current_valuation_usd is not None
-    seeds = tuple(range(1, rollout_count + 1))
-    valuation_seeds = derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_valuation")
-    company_valuation_usd = _sample_company_valuation_vectorized(
-        issuer, valuation_seeds=valuation_seeds, horizon_months=horizon_months
-    )
-    dilution = _dilution_factor(
-        annual_dilution_rate=issuer.annual_dilution_rate,
-        annual_dilution_rate_log_sigma=issuer.annual_dilution_rate_log_sigma,
-        rollout_seeds=seeds,
-        issuer_id=ACME,
-        rollout_count=rollout_count,
-        horizon_months=horizon_months,
-    )
-    return issuer.current_mark_usd * (company_valuation_usd / issuer.current_valuation_usd) / dilution
 
 
 def test_sigma_zero_unified_path_is_byte_identical_to_deterministic_factor() -> None:
-    """sigma=0 must degenerate through the UNIFIED per-rollout path with NO special-case.
-
-    With the dispersion knob at its default (0.0) and the valuation channel on, the mark must
-    equal `current_mark * (V/V0) / (1 + rate)^(t/12)` byte-for-byte, over many rollouts and a
-    multi-year horizon with a non-trivial rate. This proves `exp(0) == 1` collapses the
-    LogNormal naturally -- there is no `if sigma == 0` branch.
-    """
+    """Zero dispersion must give exactly the deterministic per-share mark at every month."""
 
     rollout_count = 64
     horizon = 120
     rate = 0.20
     issuer = _dilution_issuer(annual_dilution_rate=rate, annual_dilution_rate_log_sigma=0.0)
-    paths = _sample_dilution_paths(issuer, rollout_count=rollout_count, horizon_months=horizon)
-    latent_mark = _latent_coupled_mark(issuer, rollout_count=rollout_count, horizon_months=horizon)
+    request = _dilution_request(rollout_count=rollout_count, horizon_months=horizon)
+    latent_mark, valuation = _sample_latent_paths(ACME, issuer, request)
 
     months = np.arange(horizon + 1, dtype=np.float64)
     deterministic_dilution = np.power(1.0 + rate, months / 12.0)[None, :]
-    expected_mark = 100.0 * (paths.company_valuation_usd / 1_000_000_000.0) / deterministic_dilution
+    expected_mark = 100.0 * (valuation / 1_000_000_000.0) / deterministic_dilution
     np.testing.assert_array_equal(latent_mark, expected_mark)
 
 
@@ -745,8 +689,9 @@ def test_widening_cone_cross_rollout_variance_grows_in_time_and_with_sigma() -> 
     spread = _dilution_issuer(annual_dilution_rate=0.20, annual_dilution_rate_log_sigma=0.3)
     flat = _dilution_issuer(annual_dilution_rate=0.20, annual_dilution_rate_log_sigma=0.0)
 
-    spread_mark = _latent_coupled_mark(spread, rollout_count=rollout_count, horizon_months=horizon)
-    flat_mark = _latent_coupled_mark(flat, rollout_count=rollout_count, horizon_months=horizon)
+    request = _dilution_request(rollout_count=rollout_count, horizon_months=horizon)
+    spread_mark, _ = _sample_latent_paths(ACME, spread, request)
+    flat_mark, _ = _sample_latent_paths(ACME, flat, request)
 
     spread_log = np.log(spread_mark)
     var_m12 = float(np.var(spread_log[:, 12]))
@@ -762,14 +707,8 @@ def test_drawn_rate_median_is_anchored_at_annual_dilution_rate() -> None:
 
     rate = 0.20
     rollout_count = 5000
-    factor = _dilution_factor(
-        annual_dilution_rate=rate,
-        annual_dilution_rate_log_sigma=0.4,
-        rollout_seeds=tuple(range(1, rollout_count + 1)),
-        issuer_id=ACME,
-        rollout_count=rollout_count,
-        horizon_months=12,
-    )
+    issuer = _dilution_issuer(annual_dilution_rate=rate, annual_dilution_rate_log_sigma=0.4)
+    factor = _dilution_factor(ACME, issuer, _dilution_request(rollout_count=rollout_count, horizon_months=12))
     # At month 12 the factor is (1 + r_i) ** 1, so it carries each rollout's drawn rate.
     # LogNormal median == exp(mu) == rate; the sample median converges to it (NOT the mean,
     # which would sit at rate * exp(sigma**2 / 2) ~ 0.217 here).
@@ -778,8 +717,9 @@ def test_drawn_rate_median_is_anchored_at_annual_dilution_rate() -> None:
 
 def test_positive_sigma_is_deterministic_under_fixed_seeds() -> None:
     issuer = _dilution_issuer(annual_dilution_rate=0.20, annual_dilution_rate_log_sigma=0.3)
-    first = _sample_dilution_paths(issuer, rollout_count=32, horizon_months=60)
-    second = _sample_dilution_paths(issuer, rollout_count=32, horizon_months=60)
+    request = _dilution_request(rollout_count=32, horizon_months=60)
+    first = _sample_issuer(ACME, issuer, request)
+    second = _sample_issuer(ACME, issuer, request)
     np.testing.assert_array_equal(first.mark, second.mark)
 
 
@@ -803,8 +743,9 @@ def test_dilution_sigma_does_not_perturb_event_or_regime_arrays() -> None:
     flat = _dilution_issuer(annual_dilution_rate=0.20, annual_dilution_rate_log_sigma=0.0, **base)
     spread = _dilution_issuer(annual_dilution_rate=0.20, annual_dilution_rate_log_sigma=0.5, **base)
 
-    flat_paths = _sample_dilution_paths(flat, rollout_count=rollout_count, horizon_months=horizon)
-    spread_paths = _sample_dilution_paths(spread, rollout_count=rollout_count, horizon_months=horizon)
+    request = _dilution_request(rollout_count=rollout_count, horizon_months=horizon)
+    flat_paths = _sample_issuer(ACME, flat, request)
+    spread_paths = _sample_issuer(ACME, spread, request)
 
     np.testing.assert_array_equal(flat_paths.event_kind_code, spread_paths.event_kind_code)
     np.testing.assert_array_equal(flat_paths.regime_code, spread_paths.regime_code)
@@ -817,22 +758,12 @@ def test_zero_rate_with_positive_sigma_yields_no_dilution_and_no_spread() -> Non
 
     rollout_count = 200
     horizon = 120
-    factor = _dilution_factor(
-        annual_dilution_rate=0.0,
-        annual_dilution_rate_log_sigma=0.5,
-        rollout_seeds=tuple(range(1, rollout_count + 1)),
-        issuer_id=ACME,
-        rollout_count=rollout_count,
-        horizon_months=horizon,
-    )
-    np.testing.assert_array_equal(factor, np.ones((rollout_count, horizon + 1)))
-
-    # End-to-end: with rate 0 the coupled mark is exactly current_mark * V(t)/V0 regardless of
-    # sigma -- the dilution channel contributes zero spread.
     issuer = _dilution_issuer(annual_dilution_rate=0.0, annual_dilution_rate_log_sigma=0.5)
-    paths = _sample_dilution_paths(issuer, rollout_count=rollout_count, horizon_months=horizon)
-    latent_mark = _latent_coupled_mark(issuer, rollout_count=rollout_count, horizon_months=horizon)
-    expected = 100.0 * (paths.company_valuation_usd / 1_000_000_000.0)
+    request = _dilution_request(rollout_count=rollout_count, horizon_months=horizon)
+    np.testing.assert_array_equal(_dilution_factor(ACME, issuer, request), np.ones((rollout_count, horizon + 1)))
+
+    latent_mark, valuation = _sample_latent_paths(ACME, issuer, request)
+    expected = 100.0 * (valuation / 1_000_000_000.0)
     np.testing.assert_array_equal(latent_mark, expected)
 
 

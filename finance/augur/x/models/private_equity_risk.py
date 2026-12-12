@@ -518,72 +518,9 @@ def _sample_issuer(
     # near-zero sub-branch. Multiplies tender sale_capacity_fraction at issue time.
     permanent_capacity_cap = np.ones(rollout_count, dtype=np.float64)
 
-    level_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_level")
+    latent_mark, company_valuation_usd = _sample_latent_paths(issuer_id, issuer, request)
+
     event_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_event")
-
-    # M2 coupled valuation + dilution channel (opt-in via `current_valuation_usd`).
-    #
-    # Channel ON: V(t) is the primitive (its OWN derived seed stream, independent
-    # of the latent-mark/event streams), and the per-unit latent mark is DERIVED
-    #   latent_mark(t) = current_mark_usd * (V(t)/V0) / dilution_factor(t).
-    # Because only ratios enter, V0 and shares0 cancel at t=0, so latent_mark[:,0]
-    # == current_mark_usd exactly. The event-noisy marks below already read
-    # `latent_mark[branch, t]`, so tender/admin/public-market/forced-sale noise
-    # composes on TOP of the coupled mark unchanged.
-    #
-    # Channel OFF: the legacy independent Student-t latent-mark walk is used
-    # verbatim and the valuation path is all-zeros. The valuation seed stream is
-    # NOT derived in this branch, so neither the level nor the event RNG stream
-    # is perturbed — the mark/event arrays stay byte-identical to pre-M2.
-    # Direct `is not None` check (equivalent to `issuer.valuation_channel_enabled`) so
-    # mypy narrows `current_valuation_usd` to `float` for the division/log below.
-    if issuer.mint_streams_channel_enabled:
-        # M2.2-C: event-driven primary rounds + continuous employee mint. V jumps at
-        # round events; shares are a smooth mint exponential plus round-event jumps.
-        # `_sample_company_valuation_and_shares_with_rounds_vectorized` returns both.
-        valuation_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_valuation")
-        round_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_rounds")
-        mint_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_mint")
-        company_valuation_usd, shares_path = _sample_company_valuation_and_shares_with_rounds_vectorized(
-            issuer,
-            valuation_seeds=valuation_seeds,
-            round_seeds=round_seeds,
-            mint_seeds=mint_seeds,
-            horizon_months=horizon_months,
-        )
-        # Caller only enters this branch when the mint-streams channel is enabled, which the
-        # validator forces alongside the valuation channel — so V0 and shares0 are guaranteed set.
-        assert issuer.current_valuation_usd is not None
-        assert issuer.shares_outstanding_initial is not None
-        latent_mark = (
-            issuer.current_mark_usd
-            * (company_valuation_usd / issuer.current_valuation_usd)
-            / (shares_path / issuer.shares_outstanding_initial)
-        )
-    elif issuer.current_valuation_usd is not None:
-        valuation_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_valuation")
-        company_valuation_usd = _sample_company_valuation_vectorized(
-            issuer, valuation_seeds=valuation_seeds, horizon_months=horizon_months
-        )
-        # Per-rollout dilution factor (R, T+1). ONE unified path: each rollout draws its
-        # own rate `r` off the INDEPENDENT `:pe_risk_dilution` seed stream, so the dilution
-        # draw cannot perturb the level/event/valuation RNG streams. With the default
-        # annual_dilution_rate_log_sigma == 0 every z collapses via exp(0) == 1, so r equals
-        # annual_dilution_rate for every rollout and each row is byte-identical to the M2
-        # deterministic `(1 + rate) ** (t / 12)` factor -- no sigma==0 special-case needed.
-        dilution = _dilution_factor(
-            annual_dilution_rate=issuer.annual_dilution_rate,
-            annual_dilution_rate_log_sigma=issuer.annual_dilution_rate_log_sigma,
-            rollout_seeds=request.rollout_seeds,
-            issuer_id=issuer_id,
-            rollout_count=rollout_count,
-            horizon_months=horizon_months,
-        )
-        latent_mark = issuer.current_mark_usd * (company_valuation_usd / issuer.current_valuation_usd) / dilution
-    else:
-        latent_mark = _sample_latent_marks_vectorized(issuer, level_seeds=level_seeds, horizon_months=horizon_months)
-        company_valuation_usd = np.zeros(shape, dtype=np.float64)
-
     # Per-rollout deterministic event-month masks ((R, T+1) booleans). One Generator
     # seeded by the hash of all per-rollout event seeds; vectorization gives up the
     # original property that rollout R's draws depend only on its own seed.
@@ -873,6 +810,38 @@ def _sample_issuer(
         forced_recovery_cashout_usd=forced_recovery_cashout_usd,
         company_valuation_usd=company_valuation_usd,
     )
+
+
+def _sample_latent_paths(
+    issuer_id: IssuerId, issuer: PrivateEquityRiskIssuerConfig, request: ExogenousSamplingRequest
+) -> tuple[FloatMatrix, FloatMatrix]:
+    """Per-unit marks before observation events, and the corresponding company valuations."""
+
+    seeds = request.rollout_seeds
+    horizon = request.horizon_months
+    if issuer.current_valuation_usd is None:
+        level_seeds = derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_level")
+        marks = _sample_latent_marks_vectorized(issuer, level_seeds=level_seeds, horizon_months=horizon)
+        return marks, np.zeros_like(marks)
+
+    valuation_seeds = derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_valuation")
+    if issuer.mint_streams_channel_enabled:
+        assert issuer.shares_outstanding_initial is not None
+        valuation, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
+            issuer,
+            valuation_seeds=valuation_seeds,
+            round_seeds=derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_rounds"),
+            mint_seeds=derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_mint"),
+            horizon_months=horizon,
+        )
+        dilution = shares / issuer.shares_outstanding_initial
+    else:
+        valuation = _sample_company_valuation_vectorized(
+            issuer, valuation_seeds=valuation_seeds, horizon_months=horizon
+        )
+        dilution = _dilution_factor(issuer_id, issuer, request)
+
+    return issuer.current_mark_usd * (valuation / issuer.current_valuation_usd) / dilution, valuation
 
 
 def _sample_latent_marks_vectorized(
@@ -1176,50 +1145,20 @@ def _public_market_marginal_cdf(issuer: PrivateEquityRiskIssuerConfig, *, horizo
 
 
 def _dilution_factor(
-    *,
-    annual_dilution_rate: float,
-    annual_dilution_rate_log_sigma: float,
-    rollout_seeds: tuple[int, ...],
-    issuer_id: IssuerId,
-    rollout_count: int,
-    horizon_months: int,
+    issuer_id: IssuerId, issuer: PrivateEquityRiskIssuerConfig, request: ExogenousSamplingRequest
 ) -> FloatMatrix:
-    """Per-rollout per-month dilution factor `(1 + r_i) ** (t / 12)`, shape `(R, T+1)`.
+    """Smooth share growth, with an independent lognormal rate per rollout.
 
-    M2.2-A: each rollout `i` draws its OWN rate
-
-        r_i = annual_dilution_rate * exp(annual_dilution_rate_log_sigma * z_i),  z_i ~ N(0, 1)
-
-    i.e. `r ~ LogNormal(mu=log(annual_dilution_rate), sigma=annual_dilution_rate_log_sigma)`,
-    **median-anchored** at `annual_dilution_rate` (a LogNormal's median is `exp(mu)`). We
-    deliberately do NOT mean-anchor: a mean-anchored draw would shift the typical realized
-    dilution UP by `exp(sigma**2 / 2)` as sigma grows, biasing the central mark path.
-
-    ONE unified path -- there is NO `if sigma == 0` / `if rate == 0` branch:
-
-    * The `z` draw comes off its OWN derived seed stream (`<issuer>:pe_risk_dilution`), mixed
-      exactly like `_sample_company_valuation_vectorized`. Because it is independent of the
-      level/event/valuation streams, drawing it cannot perturb the mark/event/regime/valuation
-      arrays -- only the per-share mark *scale* moves when sigma turns on.
-    * With `annual_dilution_rate_log_sigma == 0` (the default) every `z_i` collapses via
-      `exp(0.0 * z_i) == exp(0.0) == 1.0` exactly, so `r_i == annual_dilution_rate` for every
-      rollout (bit-for-bit) and each row equals the M2 deterministic `(1 + rate) ** (t / 12)`.
-      sigma=0 thus degenerates *naturally*, byte-identical to M2, with no special-case.
-
-    `dilution_factor(0) == 1`. The result broadcasts elementwise against the `(R, T+1)`
-    valuation ratio in the coupled-mark formula. The discrete primary-round event kind
-    (M2.2-C) and the full Bayesian posterior (M2.2-D) remain deferred.
+    The configured rate is the median. Zero dispersion recovers that exact rate
+    for every rollout without changing valuation or observation draws.
     """
 
-    months = np.arange(horizon_months + 1, dtype=np.float64)
-    # Independent per-rollout draw. Its OWN seed stream => it cannot perturb the
-    # level/event/valuation RNG streams (mark/event/regime/valuation stay byte-identical
-    # when sigma flips on; only the per-share mark scale changes).
-    dilution_seeds = derive_stream_rollout_seeds(rollout_seeds, stream_id=f"{issuer_id}:pe_risk_dilution")
+    dilution_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_dilution")
     rng = np.random.default_rng(_seed_from_rollout_seeds(dilution_seeds))
-    z = rng.standard_normal(rollout_count)
-    r = annual_dilution_rate * np.exp(annual_dilution_rate_log_sigma * z)
-    return np.power(1.0 + r[:, None], months[None, :] / 12.0)
+    z = rng.standard_normal(request.rollout_count)
+    rate = issuer.annual_dilution_rate * np.exp(issuer.annual_dilution_rate_log_sigma * z)
+    months = np.arange(request.horizon_months + 1, dtype=np.float64)
+    return np.power(1.0 + rate[:, None], months[None, :] / 12.0)
 
 
 def _sample_event_month_mask_vectorized(
