@@ -69,6 +69,7 @@ func IdleBudget(t testing.TB, idle time.Duration) (context.Context, protocol.Pro
 
 // EvidenceRecorder keeps the evidence one provider call records.
 type EvidenceRecorder struct {
+	Batches          []int
 	HeadRecorded     bool
 	Wire             []byte
 	SemanticProgress int
@@ -77,6 +78,7 @@ type EvidenceRecorder struct {
 }
 
 func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	r.Batches = append(r.Batches, len(records))
 	for _, record := range records {
 		evidence := record.Payload
 		if r.Fail != nil {

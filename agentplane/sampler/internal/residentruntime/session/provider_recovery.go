@@ -269,6 +269,12 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(model))
 	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 	defer stop()
+	if n := r.settings.ProviderBatchEvents; n != nil {
+		hooks.BatchEvents = *n
+	}
+	if n := r.settings.ProviderReadBufferBytes; n != nil {
+		hooks.ReadBufferBytes = *n
+	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,
 		providerAttribution{SessionID: metadata.SessionID, Identity: identity}, compact, hooks)

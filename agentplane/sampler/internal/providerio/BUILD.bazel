@@ -6,10 +6,12 @@ go_library(
     name = "providerio",
     srcs = [
         "errors.go",
+        "sse.go",
         "timeouts.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio",
     deps = [
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/protocol",
     ],
 )
