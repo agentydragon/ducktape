@@ -133,6 +133,7 @@ lean_library(
 _PARSE_VISIBILITY = [
     "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
     "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+    "//devinfra/js/debundle/lean/lowering:__pkg__",
     "//devinfra/js/debundle/lean/model:__pkg__",
     "//devinfra/js/debundle/lean/operations:__pkg__",
 ]
