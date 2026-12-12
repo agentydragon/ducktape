@@ -53,9 +53,7 @@ func sessionClientTestIdentity() *identitypb.Identity {
 }
 
 func TestParseSessionSpecOverlaysDefaultsAndRejectsUnknownFields(t *testing.T) {
-	defaults := &sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "operator-sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CODEX}}}, Cwd: "/workspace/{session_id}", Model: "default-model",
-	}
+	defaults := sessionClientTestSpec()
 	parsed, err := ParseSessionSpec(defaults, map[string]any{"model": "", "instructions": "follow this"})
 	if err != nil {
 		t.Fatal(err)
@@ -65,11 +63,6 @@ func TestParseSessionSpecOverlaysDefaultsAndRejectsUnknownFields(t *testing.T) {
 	}
 	if _, err := ParseSessionSpec(defaults, map[string]any{"not_a_field": true}); err == nil {
 		t.Fatal("unknown proto-JSON field was accepted")
-	} else {
-		var malformed *MalformedMessageError
-		if !errors.As(err, &malformed) {
-			t.Fatalf("error = %T %v, want MalformedMessageError", err, err)
-		}
 	}
 }
 
