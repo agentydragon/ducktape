@@ -38166,6 +38166,493 @@
         }
       ],
       "tracing": "Add the same temporary OpenTelemetry system_test.workload_reader.check_workload span to both trees around the five CLI reads and credential GET, including retries. The serial arm wraps both sequential checks. Same logical interaction and checks. Span instrumentation was not committed."
+    },
+    "selection": {
+      "date_utc": "2026-12-12",
+      "pr": 23799,
+      "original": {
+        "job": 150624943602,
+        "run": 48972073221,
+        "inv": "6373fd4a-2b2c-5304-b4dc-00254b153b4a",
+        "critical_path_s": 371.96,
+        "action_processing_us": {
+          "//agentplane/system_tests/suites:test_vm": 163737769,
+          "//agentplane/system_tests/suites:test_firecracker": 162871124
+        },
+        "merge": "fb05edb24c6fba20f7c6800827b27906115e392e",
+        "before-revision": "c07a8126130d50ddd2d00d4b3dc0e4374459dcaf",
+        "pr-head": "f58bef0638dc66e29e50616be2bbf08bf15b34f2"
+      },
+      "refreshed": {
+        "job": 150628750869,
+        "run": 48973268711,
+        "inv": "a087f39f-1dbb-5581-b830-7f078cd69677",
+        "critical_path_s": 43.0,
+        "action_processing_us": {
+          "//agentplane/system_tests/suites:test_vm": 207728,
+          "//agentplane/system_tests/suites:test_firecracker": 255901
+        },
+        "merge": "316e6f98bbde68f3e7dcbd053fdba53be47b37fe",
+        "before-revision": "f07378429933a0b96c6480e66fe12cde08ad7401",
+        "pr-head": "ada9cc830b8b3e798779628c9495d6160b31eb49"
+      },
+      "method": "Bazel 9.3.3 on the original before-revision and synthetic merge. Replay devinfra/ci/bazel_ci.py generate-hashes with a separate -d file, then get-impacted-targets, the manual-output filter and tests(set(...)). Use bazelisk as -b. Hash sorted test labels, one LF per label including the last. Counts precede CI tag filtering. Only the Lean proof gate patch changed. Separate controls append one comment at the same base.",
+      "variants": [
+        {
+          "name": "80.0.0",
+          "raw": 1045,
+          "targets": 894,
+          "tests": 291,
+          "removed": 804,
+          "added": 0,
+          "four": 0,
+          "tests_sha256": "9284cd08e418c88c9eaf1f3020e6a918296379ee24b0f4396be9f1be77292361"
+        },
+        {
+          "name": "81.1.0",
+          "raw": 3587,
+          "targets": 3190,
+          "tests": 1095,
+          "removed": 0,
+          "added": 0,
+          "four": 4,
+          "tests_sha256": "4c1ea3ee4fc1ddfe59a4a7af8cf540a689087c31b5486f4a67b6f1aa621a5169"
+        },
+        {
+          "name": "83.0.0",
+          "raw": 3587,
+          "targets": 3190,
+          "tests": 1095,
+          "removed": 0,
+          "added": 0,
+          "four": 4,
+          "tests_sha256": "4c1ea3ee4fc1ddfe59a4a7af8cf540a689087c31b5486f4a67b6f1aa621a5169"
+        },
+        {
+          "name": "81.1 \u00b7 Lean only",
+          "raw": 3637,
+          "targets": 3225,
+          "tests": 1103,
+          "removed": 0,
+          "added": 8,
+          "four": 4,
+          "tests_sha256": "5103f914b958c03a32ccc65904a83b6485b72d72bc7dc73e0f69cbcddb9fd95e"
+        },
+        {
+          "name": "81.1 \u00b7 two repos",
+          "raw": 3389,
+          "targets": 3002,
+          "tests": 897,
+          "removed": 198,
+          "added": 0,
+          "four": 4,
+          "tests_sha256": "032a36dcfab4541e6749c5fa2eef01509588a609cc6cc093e084ef99aab095d0"
+        },
+        {
+          "name": "81.1 \u00b7 six repos",
+          "raw": 3377,
+          "targets": 2993,
+          "tests": 896,
+          "removed": 199,
+          "added": 0,
+          "four": 4,
+          "tests_sha256": "046734042f7eff8034bb7e85953af69bb628d9a67ffcf04cf44afefad3f7f11e"
+        },
+        {
+          "name": "81.1 \u00b7 93 repos",
+          "raw": 2161,
+          "targets": 1905,
+          "tests": 786,
+          "removed": 309,
+          "added": 0,
+          "four": 0,
+          "tests_sha256": "4e1b687c3be609c46fe1ec7d7c41a48a23933a0f2f23832365bc8c70c0566b0b"
+        }
+      ],
+      "extra_vs_80_by_directory": {
+        "devinfra": 223,
+        "agentplane": 279,
+        "props": 61,
+        "study_casino:test_credit_award": 1,
+        "cluster": 101,
+        "testing": 3,
+        ":typecheck": 1,
+        "testing:test_container_logs": 1,
+        "ai_session_archive:test_database_migrate": 1,
+        "x": 18,
+        "platform_sessions": 2,
+        "grocy_mcp:test_docstring_cross_links": 1,
+        "internal": 5,
+        "finance": 29,
+        "study_casino": 1,
+        "haku": 14,
+        "nix": 1,
+        "ai_session_archive:test_postgres_retry": 1,
+        "skills": 2,
+        "grocy_mcp:test_server": 1,
+        "third_party": 1,
+        "mcp_infra": 15,
+        "study_casino:test_store": 1,
+        "ai_session_archive:test_file_batches": 1,
+        "study_casino:test_e2e_browser": 1,
+        "ai_session_archive:test_codex_titles": 1,
+        "ai_session_archive": 4,
+        "study_casino:test_rng": 1,
+        "ai_session_archive:test_ingest_migrate_image": 1,
+        "study_casino:test_actions": 1,
+        "util": 1,
+        "ai_session_archive:test_claude_title_projection": 1,
+        "study_casino:test_auth": 1,
+        "study_casino:visual_test": 1,
+        "study_casino:test_config": 1,
+        "ai_session_archive:test_json_storage": 1,
+        "airlock": 1,
+        "ai_session_archive:test_codex_title_candidates": 1,
+        "ai_session_archive:test_progress_queries": 1,
+        "grocy_mcp:test_client": 1,
+        "study_casino:test_app": 1,
+        "mcp_infra:test_fastmcp_native_tools": 1,
+        "ai_session_archive:test_initial_import": 1,
+        ":frontend_unit_tests": 1,
+        "grocy_mcp:test_config": 1,
+        "ai_session_archive:test_codex_parent_links": 1,
+        "grocy_mcp:test_e2e": 1,
+        "grocy_mcp:test_request_scoped_openapi": 1,
+        "mcp_infra:test_persistence": 1,
+        "grocy_mcp:test_fix_openapi_spec": 1,
+        "aiquota": 2,
+        "study_casino:test_app_games": 1,
+        "ai_session_archive:test_discovery_ledger": 1,
+        "study_casino:test_games": 1,
+        "attendant:test_browser": 1,
+        "study_casino:test_app_admin": 1,
+        "ai_session_archive:test_codex_title_projection": 1,
+        "testing:test_postgres": 1,
+        "grocy_mcp:test_retry_safety": 1,
+        "ai_session_archive:test_browser": 1
+      },
+      "example_edges_81": {
+        "//agentplane/system_tests/suites:test_vm": [
+          "//external:cert_manager_v1_21_3_release"
+        ],
+        "//agentplane/system_tests/suites:test_firecracker": [
+          "//external:cert_manager_v1_21_3_release"
+        ],
+        "//cluster/cdk8s:test_generate_manifests": [
+          "//cluster/cdk8s:synthesized_manifests"
+        ],
+        "//cluster/cdk8s/agentplane:test_identity_catalog": [
+          "//external:nodejs_linux_amd64"
+        ],
+        "//external:cert_manager_v1_21_3_release": ["//external:rules_lean"],
+        "//external:nodejs_linux_amd64": ["//external:rules_lean"],
+        "//cluster/cdk8s:synthesized_manifests": [
+          "//external:nodejs_linux_amd64"
+        ]
+      },
+      "example_edges_80": {
+        "//agentplane/system_tests/suites:test_vm": [
+          "//external:cert_manager_v1_21_3_release"
+        ],
+        "//agentplane/system_tests/suites:test_firecracker": [
+          "//external:cert_manager_v1_21_3_release"
+        ],
+        "//cluster/cdk8s:test_generate_manifests": [
+          "//cluster/cdk8s:synthesized_manifests"
+        ],
+        "//cluster/cdk8s/agentplane:test_identity_catalog": [
+          "//external:nodejs_linux_amd64"
+        ],
+        "//external:cert_manager_v1_21_3_release": [],
+        "//external:nodejs_linux_amd64": [],
+        "//cluster/cdk8s:synthesized_manifests": [
+          "//external:nodejs_linux_amd64"
+        ]
+      },
+      "controls": [
+        {
+          "comment_edit": "agentplane/system_tests/suites/test_vm.py",
+          "tests": 1,
+          "tests_sha256": "299637b6c2c9109d776ee4e2b180cfe0ddf9eeeec1fc782671fe04f39e7feaf2",
+          "removed_targets": [],
+          "added_targets": []
+        },
+        {
+          "comment_edit": "devinfra/js/debundle/lean/EsmSplit/CoreJS/ReadyCompletion.lean",
+          "tests": 111,
+          "tests_sha256": "ff7897aca1eafeb933e6f0c41c716d5065c0409e3deee036ce77eb5433995646",
+          "removed_targets": [],
+          "added_targets": []
+        },
+        {
+          "comment_edit": "devinfra/lint/staticcheck_u1000.go",
+          "tests": 2207,
+          "tests_sha256": "7abda111696171a1679f1739572803ca5bcc9bfbca9e3abbc3c86f887ca447a4",
+          "removed_targets": [
+            "//agentplane/env/runtime/internal/harnesses/codex/protocol:codex_app_server_protocol.v2.schemas.json",
+            "//agentplane/env/runtime/internal/harnesses/codex/protocol:schema",
+            "//agentplane/sampler/cmd:code_mode_host_bin",
+            "//agentplane/sampler/cmd:code_mode_host_file",
+            "//agentplane/system_tests/deployment:pki_lifecycle_images",
+            "//agentplane/system_tests/deployment:runner_claude_harness_files",
+            "//agentplane/system_tests/deployment:runner_codex_harness_files",
+            "//agentplane/system_tests/firecracker/guest:codex_files",
+            "//agentplane/system_tests/k3s/pki:trust-manager.yaml",
+            "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+            "//cluster/cdk8s/agentplane:codex_deployment_models",
+            "//cluster/cdk8s/agentplane:codex_deployment_models.json",
+            "//cluster/cdk8s/agentplane:codex_upstream_models",
+            "//cluster/cdk8s/agentplane:codex_upstream_models.json",
+            "//cluster/cdk8s/cdviz:LICENSE",
+            "//cluster/cdk8s/cdviz:github_webhook.vrl",
+            "//cluster/cdk8s/cdviz:github_webhook_vrl",
+            "//cluster/cdk8s/cdviz:github_workflow_runs.vrl",
+            "//cluster/cdk8s/cdviz:github_workflow_runs_vrl",
+            "//cluster/cdk8s/cdviz:license",
+            "//third_party/containers:nginx_unprivileged_src"
+          ],
+          "added_targets": [
+            "@rules_python//python/uv/private:lock_copier_template",
+            "@rules_python//python/uv/private:uv_pip_compile_template"
+          ]
+        }
+      ],
+      "fine_grained": {
+        "option": "--fineGrainedHashExternalRepos",
+        "lean": ["@rules_lean"],
+        "two": ["@nodejs_linux_amd64", "@cert_manager_v1_21_3_release"],
+        "six": [
+          "@nodejs_linux_amd64",
+          "@cert_manager_v1_21_3_release",
+          "@kyverno_install",
+          "@k3s_linux_amd64",
+          "@kubevirt_operator_bundle",
+          "@helm_3_20_2_linux_amd64"
+        ],
+        "large": [
+          "@agentplane_codex_cli_linux_x64",
+          "@barman_cloud_objectstore_crd",
+          "@cdi_crds_generated",
+          "@cdi_operator_bundle",
+          "@cdviz_transformers",
+          "@cert_manager_cainjector_linux_amd64",
+          "@cert_manager_certificate_crd",
+          "@cert_manager_clusterissuer_crd",
+          "@cert_manager_controller_linux_amd64",
+          "@cert_manager_issuer_crd",
+          "@cert_manager_v1_21_3_release",
+          "@cert_manager_webhook_linux_amd64",
+          "@cilium_clusterwide_networkpolicy_crd",
+          "@cilium_envoyconfig_crd",
+          "@cilium_networkpolicy_crd",
+          "@claude_code_cli_linux_x64",
+          "@clickhouse_installation_crd",
+          "@clickhouse_keeper_installation_crd",
+          "@cnpg_cluster_crd",
+          "@cnpg_database_crd",
+          "@cnpg_scheduledbackup_crd",
+          "@codex_model_catalog",
+          "@crossplane_deploymentruntimeconfig_crd",
+          "@crossplane_litellm_keys_crd",
+          "@crossplane_litellm_providerconfigs_crd",
+          "@crossplane_litellm_teams_crd",
+          "@crossplane_opentofu_providerconfigs_crd",
+          "@crossplane_opentofu_workspaces_crd",
+          "@crossplane_pkg_provider_crd",
+          "@external_dns_dnsendpoint_crd",
+          "@external_secrets_crds_bundle",
+          "@firecracker_agentplane_release",
+          "@flux_alert_crd",
+          "@flux_gitrepository_crd",
+          "@flux_helmrelease_crd",
+          "@flux_helmrepository_crd",
+          "@flux_imagepolicy_crd",
+          "@flux_imagerepository_crd",
+          "@flux_imageupdateautomation_crd",
+          "@flux_kustomization_crd",
+          "@flux_provider_crd",
+          "@flux_receiver_crd",
+          "@gateway_api_gateway_crd",
+          "@gateway_api_httproute_crd",
+          "@generic_device_plugin_linux_amd64",
+          "@grafana_grafana_crd",
+          "@grafana_grafanadashboard_crd",
+          "@grafana_grafanadatasource_crd",
+          "@grafana_grafanaserviceaccount_crd",
+          "@helm_3_20_2_linux_amd64",
+          "@k3s_linux_amd64",
+          "@keda_scaledjob_crd",
+          "@keda_scaledobject_crd",
+          "@keda_triggerauthentication_crd",
+          "@kubevirt_crd_validations",
+          "@kubevirt_operator_bundle",
+          "@kubevirt_virt_api_linux_amd64",
+          "@kubevirt_virt_controller_linux_amd64",
+          "@kubevirt_virt_handler_linux_amd64",
+          "@kubevirt_virt_launcher_linux_amd64",
+          "@kubevirt_virt_operator_linux_amd64",
+          "@kyverno_install",
+          "@kyverno_kyverno_linux_amd64",
+          "@kyverno_kyvernopre_linux_amd64",
+          "@kyverno_mutatingpolicy_crd",
+          "@kyverno_namespaceddeletingpolicy_crd",
+          "@kyverno_validatingpolicy_crd",
+          "@mktxp_conf",
+          "@mktxp_system_conf",
+          "@nginx_unprivileged_linux_amd64",
+          "@nodejs_linux_amd64",
+          "@prometheus_operator_podmonitor_crd",
+          "@prometheus_operator_prometheusrule_crd",
+          "@prometheus_operator_servicemonitor_crd",
+          "@redis_operator_crds",
+          "@seaweed_adminscript_crd",
+          "@seaweed_bucket_crd",
+          "@seaweed_resourcereferencegrant_crd",
+          "@seaweed_s3credentials_crd",
+          "@seaweed_s3identity_crd",
+          "@seaweed_s3policy_crd",
+          "@seaweed_s3policybinding_crd",
+          "@seaweed_seaweed_crd",
+          "@tofu_controller_crd",
+          "@trust_manager_bundle_crd",
+          "@trust_manager_chart_v0_25_0",
+          "@trust_manager_linux_amd64",
+          "@vm_guest_kernel_deb",
+          "@vm_qemu_debuginfo_rpm",
+          "@vm_qemu_shared_debuginfo_rpm",
+          "@volsync_replicationdestination_crd",
+          "@volsync_replicationsource_crd",
+          "@vpa_verticalpodautoscaler_crd"
+        ],
+        "how": "Follow selector edges from the four checks. Stop at first external nodes. Intersect with immediate reverse dependencies of //external:rules_lean. Total regular-file bytes under those 93 resolved external roots after experiments, excluding symlinks. Neither transfer nor incremental disk use.",
+        "regular_file_bytes": 2377435864
+      },
+      "queries": {
+        "dropped": "somepath(set(309 removed tests), //devinfra/js/debundle/lean/... + @rules_lean//... + //patches:martianoff_rules_lean_proof_gates.patch) returned empty",
+        "go": "let changed = set(21 removed targets) in kind(\"go_.*\", deps($changed)) + (deps($changed) intersect //devinfra/lint:nogo) returned empty",
+        "aquery": "deps(set(four checks and //devinfra/js/debundle/lean:corejs_axioms_test_check)), --config=rbe --config=ci and pinned RBE image. Join by owner, mnemonic and output paths. Compare actionKey and nested input path lists. Action keys exclude file contents.",
+        "actions": 21989,
+        "changed": "FileWrite for //devinfra/js/debundle/lean:corejs_axioms_test_check",
+        "inv": [
+          "cd618768-644c-4e59-b492-fde230c70f8a",
+          "1ece0e7b-d6bd-490b-83c6-c1fb1dbfdce2"
+        ]
+      },
+      "matched_tests": [
+        {
+          "arm": "base",
+          "inv": "a0314cf8-e8a4-44e2-a8f3-ead5938e3d48",
+          "digests": {
+            "//devinfra/js/debundle/lean:corejs_axioms_test_check": "1399d7ba6b3eadd23e1703b1877d74569b25c1ee5183a8f27f66929eedd7e5c0",
+            "//agentplane/system_tests/suites:test_firecracker": "7f2fc309cf002bac24f2d8190fed6990ca9dde02207bea4bd1a24a95ca99480b",
+            "//agentplane/system_tests/suites:test_vm": "db1969f2f858b84348c7332b50d16a400e21935c7d86cf468d74acdc71648ecd"
+          }
+        },
+        {
+          "arm": "head",
+          "inv": "e4411065-a8f8-47be-90ce-3f14fd1de562",
+          "digests": {
+            "//devinfra/js/debundle/lean:corejs_axioms_test_check": "e278ffae1fa1f8c151daa7ad6b9739a8d66bd227b3eaa22920bf283a35035dd7"
+          }
+        },
+        {
+          "arm": "replay",
+          "inv": "947eb6d2-b7db-46e6-8b71-92288891d3b3",
+          "digests": {
+            "//devinfra/js/debundle/lean:corejs_axioms_test_check": "e278ffae1fa1f8c151daa7ad6b9739a8d66bd227b3eaa22920bf283a35035dd7",
+            "//agentplane/system_tests/suites:test_firecracker": "7f2fc309cf002bac24f2d8190fed6990ca9dde02207bea4bd1a24a95ca99480b",
+            "//agentplane/system_tests/suites:test_vm": "db1969f2f858b84348c7332b50d16a400e21935c7d86cf468d74acdc71648ecd"
+          }
+        }
+      ],
+      "repro_results": {
+        "80": {
+          "patch default": ["//:direct", "//:edit.patch"],
+          "patch fine": ["//:direct", "//:edit.patch", "//:via"],
+          "pin default": ["//:unrelated"],
+          "pin fine": ["//:unrelated"]
+        },
+        "81": {
+          "patch default": [
+            "//:direct",
+            "//:edit.patch",
+            "//:unrelated",
+            "//:via"
+          ],
+          "patch fine": ["//:direct", "//:edit.patch", "//:via"],
+          "pin default": ["//:unrelated"],
+          "pin fine": ["//:unrelated"]
+        },
+        "83": {
+          "patch default": [
+            "//:direct",
+            "//:edit.patch",
+            "//:unrelated",
+            "//:via"
+          ],
+          "patch fine": ["//:direct", "//:edit.patch", "//:via"],
+          "pin default": ["//:unrelated"],
+          "pin fine": ["//:unrelated"]
+        }
+      },
+      "repro": [
+        "#!/usr/bin/env bash",
+        "# Run from an empty scratch directory with Bazelisk and one bazel-diff version on PATH.",
+        "set -euo pipefail",
+        "mkdir example",
+        "cd example",
+        "echo 9.3.3 > .bazelversion",
+        "echo 'mod --color=yes' > selector.bazelrc",
+        "mkdir archive",
+        "echo 'module(name=\"dep\", version=\"1.0\")' > archive/MODULE.bazel",
+        "echo 'exports_files([\"datum\"])' > archive/BUILD.bazel",
+        "echo old > archive/datum",
+        "tar -czf dep.tar.gz -C archive MODULE.bazel BUILD.bazel datum",
+        "sha() { sha256sum \"$1\" | cut -d' ' -f1; }",
+        "cat > BUILD.bazel <<'BUILD'",
+        "exports_files([\"edit.patch\"])",
+        "filegroup(name=\"direct\", srcs=[\"@dep//:datum\"])",
+        "filegroup(name=\"via\", srcs=[\"@indirect//:uses_dep\"])",
+        "filegroup(name=\"unrelated\", srcs=[\"@unrelated//file\"])",
+        "filegroup(name=\"empty\", srcs=[])",
+        "BUILD",
+        "for edit in base patch pin; do",
+        "  value=old_pin",
+        "  if [[ $edit == pin ]]; then value=new_pin; fi",
+        "  echo \"$value\" > constant.txt",
+        "  cat > MODULE.bazel <<MODULE",
+        "module(name=\"main\")",
+        "bazel_dep(name=\"dep\", version=\"1.0\")",
+        "archive_override(module_name=\"dep\", urls=[\"file://$PWD/dep.tar.gz\"],",
+        "    integrity=\"sha256-$(openssl dgst -sha256 -binary dep.tar.gz | base64)\", patches=[\"//:edit.patch\"])",
+        "http_file = use_repo_rule(\"@bazel_tools//tools/build_defs/repo:http.bzl\", \"http_file\")",
+        "http_file(name=\"unrelated\", urls=[\"file://$PWD/constant.txt\"], sha256=\"$(sha constant.txt)\")",
+        "http_archive = use_repo_rule(\"@bazel_tools//tools/build_defs/repo:http.bzl\", \"http_archive\")",
+        "http_archive(name=\"indirect\", urls=[\"file://$PWD/dep.tar.gz\"], sha256=\"$(sha dep.tar.gz)\",",
+        "    build_file_content='filegroup(name=\"uses_dep\", srcs=[\"@dep//:datum\"], visibility=[\"//visibility:public\"])')",
+        "MODULE",
+        "  text=one",
+        "  if [[ $edit == patch ]]; then text=two; fi",
+        "  printf '%s\\n' '--- datum' '+++ datum' '@@ -1 +1 @@' '-old' \"+$text\" > edit.patch",
+        "  bazelisk query 'deps(//:via) intersect @dep//:datum' | grep datum",
+        "  bazelisk query 'deps(//:unrelated) intersect @dep//:datum' > unrelated-path",
+        "  test ! -s unrelated-path",
+        "  for mode in default fine; do",
+        "    flags=()",
+        "    if [[ $mode == fine ]]; then",
+        "      flags=(--fineGrainedHashExternalRepos=@unrelated,@indirect)",
+        "    fi",
+        "    bazel-diff generate-hashes -w \"$PWD\" -b bazelisk --excludeExternalTargets \\",
+        "      --bazelCommandOptions=--proto:include_synthetic_attribute_hash \\",
+        "      --bazelStartupOptions=\"--bazelrc=$PWD/selector.bazelrc\" \"${flags[@]}\" \\",
+        "      -d \"$edit-$mode.edges\" \"$edit-$mode.json\"",
+        "    if [[ $edit != base ]]; then",
+        "      echo \"$edit $mode\"",
+        "      bazel-diff get-impacted-targets -w \"$PWD\" -sh \"base-$mode.json\" -fh \"$edit-$mode.json\" | grep '^//:'",
+        "    fi",
+        "  done",
+        "done"
+      ]
     }
   }
 }
