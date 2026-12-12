@@ -181,6 +181,33 @@ test("a renamed class respells the references its body makes to itself", async (
   assert.deepEqual([B.name, B.of(1).next().v, B.of(1).same(7)], ["Box", 2, 7]);
 });
 
+test("a destructuring default infers the module target name rather than the property key", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-default-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(
+    entry,
+    "let task;\nfunction init(opts) { ({ run: task = () => 7 } = opts); }\nexport { task, init };\n"
+  );
+  const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1] };
+  const moved = path.join(tmp, "moved");
+  writeFileSync(ops, JSON.stringify([move]));
+  const run = operations(entry, ops, moved);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const api = await import(path.join(moved, "entry.mjs"));
+  api.init({});
+  assert.deepEqual([api.task.name, api.task()], ["task", 7]);
+  const supplied = () => 11;
+  api.init({ run: supplied });
+  assert.equal(api.task, supplied);
+  const unsafe = path.join(tmp, "unsafe");
+  writeFileSync(ops, JSON.stringify([move, { op: "rename", module: "worker.mjs", binding: "task", to: "job" }]));
+  const refused = operations(entry, ops, unsafe);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /function body assigns.*task/);
+  assert.equal(existsSync(unsafe), false);
+});
+
 test("a moved initializer keeps the inferred name of its exported arrow", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-inferred-"));
   const entry = path.join(tmp, "entry.mjs");

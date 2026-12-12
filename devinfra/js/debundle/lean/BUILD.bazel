@@ -2615,6 +2615,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.rename_programs",
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",
         "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_arrow_assignment",
+        "EsmSplit.Approaches.Operations.scan_default_arrow",
         "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_body_name",
         "EsmSplit.Approaches.Operations.RenameOperation.check_separated",
         "EsmSplit.Approaches.Operations.Renames.separated_empty",
