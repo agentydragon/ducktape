@@ -261,6 +261,7 @@ class VisualPage:
         name: str | None = None,
         *,
         target: Locator | None = None,
+        include: Locator | None = None,
         label: str | None = None,
         full_page: bool = False,
         scale: Literal["css", "device"] = "device",
@@ -270,6 +271,8 @@ class VisualPage:
         context = f"{self.case_id}::{checkpoint}" if checkpoint is not None else self.case_id
         if target is not None and full_page:
             raise ValueError("choose an element or a full page, not both")
+        if include is not None and target is None:
+            raise ValueError("include requires a screenshot target")
         await self.check(context=context)
         if self.expected_font_family:
             status = await self.page.evaluate(_FONT_STATUS_JS, self.expected_font_family)
@@ -279,8 +282,12 @@ class VisualPage:
         if devtools_viewport is not None and animations != "allow":
             raise ValueError("DevTools captures require animations to be pinned before mount")
         await repaint(self.page)
+        # A portalled overlay and its trigger need not have a common container.
+        extra = await include.bounding_box() if include is not None else None
+        if include is not None and (not extra or not extra["width"] or not extra["height"]):
+            raise ValueError(f"{context}: included element has no visible extent")
         sample = (
-            await target.evaluate_all(_CAPTURE_DIAGNOSTICS_JS)
+            await target.evaluate_all(_CAPTURE_DIAGNOSTICS_JS, extra)
             if target is not None
             else await self.page.evaluate(_CAPTURE_DIAGNOSTICS_JS)
         )

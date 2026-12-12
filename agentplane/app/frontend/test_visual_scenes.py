@@ -20,6 +20,7 @@ from agentplane.app.frontend.testing.app import (
 from agentplane.app.frontend.testing.visual_assertions import _focus, _open_phone_navigation
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.viewports import MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -41,22 +42,23 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
     await expect(usage.get_by_role("row", name="Workspace backing filesystem 93.2%", exact=True)).to_be_visible()
     await expect(tooltip).to_contain_text("EnvironmentRuntimeConnected")
     await expect(tooltip).to_contain_text("ContainersReady")
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=tooltip)
 
 
 @DESKTOP_AND_MOBILE
 async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/pending-sandbox")
-    await view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Starting").hover()
+    await app.mount_sandbox_status_trigger("pending-sandbox")
+    status = view.page.get_by_role("button", name="Sandbox status: Starting")
+    await status.hover()
     tooltip = view.page.get_by_role("tooltip")
     await expect(tooltip).to_contain_text("ContainersNotReady")
     await expect(tooltip).to_contain_text("ImagePullBackOff")
-    await view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Starting").click()
+    await status.click()
     viewport = view.page.viewport_size
     assert viewport is not None
     await view.page.mouse.move(1, viewport["height"] - 1)
     await expect(tooltip).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=status, include=tooltip)
     await view.page.mouse.click(1, viewport["height"] - 1)
     await expect(tooltip).to_be_hidden()
 
@@ -230,15 +232,15 @@ async def test_create_thread_disabled_tooltip(
     if page.viewport_size and page.viewport_size["width"] < 768:
         await expect(inline_reason).to_be_visible()
         await button.scroll_into_view_if_needed()
-        await expect(inline_reason).to_be_in_viewport()
-        await view.capture(target=page.locator("#app"))
+        await expect(inline_reason).to_be_in_viewport(ratio=1)
+        await view.capture(target=button, include=inline_reason)
         return
     wrapper = button.locator("..")
     await wrapper.hover()
     tooltip = page.get_by_role("tooltip")
     await expect(tooltip).to_contain_text(reason)
     await expect(tooltip).to_be_in_viewport(ratio=1)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=button, include=tooltip)
     await page.mouse.move(0, 0)
     await expect(tooltip).to_be_hidden()
     await page.get_by_role("button", name="Close", exact=True).focus()
@@ -259,13 +261,20 @@ async def test_sandbox_create_thread_suspended(view: VisualPage, app: Agentplane
     await view.capture(target=view.page.locator("#app"))
 
 
+async def _mount_status(app: AgentplaneFixture, name: str, viewport: Viewport) -> None:
+    # Match the routed panel's two 16px gutters and desktop sidebar.
+    await app.mount_sandbox_status(name, width=viewport.width - 32 - (0 if viewport == MOBILE else 240))
+
+
 @DESKTOP_AND_MOBILE
-async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
-    await app.mount_app("/sandboxes/idle-suspended-sandbox?tab=status")
-    await expect(view.page.get_by_label("Idle suspend minutes for idle-suspended-sandbox")).to_have_value("30")
-    await view.page.get_by_text("Runtime diagnostics are unavailable until it is running.").wait_for(state="visible")
-    await view.capture(target=view.page.locator("#app"))
+    await _mount_status(app, "idle-suspended-sandbox", viewport)
+    minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-sandbox")
+    await expect(minutes).to_have_value("30")
+    diagnostics = view.page.get_by_test_id("sandbox-environment-runtime-diagnostics")
+    await expect(diagnostics).to_contain_text("Runtime diagnostics are unavailable until it is running.")
+    await view.capture(target=view.page.get_by_role("table").filter(has=minutes), include=diagnostics)
 
 
 async def test_sandboxes_stale(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -494,6 +503,9 @@ async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.page.get_by_text("Acknowledged cursor · 18 of 19 · sealed yes", exact=True).wait_for(state="visible")
     assignment = diagnostics.get_by_text("Assigned Sessions · ready-session", exact=True)
     await assignment.wait_for(state="visible")
+    # Keep one routed overview per viewport before inspecting the diagnostics below it.
+    await expect(page.get_by_role("progressbar", name="Workspace backing filesystem used")).to_be_visible()
+    await view.capture("status-overview")
     await diagnostics.evaluate("element => element.scrollIntoView({ block: 'start', inline: 'nearest' })")
     await view.check(context="fixture ready")
     await expect(assignment).to_be_in_viewport()
@@ -501,24 +513,31 @@ async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.set_sandbox_preset("ready-sandbox", "test-coder")
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await _mount_status(app, "ready-sandbox", viewport)
     page = view.page
-    await expect(page.get_by_role("rowheader", name="Launch preset")).to_be_visible()
-    await expect(page.get_by_role("rowheader", name="Wake on message")).to_be_visible()
+    details = page.get_by_role("table").filter(has=page.get_by_role("rowheader", name="Launch preset"))
+    await expect(details.get_by_text("test-coder", exact=True)).to_be_visible()
+    await expect(details.get_by_role("rowheader", name="Wake on message")).to_be_visible()
     await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=details)
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/pending-sandbox?tab=status")
+async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await _mount_status(app, "pending-sandbox", viewport)
     page = view.page
-    await expect(page.get_by_text("PodPending", exact=True)).to_be_visible()
-    await expect(page.get_by_text("ImagePullBackOff")).to_be_visible()
+    status = page.locator(".mantine-Accordion-root").filter(has_text="Sandbox conditions")
+    pending = status.get_by_role("cell", name="PodPending", exact=True)
+    failure = status.get_by_role("cell", name=re.compile("ImagePullBackOff"))
     await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
-    await view.capture(target=page.locator("#app"))
+    # Each table scrolls horizontally on phones. The capture spans the whole accordion
+    # vertically, so the two rows need not fit on screen at the same time.
+    for cell in (pending, failure):
+        await cell.scroll_into_view_if_needed()
+        await expect(cell).to_be_in_viewport(ratio=1)
+    await view.capture(target=status)
 
 
 @DESKTOP_AND_MOBILE

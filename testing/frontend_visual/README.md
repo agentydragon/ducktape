@@ -93,6 +93,9 @@ one component, omit it to capture the viewport, or use `full_page=True`. Crops
 retain the nearest-pixel rounding convention. `devtools_viewport` retains device-pixel
 compatibility for existing galleries. Duplicate case/checkpoint/role claims fail.
 
+For a tooltip or other portalled overlay, `view.capture(target=trigger, include=tooltip)`
+captures the rectangle enclosing both elements. Position them before capture.
+
 `VisualHarness.open()` retains a standard Playwright trace for its bound case by default.
 Custom deterministic-context fixtures can use `playwright_trace(context, outputs,
 checkpoint)` with a `BoundTestOutputs` writer. Set `VISUAL_TRACE=0` to disable tracing. Set

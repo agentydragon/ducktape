@@ -206,6 +206,8 @@ import {
   SSH_EXEC_RESULT,
   SSH_PENDING_ACTION,
 } from "../actions/testing/visual_fixtures";
+import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
+import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
 import { DisclosureVisual } from "./disclosure_visual";
 import { LocalCommands } from "../sessions/local_commands";
@@ -3113,6 +3115,30 @@ const visualHarness = {
           centralSamplerV1: { setup: "SETUP_STATE_NOT_REQUIRED" },
         },
       })
+    );
+  },
+  mountSandboxStatusTrigger(name: string): void {
+    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
+    if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+    mount(
+      <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
+        <SandboxStatusTrigger sandbox={sandbox} />
+      </div>
+    );
+  },
+  mountSandboxStatus(name: string, width: number): void {
+    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
+    if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+    mount(
+      <div style={{ width, marginInline: "auto" }}>
+        <StatusView
+          sandbox={sandbox}
+          active
+          onError={(message) => {
+            if (message) throw new Error(message);
+          }}
+        />
+      </div>
     );
   },
   mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {

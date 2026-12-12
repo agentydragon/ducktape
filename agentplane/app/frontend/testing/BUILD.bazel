@@ -134,6 +134,8 @@ ts_library(
         "//agentplane/app/frontend/egress:decision_fixture",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/sandboxes:live",
+        "//agentplane/app/frontend/sandboxes:sandbox_status",
+        "//agentplane/app/frontend/sandboxes:sandbox_status_view",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:local_commands",
