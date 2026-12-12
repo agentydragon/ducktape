@@ -68,7 +68,7 @@ func TestOnlyTemplateWritersReachTemplates(t *testing.T) {
 func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	rpc := serveTemplates(t)
 	ctx := serviceContext(t, templateWriter)
-	create := &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: podTemplateSpec(t, "test-image:1", nil), IdempotencyKey: "test-key"}
+	create := &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: podTemplateSpec(t, "test-image:1", nil), IdempotencyKey: "test\x00key"}
 	created, err := rpc.CreateEnvironmentTemplate(ctx, create)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	if err != nil || !proto.Equal(retried.GetTemplate(), created.GetTemplate()) {
 		t.Fatalf("retry = %v, %v; want the first create's template", retried, err)
 	}
-	byKey, err := rpc.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: "test-template", CreateIdempotencyKey: "test-key"})
+	byKey, err := rpc.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: "test-template", CreateIdempotencyKey: create.IdempotencyKey})
 	if err != nil || byKey.GetTemplate().GetUid() != created.GetTemplate().GetUid() {
 		t.Fatalf("template by create key = %v, %v", byKey, err)
 	}

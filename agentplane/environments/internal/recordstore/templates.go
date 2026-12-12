@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -34,6 +35,14 @@ type Template struct {
 
 // TemplateCreateKey is one caller's idempotency key for a create.
 type TemplateCreateKey struct{ Caller, Key string }
+
+// databaseValues leaves text keys readable by older Environments replicas during a roll.
+func (k TemplateCreateKey) databaseValues() (text, binary any) {
+	if strings.ContainsRune(k.Key, 0) {
+		return nil, []byte(k.Key)
+	}
+	return k.Key, nil
+}
 
 type templateQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -91,9 +100,10 @@ func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <
 
 // TemplateCreatedBy returns the template of this name that the keyed create made, while it still exists.
 func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key TemplateCreateKey) (Template, error) {
+	textKey, bytesKey := key.databaseValues()
 	return scanTemplate(s.db.QueryRowContext(ctx, `SELECT t.name, t.uid, t.spec FROM environment_template t
 		JOIN environment_template_create_key k ON k.template_uid = t.uid
-		WHERE k.name = $1 AND k.caller = $2 AND k.key = $3`, name, key.Caller, key.Key))
+		WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4)`, name, key.Caller, textKey, bytesKey))
 }
 
 // CreateTemplate stores a new template under a fresh UID. With a key, a retry of the same create returns the
@@ -130,8 +140,9 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxap
 			if key == nil {
 				return nil
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO environment_template_create_key (name, caller, key, digest, template_uid)
-				VALUES ($1, $2, $3, $4, $5)`, name, key.Caller, key.Key, digest, created.UID)
+			textKey, bytesKey := key.databaseValues()
+			_, err = tx.ExecContext(ctx, `INSERT INTO environment_template_create_key (name, caller, key, key_bytes, digest, template_uid)
+				VALUES ($1, $2, $3, $4, $5, $6)`, name, key.Caller, textKey, bytesKey, digest, created.UID)
 			return err
 		}
 		// The name is taken. A concurrent retry of this create may have taken it: the insert waited for its commit,
@@ -151,8 +162,9 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxap
 func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCreateKey, digest string) (Template, bool, error) {
 	var past string
 	var uid uuid.UUID
+	textKey, bytesKey := key.databaseValues()
 	err := tx.QueryRowContext(ctx, `SELECT digest, template_uid FROM environment_template_create_key
-		WHERE name = $1 AND caller = $2 AND key = $3`, name, key.Caller, key.Key).Scan(&past, &uid)
+		WHERE name = $1 AND caller = $2 AND (key = $3 OR key_bytes = $4)`, name, key.Caller, textKey, bytesKey).Scan(&past, &uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Template{}, false, nil
 	}
