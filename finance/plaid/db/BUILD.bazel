@@ -252,7 +252,6 @@ py_test(
         ":link_store",
         ":models",
         "//:conftest",
-        "//testing:postgres",
         "//util:alembic_upgrade",
         "//util:db_url",
         "@pypi//pytest",

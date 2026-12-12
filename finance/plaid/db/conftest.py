@@ -12,6 +12,8 @@ from finance.plaid.db.testing import db_url, plaid_database_template, session_fa
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
+    empty_postgres_engine,
+    empty_postgres_url,
     engine,
     postgres_admin_url,
     postgres_container,
