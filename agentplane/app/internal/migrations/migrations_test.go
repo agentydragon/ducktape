@@ -105,12 +105,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 9 AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 10 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 1 {
-		t.Fatalf("expected Goose version 9 applied once, got %d rows", applied)
+		t.Fatalf("expected Goose version 10 applied once, got %d rows", applied)
 	}
 }
 

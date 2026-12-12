@@ -3,16 +3,18 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ComposerDrafts } from "./composer_drafts";
 
-interface Saved {
-  revisionId: string;
-  text: string;
-}
+type Write = { baseRevisionId: string; text: string } & (
+  | { revisionId: string; sequence?: never }
+  | { sequence: { firstRevisionId: string; lastRevisionId: string }; revisionId?: never }
+);
 
 const threadId = "test-thread";
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
-let writes: Array<Saved & { baseRevisionId: string }>;
+let writes: Write[];
+let rejectSequences: number | undefined;
+let loseResponse: boolean;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -22,6 +24,8 @@ beforeEach(() => {
   receipts = new Map();
   refuseWrites = false;
   writes = [];
+  rejectSequences = undefined;
+  loseResponse = false;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), window.location.href);
     if (url.pathname.endsWith("/dispatches:batchGet")) {
@@ -47,8 +51,10 @@ beforeEach(() => {
       const edit = JSON.parse(String(init.body)) as (typeof writes)[number];
       writes.push(edit);
       if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
+      if (edit.sequence && rejectSequences) return Promise.resolve(Response.json({}, { status: rejectSequences }));
       drafts.delete(edit.baseRevisionId);
-      if (edit.text) drafts.set(edit.revisionId, edit.text);
+      if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId!, edit.text);
+      if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
       return Promise.resolve(Response.json({}));
     }
     return Promise.resolve(
@@ -109,10 +115,92 @@ it("replays a refused edit after a reload and starts a fresh writer for new edit
   expect(first.getSnapshot().pendingSync).toBe("local");
   const restored = new ComposerDrafts(threadId);
   refuseWrites = false;
+  rejectSequences = 422;
   restored.refresh();
   await vi.runAllTimersAsync();
-  expect(writes.map((edit) => edit.revisionId)).toEqual([root, root, child]);
+  expect(writes).toMatchObject([
+    { revisionId: root },
+    { sequence: { firstRevisionId: root, lastRevisionId: child } },
+    { revisionId: root, text: "one" },
+    { revisionId: child, baseRevisionId: root, text: "unsent" },
+  ]);
   expect(restored.getSnapshot().editor?.text).toBe("unsent");
   restored.change("another edit");
   expect(restored.getSnapshot().editor!.revisionId.slice(0, -8)).not.toBe(root.slice(0, -8));
+});
+
+it("persists each keystroke and posts only the final text while a sibling pins the middle", async () => {
+  const store = new ComposerDrafts(threadId);
+  store.refresh();
+  await vi.runAllTimersAsync();
+  store.change("f");
+  const first = store.getSnapshot().editor!;
+  store.change("fi");
+  const middle = store.getSnapshot().editor!;
+  const sibling = new ComposerDrafts(threadId);
+  sibling.open(middle);
+  store.change("final");
+  const last = store.getSnapshot().editor!;
+  for (const draft of [first, middle, last]) {
+    const key = `agentplane:drafts:test-operator:${threadId}:${draft.revisionId}`;
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject(draft);
+  }
+  await vi.runAllTimersAsync();
+  expect(writes).toMatchObject([
+    {
+      sequence: { firstRevisionId: first.revisionId, lastRevisionId: last.revisionId },
+      baseRevisionId: "",
+      text: last.text,
+    },
+  ]);
+  expect(writes[0]).not.toHaveProperty("revisionId");
+  expect(store.getSnapshot().pendingSync).toBeNull();
+  expect(sibling.getSnapshot().editor).toEqual(middle);
+  sibling.change("fork");
+  await vi.runAllTimersAsync();
+  expect(writes[1]).toMatchObject({ baseRevisionId: middle.revisionId, text: "fork" });
+  expect([...drafts.values()]).toEqual(["final", "fork"]);
+});
+
+it("retains a lost sequence and replays every original edge on overlap", async () => {
+  const store = new ComposerDrafts(threadId);
+  store.change("a");
+  const first = store.getSnapshot().editor!;
+  store.change("ab");
+  const last = store.getSnapshot().editor!;
+  loseResponse = true;
+  await vi.runAllTimersAsync();
+  expect(store.getSnapshot().pendingSync).toBe("local");
+  expect(writes).toHaveLength(1);
+  loseResponse = false;
+  rejectSequences = 409;
+  store.refresh();
+  await vi.runAllTimersAsync();
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes.slice(2)).toMatchObject([
+    { baseRevisionId: "", revisionId: first.revisionId, text: first.text },
+    { baseRevisionId: first.revisionId, revisionId: last.revisionId, text: last.text },
+  ]);
+  expect(store.getSnapshot().pendingSync).toBeNull();
+  expect([...drafts.values()]).toEqual(["ab"]);
+});
+
+it("never coalesces across roots, discarded drafts or branches", async () => {
+  const store = new ComposerDrafts(threadId);
+  store.change("one");
+  const root = store.getSnapshot().editor!;
+  store.open(null);
+  store.change("another");
+  const other = store.getSnapshot().editor!;
+  store.change("");
+  store.open(root);
+  store.change("successor");
+  await vi.runAllTimersAsync();
+  expect(writes).toMatchObject([
+    { revisionId: root.revisionId, text: root.text },
+    { revisionId: other.revisionId, text: other.text },
+    { baseRevisionId: other.revisionId, text: "" },
+    { baseRevisionId: root.revisionId, text: "successor" },
+  ]);
+  expect([...drafts.values()]).toEqual(["successor"]);
 });

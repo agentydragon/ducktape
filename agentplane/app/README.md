@@ -344,6 +344,18 @@ retains exact ranges of retired counters and fork decisions per operator, Thread
 writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
 restoring another tab's queued edits. Retired ranges keep retries idempotent across reloads.
 
+The browser persists every change with its own ID, including while offline. During sync it sends
+one request for each contiguous parent-to-child run from one writer, with only the final text.
+PostgreSQL stores that tip and records the skipped IDs directly as a retired range. A tab pinned
+to any skipped ID can still fork. If the first edit forks, only its ID records that decision.
+
+[The writer lock](internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
+the same composer across replicas. An overlap with an earlier write or a lost response makes the
+browser retry the original revisions individually. Older replicas reject a sequence because it
+omits the single revision ID, triggering the same fallback. The browser keeps pending operations
+until acknowledgement. This reduces requests and database writes during normal sync. Offline
+storage still grows with each input until sync succeeds.
+
 During a rolling update, older App replicas can list and retire new revisions. A replay or stale
 branch against compacted data can fail there and retry on an upgraded replica. Keep the migration
 and a replay-aware App binary on rollback. If needed, roll back the frontend first. Verify a saved

@@ -1187,6 +1187,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
 
         await page.route(path, lambda route: route.abort())
         await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent")
         await second_composer.fill("Independent edit in the second tab")
         await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
         await drafts.click()
@@ -1194,8 +1195,12 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(composer).to_have_value("Online edit in the first tab")
         await page.keyboard.press("Escape")
         await second.unroute(path)
-        async with second.expect_response(saved):
+        async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
+        body = (await synced.value).request.post_data_json
+        assert isinstance(body, dict)
+        assert "sequence" in body
+        assert body["text"] == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
