@@ -82,10 +82,16 @@ AUTOSCALER_OUTPUT_DIR = f"{GENERATED_ROOT}/{AUTOSCALER_NAME}"
 # not a count of distinct queued tasks. The assigned CPU gauge is present even
 # before the first task; the queue gauge is created only after a group queues.
 _METRICS_TARGET = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_METRICS.name}"'
+_GUEST_METRICS_TARGET = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_NODE_METRICS.name}"'
+_WORK_DISK_AVAILABLE = f'node_filesystem_avail_bytes{{{_GUEST_METRICS_TARGET},mountpoint="/buildbuddy"}}'
+_DELETING_WORKER = f'kube_pod_deletion_timestamp{{namespace="{NAMESPACE}"}}'
+# BuildBuddy interprets the VM suite's EstimatedFreeDiskBytes=30GB as 30 GiB.
+_VM_SUITE_FREE_DISK_BYTES = 30 * 1024**3
 _WORKER_POD_INFO = f'kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="VirtualMachineInstance",created_by_name=~"{NAME}-[0-9]+"}}'
 _WORKER_PODS = f"max by (namespace, pod) ({_WORKER_POD_INFO})"
 _UP = f"up{{{_METRICS_TARGET}}}"
 _REGISTERED = f'buildbuddy_health_check_status{{{_METRICS_TARGET},health_check_name="registered_to_scheduler"}}'
+_EXECUTOR_DISK_HEALTH = f'buildbuddy_health_check_status{{{_METRICS_TARGET},health_check_name="executor_disk_usage"}}'
 _HEALTHY_WORKERS = (
     f"({_UP} == 1) and (time() - timestamp({_UP}) < 180) "
     f"and on (namespace, pod) ({_REGISTERED} == 1) "
@@ -126,9 +132,6 @@ def _fresh(selector: str) -> str:
 
 def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     """Model one extra worker for a waiting KubeVirt-sized action."""
-    guest = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_NODE_METRICS.name}"'
-    fs = f'node_filesystem_avail_bytes{{{guest},mountpoint="/buildbuddy"}}'
-    deleting = f'kube_pod_deletion_timestamp{{namespace="{NAMESPACE}"}}'
     # Track the four checks independently of any extra checks a later executor may add.
     checks = "executor_disk_usage|grpc_app_connection|grpc_cache_connection|registered_to_scheduler"
     health = _fresh(f'buildbuddy_health_check_status{{{_METRICS_TARGET},health_check_name=~"{checks}"}}')
@@ -143,18 +146,17 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
 
     # Boolean comparisons preserve a reported zero. An absent input drops the pod,
     # so count(fit) measures coverage and sum(fit) counts workers with headroom.
-    # BuildBuddy parses the suite's EstimatedFreeDiskBytes=30GB as 30 GiB.
     fit = (
         f"({free('milli_cpu')} >= bool 4000)\n"
         f"* ({free('ram_bytes')} >= bool {7 * 1024**3})\n"
-        f"* (min {per_pod} ({_fresh(fs)}) >= bool {30 * 1024**3})\n"
+        f"* (min {per_pod} ({_fresh(_WORK_DISK_AVAILABLE)}) >= bool {_VM_SUITE_FREE_DISK_BYTES})\n"
         f"* min {per_pod} ({per_check})\n"
         f"and (count {per_pod} ({per_check}) == 4)\n"
         f"and on (namespace, pod) ({_fresh(_REGISTERED)} == 1)\n"
         f"and on (namespace, pod) ({_fresh(_UP)} == 1)\n"
-        f"and on (namespace, pod) ({_fresh(f'up{{{guest}}}')} == 1)\n"
+        f"and on (namespace, pod) ({_fresh(f'up{{{_GUEST_METRICS_TARGET}}}')} == 1)\n"
         f"and on (namespace, pod) {_fresh(_WORKER_POD_INFO)}\n"
-        f"unless on (namespace, pod) {deleting}"
+        f"unless on (namespace, pod) {_DELETING_WORKER}"
     )
     covered = _fresh(fit_metric)
     queue = _fresh(f"buildbuddy_remote_execution_queue_length{{{_METRICS_TARGET}}}")
@@ -373,6 +375,13 @@ def chart(app: App) -> Chart:
             endpoints=[Endpoint.plain(port=port.name) for port in _SCRAPE_PORTS],
         ),
     )
+    # A running test can legitimately consume its start budget. Suppress only when
+    # the executor is demonstrably busy, registered, and still reports a healthy disk.
+    busy_with_healthy_disk = (
+        f"({_fresh(_ASSIGNED_CPU_METRIC)} > 0) "
+        f"and on (namespace, pod) ({_fresh(_REGISTERED)} == 1) "
+        f"and on (namespace, pod) ({_fresh(_EXECUTOR_DISK_HEALTH)} == 1)"
+    )
     PrometheusRule(
         chart,
         "prometheus-rule",
@@ -409,6 +418,21 @@ def chart(app: App) -> Chart:
                             labels={"severity": "warning"},
                             summary="KVM worker has not registered or is not scrapable",
                             description="The autoscaler holds its current size until every requested worker reports metrics.",
+                        ),
+                        Rule.alert(
+                            "BuildBuddyKvmWorkerWorkDiskLow",
+                            f"min by (namespace, pod) ({_fresh(_WORK_DISK_AVAILABLE)}) "
+                            f"< {_VM_SUITE_FREE_DISK_BYTES} "
+                            f"unless on (namespace, pod) ({busy_with_healthy_disk}) "
+                            f"unless on (namespace, pod) {_DELETING_WORKER}",
+                            for_="3m",
+                            labels={"severity": "warning"},
+                            summary="KVM worker {{ $labels.pod }} is low on work disk space",
+                            description=(
+                                "{{ $value | humanize1024 }}B available on /buildbuddy. "
+                                "The VM suite needs a 30 GiB start budget. Check the executor file cache and Docker "
+                                "storage on this worker."
+                            ),
                         ),
                     ],
                 ),
