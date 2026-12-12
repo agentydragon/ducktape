@@ -3,14 +3,14 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const source = readFileSync(process.argv[2], "utf8");
 const digest = (code) => createHash("sha256").update(code).digest("hex");
 const sourceSha256 = digest(source);
 assert.equal(sourceSha256, "e2478dfecff35578381298798b067b66c0424057a99c4c6ddddc6f6b2fb45eee");
-const units = topLevelStatements(acorn.parse(source, { ecmaVersion: "latest", sourceType: "module" }));
+const units = topLevelStatements(parseModule(process.argv[2]));
 assert.equal(units.length, 447);
 const declarations = units.slice(0, 4).map(({ node, start, end }) => {
   // These are complete, independent variable statements, not declarator

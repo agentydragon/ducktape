@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { parseModule } from "./parse_module.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 
 function move(source, operations, out, expectedExit, flags = []) {
   const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });

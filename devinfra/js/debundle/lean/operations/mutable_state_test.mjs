@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { parseModule } from "./parse_module.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "mutable_state");
 const entry = path.join(fixture, "entry.mjs");

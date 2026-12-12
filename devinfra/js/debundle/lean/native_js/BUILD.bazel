@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 
@@ -129,9 +129,21 @@ lean_library(
     ],
 )
 
+_PARSE_VISIBILITY = [
+    "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+    "//devinfra/js/debundle/lean/operations:__pkg__",
+]
+
+js_library(
+    name = "parse_module",
+    testonly = True,
+    srcs = ["parse_module.mjs"],
+    visibility = _PARSE_VISIBILITY,
+)
+
 lean_binary(
     name = "native_js",
-    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    visibility = _PARSE_VISIBILITY,
     deps = [":main"],
 )
 

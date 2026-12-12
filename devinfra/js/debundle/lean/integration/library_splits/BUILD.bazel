@@ -37,10 +37,16 @@ js_test(
     entry_point = "lodash_is_length_test.mjs",
 )
 
-_ZOD_V3_DATA = [
+_NATIVE_PARSE_DATA = [
+    "//devinfra/js/debundle/lean/native_js:native_js",
+    "//devinfra/js/debundle/lean/native_js:parse_module",
+]
+
+_NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"}
+
+_ZOD_V3_DATA = _NATIVE_PARSE_DATA + [
     "zod_v3_static_graph/consumer.mjs",
     "zod_v3_static_graph/split.json",
-    ":node_modules/acorn",
     ":node_modules/zod",
 ]
 
@@ -49,6 +55,7 @@ js_test(
     size = "small",
     data = _ZOD_V3_DATA,
     entry_point = "zod_v3_static_graph_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_test(
@@ -200,12 +207,12 @@ js_test(
 js_test(
     name = "zod_util_cycle_test",
     size = "small",
-    data = [
-        ":node_modules/acorn",
+    data = _NATIVE_PARSE_DATA + [
         ":node_modules/zod",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_util_cycle_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_library(
@@ -229,12 +236,12 @@ js_test(
     name = "acorn_projection",
     size = "medium",
     args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = [
-        ":node_modules/acorn",
+    data = _NATIVE_PARSE_DATA + [
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "acorn_projection.mjs",
+    env = _NATIVE_PARSE_ENV,
     tags = ["manual"],
 )
 
@@ -322,11 +329,9 @@ js_test(
     name = "retrytask_class_test",
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
-    data = [
-        "//:pinned_retrier_package",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
+    data = _NATIVE_PARSE_DATA + ["//:pinned_retrier_package"],
     entry_point = "retrytask_class_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
@@ -430,12 +435,11 @@ js_test(
 
 _OPERATIONS_LADDER_DATA = [
     "operations_ladder/replay.mjs",
-    ":node_modules/acorn",
     "//:node_modules/esbuild",
     "//devinfra/js/debundle/lean:operations",
 ]
 
-_OPERATIONS_SEMVER_DATA = [
+_OPERATIONS_SEMVER_DATA = _NATIVE_PARSE_DATA + [
     "operations_ladder/semver.json",
     "operations_ladder/semver.mjs",
     ":node_modules/semver",
@@ -451,6 +455,7 @@ _D3_SHAPE_SOURCES = [
 _OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + [
     "operations_ladder/d3_shape.json",
     "operations_ladder/d3_shape.mjs",
+    ":node_modules/acorn",
 ]
 
 _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
@@ -460,9 +465,10 @@ _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
 
 js_binary(
     name = "operations_ladder",
+    testonly = True,
     data = _OPERATIONS_LADDER_DATA + _OPERATIONS_SEMVER_DATA + _OPERATIONS_D3_SHAPE_DATA,
     entry_point = "operations_ladder/run.mjs",
-    env = _OPERATIONS_D3_SHAPE_ENV,
+    env = _OPERATIONS_D3_SHAPE_ENV | _NATIVE_PARSE_ENV,
     no_copy_to_bin = _D3_SHAPE_SOURCES,
 )
 
@@ -479,7 +485,7 @@ js_test(
     name = "operations_semver_test",
     data = _OPERATIONS_LADDER_DATA + _OPERATIONS_SEMVER_DATA,
     entry_point = "operations_ladder/semver_test.mjs",
-    env = _OPERATIONS_LADDER_ENV,
+    env = _OPERATIONS_LADDER_ENV | _NATIVE_PARSE_ENV,
 )
 
 filegroup(

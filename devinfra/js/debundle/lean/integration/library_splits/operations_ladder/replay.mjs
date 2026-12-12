@@ -26,5 +26,5 @@ export async function replay(output, name, source, expectedHash, observe, output
   assert.equal(verdict.status, "accepted");
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(observe(await import(pathToFileURL(path.join(out, outputEntry)))), original);
-  return { verdict, out };
+  return { verdict, out, entry };
 }
