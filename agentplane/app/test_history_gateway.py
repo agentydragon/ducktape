@@ -5,16 +5,17 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, identity_pb2, session_pb2
+from agentplane.proto import command_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -32,16 +33,6 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
-def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid: str) -> session_pb2.SessionSpec:
-    exact = session_pb2.SessionSpec()
-    exact.CopyFrom(spec)
-    if exact.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("History gateway tests require an environment-hosted Session")
-    exact.placement.environment_hosted.environment.name = sandbox
-    exact.placement.environment_hosted.environment.uid = sandbox_uid
-    return exact
-
-
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
@@ -53,18 +44,13 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
-    response = await http.post(
-        f"/sandboxes/{SANDBOX}/sessions",
-        json={
-            "session_id": str(uuid4()),
-            "sandbox_uid": sandbox.uid,
-            "identity_name": sandbox.execution_identity_name,
-            "spec": MessageToDict(exact_spec),
-        },
+    session = await Client(http).create_session(
+        sandbox.name,
+        uuid4(),
+        sandbox_uid=sandbox.uid,
+        identity_name=sandbox.execution_identity_name,
+        overrides=MessageToDict(spec),
     )
-    assert response.status_code == 201, response.text
-    session = ParseDict(response.json(), session_dispatcher_pb2.Session())
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
     assert runner_session.session_id == session.session_id
@@ -206,13 +192,10 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     model: ScriptedModel,
 ) -> None:
     session_id = str(uuid4())
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id,
-            spec=exact_spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+            session_id=session_id, spec=spec, identity=sandbox.execution_identity
         ),
     )
     await accepted_session(session_dispatcher, UUID(session_id))
