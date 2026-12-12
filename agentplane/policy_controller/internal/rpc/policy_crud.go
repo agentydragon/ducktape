@@ -178,8 +178,12 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 		if err := convert(current.Spec, actual); err != nil {
 			return false, err
 		}
+		effective := &resourcepb.PolicySetSpec{}
+		if err := convert(desired.Spec, effective); err != nil {
+			return false, err
+		}
 		current.Spec = desired.Spec
-		return !proto.Equal(actual, request.GetSpec()), nil
+		return !proto.Equal(actual, effective), nil
 	})
 	if err != nil {
 		return nil, err
@@ -267,6 +271,16 @@ func updatePolicy[T any, O interface {
 
 func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	switch obj := desired.(type) {
+	case *policyapi.PolicySet:
+		var before *policyapi.PolicySetSpec
+		if old, ok := previous.(*policyapi.PolicySet); ok {
+			before = &old.Spec
+		}
+		err := tx.PinPolicySetCredentials(&obj.Spec, before)
+		if errors.Is(err, identitystore.ErrCredentialReference) {
+			return status.Error(codes.FailedPrecondition, err.Error())
+		}
+		return err
 	case *policyapi.PolicyBinding:
 		var before *policyapi.PolicyBindingSpec
 		if old, ok := previous.(*policyapi.PolicyBinding); ok {
@@ -493,6 +507,15 @@ func validateRules(rules []policyapi.Rule) error {
 				if target.Sandbox != nil {
 					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
+			}
+		}
+		if ref := rule.CredentialRef; ref != nil {
+			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
+				valid = false
+			}
+			if ref.UID != "" {
+				uid, err := uuid.Parse(ref.UID)
+				valid = valid && err == nil && uid.String() == ref.UID
 			}
 		}
 		if rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||

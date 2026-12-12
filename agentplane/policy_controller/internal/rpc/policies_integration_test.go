@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -339,13 +340,7 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
 		t.Fatalf("starting snapshot: %v, %v", frame, err)
 	}
-	spec := &policypb.EgressCredentialSpec{
-		Description: "test bearer",
-		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
-			SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "test", Key: "token"},
-		}},
-		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
-	}
+	spec := testBearerCredentialSpec()
 	invalid := proto.CloneOf(spec)
 	invalid.Targets[0].Method = "not-a-method"
 	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
@@ -375,6 +370,84 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	if frame, err := stream.Recv(); err != nil || frame.GetRemoved().GetUid() != uid {
 		t.Fatalf("removal was not published: %v", err)
 	}
+}
+
+func testBearerCredentialSpec() *policypb.EgressCredentialSpec {
+	return &policypb.EgressCredentialSpec{
+		Description: "test bearer",
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
+			SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "test", Key: "token"},
+		}},
+		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
+	}
+}
+
+func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	createCredential := func(name string) string {
+		t.Helper()
+		created, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{
+			Name: name, Spec: testBearerCredentialSpec(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.GetRecord().GetIdentity().GetUid()
+	}
+	original := createCredential("test-credential")
+	request := &policypb.CreatePolicySetRequest{
+		Name: "test-credential-policy", IdempotencyKey: "test-key",
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
+			{Type: "egress", Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-credential"}},
+			{Type: "egress", Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later"}},
+		}},
+	}
+	checkPins := func(set *policypb.PolicySet, credential, later string) {
+		t.Helper()
+		rules := set.GetSpec().GetRules()
+		if len(rules) != 2 || rules[0].GetCredentialRef().GetUid() != credential || rules[1].GetCredentialRef().GetUid() != later {
+			t.Fatalf("stored rules = %v, want credential UIDs %s and %s", rules, credential, later)
+		}
+	}
+	created, err := f.provider.CreatePolicySet(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPins(created.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+	if _, err := f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{Name: "test-credential", RecordUid: original}); err != nil {
+		t.Fatal(err)
+	}
+	successor := createCredential("test-credential")
+	later := createCredential("test-later")
+	retried, err := f.provider.CreatePolicySet(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyUID := created.GetPolicySet().GetIdentity().GetUid()
+	if retried.GetPolicySet().GetIdentity().GetUid() != policyUID {
+		t.Fatalf("keyed retry created another PolicySet: %v", retried)
+	}
+	checkPins(retried.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+
+	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: policyUID, Spec: proto.CloneOf(request.Spec)}
+	update.Spec.Rules[0].Paths = []string{"/changed"}
+	changed, err := f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPins(changed.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+
+	update.Spec.Rules[0].CredentialRef.Uid = successor
+	update.Spec.Rules[1].CredentialRef.Uid = later
+	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPins(changed.GetPolicySet(), successor, later)
+	update.Spec.Rules[0].CredentialRef.Uid = original
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "an explicit stale credential UID cannot rebind a rule", err, codes.FailedPrecondition)
 }
 
 func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {

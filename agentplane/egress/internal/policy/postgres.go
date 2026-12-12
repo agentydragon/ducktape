@@ -20,6 +20,7 @@ type PostgresAdmission struct {
 	Binding         string
 	Policy          string
 	Credential      string
+	CredentialUID   string
 	Placeholder     string
 	Password        string `json:"-"`
 	Rule            int
@@ -55,7 +56,7 @@ func (i *Index) EvaluatePostgres(caller reader.Subject, request PostgresRequest,
 					pg.Username != request.Username || !slices.Contains(pg.Databases, request.Database) || rule.CredentialRef == nil {
 					continue
 				}
-				credential, ok := i.credentials[*rule.CredentialRef]
+				credential, ok := i.credentialFor(rule.CredentialRef)
 				if !ok {
 					return PostgresAdmission{}, decision.CredentialUnavailable
 				}
@@ -80,7 +81,7 @@ func (i *Index) EvaluatePostgres(caller reader.Subject, request PostgresRequest,
 				}
 				chosen = PostgresAdmission{
 					Binding: grant.Binding, Policy: set.Name, Rule: numbered.Number,
-					Credential: credential.Name, Placeholder: credential.Placeholder(), Password: password,
+					Credential: credential.Name, CredentialUID: credential.UID, Placeholder: credential.Placeholder(), Password: password,
 					Port: int(pg.Port), ClusterInternal: pg.ClusterInternal,
 				}
 				matched = true
