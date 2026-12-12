@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "87c1ff87af7d0f530e9c03591371465ad5c5746d7a3164ee161db98b37e8b68e";
+        "423640524825588c4d9c37f50eb08cb011e344eecbddf75e0f1781ebf2a2f23b";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -180,6 +180,7 @@
           >${sub(title)}<${Text} c="dimmed" mb="xs" size="sm">${meta}<//
           >${p(...parts)}<//
         >`;
+      const replay = e.interventions.publication.replay;
       function Report() {
         // Evidence verification can finish after the browser tries the fragment.
         useEffect(() => {
@@ -209,7 +210,7 @@
                 unobserved<//
               >
               <${Group} mt="sm"
-                >${link("#opportunities", "Top ten changes")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
+                >${link("#opportunities", "Top ten changes")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
               >
             </header>
             ${section(
@@ -658,6 +659,255 @@
               ),
             )}
             ${section(
+              "follow-up",
+              "12 December experiments",
+
+              sub("Can narrower Lean imports speed up the audit?"),
+              p(
+                "A ",
+                inv(
+                  "8a2c034c-c8ab-4092-a81f-fe65505f02f9",
+                  "profiled CoreJS audit",
+                ),
+                " checked 6,657 declarations. Lean reported 428 ms collecting axioms in a 28.82 s action. That made imports a better lead than replacing the axiom traversal.",
+              ),
+              p(
+                pr(23799),
+                " narrows the imports in the generated checker. In an unprofiled pair, the check took ",
+                inv(
+                  "00d4cba6-ad48-4da3-87c6-6b443b34af78",
+                  "45.14 s with the full Lean import",
+                ),
+                " and ",
+                inv(
+                  "e12cd448-2c3c-41d0-b697-30ab2f26c2be",
+                  "25.69 s with two narrower imports",
+                ),
+                ". Both passed. The broad runs varied considerably, so repeat the comparison before extrapolating.",
+              ),
+              disclosure(
+                "How the Lean actions compare",
+                table(
+                  [
+                    "Generated checker",
+                    "Declarations",
+                    "Elapsed (s)",
+                    "CPU (s)",
+                    "Peak MB",
+                  ],
+                  e.interventions.audit.unprofiled.map((a) => [
+                    a.arm === "wide" ? "Full" : "Narrow",
+                    a.decls,
+                    a.elapsed_s,
+                    a.cpu_s,
+                    a.peak_mb,
+                  ]),
+                  510,
+                ),
+                p(
+                  "The commands matched. A recursive comparison found one changed input. In the generated checker, Lean.Elab.BuiltinCommand and Lean.Util.CollectAxioms replace the blanket Lean import. All compiled module inputs, named obligations and allowed axioms matched.",
+                ),
+                p(
+                  "The two extra declarations prompted a coverage check. On a later revision, temporary logging listed every checked declaration. All 6,658 names from the ",
+                  inv("7ce2b700-6bd7-40e5-b587-9e5dfd4694ef", "full import"),
+                  " also appeared with ",
+                  inv("edca23fc-d1d9-4f30-bf60-6df117d5dc94", "narrow imports"),
+                  ". The only additions were the equation lemmas Option.orElse.eq_1 and Option.orElse.eq_2. With the same logging in both checks, CPU time fell from 36.64 to 15.70 s. The only source difference was again the checker imports.",
+                ),
+              ),
+
+              sub("Reader checkpoints took half as long"),
+              p(
+                "The reader test took 373.4 s on ",
+                path(22910),
+                " and 388.0 s on ",
+                path(23187),
+                ". ",
+                pr(23779),
+                " overlaps five independent CLI reads and the credential lookup. History stays up, so the test reuses its connection. The same live Session crosses every roll and rollback. Each turn, identity, archive and credential check still has to pass.",
+              ),
+              p(
+                "Across 13 checkpoints the reads took 17.91 s ",
+                inv("28770606-93e8-4d5a-8f9c-162ee9f2fa4a", "in sequence"),
+                " and 8.59 s ",
+                inv("5b4e658e-ac31-4f12-b23e-7f59b14f7744", "in parallel"),
+                ". That saved 9.32 s in the traced checks. Other phases varied. The ",
+                job({ run: 48969669421, id: 150617360144 }, "PR test"),
+                " passed in 344.2 s and the change merged.",
+              ),
+              disclosure(
+                "Two pairs of warm K3s runs",
+                table(
+                  [
+                    "Test",
+                    "Total (s)",
+                    "Setup (s)",
+                    "Scenario (s)",
+                    "Reads (s)",
+                    "Cleanup (s)",
+                  ],
+                  [
+                    ...e.interventions.rollout.arms,
+                    ...e.interventions.rollout.traced,
+                  ].map((a) => [
+                    inv(
+                      a.inv,
+                      (a.arm === "candidate" ? "Parallel" : "Serial") +
+                        (a.total_s ? " with tracing" : ""),
+                    ),
+                    a.test_s,
+                    a.setup_s ?? a.spans_s["stack.setup"],
+                    a.scenario_s ?? a.spans_s.scenario,
+                    a.total_s ?? "—",
+                    a.cleanup_s ?? a.spans_s["stack.cleanup"],
+                  ]),
+                  690,
+                ),
+                p(
+                  "All four uncached tests passed. In the first pair setup accounted for 25.35 s of the 28.2 s difference. Setup includes importing the environment-tools image, which took 64.78 and 48.08 s. ",
+                  pr(15214),
+                  " targets that cost. The scenario itself ran 1.89 s longer.",
+                ),
+                p(
+                  "For the second pair, temporary OpenTelemetry spans measured the entire checkpoint inside the scenario, including retries. Median duration fell from 1.16 to 0.36 s. After excluding the initial checkpoint, 11 of 12 were faster. One directly traced pair cannot predict future CI time.",
+                ),
+              ),
+
+              sub("Publication bursts after failed builds"),
+              p(
+                "On 12 December a ",
+                job(
+                  { run: 48956855062, id: 150576761084 },
+                  "Go test compilation error",
+                ),
+                " stopped the push before the normal artifact build. Neither the ",
+                job({ run: 48956855062, id: 150591220580 }, "release planner"),
+                " nor the ",
+                job({ run: 48956855062, id: 150591220648 }, "image planner"),
+                " could read the missing build. They scheduled all 72 releases and 56 images. The 128 child jobs occupied 185 runner-minutes. Each item still had to pass its own checks.",
+              ),
+              p(
+                "Of 128 jobs, 112 reported no change. Those ",
+                job({ run: 48956855062, id: 150591447111 }, "71 releases"),
+                " and ",
+                job({ run: 48956855062, id: 150591444553 }, "41 images"),
+                " used 9,269 of 11,077 assigned runner-seconds. At 10:10:30 UTC they held 16 of the 20 active publication slots on this push. One release and 14 images published. One image failed.",
+              ),
+              p(
+                "During 5–11 December, 27 pushes produced 47 matrices with at least 50 completed children each. Of 3,043 jobs, 2,644 reported unchanged artifacts after consuming 78.62 runner-hours. The hosted Firecracker failures in ",
+                pr(23759),
+                " help explain why the planners lacked build results.",
+              ),
+              p(
+                pr(23778),
+                " attempts the normal build after a push test phase exits 1 and preserves the failure. Its ",
+                inv(
+                  "a97dae41-9b5f-406e-847b-4c18fa4094b5",
+                  "40 regression tests",
+                ),
+                " passed. The three weekly pushes that fit this change used 10.35 runner-hours on unchanged artifacts. That bounds the opportunity. Running the build costs time and may recover only some digests.",
+              ),
+              disclosure(
+                "Which failures preceded the bursts?",
+                table(
+                  [
+                    "Bazel job log",
+                    "Pushes",
+                    "Large-matrix jobs",
+                    "Unchanged",
+                    "Hours on unchanged jobs",
+                  ],
+                  [
+                    ["Build failure (exit 1)", 3, 383, 379, "10.35"],
+                    [
+                      "Snapshot register error (exit 34)",
+                      10,
+                      "1,167",
+                      "1,038",
+                      "30.26",
+                    ],
+                    ["Other exit 34", 6, 528, 439, "13.63"],
+                    ["Other or missing exit line", 8, 965, 788, "24.37"],
+                    ["All", 27, "3,043", "2,644", "78.62"],
+                  ],
+                  670,
+                ),
+                p(
+                  "26 Bazel jobs failed without a normal build marker. Seven lacked an explicit failed-command exit line. One job succeeded and ran the build. Count a child as unchanged only if it succeeded and reported an existing release tag or an already published image digest. The 78.62 hours are part of 92.14 total assigned hours. Some jobs would still have been necessary.",
+                ),
+                p(
+                  "Ten of the 16 exit-34 logs showed Firecracker rejecting virtual CPU extended control registers. Five others failed to open an execution update channel and one lost its server connection.",
+                ),
+                p(
+                  "All nine devel runs with the exact error in ",
+                  pr(23759),
+                  " appear here. We also found ",
+                  job(
+                    { run: 47920786365, id: 146982894008 },
+                    "a 7 December push",
+                  ),
+                  " with ",
+                  inv(
+                    "aa30cfed-82a3-5e71-8a8c-feada3898875",
+                    "five distinct restore failures",
+                  ),
+                  ". The original investigation sampled 5–12 December from 11:00 to 11:00 UTC. It found 59 matching job logs across PRs and pushes. Its broader count of 296 distinct failed restores included 12 on the reader rollout target.",
+                ),
+                p(
+                  "These are hosted K3s failures before test execution. Track the self-hosted KVM queue separately. In ",
+                  pr(23780),
+                  ", the ",
+                  inv("b0e16e53-e389-45b1-ace0-1096ec2200a8", "six controls"),
+                  " restored warm snapshots. The ",
+                  inv(
+                    "38cae9fc-da4a-4448-9a2a-092fb05f5fcd",
+                    "six local-only trials",
+                  ),
+                  " all booted cold. Median execution took 242 s and 330 s respectively on different workers. Measure failures per actual local restore before claiming a reliability benefit. CPU incompatibility across hosts remains a hypothesis.",
+                ),
+              ),
+              sub("What would a matrix cap buy?"),
+              p(
+                "Keep both matrices uncapped for now. In a 40-slot replay, a limit of four per matrix cut the weekly median by six seconds. It delayed the last child of a large matrix by 22 minutes 38 seconds at the median. All 47 ran past the next observed matrix start of the same kind.",
+              ),
+              table(
+                [
+                  "Limit per matrix",
+                  "Green p50 / p90 (s)",
+                  "Within 141 s",
+                  "Added matrix time p50 / p90 (s)",
+                  "Past next start",
+                ],
+                replay.rows.map((r, i) => [
+                  r[2] ?? "Uncapped",
+                  r[3] + " / " + r[4],
+                  r[5],
+                  r[8] + " / " + r[9],
+                  replay.past_next_observed_same_kind_matrix_start[i] + " / 47",
+                ]),
+                680,
+              ),
+              disclosure(
+                "Replay accuracy and assumptions",
+                p(
+                  "Compare each row with the uncapped model. The actual 1,670 passing heads took 283 / 805 s and 361 met the target. The model came within 10 s on 1,613 heads. Its p99 absolute error was 147 s. Four per matrix moved 54 heads over five seconds earlier and one over five seconds later.",
+                ),
+                p(
+                  "A burst is harder to predict. For 60 completed jobs with required check names created 10:08:20–10:18:20 UTC on 12 December, including pushes, observed median start delay was 255 s. The replay gave 502 s uncapped and 93 s at four. Removing only the 112 unchanged jobs gave 134 s with no cap. That assumes perfect foresight and free digest recovery. The model overstates the original wait, so these figures cannot predict the savings.",
+                ),
+                p(
+                  "Replay 43,200 completed assignments from the weekly extract and follow-up through 11:28:58 UTC on 12 December. Keep arrivals, job lengths and winning checks fixed. Admit ready jobs in arrival order, allow two seconds for dispatch and refill each matrix on completion. Changing capacity to 38 or 42, changing matrix order, or holding unrelated work until its observed start left the modeled six-second median gain intact.",
+                ),
+                p(
+                  "The ",
+                  source(".github/workflows/release.yml", "release"),
+                  " and ",
+                  source(".github/workflows/push-images.yml", "image"),
+                  " workflows serialize runs by ref. Overlaps flag pressure on the next run. The model does not reschedule dependencies, predict replaced pushes or include unfinished jobs. Slot counts are assumptions.",
+                ),
+              ),
+            )}
+            ${section(
               "opportunities",
               "Ten changes, in priority order",
               p(
@@ -668,7 +918,9 @@
                 "Debundle · medium effort · strong local evidence · no new capacity",
                 "Convert the remaining initializer and pivot imports bottom-up, then Operations. Keep private proof bodies out of ordinary inputs. Repeat the ",
                 link("#proof-invalidation", "proof edit experiment"),
-                " on the full CLI. Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
+                " on the full CLI. See the ",
+                link("#follow-up", "audit profile"),
+                ". Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
                 source("devinfra/js/debundle/lean/BUILD.bazel", "Targets"),
                 ".",
               ),
@@ -698,7 +950,14 @@
                 "Hardware tails · medium effort · high confidence in observed wait · operator cost",
                 "The existing BuildBuddyKvmWorkerNotReporting alert was firing at all 11 observations. Add queue depth, worker identity, importer failures and volume affinity to the triage view. Reconcile node selection with local volume affinity before a disposable canary. The separate proposal ",
                 pr(23700),
-                " allows backlog to increase demand with missing workers. Compare eight-worker burst admission, ordinary boot overshoot and scale-down against the current guard. A 570 s wait is the single-action ceiling on #23432.",
+                " allows backlog to increase demand with missing workers. Compare eight-worker burst admission, ordinary boot overshoot and scale-down against the current guard. A 570 s wait is the single-action ceiling on #23432. On 12 December, all eight self-hosted workers reported assigned CPU at all 17 one-minute samples from 11:41 through 11:57 UTC. The capacity estimate showed zero workers able to fit a VM suite at 16 samples and was missing once. In the ",
+                inv(
+                  "65fae167-d1c7-5497-ac43-88156b037fa3",
+                  "test invocation for #23778",
+                ),
+                ", test_vm queued for 827 s and ran for 220 s. Track hosted K3s restore failures separately in ",
+                pr(23759),
+                ".",
               ),
               row(
                 "6. Preserve compatible Firecracker baselines",
@@ -717,7 +976,9 @@
                 path(22910),
                 " and ",
                 path(23187),
-                " at 428 and 393 path seconds. Move steady-state permission checks to real service fixtures. Keep one live Session through mixed-version rolls for protocol changes. Run independent rollback proofs in separate deployments. Require stable credentials, RBAC, turns and subscriptions. Replay receiver and cross-service changes against the full suite. ",
+                " at 428 and 393 path seconds. First measure ",
+                link("#follow-up", "overlapping the independent reads"),
+                ". Move steady-state permission checks to real service fixtures. Keep one live Session through mixed-version rolls for protocol changes. Run independent rollback proofs in separate deployments. Require stable credentials, RBAC, turns and subscriptions. Replay receiver and cross-service changes against the full suite. ",
                 source(
                   "agentplane/system_tests/scenarios/workload_reader_roll.py",
                   "Rollout sequence",
@@ -764,13 +1025,13 @@
                 ".",
               ),
               row(
-                "10. Leave room for PRs during publication bursts",
-                "Hosted runner tails · medium effort · release delay risk",
-                "Trial max-parallel of four on each of the ",
-                source(".github/workflows/release.yml", "release"),
-                " and ",
-                source(".github/workflows/push-images.yml", "image"),
-                " matrices in a scheduling replay. When eight or more publication jobs overlapped creation of the final successful Bazel job, p90 start delay was 36 s (97 heads), versus 2 s otherwise (1,573). Bursts can also raise PR volume. Compare required waits, release age and superseded publications before changing either workflow. Keep all artifacts and tests.",
+                "10. Prevent unnecessary publication bursts",
+                "Hosted runner waits · narrow build recovery proposed",
+                "When eight or more publication jobs overlapped creation of the final successful Bazel job, p90 start delay was 36 s (97 heads), versus 2 s otherwise (1,573). Bursts can also raise PR volume. The ",
+                link("#follow-up", "matrix replay"),
+                " shows a high cost for a fixed cap. Test ",
+                pr(23778),
+                " against push build failures. Count outputs recovered, jobs avoided, time to publish changed targets and the number of superseded pushes. Keep all per-item gates.",
               ),
             )}
             ${section(
