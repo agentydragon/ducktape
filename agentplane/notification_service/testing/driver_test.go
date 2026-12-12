@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -27,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
@@ -44,31 +43,22 @@ import (
 )
 
 const (
-	processConfigEnv                      = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
-	testNamespace                         = "notification-process-test"
-	processWorkloadName                   = "notification-process-owner"
-	processWorkloadCredentialID           = "0123456789abcdef0123456789abcdef"
-	processWorkloadPodUID       types.UID = "notification-process-pod"
+	processConfigEnv = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
+	testNamespace    = "notification-process-test"
 )
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
 type processConfig struct {
-	DatabaseURL        string             `json:"database_url"`
-	Namespace          string             `json:"namespace"`
-	PolicyService      identitycache.Peer `json:"policy_service"`
-	LocalPolicyService bool               `json:"local_policy_service,omitempty"`
-	ServerCertFile     string             `json:"server_cert_file"`
-	ServerKeyFile      string             `json:"server_key_file"`
-	ClientCAFile       string             `json:"client_ca_file"`
-	PeerTokenFile      string             `json:"peer_token_file"`
-	SeedSubscription   *subscriptionSeed  `json:"seed_subscription,omitempty"`
-}
-
-type subscriptionSeed struct {
-	SandboxName  string `json:"sandbox_name"`
-	SandboxUID   string `json:"sandbox_uid"`
-	IdentityName string `json:"identity_name"`
-	IdentityUID  string `json:"identity_uid"`
+	DatabaseURL string `json:"database_url"`
+	Namespace   string `json:"namespace"`
+	// The Go test owns a live PolicyService so it can rotate the caller's credential.
+	// The Python test asks the child to register the URI from its caller certificate in a local PolicyService.
+	PolicyService    identitycache.Peer `json:"policy_service"`
+	Owner            model.Identity     `json:"owner"`
+	LocalWorkloadURI string             `json:"local_workload_uri,omitempty"`
+	ServerCertFile   string             `json:"server_cert_file"`
+	ServerKeyFile    string             `json:"server_key_file"`
+	ClientCAFile     string             `json:"client_ca_file"`
 }
 
 type seededSubscription struct {
@@ -78,8 +68,8 @@ type seededSubscription struct {
 }
 
 type processReady struct {
-	Address      string              `json:"grpc_address"`
-	Subscription *seededSubscription `json:"subscription,omitempty"`
+	Address      string             `json:"grpc_address"`
+	Subscription seededSubscription `json:"subscription"`
 }
 
 // Only the process hosting PolicyService needs a PostgreSQL container here.
@@ -119,15 +109,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 
 	ca := peertlstesting.NewCA(t)
 	serverTLS := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-	clientTLS, err := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	peerTokenFile := filepath.Join(t.TempDir(), "peer-token")
-	if err := os.WriteFile(peerTokenFile, []byte("unused-test-peer-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
 	encodedConfig, err := json.Marshal(processConfig{
 		DatabaseURL:    databaseURL,
@@ -136,11 +118,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		ServerCertFile: serverTLS.CertFile,
 		ServerKeyFile:  serverTLS.KeyFile,
 		ClientCAFile:   ca.RootFile,
-		PeerTokenFile:  peerTokenFile,
-		SeedSubscription: &subscriptionSeed{
-			SandboxName: workload.Sandbox.Name, SandboxUID: string(workload.Sandbox.UID),
-			IdentityName: workload.Identity.Name, IdentityUID: string(workload.Identity.UID),
-		},
+		Owner:          model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,24 +127,36 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	process := startNotificationProcess(t, driverConfigPath)
-	connection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(clientTLS))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := connection.Close(); err != nil {
-			t.Errorf("close Notification Service client: %v", err)
+	// Use client-only leaves for every caller and retain the original connection across rotation.
+	connect := func(uri string) notificationspb.NotificationsClient {
+		t.Helper()
+		creds, err := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		connection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(creds))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := connection.Close(); err != nil {
+				t.Errorf("close Notification Service client: %v", err)
+			}
+		})
+		return notificationspb.NewNotificationsClient(connection)
+	}
+	list := func(client notificationspb.NotificationsClient, timeout time.Duration) (*notificationspb.ListSubscriptionsResponse, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), timeout)
+		defer cancel()
+		return client.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+	}
 
-	client := notificationspb.NewNotificationsClient(connection)
+	client := connect(workload.URI)
 	var listed *notificationspb.ListSubscriptionsResponse
 	deadline := time.Now().Add(20 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		callCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-		listed, lastErr = client.ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-		cancel()
+		listed, lastErr = list(client, 2*time.Second)
 		if lastErr == nil {
 			break
 		}
@@ -177,56 +167,38 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		}
 	}
 	if lastErr != nil {
-		process.stop()
 		t.Fatalf("ListSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
 	}
-	if len(listed.Subscriptions) != 1 {
-		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row: %+v", len(listed.Subscriptions), listed.Subscriptions)
-	}
-	actual := listed.Subscriptions[0]
-	created := process.subscription
-	if created == nil {
-		t.Fatal("Notification driver did not return its seeded subscription")
-	}
-	if actual.GetId() != created.ID || actual.GetIdempotencyKey() != created.IdempotencyKey || actual.GetSource().GetActions().GetRequestId() != created.RequestID {
-		t.Fatalf("ListSubscriptions returned row %s (%q, %q), want owned row %s (%q, %q)",
-			actual.GetId(), actual.GetIdempotencyKey(), actual.GetSource().GetActions().GetRequestId(),
-			created.ID, created.IdempotencyKey, created.RequestID)
-	}
+	process.ready.Subscription.checkListed(t, listed)
 
-	unknownTLS, err := ca.IssueWithUsage(t, "spiffe://agentplane/notification-process-test/unknown-owner/not-a-record", x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: workload.Record.Status.CredentialID}).URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknownConnection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(unknownTLS))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unknownConnection.Close()
-	callCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	_, err = notificationspb.NewNotificationsClient(unknownConnection).ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.Unauthenticated {
+	if _, err := list(connect(unknown), 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("an unrecorded trusted SVID got %v, want Unauthenticated", err)
 	}
 
 	rotatedURI := workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
-	_, err = client.ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.Unauthenticated {
+	if _, err := list(client, 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("rotated workload credential still accepted its old SVID: %v", err)
 	}
-	rotatedTLS, err := ca.IssueWithUsage(t, rotatedURI, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+	rotated, err := list(connect(rotatedURI), 5*time.Second)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListSubscriptions with the rotated SVID: %v", err)
 	}
-	rotatedConnection, err := grpc.NewClient(process.address, grpc.WithTransportCredentials(rotatedTLS))
-	if err != nil {
-		t.Fatal(err)
+	process.ready.Subscription.checkListed(t, rotated)
+}
+
+func (want seededSubscription) checkListed(t *testing.T, listed *notificationspb.ListSubscriptionsResponse) {
+	t.Helper()
+	if len(listed.GetSubscriptions()) != 1 {
+		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row", len(listed.GetSubscriptions()))
 	}
-	defer rotatedConnection.Close()
-	rotated, err := notificationspb.NewNotificationsClient(rotatedConnection).ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if err != nil || len(rotated.GetSubscriptions()) != 1 || rotated.GetSubscriptions()[0].GetId() != created.ID {
-		t.Fatalf("rotated SVID did not read its owned subscription: %v, %v", rotated, err)
+	row := listed.GetSubscriptions()[0]
+	got := seededSubscription{ID: row.GetId(), IdempotencyKey: row.GetIdempotencyKey(), RequestID: row.GetSource().GetActions().GetRequestId()}
+	if got != want {
+		t.Fatalf("ListSubscriptions returned %+v, want owned row %+v", got, want)
 	}
 }
 
@@ -253,20 +225,10 @@ func TestNotificationProcessDriver(t *testing.T) {
 	for name, value := range map[string]string{
 		"database_url": input.DatabaseURL, "namespace": input.Namespace,
 		"server_cert_file": input.ServerCertFile, "server_key_file": input.ServerKeyFile,
-		"client_ca_file": input.ClientCAFile, "peer_token_file": input.PeerTokenFile,
+		"client_ca_file": input.ClientCAFile,
 	} {
 		if strings.TrimSpace(value) == "" {
 			t.Fatalf("driver configuration field %q is required", name)
-		}
-	}
-	if input.SeedSubscription != nil && !input.LocalPolicyService {
-		for name, value := range map[string]string{
-			"sandbox_name": input.SeedSubscription.SandboxName, "sandbox_uid": input.SeedSubscription.SandboxUID,
-			"identity_name": input.SeedSubscription.IdentityName, "identity_uid": input.SeedSubscription.IdentityUID,
-		} {
-			if strings.TrimSpace(value) == "" {
-				t.Fatalf("seed_subscription field %q is required", name)
-			}
 		}
 	}
 
@@ -280,45 +242,26 @@ func TestNotificationProcessDriver(t *testing.T) {
 			{CAFile: input.ClientCAFile},
 		},
 	}
-	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	identityName, identityUID := "", ""
-	if input.SeedSubscription != nil {
-		identityName, identityUID = input.SeedSubscription.IdentityName, input.SeedSubscription.IdentityUID
+	// Actions and Dispatcher connect lazily. The seeded row is not due for delivery.
+	token := filepath.Join(t.TempDir(), "peer-token")
+	if err := os.WriteFile(token, []byte("unused-test-peer-token\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if input.LocalPolicyService {
-		policy, identity := localProcessPolicyService(t, input.Namespace)
-		c.PolicyService = policy
-		identityName, identityUID = identity.Name, identity.UID
-	} else {
-		c.PolicyService = input.PolicyService
+	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
+	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
+	c.PolicyService = input.PolicyService
+	owner := input.Owner
+	if input.LocalWorkloadURI != "" {
+		c.PolicyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
+	}
+	if strings.TrimSpace(owner.Name) == "" || strings.TrimSpace(owner.UID) == "" {
+		t.Fatal("the subscription owner needs a name and UID")
 	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
 
-	var seeded *seededSubscription
-	if input.SeedSubscription != nil {
-		db := postgres.Open(t, input.DatabaseURL)
-		requestID := uuid.New()
-		idempotencyKey := "notification-process-" + uuid.NewString()
-		created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
-			Identity: model.Identity{Name: identityName, UID: identityUID},
-		}, sourceadapter.Subscribe{
-			SessionID:      "notification-process-" + uuid.NewString(),
-			IdempotencyKey: idempotencyKey,
-			Source:         sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}),
-			LifetimeDays:   7,
-		}, sourceadapter.ActionsAuthorization{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Keep the real row listable without letting the worker call an absent Action Service.
-		if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, created.ID); err != nil {
-			t.Fatal(err)
-		}
-		seeded = &seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
-	}
+	seeded := seedSubscription(t, c, owner)
 
 	grpcListener, err := net.Listen("tcp", c.RPC.ListenAddress)
 	if err != nil {
@@ -329,42 +272,60 @@ func TestNotificationProcessDriver(t *testing.T) {
 		_ = grpcListener.Close()
 		t.Fatal(err)
 	}
-	ctx, stop := signalContext()
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
+	// Announce the bound listener. The caller's first ListSubscriptions establishes service readiness.
 	if err := json.NewEncoder(os.Stdout).Encode(processReady{Address: grpcListener.Addr().String(), Subscription: seeded}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-served:
-		if err != nil && !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
+	if err := serve(ctx, c, grpcListener, httpListener); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
-func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
+func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscription {
 	t.Helper()
-	policy := processPolicy(t, processPostgres(t).URL, namespace)
-	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
-	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}
-	uri, err := id.URI()
+	db := postgres.Open(t, c.DatabaseURL)
+	requestID := uuid.New()
+	idempotencyKey := "notification-process-" + uuid.NewString()
+	created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
+		Identity: owner,
+	}, sourceadapter.Subscribe{
+		SessionID:      "notification-process-" + uuid.NewString(),
+		IdempotencyKey: idempotencyKey,
+		Source:         sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}),
+		LifetimeDays:   7,
+	}, sourceadapter.ActionsAuthorization{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Keep the real row listable without letting the worker call an absent Action Service.
+	if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	return seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
+}
+
+func localProcessPolicyService(t *testing.T, namespace, uri string) (identitycache.Peer, model.Identity) {
+	t.Helper()
+	id, err := workloadid.Parse(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Namespace != namespace {
+		t.Fatalf("local workload namespace %q differs from service namespace %q", id.Namespace, namespace)
+	}
+	policy := processPolicy(t, processPostgres(t).URL, namespace)
+	identity := policy.CreateIdentityAndWait(t, id.Name)
+	binding := &workloadapi.Binding{PodUID: "notification-process-pod"}
 	workload := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: processWorkloadName},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: id.Name},
 		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
 			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}, Binding: &workloadapi.Binding{PodUID: processWorkloadPodUID}},
+		}, Binding: binding},
 		Status: workloadapi.WorkloadCredentialStatus{
-			CredentialID: processWorkloadCredentialID, URI: uri,
-			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
+			CredentialID: id.CredentialID, URI: uri,
+			AcceptedBinding: binding,
 		},
 	}
 	policy.RegisterWorkload(t, workload)
@@ -372,35 +333,23 @@ func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Pe
 }
 
 type childProcess struct {
-	command      *exec.Cmd
-	done         chan struct{}
-	waitErr      error
-	stderrPath   string
-	address      string
-	subscription *seededSubscription
-	test         *testing.T
+	command    *exec.Cmd
+	stdout     io.ReadCloser
+	done       chan struct{}
+	waitErr    error
+	stderrPath string
+	ready      processReady
+	test       *testing.T
 }
 
 func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=^TestNotificationProcessDriver$")
-	command.Env = make([]string, 0, len(os.Environ())+2)
-	for _, variable := range os.Environ() {
-		if strings.HasPrefix(variable, "KUBECONFIG=") || strings.HasPrefix(variable, "KUBERNETES_SERVICE_HOST=") ||
-			strings.HasPrefix(variable, "KUBERNETES_SERVICE_PORT=") {
-			continue
-		}
-		command.Env = append(command.Env, variable)
-	}
-	command.Env = append(
-		command.Env,
-		processConfigEnv+"="+configPath,
+	// In case a package checks cluster discovery during initialization, clear it before exec.
+	command.Env = append(os.Environ(), processConfigEnv+"="+configPath,
 		"KUBECONFIG="+filepath.Join(t.TempDir(), "missing-kubeconfig"),
+		"KUBERNETES_SERVICE_HOST=", "KUBERNETES_SERVICE_PORT=",
 	)
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
 	outputsDir := os.Getenv("TEST_UNDECLARED_OUTPUTS_DIR")
 	if outputsDir == "" {
 		outputsDir = t.TempDir()
@@ -410,93 +359,62 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = stderr.Close() })
 	command.Stderr = stderr
-	if err := command.Start(); err != nil {
-		_ = stderr.Close()
+
+	stdout, err := command.StdoutPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	process := &childProcess{command: command, done: done, stderrPath: stderrPath, test: t}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process := &childProcess{command: command, stdout: stdout, done: make(chan struct{}), stderrPath: stderrPath, test: t}
 	t.Cleanup(process.stop)
+	ready := make(chan error, 1)
 	go func() {
-		process.waitErr = command.Wait()
-		_ = stderr.Close()
-		close(done)
-	}()
-	line := make(chan struct {
-		address      string
-		subscription *seededSubscription
-		err          error
-	}, 1)
-	go func() {
-		contents, err := bufio.NewReader(stdout).ReadString('\n')
+		// Wait closes StdoutPipe. Read the announcement and drain any test output before reaping the child.
+		reader := bufio.NewReader(stdout)
+		line, err := reader.ReadBytes('\n')
+		if err == nil {
+			err = json.Unmarshal(line, &process.ready)
+		}
 		if err != nil {
-			line <- struct {
-				address      string
-				subscription *seededSubscription
-				err          error
-			}{err: err}
-			return
+			_, _ = stderr.Write(line)
 		}
-		var ready processReady
-		err = json.Unmarshal([]byte(contents), &ready)
-		if err == nil && ready.Address == "" {
-			err = errors.New("Notification Service driver returned an empty gRPC address")
-		}
-		line <- struct {
-			address      string
-			subscription *seededSubscription
-			err          error
-		}{address: ready.Address, subscription: ready.Subscription, err: err}
+		ready <- err
+		_, _ = io.Copy(stderr, reader)
+		process.waitErr = command.Wait()
+		close(process.done)
 	}()
 	select {
-	case ready := <-line:
-		if ready.err != nil {
-			select {
-			case <-done:
-				t.Fatalf("Notification Service driver exited before readiness (%v): %v; stderr artifact: %s", ready.err, process.waitErr, process.stderrPath)
-			default:
-				t.Fatalf("read Notification Service driver readiness: %v", ready.err)
-			}
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("read Notification Service readiness: %v; stderr artifact: %s", err, stderrPath)
 		}
-		process.address = ready.address
-		process.subscription = ready.subscription
-	case <-done:
-		t.Fatalf("Notification Service driver exited before readiness: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
+		if process.ready.Address == "" || process.ready.Subscription.ID == "" {
+			t.Fatalf("missing Notification Service address or subscription ID; stderr artifact: %s", stderrPath)
+		}
 	case <-time.After(15 * time.Second):
-		t.Fatal("Notification Service driver did not report its listener")
+		t.Fatalf("Notification Service driver did not report its listener; stderr artifact: %s", stderrPath)
 	}
 	return process
 }
 
 func (p *childProcess) stop() {
-	select {
-	case <-p.done:
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
-		return
-	default:
-	}
 	if err := p.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		p.test.Errorf("signal Notification Service child to stop: %v", err)
 		_ = p.command.Process.Kill()
 	}
 	select {
 	case <-p.done:
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
 	case <-time.After(10 * time.Second):
 		_ = p.command.Process.Kill()
+		_ = p.stdout.Close() // A descendant could still hold the write end.
 		<-p.done
-		p.test.Error("Notification Service child did not stop after SIGTERM")
-		if p.waitErr != nil {
-			p.test.Errorf("Notification Service child exited after kill: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
-		}
+		p.test.Errorf("Notification Service child did not stop after SIGTERM; stderr artifact: %s", p.stderrPath)
 	}
-}
-
-func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if p.waitErr != nil {
+		p.test.Errorf("Notification Service child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
+	}
 }
