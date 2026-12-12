@@ -699,16 +699,16 @@ def add_backend_services(
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
-    environment_service_delegation_actor = sandbox_controller.action_delegation_actor(env)
+    actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
     runner_gateway_workload.add_service(chart, env)
     runner_gateway_workload.RunnerGateway(
         chart,
         "sessions",
         env,
-        dispatcher_callers=gateway_callers | orchestration_caller,
+        dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
         orchestration_callers=orchestration_caller,
-        delegation_actor=environment_service_delegation_actor,
+        delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
         registry_secret_name=None,
@@ -723,8 +723,11 @@ def add_backend_services(
             "history-service",
             env,
             database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-            callers=platform_callers | notifications_caller | orchestration_caller,
-            delegation_actor=environment_service_delegation_actor,
+            callers=platform_callers
+            | notifications_caller
+            | orchestration_caller
+            | actions.history_service_callers(env),
+            delegation_actor=actions_actor if actions.history_service_delegation_enabled(env) else None,
             placement=None,
             registry_secret_name=None,
             container_env=database_env,
@@ -741,7 +744,7 @@ def add_backend_services(
             launchers=orchestration_caller,
             operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
             wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=environment_service_delegation_actor is not None,
+            delegate_to_actions=actions.environment_service_delegation_enabled(env),
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
@@ -761,9 +764,7 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         environment_service_endpoint=(
-            environment_service.environments_service(NAMESPACE)
-            if environment_service_delegation_actor is not None
-            else None
+            environment_service.environments_service(NAMESPACE) if actions.environment_service_required(env) else None
         ),
         placement=None,
         registry_secret_name=None,
