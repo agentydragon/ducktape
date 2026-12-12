@@ -158,7 +158,7 @@ async def test_status_refresh_follows_the_worktree_git_directory(real_config, tm
     refreshed = asyncio.Event()
     daemon.gitstatusd_clients[worktree.wtid] = AsyncMock(update_working_status=AsyncMock(side_effect=refreshed.set))
     try:
-        await daemon._ensure_git_watcher(worktree)
+        daemon._ensure_git_watcher(worktree)
         (git_dir / "HEAD").write_text("ref: refs/heads/topic\n")
         await asyncio.wait_for(refreshed.wait(), timeout=5)
     finally:

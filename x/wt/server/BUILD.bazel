@@ -24,6 +24,12 @@ py_library(
 )
 
 py_library(
+    name = "git_directory_watcher",
+    srcs = ["git_directory_watcher.py"],
+    deps = ["@pypi//watchdog"],
+)
+
+py_library(
     name = "git_manager",
     srcs = ["git_manager.py"],
     deps = [
@@ -38,13 +44,13 @@ py_library(
     name = "git_refs_watcher",
     srcs = ["git_refs_watcher.py"],
     deps = [
+        ":git_directory_watcher",
         ":git_manager",
         ":stores",
         "//x/wt/shared:configuration",
         "//x/wt/shared:protocol",
         "@pypi//pygit2",
         "@pypi//reaktiv",
-        "@pypi//watchdog",
     ],
 )
 
@@ -71,12 +77,6 @@ py_library(
         "//x/wt/shared:protocol",
         "@pypi//reaktiv",
     ],
-)
-
-py_library(
-    name = "gitstatus_refresh",
-    srcs = ["gitstatus_refresh.py"],
-    deps = ["@pypi//watchdog"],
 )
 
 py_library(
@@ -169,11 +169,11 @@ py_library(
         "//x/wt/testing:__pkg__",
     ],
     deps = [
+        ":git_directory_watcher",
         ":git_manager",
         ":git_refs_watcher",
         ":github_client",
         ":github_watcher",
-        ":gitstatus_refresh",
         ":gitstatusd_listener",
         ":rpc",
         ":services",
