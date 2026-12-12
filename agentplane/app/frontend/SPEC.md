@@ -35,7 +35,7 @@ in a notification.
 
 ## Sandbox status
 
-Hover over a Sandbox status icon to preview its conditions. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
+Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
 
 ## Environment identity
 
@@ -230,7 +230,7 @@ about expired deletion coverage remains after recovery.
 The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
 Notification counts are colored, outlined digits with no background.
-Hover or open the icon to see which resources are affected and a table of current usage. Memory, disk space, and inodes all show the percentage used.
+Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Sandbox without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
 The Sandbox list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
 expired sample has no gauge or warning. Without a container memory limit the row shows usage

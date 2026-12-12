@@ -31,6 +31,9 @@ from testing.frontend_visual.viewports import Viewport
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
+@pytest.mark.parametrize(
+    "viewport", [Viewport(width=1200, height=900), Viewport(width=740, height=360)], ids=["desktop", "landscape"]
+)
 async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_running_sandbox_conditions("ready-sandbox")
     await app.mount_app("/sandboxes/ready-sandbox")
@@ -39,16 +42,25 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
     await view.capture(name="sandbox-header-resource-warnings", target=view.page.locator(".agentplane-topbar-title"))
     await status.hover()
-    tooltip = view.page.get_by_role("tooltip")
-    await expect(tooltip).to_contain_text("Low memory · codex-executor")
-    await expect(tooltip).to_contain_text("Low disk space · Workspace backing filesystem")
-    usage = tooltip.get_by_role("table", name="Resource usage")
-    await expect(usage.get_by_role("columnheader", name="Used")).to_be_visible()
-    await expect(usage.get_by_role("row", name="codex-executor 90.3%", exact=True)).to_be_visible()
-    await expect(usage.get_by_role("row", name="Workspace backing filesystem 93.2%", exact=True)).to_be_visible()
-    await expect(tooltip).to_contain_text("EnvironmentRuntimeConnected")
-    await expect(tooltip).to_contain_text("ContainersReady")
-    await view.capture(target=tooltip)
+    preview = view.page.get_by_role("dialog", name="Sandbox status")
+    usage = preview.get_by_role("table", name="Resource usage")
+    for resource, warning, used in (
+        ("codex-executor", "Low memory", "90.3%"),
+        ("Workspace backing filesystem", "Low disk space", "93.2%"),
+    ):
+        row = usage.get_by_role("row").filter(has_text=resource)
+        await expect(row.get_by_role("img", name=warning, exact=True)).to_be_visible()
+        await expect(row.get_by_role("cell", name=used, exact=True)).to_be_visible()
+    await expect(preview.get_by_role("link", name="Open Status")).to_have_count(0)
+    await expect(preview).to_contain_text("3 of 3 containers running")
+    await expect(preview).not_to_contain_text("EnvironmentRuntimeConnected")
+    await expect(preview).to_be_in_viewport(ratio=1)
+    await view.capture(target=status, include=preview)
+    await status.focus()
+    await view.page.keyboard.press("Enter")
+    await preview.get_by_role("link", name="Open Status").press("Enter")
+    await expect(view.page.get_by_role("tab", name="Status", exact=True)).to_have_attribute("aria-selected", "true")
+    await expect(preview).to_be_hidden()
 
 
 @DESKTOP_AND_MOBILE
@@ -56,9 +68,9 @@ async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFi
     await app.mount_sandbox_status_trigger("pending-sandbox")
     status = view.page.get_by_role("button", name="Sandbox status: Starting")
     await status.hover()
-    tooltip = view.page.get_by_role("tooltip")
-    await expect(tooltip).to_contain_text("ContainersNotReady")
-    await expect(tooltip).to_contain_text("ImagePullBackOff")
+    tooltip = view.page.get_by_role("dialog", name="Sandbox status")
+    await expect(tooltip).to_contain_text("Waiting for the sandbox Pod to become ready")
+    await expect(tooltip).to_be_in_viewport(ratio=1)
     await status.click()
     viewport = view.page.viewport_size
     assert viewport is not None
