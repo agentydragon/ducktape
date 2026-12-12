@@ -17,7 +17,7 @@ public import EsmSplit.LocalExportUnit
 public import EsmSplit.ModulePath
 public import EsmSplit.Plan
 
-@[expose] public section
+public section
 
 /-! Lower the original and emitted module trees, with shared, unchanged
 providers. The parser's AST, scope annotations and literals are frontend premises.
@@ -74,19 +74,23 @@ inductive SourceItem where
   | localExport (row : EsmSplit.LocalExportUnit)
   | omitted (ordinal : Nat)
 
+@[expose]
 def SourceItem.ordinal : SourceItem → Nat
   | .executable ordinal _ => ordinal
   | .localExport row => row.ordinal
   | .omitted ordinal => ordinal
 
+@[expose]
 def SourceItem.executable? : SourceItem → Option (Nat × Stmt)
   | .executable ordinal statement => some (ordinal, statement)
   | .localExport _ | .omitted _ => none
 
+@[expose]
 def SourceItem.localExport? : SourceItem → Option EsmSplit.LocalExportUnit
   | .executable _ _ | .omitted _ => none
   | .localExport row => some row
 
+@[expose]
 def SourceItem.omitted? : SourceItem → Option Nat
   | .omitted ordinal => some ordinal
   | .executable _ _ | .localExport _ => none
