@@ -11,9 +11,9 @@ from cluster.cdk8s.agentplane import database
 from cluster.cdk8s.agentplane.environment import Environment, ReplicaProfile
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.probes import http_probe
-from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 _IMAGE = "docker.io/electricsql/electric:1.8.1@sha256:9b4cebe2d8f51fb3ebaeb156e443ba09deaa7c9e731f146e81f7e48238bae211"
 _STORAGE_DIR = "/var/lib/electric"
@@ -106,8 +106,6 @@ class Electric(Construct):
             "networkpolicy",
             metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace),
             endpoint_selector=electric.pods.selector,
-            ingress=[
-                IngressRule.from_endpoints(cilium.endpoint_labels(self.env.namespace, "app"), ports=[electric.pod_port])
-            ],
+            ingress=[Pods.for_app(namespace=self.env.namespace, name="app").admit(electric.pod_port)],
             egress=[cilium.dns_egress(), database.egress(self.env)],
         )

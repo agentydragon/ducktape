@@ -866,10 +866,12 @@ class Egress(Construct):
                 # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
                 # module, so its Pods are named here.
                 IngressRule.from_endpoints(
-                    runners.cilium, cilium.endpoint_labels(namespace, "sandbox"), ports=[self.proxy.pod_port]
+                    runners.cilium,
+                    Pods.for_app(namespace=namespace, name="sandbox").cilium,
+                    ports=[self.proxy.pod_port],
                 ),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.admin.pod_port]),
-                IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
+                Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
+                self.proxy.pods.admit(self.admin.pod_port),
             ],
             egress=[
                 database.egress(self.env),

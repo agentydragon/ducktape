@@ -27,7 +27,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -159,7 +159,7 @@ class Notifications(Construct):
             endpoint_selector=endpoint.pods.selector,
             ingress=[
                 *(pods.admit(endpoint.pod_port) for pods in self.callers),
-                IngressRule.from_endpoints(cilium.endpoint_labels(env.namespace, "egress"), ports=[endpoint.pod_port]),
+                Pods.for_app(namespace=env.namespace, name="egress").admit(endpoint.pod_port),
             ],
             egress=[
                 cilium.dns_egress(resolves=["*"]),

@@ -54,7 +54,7 @@ from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_servi
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -624,11 +624,9 @@ class Actions(Construct):
             ingress=[
                 notifications.service(namespace).pods.admit(self.service.pod_port),
                 # egress.py and app.py import this module, so their Pods are named here.
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "egress"), ports=[self.service.pod_port]),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.service.pod_port]),
-                IngressRule.from_endpoints(
-                    cilium.endpoint_labels(namespace, "mcp-edge"), ports=[self.service.pod_port]
-                ),
+                Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
+                Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),
+                Pods.for_app(namespace=namespace, name="mcp-edge").admit(self.service.pod_port),
                 *(
                     [central_sampler.service(namespace).pods.admit(self.service.pod_port)]
                     if self.env.actions.central_sampler_session_delegation

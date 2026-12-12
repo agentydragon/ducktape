@@ -57,10 +57,6 @@ PROBER = Pods.for_app(namespace="gatus", name="gatus")
 AGENTPLANE_STAGING_PROXY = Pods.for_app(namespace="agentplane-staging", name="egress")
 
 
-def endpoint_labels(namespace: str, name: str) -> dict[str, str]:
-    return {"k8s:io.kubernetes.pod.namespace": namespace, "app.kubernetes.io/name": name}
-
-
 def egress_via_gateway(*server_names: str, port: int = 443) -> CiliumNetworkPolicySpecEgress:
     """A public origin the hostNetwork Gateway serves. It resolves to node IPs, which FQDN and
     CIDR selectors cannot match with the cluster's Cilium configuration; TLS SNI narrows the

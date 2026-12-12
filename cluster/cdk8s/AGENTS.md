@@ -52,8 +52,8 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   `*_chart(app)` is the same shape. The entry point holds no environment data.
 - **References, not names**: `Service(selector=deployment)`,
   `Volume.from_config_map(config_map)`, `RoleBinding(..., role=role)`; network rules target a
-  workload via the owning module's exported constant
-  (`cilium.endpoint_labels(namespace, egress.NAME)`). Helpers return the object they build.
+  workload via its owner's reference (`egress.proxy(namespace).pods.admit(port)`).
+  Helpers return the object they build.
 - **A name carries only what its namespace does not**: in namespace `atuin`, `server`,
   `quota`, `data`. The namespace's main workload and its Service/HTTPRoute/monitors may use
   the namespace name or `app`. Accepted stutter we don't author: Helm/operator-derived
