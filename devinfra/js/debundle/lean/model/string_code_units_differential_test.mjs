@@ -33,6 +33,28 @@ const results = [
 ];
 const output = execFileSync(process.env.STRING_CODE_UNITS, { encoding: "utf8" });
 const expected = results.map((s) => Array.from({ length: s.length }, (_, index) => s.charCodeAt(index)));
+const positions = [
+  [],
+  [undefined],
+  [-Infinity],
+  [-1.5],
+  [NaN],
+  [0],
+  [1.9],
+  [2],
+  [3],
+  [4],
+  [9],
+  [Infinity],
+  ["2.7"],
+  [true],
+  [null],
+];
+for (const method of ["startsWith", "endsWith", "includes", "indexOf"]) {
+  for (const query of ["", "a", "😀", "z", "a😀z", "a😀zz", "\ud83d", "\ude00"]) {
+    for (const position of positions) expected.push(text[method](query, ...position));
+  }
+}
 assert.deepEqual(
   output
     .trimEnd()

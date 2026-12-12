@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.String.CodeUnits
+import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 
 public section
 
@@ -23,5 +23,18 @@ def main : IO Unit := do
   for args in [[], [.num 0xd83d, .num 0xde00], [.num 0xdfff], [.num (-1), .num 65537.9],
       [.num Num.nan, .num Num.inf, .num (-Num.inf)], [.str "0x41", .bool true, .null, .undef]] do
     printUnits (stringFromCharCode args)
+
+  let positions : List (List Primitive) := [[], [.undef], [.num (-Num.inf)], [.num (-1.5)],
+    [.num Num.nan], [.num 0], [.num 1.9], [.num 2], [.num 3], [.num 4], [.num 9],
+    [.num Num.inf], [.str "2.7"], [.bool true], [.null]]
+  for method in ["startsWith", "endsWith", "includes", "indexOf"] do
+    let fn := IntrinsicName.prototypeMethod "String.prototype" method
+    for query in (["", "a", "😀", "z", "a😀z", "a😀zz", JSString.ofUnits [0xd83d],
+        JSString.ofUnits [0xde00]] : List JSString) do
+      for position in positions do
+        match NativePrimitiveCalls.primitiveCall fn (.str text) (.str query :: position) with
+        | some (.ret (.bool b)) => IO.println (Lean.toJson b).compress
+        | some (.ret (.num n)) => IO.println (Lean.toJson n).compress
+        | _ => throw (IO.userError s!"unexpected result for {method}")
 
 end
