@@ -750,6 +750,7 @@ lean_proof_test(
     name = "corejs_retained_callback_axioms_test",
     modules = ["EsmSplit.CoreJS.RetainedCallback"],
     required_theorems = [
+        "CoreJS.RetainedCallback.call_reader",
         "CoreJS.RetainedCallback.call_reads",
         "CoreJS.RetainedCallback.across_write",
         "CoreJS.RetainedCallback.Observations.no_snapshot",
@@ -757,6 +758,23 @@ lean_proof_test(
         "CoreJS.RetainedCallback.ordered_hoist",
     ],
     deps = [":corejs_retained_callback"],
+)
+
+lean_library(
+    name = "corejs_callback_initialization",
+    srcs = ["EsmSplit/CoreJS/CallbackInitialization.lean"],
+    module_system = True,
+    deps = [":corejs_host_dispatch_client"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_initialization_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackInitialization"],
+    required_theorems = [
+        "CoreJS.CallbackInitialization.early",
+        "CoreJS.CallbackInitialization.registration",
+    ],
+    deps = [":corejs_callback_initialization"],
 )
 
 lean_library(
