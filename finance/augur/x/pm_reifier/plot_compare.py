@@ -7,7 +7,7 @@ moving-block bootstrap 95% CIs (mean PIT H0=0.5, tail-escape H0=0.20). Writes re
 results/compare_stats.json. This is the apples-to-apples "is the LLM better or worse than the mechanistic
 model" verdict the README's next-step list asked for.
 
-Run: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python augur/x/pm_reifier/plot_compare.py
+Run: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python finance/augur/x/pm_reifier/plot_compare.py
 """
 
 from __future__ import annotations

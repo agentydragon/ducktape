@@ -9,7 +9,7 @@ use it — applied autoregressively — and resolves calibration BY HORIZON:
   the realized value at o+h as its rank within that ensemble. Under-prediction and thin tails should
   COMPOUND with h (the cone drifts and stays too narrow) — that is what the per-horizon PIT shows.
 
-Reuses the shared kernel + the date-ranged data from backtest.py. Run: python3 backtest_rolling.py
+Reuses the shared kernel + the date-ranged data from backtest.py. Run: PYTHONPATH=. python3 finance/augur/x/pm_reifier/backtest_rolling.py
 """
 
 from __future__ import annotations

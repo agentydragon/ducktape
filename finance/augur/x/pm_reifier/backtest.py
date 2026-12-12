@@ -6,8 +6,8 @@ window, feeding the model REAL history each step (so steps are independent and r
 score the realized next value as a weighted PIT within the kernel's N options. Outputs per-series PIT
 histograms (flat = calibrated; U = overconfident/thin-tailed) and JSD-to-uniform over time.
 
-Run: python3 augur/x/pm_reifier/backtest.py   (writes results/backtest.json)
-Plot: uv run --no-project --python 3.12 --with matplotlib python augur/x/pm_reifier/plot_backtest.py
+Run: PYTHONPATH=. python3 finance/augur/x/pm_reifier/backtest.py   (writes results/backtest.json)
+Plot: uv run --no-project --python 3.12 --with matplotlib --with scipy python finance/augur/x/pm_reifier/plot_backtest.py
 """
 
 from __future__ import annotations

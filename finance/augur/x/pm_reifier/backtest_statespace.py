@@ -11,8 +11,8 @@ To be apples-to-apples with `backtest.py`, we score the structured model on the 
 windows: each step it sees the same trailing N_HIST real levels the LLM kernel saw, and predicts the same
 next month. Same scorecard (`plot_compare.py`) then overlays the two PIT distributions.
 
-Run:  PYTHONPATH=. python3 augur/x/pm_reifier/backtest_statespace.py   (writes results/backtest_statespace.json)
-Plot: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python augur/x/pm_reifier/plot_compare.py
+Run:  bb run //finance/augur/x/pm_reifier:backtest_statespace_bin   (writes results/backtest_statespace.json)
+Plot: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python finance/augur/x/pm_reifier/plot_compare.py
 """
 
 from __future__ import annotations
@@ -30,10 +30,11 @@ from finance.augur.x.pm_reifier.evidence_series import monthly_levels_by_wire
 SERIES = ["inflation", "sp500", "crypto:BTC", "home_value:sf_ca", "rent:sf_ca"]
 T0 = "2024-06"  # same anchor as backtest.py (glm-4.5's leakage-probed cutoff)
 N_HIST = 24  # months of history shown each step (== the LLM kernel's window)
-# Under `bazel run`, __file__ is in the runfiles tree; BUILD_WORKING_DIRECTORY points back at the
-# repo root so results land in the source tree. Fall back to __file__ for a plain `python3` run.
-_ROOT = pathlib.Path(os.environ.get("BUILD_WORKING_DIRECTORY", pathlib.Path(__file__).parent.parent.parent.parent))
-RESULTS = _ROOT / "augur" / "x" / "pm_reifier" / "results"
+# The comparison plot reads the results beside this script, even when launched from a subdirectory.
+if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
+    RESULTS = pathlib.Path(workspace) / "finance/augur/x/pm_reifier/results"
+else:
+    RESULTS = pathlib.Path(__file__).parent / "results"
 
 
 class StepPitSummary(TypedDict):

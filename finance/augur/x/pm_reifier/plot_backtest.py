@@ -10,7 +10,7 @@ and a stats panel with formal calibration tests:
     (H0 = 0.20, calibrated tail mass) — the robust "is it miscalibrated?" verdict.
 
 Run in the uv env:
-  uv run --no-project --python 3.12 --with matplotlib --with scipy python augur/x/pm_reifier/plot_backtest.py
+  uv run --no-project --python 3.12 --with matplotlib --with scipy python finance/augur/x/pm_reifier/plot_backtest.py
 """
 
 from __future__ import annotations

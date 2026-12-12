@@ -14,7 +14,7 @@ Two grounding changes over the dense one-shot run:
     funding history (openai_history.json) and emits future events per window. Markets evaluate on the
     event list (IPO by month, valuation at month, a tender by month).
 
-Reuses the reweight/_path harness from run_spike. Run: python3 augur/x/pm_reifier/run_windowed.py
+Reuses the reweight/_path harness from run_spike. Run: python3 finance/augur/x/pm_reifier/run_windowed.py
 """
 
 from __future__ import annotations
