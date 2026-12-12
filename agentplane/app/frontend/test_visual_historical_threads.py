@@ -16,6 +16,7 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     page = view.page
     thread_list = page.get_by_role("region", name="Sandboxes and threads")
     await thread_list.get_by_role("textbox", name="Search threads").fill("Read-only thread")
+    await expect(thread_list.get_by_text("Idle thread", exact=True)).to_have_count(0)
 
     row = thread_list.locator(".agentplane-thread-list-row.readonly").filter(has_text="Read-only thread")
     await expect(row).to_be_visible()
