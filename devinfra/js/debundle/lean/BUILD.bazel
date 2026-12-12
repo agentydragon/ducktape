@@ -603,6 +603,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
+    module_system = True,
     deps = [
         ":corejs_from_estree",
         ":corejs_opaque_context",
