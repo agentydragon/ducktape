@@ -104,11 +104,6 @@ impl ExecutionIndex {
             )
         {
             for (id, _) in assignments {
-                if let Some(root) = NativeIntrinsic::for_global_binding(id.0.as_ref())
-                    && root != NativeIntrinsic::GlobalObject
-                {
-                    mutated_intrinsics.insert(root);
-                }
                 // Rebinding an unshadowed global-object alias
                 // (`globalThis = other`) leaves every write through that name,
                 // earlier or later, on an unknown receiver.
@@ -119,8 +114,8 @@ impl ExecutionIndex {
                         *root != NativeIntrinsic::GlobalObject
                             || self.census_globals.contains(id.0.as_ref())
                     });
-                if root == Some(NativeIntrinsic::GlobalObject) {
-                    mutated_intrinsics.insert(NativeIntrinsic::GlobalObject);
+                if let Some(root) = root {
+                    mutated_intrinsics.insert(root);
                 }
                 if let Some(root) = root
                     && binding_write_sites.insert((owner, root))
