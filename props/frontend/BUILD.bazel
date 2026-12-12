@@ -6,7 +6,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
@@ -26,17 +26,9 @@ vitest_config(
     environment = "node",
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ) + [
+    extra_srcs = [
         "//props/frontend/src/components:typed_lint_srcs",
         "//props/frontend/src/components/stats:typed_lint_srcs",
         "//props/frontend/src/lib:typed_lint_srcs",
