@@ -86,15 +86,7 @@ func StoreRequest(writer content.ContentWriter, request Request) (profile conten
 		}
 		records = append(records, id)
 	}
-	toolRecords := make([]json.RawMessage, 0, len(request.Tools))
-	for index, tool := range request.Tools {
-		raw, marshalErr := json.Marshal(tool)
-		if marshalErr != nil {
-			return "", nil, fmt.Errorf("encode request tool %d: %w", index, marshalErr)
-		}
-		toolRecords = append(toolRecords, raw)
-	}
-	profile, err = storeRequestProfile(writer, request, toolRecords)
+	profile, err = storeRequestProfile(writer, request)
 	if err != nil {
 		return "", nil, err
 	}
@@ -131,21 +123,14 @@ func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]con
 	return refs, nil
 }
 
-func storeRequestProfile(
-	writer content.ContentWriter,
-	request Request,
-	toolRecords []json.RawMessage,
-) (content.ContentID, error) {
+func storeRequestProfile(writer content.ContentWriter, request Request) (content.ContentID, error) {
 	instructionID, err := content.PutJSON(writer, content.ContentText, request.Instructions)
 	if err != nil {
 		return "", fmt.Errorf("store request instructions: %w", err)
 	}
-	toolIDs := make([]content.ContentID, 0, len(toolRecords))
-	for index, tool := range toolRecords {
-		if err := validateObject(tool); err != nil {
-			return "", fmt.Errorf("request tool %d: %w", index, err)
-		}
-		id, err := writer.PutContent(ContentOpenAITool, tool)
+	toolIDs := make([]content.ContentID, 0, len(request.Tools))
+	for index, tool := range request.Tools {
+		id, err := content.PutJSON(writer, ContentOpenAITool, tool)
 		if err != nil {
 			return "", fmt.Errorf("store request tool %d: %w", index, err)
 		}
