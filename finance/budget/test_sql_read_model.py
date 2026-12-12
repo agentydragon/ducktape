@@ -554,6 +554,13 @@ def test_amount_condition_rejects_nonfinite_bounds(amount: Decimal) -> None:
         AmountCondition(min=amount)
 
 
+def test_empty_primary_category_fails_when_loading_flat_rule() -> None:
+    data = _budget_config().model_dump()
+    data["rules"] = [{"kind": "pfc", "primary": "", "bucket_id": "groceries"}]
+    with pytest.raises(ValidationError, match="primary"):
+        BudgetConfig.model_validate(data)
+
+
 def test_budget_config_rejects_nonfinite_lumpy_threshold() -> None:
     data = _budget_config().model_dump()
     data["lumpy_threshold_usd"] = Decimal("Infinity")
