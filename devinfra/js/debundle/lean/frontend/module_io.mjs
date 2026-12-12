@@ -1,16 +1,14 @@
-// Parse input modules, print generated modules, and check the staged files.
+// Print generated modules and check staged files for standalone tests.
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { dumpParsed } from "./annotated_estree.mjs";
-import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
+import { acorn, eslintScope } from "./parser.mjs";
 import { callableText, renamedIdentifiers } from "./print.mjs";
 import { literalKey, needsPrintRange, parseModule, topLevelStatements } from "./scope_metadata.mjs";
-import { summarize } from "./stand_in_summary.mjs";
 
 const linkedAnnotations = { includeOpaqueCaptures: true };
 
-const linkedProgram = (source) => dump(source, linkedAnnotations);
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function writtenImportNames(parsed) {
@@ -204,25 +202,8 @@ try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, code);
     }
-  } else if (mode === "--parse") {
-    const [input, output] = args;
-    writeJson(output, readProgram(input, linkedProgram));
-  } else if (mode === "--load-input") {
-    const [input, output] = args;
-    writeJson(output, loadSnapshot(readJson(input), linkedAnnotations));
   } else if (mode === "--check-output") {
     checkOutput(...args);
-  } else if (mode === "--read-modules" || mode === "--summarize-modules") {
-    const [directory, names, output] = args;
-    const root = fs.realpathSync(directory);
-    const read = mode === "--read-modules" ? linkedProgram : summarize;
-    const modules = readJson(names).map((name) => {
-      const file = outputPath(root, name);
-      if (fs.realpathSync(file) !== file) throw new Error(`unsupported module alias: ${name}`);
-      if (!fs.statSync(file).isFile()) throw new Error(`expected a regular module file: ${name}`);
-      return [name, readProgram(file, read)];
-    });
-    writeJson(output, Object.fromEntries(modules));
   } else throw new Error(`unknown mode: ${mode}`);
 } catch (error) {
   console.error(error.message);

@@ -31,38 +31,17 @@ js_library(
     deps = [":scope_metadata"],
 )
 
-js_library(
-    name = "stand_in_summary",
-    srcs = ["stand_in_summary.mjs"],
-    deps = [
-        ":annotated_estree",
-        ":parser",
-        ":scope_metadata",
-    ],
-)
-
-js_test(
-    name = "stand_in_summary_test",
-    data = [":stand_in_summary"],
-    entry_point = "stand_in_summary_test.mjs",
-)
-
 js_binary(
     name = "module_io",
+    testonly = True,
     data = [
         ":annotated_estree",
-        ":node_modules/astring",
         ":parser",
         ":print",
         ":scope_metadata",
-        ":stand_in_summary",
     ],
     entry_point = "module_io.mjs",
-    visibility = [
-        "//devinfra/js/debundle/lean:__pkg__",
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-    ],
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
 )
 
 js_test(

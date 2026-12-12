@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 function move(name, expectedExit, input = "entry.mjs") {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
@@ -27,7 +27,7 @@ test("extract constants while the entry still prints count once and exports its 
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
   const entry = path.join(out, "entry.mjs");
-  const imports = dump(readFileSync(entry, "utf8")).body.filter((s) => s.type === "ImportDeclaration");
+  const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => s.source.value),
     ["./worker.mjs"]
@@ -84,7 +84,7 @@ test("extract n while preserving the computed key, method getter, receiver, and 
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
   const entry = path.join(out, "entry.mjs");
-  const imports = dump(readFileSync(entry, "utf8")).body.filter((s) => s.type === "ImportDeclaration");
+  const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => s.source.value),
     ["./worker.mjs"]
@@ -124,12 +124,27 @@ test("refuse to move n when the retained expression writes to it", () => {
 test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "computed_call");
   const operations = path.join(fixture, "operation.json");
-  // Generated with native_js parse from each fixture's sourceText.
-  for (const [file, status] of [
-    ["captured.json", "rejected"],
-    ["shadowed.json", "accepted"],
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-"));
+  for (const [param, status] of [
+    ["", "rejected"],
+    ["n", "accepted"],
   ]) {
-    const ast = path.join(fixture, file);
+    const source = path.join(dir, "entry.mjs");
+    writeFileSync(source, `const n = 7; foo(n, (${param}) => n++); export const result = n;\n`);
+    const program = parseModule(source);
+    const closure = program.body[1].expression.arguments[1];
+    const write = closure.body.argument;
+    assert.equal(write.name, "n");
+    assert.deepEqual(closure.opaqueCaptures, param ? [] : ["n"]);
+    if (param) {
+      assert.equal(write.k, "L");
+      assert.ok(Number.isInteger(write.b));
+      assert.equal(write.b, closure.params[0].b);
+    } else {
+      assert.equal(write.k, "T");
+    }
+    const ast = path.join(dir, "entry.json");
+    writeFileSync(ast, JSON.stringify(program));
     const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ast, operations], { encoding: "utf8" });
     assert.ifError(run.error);
     const verdict = JSON.parse(run.stdout);
@@ -179,7 +194,7 @@ test("keep evaluating a provider in entry order after moving its last entry refe
   const { source, out, verdict } = move("retained_entry_import", 0);
   assert.equal(verdict.status, "accepted");
   const entry = path.join(out, "entry.mjs");
-  const imports = dump(readFileSync(entry, "utf8")).body.filter((s) => s.type === "ImportDeclaration");
+  const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => [s.source.value, s.specifiers.map((spec) => spec.local.name)]),
     [

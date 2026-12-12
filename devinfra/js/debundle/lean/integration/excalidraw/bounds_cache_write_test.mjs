@@ -111,7 +111,7 @@ assert.deepEqual(observeModule(independentEntry, host), { output: "", error: "Ra
 
 // Exercise the production stand-in and the live imported function in CoreJS.
 // The shim can stop execution between the defineProperty read and the exported arrow.
-const evaluateHelper = (mode, init, frontend = "native") => {
+const evaluateHelper = (mode, init) => {
   writeFileSync(
     path.join(tmp, "field.mjs"),
     `import { d as field } from "${runtime}";
@@ -120,17 +120,11 @@ if (field(receiver, "boundsCache", 42) !== 42 || receiver.boundsCache !== 42) th
   );
   const run = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], {
     encoding: "utf8",
-    env: {
-      ...process.env,
-      DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend,
-      DEBUNDLE_LEAN_MODULE_IO: path.resolve(process.env.MODULE_IO),
-    },
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
 };
 evaluateHelper("absent", "{}");
-evaluateHelper("absent", "{}", "acorn");
 evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
 evaluateHelper("shim", "{}");
 const fieldFile = path.join(tmp, "field.mjs");

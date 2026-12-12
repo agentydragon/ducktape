@@ -213,10 +213,7 @@ lean_library(
     name = "estree_stand_in_summary",
     srcs = ["EsmSplit/ESTree/StandInSummary.lean"],
     module_system = True,
-    deps = [
-        ":estree_decode",
-        ":estree_node",
-    ],
+    deps = [":estree_node"],
 )
 
 lean_library(
@@ -2122,6 +2119,7 @@ executable_test(
     deps = [
         ":corejs_stand_in",
         ":estree_stand_in_summary",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 

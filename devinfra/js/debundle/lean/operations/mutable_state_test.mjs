@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "./parse_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "mutable_state");
 const entry = path.join(fixture, "entry.mjs");
@@ -13,7 +13,7 @@ test("the public live binding and the retained reader follow both moved writers"
   const out = path.join(process.env.TEST_TMPDIR, "counter");
   const result = execFileSync(process.env.OPERATIONS, [entry, path.join(fixture, "operations.json"), out]);
   assert.deepEqual(JSON.parse(result).modules.toSorted(), ["counter.mjs", "entry.mjs"]);
-  const body = dump(readFileSync(path.join(out, "entry.mjs"), "utf8")).body;
+  const body = parseModule(path.join(out, "entry.mjs")).body;
   const imports = body
     .filter((node) => node.type === "ImportDeclaration")
     .map((node) => [node.source.value, node.specifiers.map((spec) => spec.local.name).toSorted()]);
