@@ -1,6 +1,9 @@
 # Experiments: what it costs to go further
 
-Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. The whole-plan checker and its numbers are historical. For current commands and certificate coverage, see the [Operations contract](../SPEC.md).
+Start with the [Operations CLI](../README.md) and its [contract](../SPEC.md).
+These experiments describe the checker at the time of each run.
+[`lowersplit`, `split_diagnostic` and `ordered_plan_move_census` were retired](https://github.com/agentydragon/ducktape/pull/22924).
+For current interpreter tests see [CoreJS differential coverage](../model/README.md).
 Line counts are Lean code lines (no comments, no blank lines).
 
 ## 1. Sound plans without a spec
@@ -161,14 +164,14 @@ Worth reusing, not done:
 
 ## 10. Does the model's module order match Node?
 
-`Plan.visit` models how an engine orders module bodies: depth-first over `import`s in source order, a module runs after the modules it imports,
-an entered module is skipped (that is how cycles end). `OrderOk` rests on it, and the proof does not cover it.
+[`Plan.evalOrder`](../EsmSplit/Plan.lean) visits imports depth-first in source order,
+skips modules already entered and runs each module after its dependencies.
+`OrderOk` uses this order. Agreement with Node is checked separately.
 
-[`es_order/check.mjs`](../es_order/check.mjs) builds random import graphs (2–8 modules, 0–3 imports each, cycles and unreachable modules included).
-Every module prints its name. The order Node prints must equal `Plan.evalOrder`, which the `evalorder` executable ([`EvalOrder.lean`](../x/es_order/EvalOrder.lean)) prints.
-
-CI compares 40 seeded random graphs and a fixed cycle with an unreachable module. As a negative control,
-reversing the fixed graph's imports in Node alone must change the observed order.
+[`check.mjs`](../x/es_order/check.mjs) compares the module names printed by Node
+with [`evalorder`](../x/es_order/EvalOrder.lean) on 40 seeded random graphs
+(2–8 modules, 0–3 imports each) and a fixed cycle with an unreachable module.
+Reversing the fixed graph's imports in Node alone must change the observed order.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/x/es_order:es_order_test
@@ -392,7 +395,7 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 
 `corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `frontend:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
 
-`ordered_plan_move_census --moves program.json [footprints.jsonl]` counts, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
+The retired `ordered_plan_move_census --moves program.json [footprints.jsonl]` counted, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
 
 **What the proofs showed about the model's shape.**
 
@@ -417,11 +420,16 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 
 **The front end makes opaque statements** when it is given a scope analysis (`toCore(source, { opaque: eslintScope })`; `coreOf` in [`split_dump.mjs`](../translation/split_dump.mjs)). A top-level unit it refuses becomes one opaque statement. Some units it still refuses, because no statement of the model can stand for them: a top-level `await` or `using`, a direct `eval`, `import.meta`, and `import()`, whose meaning depends on the file the unit is in. The option `census` makes these opaque anyway and lists them in `refused`. A name that no statement declares and that is not one of the host globals the model knows is refused in the model's syntax, so the unit is opaque and the world holds that name.
 
-**Checked against Node, with scripts for the world.** The test needs a world that does what the real code does. The hand-written programs in [`model/opaque_cases.mjs`](../model/opaque_cases.mjs) each supply a script for every part of their opaque code. The scripted world (`replay` in [`Run.lean`](../EsmSplit/CoreJS/Run.lean)) answers with those requests in order. Cases cover destructuring, callbacks, throws, binding and property writes, object and function creation, getters, and opaque function initializers. Two cases exercise indirect reachability: opaque code calls a closure through an object without mentioning the captured binding itself. Initializing the binding before that call completes normally; moving the initializer after it throws in the dead zone. The test asserts those endings and agreement with Node. Each program is also offered to `lowersplit` as two consecutive modules; accepted splits must preserve behavior and the model's final state. A wrong script fails the test.
+**Checked against Node, with scripts for the world.** The test needs a world that does what the real code does. The hand-written programs in [`model/opaque_cases.mjs`](../model/opaque_cases.mjs) each supply a script for every part of their opaque code. The scripted world (`replay` in [`Run.lean`](../EsmSplit/CoreJS/Run.lean)) answers with those requests in order. Cases cover destructuring, callbacks, throws, binding and property writes, object and function creation, getters, and opaque function initializers. Two cases exercise indirect reachability: opaque code calls a closure through an object without mentioning the captured binding itself. Initializing the binding before that call completes normally; moving the initializer after it throws in the dead zone. The test asserts those endings and agreement with Node. A wrong script fails the test. Before retirement, `lowersplit` also tried each program as two consecutive modules and the test compared behavior and final state on accepted splits.
 
 **Footprints against the syntax.** `corejs --footprints program.json footprints.jsonl` checks `FootprintsOfSyntax` ([`Split.lean`](../EsmSplit/CoreJS/Split.lean)) on a real bundle: for each statement, the names it declares are the footprint's `defs`, and every name it mentions is in `defs`, `eager` or `lazy`. On the large bundle, with its import line blanked and the vendor module as part of the world, it holds for all 9,708 statements. That run took the 41 units with `import()` as opaque too, which is faithful only if the split leaves every module in the directory of the chunk: a specifier then resolves to the same file.
 
-**Source-only model diagnostics (formerly “the verdict names the slice”).** `split_diagnostic …` lowers the source AST itself through Lean's `FromESTree` before reporting whether the model hypotheses of `valid_order_kept_preserves` hold for the checked plan: `Valid`, `OrderKept` and `FootprintsOfSyntax` (decidable through `footprintsOfSyntax_iff`). It prints a `model diagnostic:`, not a certificate verdict. Unsupported source units produce no model verdict; a supplied JSON program cannot stand in for lowering the source. The old `translation/core_program.mjs` sidecar producer has been deleted. Earlier census and differential runs that supplied it are historical model results, not current source-only verdicts or artifact-verified certifications. The differential test retains its separate direct CoreJS evaluator and Node comparisons.
+**Historical source-only diagnostics.** `split_diagnostic` lowered the source AST through
+`FromESTree`. With outside imports removed it checked the premises of
+`valid_order_kept_preserves` (`Valid`, `OrderKept`
+and `FootprintsOfSyntax`). Unsupported units yielded no verdict. Earlier results from
+the `translation/core_program.mjs` sidecar measured a supplied model. Neither workflow
+established that the emitted files matched the checked plan.
 
 **How much of a bundle is opaque** ([`translation/opaque_census.mjs`](../translation/opaque_census.mjs)). A unit is a top-level statement, or one declarator of a list.
 

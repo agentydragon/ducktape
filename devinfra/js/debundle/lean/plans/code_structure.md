@@ -39,7 +39,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 - **`World.probe`/`StateMatch.probe`** (the one concrete world the link check runs in) → `World.linkCheck`; fix the docstring that still cites the linked certificate.
 - **Kernel-era constraints** in docstrings (`Split.lean`, `ModulePath.lean`, `Bundle.lean`, `Fast.lean`, `LinkedBehavior.lean`): confirm no proof test reduces these definitions in the kernel, then delete the comments. They can block `lean-perf` optimizations.
 - **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
-- `lakefile.toml`: add `operations` and drop dead exes, or reduce to the `lean_lib`s editors need; it disagrees with Bazel.
+- Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
 ## 4. Research tracks → `x/`, frontend split
 
