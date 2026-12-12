@@ -33,6 +33,20 @@ def readObservedRef (ref : HostRef) : M W Val := do
   return (integerViewRealmAddr? value).elim
     (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
 
+/-- A successful evaluator-facing reference read came from a legal world
+reply. Value conversion after the read cannot manufacture a reply. -/
+theorem readObservedRef_success_has_reply {ref : HostRef} {s : State W} {value : Val} {next : State W}
+    (accepted : readObservedRef ref s = .ok value next) :
+    ∃ answer state, W.RefReply ref s.world.state answer state := by
+  unfold readObservedRef at accepted
+  rw [M.bind_apply] at accepted
+  cases read : readHostRef ref s with
+  | ok _ _ => exact readHostRef_success_has_reply read
+  | throw _ _ => simp [read] at accepted
+  | unknown _ _ => simp [read] at accepted
+  | fuel => simp [read] at accepted
+  | violated _ => simp [read] at accepted
+
 /-- Properties whose observation returns a host value directly. Reads of
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
