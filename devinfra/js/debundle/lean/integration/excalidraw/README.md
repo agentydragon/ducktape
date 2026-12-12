@@ -374,37 +374,35 @@ For every CoreJS world, the split ends normally in a given state exactly when
 the bundle does. The other eleven probe verdicts match the default-derived
 census. [Census and inheritance differential suite](https://app.buildbuddy.io/invocation/6d319638-a866-4e58-a82c-144fbcff326f)
 
-## Class allocation moves on the pinned RoughJS chunk
+## Class creation and parent replacement
 
-The [RoughJS heritage test](roughjs_heritage_test.mjs) submits all 73 source
-units of `chunk-X4ON7R5K.js` to Operations. It moves units #0–#7 and #10 to
-`prefix.mjs`, running the independent class allocation #10 ahead of subclasses
-#8 and #9. Operations accepts the two inversions at `up-to-stop`. Its reference
-run completes normally after 72 executable units. The test rereads both
-modules to check their relative execution order. Node loads the published
-split, checks its public bindings and compares a seeded zigzag fill against
-the original chunk.
+The [heritage test](roughjs_heritage_test.mjs) defines a subclass before
+or after a call that replaces its parent with zero. In the first order,
+the implicit constructor and explicit `super` call forward the same object
+to the original parent. In the second, defining the subclass throws a
+`TypeError`. Operations accepts a split in each order. Node checks the
+input and emitted modules with throwing getters for the globals used by
+a deferred method.
 
-The isolated probe runs the unchanged `T`, `H` and `N` declarations in CoreJS
-and Node. Both subclasses forward the supplied helper to `T` and inherit its
-methods. Node also creates the classes with throwing ambient `Object` and
-`Math` getters, which the deferred methods would read if called. Replacing
-`T` with `0` makes the first subclass declaration throw, while creating both
-subclasses before the replacement succeeds in Node. Operations refuses the
-requested move because the retained assignment would write to imported `T`.
-A second move takes the writer function along with `T` and both subclasses.
-This makes the import legal. Operations then refuses the changed startup order
-because the retained call can still replace `T`. Neither refusal publishes
-files.
+Moving both classes would leave a direct assignment to an imported
+binding. Operations refuses that move. Putting the assignment in a
+function that moves with the parent makes the import legal, but advancing
+the subclass past the call would suppress the throw. The test checks that
+Operations refuses that exchange and writes no files in either case.
 
-## Roughjs public bindings and facade
+## RoughJS public bindings and facade
 
-The [terminal-export test](roughjs_terminal_exports_test.mjs) checks the
-pinned 73-unit RoughJS chunk and its original `export { Z as a, L as b, is as c }`
-row. Node runs the original graph directly and through `vendor/roughjs.js`.
-The facade's default resolves to the chunk's live `c` export. Both routes
-give the same seeded geometry, drawing effects, callable source text, and
-constructor identities. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
+The [terminal-export test](roughjs_terminal_exports_test.mjs) runs Operations
+on the complete pinned RoughJS chunk. The placement moves an independent
+class ahead of two subclasses into `prefix.mjs`. Operations accepts the
+preview at `up-to-stop` and the reference run finishes normally.
+
+Node loads the original entry, the split entry and the original
+`vendor/roughjs.js` facade. All three expose the same seeded geometry and
+drawing effects. The test checks the constructors behind those results
+and the public bindings in each graph. It also checks that the facade's
+default resolves to the chunk's live `c` export and preserves the original
+callable source text. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
 records the historical 11-unit split and disk reread.
 
 ## How much can be split without modeling module URLs?
