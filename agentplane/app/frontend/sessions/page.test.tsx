@@ -872,8 +872,24 @@ it("sends the draft on Enter and clears it", async () => {
   expect(container.querySelector('[aria-label="Pending commands"]')).toBeNull();
 });
 
-it("queues a message through the Dispatcher for a fresh suspended Sandbox with wake-on-message", async () => {
-  sandboxes = [changedSandbox(inventorySandbox("suspended", true), { observedState: { suspendedBy: "Requested" } })];
+function stoppedThread(): ThreadState {
+  return threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
+}
+
+function sessionDuringSetup(): typeof sharedThread {
+  return {
+    summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
+    session: observedHostedSession(THREAD.metadata.threadId, {
+      setup: SetupState.RUNNING,
+      harnessState: HarnessAttachment_State.DETACHED,
+    }),
+  };
+}
+
+function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
+  sandboxes = [
+    changedSandbox(inventorySandbox("suspended", wakeOnSend), { observedState: { suspendedBy: "Requested" } }),
+  ];
   sharedThread = {
     session: environmentDownSession(THREAD.metadata.threadId),
     summary: {
@@ -885,8 +901,11 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
       },
     },
   };
-  const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(sealedThread);
+  return render(stoppedThread());
+}
+
+it("queues a message through the Dispatcher for a fresh suspended Sandbox with wake-on-message", async () => {
+  const container = await renderSuspendedThread({ wakeOnSend: true });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(button(container, "Send").disabled).toBe(true);
@@ -906,20 +925,7 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
 
 it("allows drafting and offers resume for a fresh suspended Sandbox without wake-on-message", async () => {
   vi.mocked(resumeSandbox).mockResolvedValue(undefined);
-  sandboxes = [changedSandbox(inventorySandbox("suspended", false), { observedState: { suspendedBy: "Requested" } })];
-  sharedThread = {
-    session: environmentDownSession(THREAD.metadata.threadId),
-    summary: {
-      feedStatus: FeedStatus.ENDED,
-      attached: {
-        harnessState: HarnessState.STOPPED,
-        setupState: SetupState.SUCCEEDED,
-        launchOutcome: LaunchOutcome.STARTED,
-      },
-    },
-  };
-  const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(sealedThread);
+  const container = await renderSuspendedThread({ wakeOnSend: false });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
@@ -935,6 +941,16 @@ it("allows drafting and offers resume for a fresh suspended Sandbox without wake
     expect.objectContaining({ name: THREAD.summary.sandbox!.name, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
+
+async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
+  const field = composer(container);
+  expect(field.disabled).toBe(false);
+  const draft = "Do not send";
+  await type(field, draft);
+  await press(field, {});
+  expect(composer(container).value).toBe(draft);
+  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toEqual([]);
+}
 
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
   "does not send input when the observed Session setup is %s",
@@ -954,11 +970,7 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
         },
       },
     };
-    const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-    const container = await render(sealedThread);
-    expect(composer(container).disabled).toBe(false);
-    await type(composer(container), "Do not send");
-    await press(composer(container), {});
+    await expectDraftRetained(await render(stoppedThread()));
     expect(submitInput).not.toHaveBeenCalled();
   }
 );
@@ -969,20 +981,14 @@ it.each<[string, Inventory, boolean]>([
 ])("does not submit through %s inventory", async (_name, inventory, fresh) => {
   sandboxes = inventory;
   inventoryFresh = fresh;
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
+  await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
 it("blocks sending on an archived Thread when its suspended Sandbox would wake on message", async () => {
   sandboxes = [inventorySandbox("suspended", true)];
   sharedThread = { metadata: { archived: true } };
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
+  await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
@@ -1043,8 +1049,7 @@ it.each([
   ],
 ] as const)("sends input to %s without an explicit resume action", async (_name, snapshot) => {
   sharedThread = snapshot;
-  const dormant = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(dormant);
+  const container = await render(stoppedThread());
   expect(composer(container).disabled).toBe(false);
   expect(document.body.textContent).not.toContain("Resume harness");
   expect(container.querySelector(".agentplane-thread-status-indicator")?.getAttribute("aria-label")).toBe(
@@ -1057,16 +1062,8 @@ it.each([
 });
 
 it("queues input while one-shot setup runs", async () => {
-  sharedThread = {
-    summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-    session: observedHostedSession(THREAD.metadata.threadId, {
-      setup: SetupState.RUNNING,
-      harnessState: HarnessAttachment_State.DETACHED,
-    }),
-  };
-  const container = await render(
-    threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] })
-  );
+  sharedThread = sessionDuringSetup();
+  const container = await render(stoppedThread());
   expect(composer(container).disabled).toBe(false);
   await type(composer(container), "Continue after setup");
   await press(composer(container), {});
@@ -1077,10 +1074,7 @@ it.each([
   ["a failed Thread operation", threadState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
   ["failed Thread synchronization", threadState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
-  const container = await render(state);
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not submit");
-  await press(composer(container), {});
+  await expectDraftRetained(await render(state));
   expect(submitInput).not.toHaveBeenCalled();
 });
 
@@ -1402,19 +1396,8 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
   async (state) => {
     if (state === "suspended") sandboxes = [inventorySandbox("suspended", true)];
     if (state === "waking") sandboxes = [waking];
-    if (state === "setup")
-      sharedThread = {
-        summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-        session: observedHostedSession(THREAD.metadata.threadId, {
-          setup: SetupState.RUNNING,
-          harnessState: HarnessAttachment_State.DETACHED,
-        }),
-      };
-    const container = await render(
-      state === "running"
-        ? threadState()
-        : threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] })
-    );
+    if (state === "setup") sharedThread = sessionDuringSetup();
+    const container = await render(state === "running" ? threadState() : stoppedThread());
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Model"]')?.disabled).toBe(false);
     const picker = container.querySelector<HTMLInputElement>('input[aria-label="Reasoning effort"]');
     expect(picker?.disabled).toBe(false);
