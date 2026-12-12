@@ -133,6 +133,7 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     environment_vm,
+    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -973,7 +974,7 @@ def add_vm_templates(
     config_data = environment_guest.guest_config_data(
         env,
         gateway=launcher_relay.GUEST_GATEWAY,
-        block_devices=("/dev/disk/by-id/virtio-workspace",),
+        guest_contract=guest_contract.KUBEVIRT,
         codex_readiness=_VM_CODEX_READINESS,
         codex_config_values=_CODEX_CONFIG,
     )

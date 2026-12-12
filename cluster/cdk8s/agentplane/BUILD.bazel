@@ -540,6 +540,7 @@ py_library(
     srcs = ["environment_vm.py"],
     deps = [
         ":environment",
+        ":guest_contract",
         ":template_storage",
         "//cluster/cdk8s/kubevirt:virtual_machine",
         "//cluster/cdk8s/providers/crossplane:environment_template",
@@ -848,6 +849,7 @@ py_library(
         ":environment_service",
         ":environment_vm",
         ":frontend",
+        ":guest_contract",
         ":history_service",
         ":launcher_relay",
         ":llm_ingress",
@@ -1274,7 +1276,6 @@ py_test(
     size = "medium",
     srcs = ["test_environment_vm.py"],
     data = [
-        "//agentplane/env/images:vm_guest_contract.json",
         "//agentplane/env/images/systemd:agentplane-environment-runtime.service",
         "@nodejs_linux_amd64//:bin/node",
     ],
@@ -1284,10 +1285,12 @@ py_test(
         ":conftest",
         ":environment_guest",
         ":environment_vm",
+        ":guest_contract",
         ":launcher_relay",
         ":staging",
         "//:conftest",
         "//agentplane/env:config",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//pytest",
@@ -1711,6 +1714,7 @@ py_library(
     deps = [
         ":codex_config",
         ":environment",
+        ":guest_contract",
         ":history_service",
         ":llm_ingress",
         ":platform_instructions",
@@ -1722,8 +1726,17 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/session_instructions:platform_instructions",
-        "//cluster/cdk8s/cert_manager:cluster_ca",
     ],
+)
+
+py_library(
+    name = "guest_contract",
+    srcs = ["guest_contract.py"],
+    data = [
+        "//agentplane/env/images:firecracker_guest_contract.json",
+        "//agentplane/env/images:vm_guest_contract.json",
+    ],
+    deps = ["@rules_python//python/runfiles"],
 )
 
 py_library(
@@ -1733,6 +1746,7 @@ py_library(
         ":codex_config",
         ":environment",
         ":environment_guest",
+        ":guest_contract",
         ":platform_routes",
         ":sandbox_pod",
         ":template_storage",
@@ -1756,7 +1770,10 @@ py_test(
     name = "test_environment_firecracker",
     size = "medium",
     srcs = ["test_environment_firecracker.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
+    data = [
+        "//agentplane/env/images:firecracker_guest_contract.json",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":codex_config",
@@ -1778,6 +1795,7 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 
