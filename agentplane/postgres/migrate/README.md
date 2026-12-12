@@ -47,6 +47,48 @@ templates without starting a service. It is not an extra deployment step or sepa
   binary or an explicitly reviewed forward repair/restore procedure; do not claim a comment-only
   `Down` block reverses retained state.
 
+### Check rollback before a squash
+
+Goose checks for missing lower versions registered by the binary. An older binary can
+refuse to start even when the schema matches and the maximum version is unchanged.
+This affects rolling updates if an old replica can open a database or journal created
+by a new one. A successful restart on a long-lived staging database covers only that
+database's history.
+
+In the [2026-12-12 rollback probe](https://app.buildbuddy.io/invocation/36c3cfeb-5bbd-4a77-b670-4e1cd07cd880),
+the pre-squash App provider rejected a fresh v8 database missing versions 3–7.
+The Runtime v7 provider rejected a fresh v7 journal missing 4–6. A direct v4 to v7
+upgrade also left gaps at 5 and 6. [Control runs](https://app.buildbuddy.io/invocation/3361ec76-5434-44e1-9ba8-a11aec741f2b)
+confirmed that both providers reopened databases with complete histories.
+
+1. Check the primary in `agentplane-staging` for each service. Read the latest row per
+   version from its own Goose table. For example, connect to `app` and run
+
+   ```sql
+   SELECT version_id, is_applied
+   FROM (
+       SELECT DISTINCT ON (version_id) version_id, is_applied
+       FROM agentplane_app_goose_version
+       ORDER BY version_id, id DESC
+   ) AS latest
+   ORDER BY version_id;
+   ```
+
+2. Compare applied versions with the migrations in every serving and rollback binary.
+   For Runtime, check `runner_goose_version` in each retained journal using a consistent
+   read-only SQLite view. Account for stopped Sandboxes with unmounted state volumes.
+   Image tags alone cannot establish on-disk history.
+3. On disposable databases, run the candidate on both empty storage and copies of each
+   supported predecessor. Then run the previous provider's `Up` against each result.
+   Check application reads and writes separately. If Goose rejects a gap, keep older
+   writers away from that storage and use a rollback build that understands the baseline.
+   Never clear Goose history or mark skipped migrations applied by hand.
+4. For [Environments v8](../../environments/README.md#template-uid-rollout), confirm a
+   hold on template deletion and same-name reuse before migration, including changes
+   from Crossplane and Flux pruning. Record missing template names. Before lifting the
+   hold, verify every controller replica uses UIDs, check the stored pins, and confirm
+   previously missing templates still report `TemplateNotFound`. Keep the pins on rollback.
+
 ### Sampler and History baselines
 
 The [Sampler](../../sampler/migrations/schema/) and [History](../../history_service/internal/migrations/history/)
