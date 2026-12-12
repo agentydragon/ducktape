@@ -32,6 +32,7 @@ python314Packages.buildPythonApplication {
     babel
     dbus-fast
     httpx
+    httpx-sse
     httpx2
     platformdirs
     pydantic
