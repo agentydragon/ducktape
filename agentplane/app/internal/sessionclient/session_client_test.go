@@ -27,14 +27,11 @@ import (
 type fakeSessionDispatcher struct {
 	openRequest *dispatcherpb.CreateSessionRequest
 	opening     *dispatcherpb.Session
-	err         error
 }
 
 func (f *fakeSessionDispatcher) CreateSession(_ context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
-	f.openRequest = proto.CloneOf(request)
-	if f.err != nil {
-		return nil, f.err
-	}
+	// Retain the actual request so a copy here cannot mask aliases to caller-owned data.
+	f.openRequest = request
 	return &dispatcherpb.CreateSessionResponse{Session: f.opening}, nil
 }
 
@@ -71,30 +68,28 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 	spec := sessionClientTestSpec()
 	setup := ""
 	dispatcher := &fakeSessionDispatcher{opening: &dispatcherpb.Session{
-		SessionId: sessionID.String(), Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: spec.GetPlacement().GetEnvironmentHosted()}},
+		SessionId: sessionID.String(), Placement: spec.GetPlacement(),
 	}}
 	client, err := New(dispatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, &setup)
+	identity := sessionClientTestIdentity()
+	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", identity, sessionID, spec, &setup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := dispatcher.openRequest
-	if !proto.Equal(request.GetIdentity(), sessionClientTestIdentity()) {
-		t.Fatalf("Identity not forwarded: %v", request)
-	}
-	if request.GetSessionId() != sessionID.String() || request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetName() != "operator-sandbox" ||
-		request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid" || !proto.Equal(request.GetSpec(), spec) {
-		t.Fatalf("CreateSession request = %v", request)
-	}
-	if request.SetupScript == nil || request.GetSetupScript() != "" || opening != dispatcher.opening {
-		t.Fatalf("setup script/opening not preserved: request=%v opening=%v", request, opening)
+	if opening != dispatcher.opening {
+		t.Fatalf("unexpected opening: %v", opening)
 	}
 	setup = "changed after call"
-	if request.GetSetupScript() != "" {
-		t.Fatalf("request retained caller's mutable setup pointer: %q", request.GetSetupScript())
+	identity.Uid = "changed"
+	spec.Model = "changed"
+	want := sessionClientTestRequest(sessionID.String())
+	want.SetupScript = proto.String("")
+	if !proto.Equal(request, want) {
+		t.Fatalf("CreateSession request = %v, want %v", request, want)
 	}
 
 	dispatcher.opening = nil
@@ -117,7 +112,7 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 
 func TestCreateSessionForwardsNilUUID(t *testing.T) {
 	dispatcher := &fakeSessionDispatcher{opening: &dispatcherpb.Session{
-		SessionId: uuid.Nil.String(), Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: sessionClientTestSpec().GetPlacement().GetEnvironmentHosted()}},
+		SessionId: uuid.Nil.String(), Placement: sessionClientTestSpec().GetPlacement(),
 	}}
 	client, err := New(dispatcher)
 	if err != nil {
