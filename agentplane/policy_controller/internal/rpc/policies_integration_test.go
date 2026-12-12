@@ -169,10 +169,14 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	_, err = f.actions.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "Action Service no longer reports PolicyBinding conditions", err, codes.PermissionDenied)
 	report.Condition.Type = "EnvironmentReady"
+	report.Condition.Message = "controller\x00message"
 	if _, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report); err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := stream.Recv(); err != nil || len(frame.GetUpsert().GetStatus().GetConditions()) != 1 || frame.GetUpsert().GetStatus().GetConditions()[0].GetType() != "EnvironmentReady" {
+	frame, err := stream.Recv()
+	conditions := frame.GetUpsert().GetStatus().GetConditions()
+	if err != nil || len(conditions) != 1 || conditions[0].GetType() != "EnvironmentReady" ||
+		conditions[0].GetMessage() != report.Condition.Message {
 		t.Fatalf("reader status event = %v, %v", frame, err)
 	}
 	request.Spec.PolicySets = []string{"other"}

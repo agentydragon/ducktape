@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
@@ -172,17 +173,48 @@ func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) 
 	return record.UID, nil
 }
 
+// bindingExpiry reads the fields needed on a write without asking PostgreSQL to decode arbitrary strings.
+func (p PolicyRecord) bindingExpiry() (*time.Time, error) {
+	if p.Kind != Binding {
+		return nil, nil
+	}
+	var binding struct {
+		Spec struct {
+			ExpiresAt *time.Time `json:"expiresAt"`
+		} `json:"spec"`
+		Status struct {
+			Conditions []struct {
+				Type string `json:"type"`
+			} `json:"conditions"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(p.Object, &binding); err != nil {
+		return nil, fmt.Errorf("project binding %q: %w", p.Name, err)
+	}
+	for _, condition := range binding.Status.Conditions {
+		switch condition.Type {
+		case "EgressReady", "ActionsReady":
+			return nil, fmt.Errorf("binding %q has retired condition %q", p.Name, condition.Type)
+		}
+	}
+	return binding.Spec.ExpiresAt, nil
+}
+
 // Insert puts a new record of this name. The caller chooses its UID so it can also be in the
 // stored object representation.
 func (p *PolicyTx) Insert(record *PolicyRecord) error {
+	expires, err := record.bindingExpiry()
+	if err != nil {
+		return err
+	}
 	revision, err := p.nextRevision()
 	if err != nil {
 		return err
 	}
-	result, err := p.tx.ExecContext(p.ctx, `INSERT INTO policy_object (`+policyColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+	result, err := p.tx.ExecContext(p.ctx, `INSERT INTO policy_object (`+policyColumns+`,binding_expires_at,binding_projection_supplied)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true) ON CONFLICT DO NOTHING`,
 		record.Kind, record.Name, record.UID, revision, record.Object, record.IdentityUID,
-		record.IdentityOwned)
+		record.IdentityOwned, expires)
 	if err != nil {
 		return err
 	}
@@ -195,14 +227,18 @@ func (p *PolicyTx) Insert(record *PolicyRecord) error {
 }
 
 func (p *PolicyTx) Update(record *PolicyRecord) error {
+	expires, err := record.bindingExpiry()
+	if err != nil {
+		return err
+	}
 	revision, err := p.nextRevision()
 	if err != nil {
 		return err
 	}
 	result, err := p.tx.ExecContext(p.ctx, `UPDATE policy_object SET revision=$4, object=$5, identity_uid=$6,
-		identity_owned=$7 WHERE kind=$1 AND name=$2 AND uid=$3`,
+		identity_owned=$7, binding_expires_at=$8, binding_projection_supplied=true WHERE kind=$1 AND name=$2 AND uid=$3`,
 		record.Kind, record.Name, record.UID, revision, record.Object, record.IdentityUID,
-		record.IdentityOwned)
+		record.IdentityOwned, expires)
 	if err := expectPolicyWrite(result, err); err != nil {
 		return err
 	}
