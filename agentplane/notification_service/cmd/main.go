@@ -158,7 +158,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 			return err
 		}
 		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publication.Adapter{})
-		provider := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
+		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
+		if err != nil {
+			return err
+		}
 		githubAPI, providers["github"] = provider, provider
 		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
