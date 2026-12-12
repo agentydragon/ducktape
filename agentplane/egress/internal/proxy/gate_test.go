@@ -799,7 +799,7 @@ func TestTheAccountsBearerIsNotSentInPlaintext(t *testing.T) {
 // identityCaller is a workload running as a new Identity in the lab's policy namespace, which the
 // policy reader knows as its informer would, and the TLS a client presenting its SVID dials with.
 type identityCaller struct {
-	workloadauthtesting.IdentityWorkload
+	workloadauthtesting.Workload
 	proxyTLS *tls.Config
 }
 
@@ -814,7 +814,7 @@ func (l *lab) identityCaller(t *testing.T) identityCaller {
 		t.Fatal(err)
 	}
 	proxyTLS.NextProtos = []string{"http/1.1"}
-	return identityCaller{IdentityWorkload: workload, proxyTLS: proxyTLS}
+	return identityCaller{Workload: workload, proxyTLS: proxyTLS}
 }
 
 func (c identityCaller) client(l *lab) *http.Client {

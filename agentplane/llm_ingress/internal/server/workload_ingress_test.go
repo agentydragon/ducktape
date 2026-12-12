@@ -18,7 +18,7 @@ import (
 )
 
 func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-svid").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-svid")
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
@@ -74,7 +74,7 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 }
 
 func TestWorkloadListenerDoesNotFallBackToValidBearerForStaleSVID(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-stale-svid").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-stale-svid")
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)

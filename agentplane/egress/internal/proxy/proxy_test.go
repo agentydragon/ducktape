@@ -167,7 +167,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
+	workload := workloadauthtesting.NewWorkload(t, kube, identityPolicy, runner.Namespace, name)
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),

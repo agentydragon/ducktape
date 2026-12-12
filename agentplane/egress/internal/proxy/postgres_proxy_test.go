@@ -179,7 +179,7 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 		t.Fatal("cancellation did not reach the active PostgreSQL session while policy health was down")
 	}
 
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, l.policy, runner.Namespace, "other-"+uuid.NewString()[:8])
+	other := workloadauthtesting.NewWorkload(t, kube, l.policy, runner.Namespace, "other-"+uuid.NewString()[:8])
 	otherLeaf := l.proxyCA.Issue(t, other.URI)
 	otherClientTLS, err := otherLeaf.ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {

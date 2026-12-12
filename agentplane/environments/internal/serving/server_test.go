@@ -532,7 +532,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	policyFixture, _ := policyservice.NewWithWorkloadReader(
 		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
+	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
 		ObjectMeta: workload.Sandbox,

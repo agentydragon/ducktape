@@ -58,6 +58,7 @@ func PolicyWithWorkloadReader(t *testing.T, api *kubeapiserver.Server, policyNam
 // through policy. Principal is the separate ServiceAccount identity a TokenReview of that Pod proves. No
 // controller, issuer or kubelet runs.
 func NewWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) Workload {
+	t.Helper()
 	return newWorkload(t, api, policy, namespace, name, nil)
 }
 
@@ -84,7 +85,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	}
 	if identity == nil {
 		created := policy.CreateIdentityAndWait(t, name)
-		identity = &auth.Identity{Name: created.Name, UID: created.UID}
+		identity = &created
 	}
 	sandbox := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
 	record := &workloadapi.WorkloadCredential{
@@ -102,7 +103,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	workload := Workload{Objects: objects, Policy: policy, Sandbox: sandbox, Identity: *identity, Record: record}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
 	workload.Principal = auth.Principal{Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: string(account.UID), PodName: pod.Name, PodUID: string(pod.UID)}
-	workload.Subject = identitySubject(workload, *identity)
+	workload.Subject = identitySubject(workload)
 	return workload
 }
 
@@ -157,44 +158,19 @@ func (w Workload) SVIDResolver(t *testing.T, namespaces []string, identities aut
 	return w.Policy.SVIDResolver(t, namespaces, identities)
 }
 
-// IdentityWorkload is a Workload whose record names an Identity in the policy namespace. Its
-// Principal is still what a TokenReview of its Pod's token proves.
-type IdentityWorkload struct{ Workload }
-
-// NewIdentityWorkload creates a Sandbox and, through policy, a new Identity named name in policy's namespace,
-// with its credential pinned to that Identity incarnation.
-func NewIdentityWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) IdentityWorkload {
-	t.Helper()
-	return IdentityWorkload{Workload: newWorkload(t, api, policy, namespace, name, nil)}
-}
-
 // NewWorkloadForIdentity creates a Sandbox credential in policy for an explicitly supplied existing Identity. It
 // preserves that Identity when creating another Sandbox incarnation under the same name.
-func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity auth.Identity) IdentityWorkload {
+func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity auth.Identity) Workload {
 	t.Helper()
 	if identity.Name == "" || identity.UID == "" {
 		t.Fatal("an existing Identity incarnation is required")
 	}
-	return IdentityWorkload{Workload: newWorkload(t, api, policy, namespace, name, &identity)}
+	return newWorkload(t, api, policy, namespace, name, &identity)
 }
 
-// RunAs replaces workload's registration with one naming identity, an existing Identity, as a Sandbox
-// running as it would have; several workloads may run as one Identity.
-func RunAs(t *testing.T, workload Workload, identity auth.Identity) IdentityWorkload {
-	t.Helper()
-	// A registration's subject changes only with a new binding, so it is replaced.
-	workload.Record = workload.Record.DeepCopy()
-	workload.Record.Spec.Subject = workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}
-	workload.Reregister(t)
-	workload.Identity = identity
-	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
-	workload.Subject = identitySubject(workload, identity)
-	return IdentityWorkload{Workload: workload}
-}
-
-func identitySubject(workload Workload, identity auth.Identity) auth.IdentityPrincipal {
+func identitySubject(workload Workload) auth.IdentityPrincipal {
 	return auth.IdentityPrincipal{
-		Identity: identity,
+		Identity: workload.Identity,
 		Workload: auth.Workload{Namespace: workload.Record.Namespace, Name: workload.Record.Name, Owner: auth.ControllerOwner{
 			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
 			Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID),

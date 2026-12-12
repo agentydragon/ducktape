@@ -27,7 +27,7 @@ import (
 )
 
 func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-model-config-grpc").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-model-config-grpc")
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
@@ -55,7 +55,7 @@ func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
 
 func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 	policy := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot")
 	releaseSnapshot := make(chan struct{})
 	watchStarted := make(chan struct{}, 1)
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
@@ -266,7 +266,7 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, test.workloadName).Workload
+			workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, test.workloadName)
 			ca := transporttesting.NewCA(t)
 			serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)

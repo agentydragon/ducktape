@@ -74,7 +74,7 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
 	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
 	policyConnection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
 	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
 	policyConnection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

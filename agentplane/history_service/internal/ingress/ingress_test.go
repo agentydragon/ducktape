@@ -44,12 +44,12 @@ var defaultRunners sync.Map
 
 // defaultRunnerOf is the workload a test's ingresses push as, an Identity of defaultPolicyOf(t): one per test, so that
 // the ingresses a test serves in turn (as restarted processes) see the same writer.
-func defaultRunnerOf(t *testing.T) workloadauthtesting.IdentityWorkload {
+func defaultRunnerOf(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
 	if runner, ok := defaultRunners.Load(t); ok {
-		return runner.(workloadauthtesting.IdentityWorkload)
+		return runner.(workloadauthtesting.Workload)
 	}
-	runner := workloadauthtesting.NewIdentityWorkload(t, kube, defaultPolicyOf(t), testNamespace, "history-default-runner-"+uuid.NewString()[:8])
+	runner := workloadauthtesting.NewWorkload(t, kube, defaultPolicyOf(t), testNamespace, "history-default-runner-"+uuid.NewString()[:8])
 	defaultRunners.Store(t, runner)
 	t.Cleanup(func() { defaultRunners.Delete(t) })
 	return runner
@@ -435,8 +435,8 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testSilenceLimit)
 	policy := defaultPolicyOf(t)
-	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
-	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
+	firstWorkload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
+	otherWorkload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
 	connect := serveSVIDIngress(t, service, testNamespace, policy)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()
 	first := ingress.open(t, "")

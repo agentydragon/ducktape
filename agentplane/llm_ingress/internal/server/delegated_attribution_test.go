@@ -47,8 +47,8 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	const policyNamespace = "test-service-ingress-policies"
-	named := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI), testNamespace, "service-sampled-owner")
-	identity := auth.Identity{Name: named.Identity.Name, UID: string(named.Identity.UID)}
+	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI), testNamespace, "service-sampled-owner")
+	identity := named.Identity
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
 	c := config{LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution(), CentralSamplerIdentityCallers: true, CentralSamplerServices: []string{peertls.CentralSamplerURI}}
