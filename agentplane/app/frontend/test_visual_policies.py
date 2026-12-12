@@ -52,20 +52,6 @@ CLOSED_CARD_SHOWS_EVERYTHING = frozenset(
 )
 
 
-@DESKTOP_AND_MOBILE
-async def test_actions_sidebar_queue(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
-    await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
-    await expect(section.get_by_text("restart the test backup service")).to_be_visible()
-    await expect(page.get_by_label("Message")).to_have_count(1)
-    await view.capture()
-
-
 async def _close_navigation_for_strip(page: Page, viewport: Viewport) -> Locator:
     """Close the desktop sidebar (phones start without it) so the attention strip carries the queue."""
     if viewport == DESKTOP:
@@ -128,7 +114,7 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
     ids=["landing", "thread", "sandboxes", "sandbox", "actions"],
 )
 async def test_pending_actions_on_every_route(
-    view: VisualPage, app: AgentplaneFixture, route: str, sidebar_open: bool
+    view: VisualPage, app: AgentplaneFixture, route: str, sidebar_open: bool, viewport: Viewport
 ) -> None:
     """Where pending Actions show on each top-level route: the sidebar queue while it is open, the
     strip under the top bar while it is closed, and neither on the Actions page, which is the queue."""
@@ -146,6 +132,24 @@ async def test_pending_actions_on_every_route(
     strip = page.locator(".agentplane-actions-attention")
     await expect(strip).to_have_count(0 if sidebar_open or route == "/actions" else 1)
     await expect(page.locator(".agentplane-actions-sidebar")).to_have_count(0 if route == "/actions" else 1)
+
+    if route == f"/threads/{IDLE_THREAD}" and sidebar_open:
+        section = page.locator(".agentplane-actions-sidebar")
+        await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
+        await expect(section.get_by_text("restart the test backup service")).to_be_visible()
+        await expect(page.get_by_label("Message")).to_have_count(1)
+
+    if route == "/actions":
+        await page.wait_for_selector(".ui-disclosure-summary", state="attached")
+        if (viewport == DESKTOP and sidebar_open) or (viewport == MOBILE and not sidebar_open):
+            approve = page.get_by_role("button", name="Approve").first
+            deny = page.get_by_role("button", name="Deny").first
+            await expect(approve).to_be_visible()
+            await expect(deny).to_be_visible()
+            if viewport == DESKTOP:
+                assert await approve.evaluate("element => element.getBoundingClientRect().width") >= 112
+                assert await deny.evaluate("element => element.getBoundingClientRect().width") >= 112
+
     await view.capture(target=page.locator("#app"))
 
 
@@ -733,21 +737,6 @@ async def test_compact_pull_request_search_offers_card_decisions(view: VisualPag
     await expect(opened.get_by_text("Page 2", exact=True)).to_be_visible()
     await expect(opened.get_by_text("Page size 10", exact=True)).to_be_visible()
     await view.capture("expanded", target=section)
-
-
-@DESKTOP_AND_MOBILE
-async def test_wide_action_decisions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions")
-    page = view.page
-    approve = page.get_by_role("button", name="Approve").first
-    deny = page.get_by_role("button", name="Deny").first
-    await expect(approve).to_be_visible()
-    await expect(deny).to_be_visible()
-    if viewport == DESKTOP:
-        assert await approve.evaluate("element => element.getBoundingClientRect().width") >= 112
-        assert await deny.evaluate("element => element.getBoundingClientRect().width") >= 112
-    await view.capture(target=page.locator("#app"))
 
 
 async def capture_long_ssh_preview_scrolled(view: VisualPage, app: AgentplaneFixture) -> None:
