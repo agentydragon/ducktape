@@ -25,7 +25,22 @@ from agentplane.native.codex.testing.model import MODEL
 from agentplane.native.codex.testing.probe_support import native_probe_thread_start_params
 from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.native.testing.async_process import AsyncNativeProcess
-from testing.net import async_wait_for_port
+
+
+async def _wait_for_child_server(port: int) -> None:
+    host = "127.0.0.1"
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                try:
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=0.5)
+                    writer.close()
+                    await writer.wait_closed()
+                    return
+                except OSError, TimeoutError:
+                    await asyncio.sleep(0.25)
+    except TimeoutError as error:
+        raise TimeoutError(f"child server did not become ready: {host}:{port}") from error
 
 
 @dataclass
@@ -99,7 +114,7 @@ async def test_live_child_survives_disconnect_and_history_joins_the_new_stream(
         ) as process,
         ClientSession() as client,
     ):
-        await async_wait_for_port("127.0.0.1", unused_tcp_port)
+        await _wait_for_child_server(unused_tcp_port)
         async with client.ws_connect(address) as socket:
             initial = Connection(socket, codex.logs / "initial-peer")
             await initial.initialize()
