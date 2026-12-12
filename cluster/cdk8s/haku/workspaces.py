@@ -72,10 +72,10 @@ def _external_secrets(chart: Chart) -> None:
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         target_name="haku-sandbox-coinbase-api-credentials",
     )
-    # tf/gitops/haku-state's `haku` account: its git credentials, which Reflector mirrors on to
-    # the other haku-state git consumers, and the pull secret for Haku's own UI image.
+    # tf/gitops/haku-state's `haku` account: its Forgejo login and the pull secret for Haku's
+    # own UI image.
     reader = secret_copy.reader(chart, NAMESPACE)
-    secret_copy.secret_copy(chart, "haku-forgejo-git", reader=reader, mirror_namespaces=["flux-system"])
+    secret_copy.secret_copy(chart, "haku-forgejo-git", reader=reader)
     secret_copy.secret_copy(
         chart, "haku-forgejo-registry-pull", reader=reader, secret_type="kubernetes.io/dockerconfigjson"
     )
