@@ -1816,7 +1816,6 @@ py_library(
         "//cluster/cdk8s/grocy:user_perms",
         "//cluster/cdk8s/haku:charts",
         "//cluster/cdk8s/haku:flux_kustomizations",
-        "//cluster/cdk8s/haku:forgejo_tea",
         "//cluster/cdk8s/haku:mailbox",
         "//cluster/cdk8s/haku:namespace",
         "//cluster/cdk8s/haku:rbac",

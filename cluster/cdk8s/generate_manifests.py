@@ -173,7 +173,6 @@ from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms a
 from cluster.cdk8s.haku import (
     charts as haku_charts,
     flux_kustomizations as haku_flux_kustomizations,
-    forgejo_tea as haku_forgejo_tea,
     mailbox as haku_mailbox,
     namespace as haku_namespace,
     rbac as haku_rbac,
@@ -652,22 +651,6 @@ def generate_manifests(root: Path) -> None:
         timeout="5m",
     )
     snapshot_controller_flux_kustomizations.snapshot_controller(flux_chart)
-    haku_forgejo_tea_artifact = artifact(haku_forgejo_tea.NAME, haku_forgejo_tea.OUTPUT_DIR)
-    flux.flux_kustomization(
-        flux_chart,
-        haku_forgejo_tea.NAME,
-        write_directory(root, haku_forgejo_tea_artifact, siblings=["haku-forgejo-tea.sops.yaml"]),
-        timeout="5m",
-        depends_on=[
-            # haku-sandbox ns the secret lives in
-            flux.flux_kustomization_depends_on(haku_rbac_kustomization)
-        ],
-        description=(
-            "Forgejo API token Reflector mirrors into haku-ci's KEDA scaler. "
-            "Split out of haku/managed-agent so haku-ci doesn't depend on the "
-            "(parked) worker."
-        ),
-    )
     claude_rbac_app = App()
     claude_rbac_chart = agent_rbac_base.chart(claude_rbac_app)
     claude_rbac_artifact = artifact("claude-rbac", agent_rbac_base.OUTPUT_DIR)
@@ -2597,7 +2580,6 @@ def generate_manifests(root: Path) -> None:
             grocy_vallejo_user_perms_artifact,
             haku_console_artifact,
             haku_mailbox_artifact,
-            haku_forgejo_tea_artifact,
             haku_ui_image_webhook_artifact,
             haku_workloads_artifact,
             haku_workspaces_app_artifact,
