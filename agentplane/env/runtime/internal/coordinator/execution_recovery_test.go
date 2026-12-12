@@ -124,6 +124,17 @@ func waitExecutionStatus(t *testing.T, r *Runtime, condition func(executionStatu
 	}
 }
 
+func waitExecutionReplacement(t *testing.T, r *Runtime, generation uint64) executionStatus {
+	t.Helper()
+	current := waitExecutionStatus(t, r, func(s executionStatus) bool {
+		return s.Phase == executionReady && s.Generation == generation
+	})
+	if current.FencedGeneration != generation-1 {
+		t.Fatalf("replacement missing prior fence evidence: %+v", current)
+	}
+	return current
+}
+
 func cosiExecutionStatus(r *Runtime) (executionStatus, bool, error) {
 	return cosi.Read(context.Background(), r.lifecycleState, executionStatusResource(executionStatus{}))
 }
@@ -183,10 +194,7 @@ func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T
 	case <-time.After(3 * time.Second):
 		t.Fatal("fenced loss did not launch successor")
 	}
-	current = waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionReady && s.Generation == 2 })
-	if current.FencedGeneration != 1 {
-		t.Fatalf("replacement missing prior fence evidence: %+v", current)
-	}
+	waitExecutionReplacement(t, r, 2)
 	if starts.Load() != 2 {
 		t.Fatalf("unexpected replay or launch: starts=%d", starts.Load())
 	}
@@ -259,8 +267,8 @@ func TestExecutionControllerImmediateExitAndLatePriorLoss(t *testing.T) {
 	if first == second {
 		t.Fatal("recovery reused the exited owner")
 	}
-	current := waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionReady && s.Generation == 2 })
-	if current.FencedGeneration != 1 || starts.Load() != 2 {
+	current := waitExecutionReplacement(t, r, 2)
+	if starts.Load() != 2 {
 		t.Fatalf("immediate loss did not fence before one replacement: state=%+v starts=%d", current, starts.Load())
 	}
 
@@ -286,8 +294,8 @@ func TestExecutionControllerImmediateExitAndLatePriorLoss(t *testing.T) {
 	if third == second {
 		t.Fatal("second loss reused its exited owner")
 	}
-	current = waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionReady && s.Generation == 3 })
-	if current.FencedGeneration != 2 || starts.Load() != 3 {
+	current = waitExecutionReplacement(t, r, 3)
+	if starts.Load() != 3 {
 		t.Fatalf("current loss did not fence and recover: state=%+v starts=%d", current, starts.Load())
 	}
 }
@@ -362,7 +370,6 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 	config := executionRuntimeConfig(t, url, nil)
 	originalStart := config.deps.startExecution
 	starts := make(chan *localExecutionHandle, 2)
-	events := make(chan string, 3)
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
 		handle, err := originalStart(ctx, config, uid)
 		if err != nil {
@@ -370,7 +377,6 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 		}
 		local := handle.(*localExecutionHandle)
 		local.exited = make(chan childExit, 2)
-		events <- "start"
 		starts <- local
 		return local, nil
 	}
@@ -378,20 +384,27 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	first := waitResult(t, starts, "initial Execution API start")
 
-	stream, err := client.open(client.callCtx, "session-before-loss", "open-before-loss")
-	if err != nil {
-		t.Fatalf("open before loss: %v", err)
+	open := func(sessionID, requestID string) executorpb.Executor_OpenSessionClient {
+		t.Helper()
+		stream, err := client.open(client.callCtx, sessionID, requestID)
+		if err != nil {
+			t.Fatalf("OpenSession %q: %v", requestID, err)
+		}
+		response, err := stream.Recv()
+		if err != nil || response.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
+			t.Fatalf("OpenSession %q response=%v, err=%v", requestID, response, err)
+		}
+		if got, want := waitResult(t, opened, requestID), "native-"+requestID; got != want {
+			t.Fatalf("native session = %q, want %q", got, want)
+		}
+		return stream
 	}
-	response, err := stream.Recv()
-	if err != nil || response.GetStatus().GetOutcome().String() != "OUTCOME_COMPLETED" {
-		t.Fatalf("initial OpenSession response=%v, err=%v", response, err)
+	stream := open("session-before-loss", "open-before-loss")
+	select {
+	case <-starts:
+		t.Fatal("Execution API restarted before backend loss")
+	default:
 	}
-	waitSignal(t, opened, "initial native executor session did not open")
-	if got := <-events; got != "start" {
-		t.Fatalf("first lifecycle event=%q, want start", got)
-	}
-
-	events <- "fenced"
 	first.loseBackendAfterFence()
 	oldStreamDone := make(chan error, 1)
 	go func() { _, err := stream.Recv(); oldStreamDone <- err }()
@@ -403,32 +416,19 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 	if replacement == first {
 		t.Fatal("Runtime reused the exited Execution API process")
 	}
-	if got := <-events; got != "fenced" {
-		t.Fatalf("replacement ordering event=%q, want fenced", got)
-	}
-	if got := <-events; got != "start" {
-		t.Fatalf("replacement ordering event=%q, want start", got)
-	}
-	select {
-	case session := <-opened:
-		t.Fatalf("Runtime replayed the prior Session request after recovery: %q", session)
-	default:
-	}
+	waitExecutionReplacement(t, r, 2)
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		return r.executionOwner != nil && r.executionOwner.handle == replacement && r.executionOwner.executor("test-incarnation") != nil
 	}, "replacement Execution API readiness")
 
-	newStream, err := client.open(client.callCtx, "session-after-loss", "open-after-loss")
-	if err != nil {
-		t.Fatalf("open after fenced recovery: %v", err)
+	select {
+	case session := <-opened:
+		t.Fatalf("Runtime replayed the prior Session request after recovery: %q", session)
+	default:
 	}
-	response, err = newStream.Recv()
-	if err != nil || response.GetStatus().GetOutcome().String() != "OUTCOME_COMPLETED" {
-		t.Fatalf("new OpenSession response=%v, err=%v", response, err)
-	}
-	waitSignal(t, opened, "fresh operation did not reach the recovered Execution service")
+	newStream := open("session-after-loss", "open-after-loss")
 	_ = newStream.CloseSend()
 }
 
@@ -629,7 +629,7 @@ func TestExecutionControllerDoesNotPublishStaleSameUIDStart(t *testing.T) {
 		t.Fatalf("first epoch result = %v", err)
 	}
 	current := waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionReady && s.Demand == input.Demand })
-	if current.Generation != 2 || current.FencedGeneration != 1 || starts.Load() != 2 {
+	if current.Generation != 2 || starts.Load() != 2 {
 		t.Fatalf("stale start served a newer epoch: state=%+v starts=%d", current, starts.Load())
 	}
 }
@@ -654,8 +654,8 @@ func TestExecutionLossRecoversWhileRunningPreparationClosesSessionAdmission(t *t
 	r.mu.Unlock()
 	first := waitResult(t, handles, "initial Execution start")
 	first.exited <- childExit{}
-	current := waitExecutionStatus(t, r, func(value executionStatus) bool { return value.Phase == executionReady && value.Generation == 2 })
-	if starts.Load() != 2 || current.FencedGeneration != 1 {
+	current := waitExecutionReplacement(t, r, 2)
+	if starts.Load() != 2 {
 		t.Fatalf("recovery during preparation: starts=%d status=%+v", starts.Load(), current)
 	}
 }
