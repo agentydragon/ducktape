@@ -771,20 +771,12 @@ func (h *harness) only(t *testing.T) *pb.Connection {
 	return listed[0]
 }
 
-func TestDropOAuthClientJSONBCopyKeepsOpaqueMetadata(t *testing.T) {
+func TestBaselineKeepsOpaqueOAuthClientMetadata(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	postgres.Exec(t, db, `ALTER TABLE oauth_registered_client ADD COLUMN metadata_jsonb jsonb;
-		DELETE FROM mcp_edge_goose_version WHERE version_id=6`)
 	const raw = `{ "client_name" : "before\u0000after" }`
-	postgres.Exec(t, db, `INSERT INTO oauth_registered_client(client_id,metadata,metadata_jsonb)
-		VALUES('retained',$1,'{"client_name":"old"}')`, raw)
+	postgres.Exec(t, db, `INSERT INTO oauth_registered_client(client_id,metadata) VALUES('retained',$1)`, raw)
 	if err := migrations.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
-	}
-	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns WHERE
-		table_schema=current_schema() AND table_name='oauth_registered_client'
-		AND column_name='metadata_jsonb'`) != 0 {
-		t.Fatal("legacy client metadata copy remains")
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM oauth_registered_client
 		WHERE client_id='retained' AND metadata::text=$1`, raw) != 1 {
