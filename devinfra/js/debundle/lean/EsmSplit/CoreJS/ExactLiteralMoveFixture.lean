@@ -35,7 +35,7 @@ def plan : EsmSplit.Plan :=
 def output (a b : Literal) : Program :=
   splitProgram (stmts a b) bundle plan
 
-private def sourceEnv : Env :=
+public def sourceEnv : Env :=
   ⟨[("a", ⟨1, 0⟩), ("b", ⟨2, 0⟩), ("result", ⟨3, 0⟩)], .undef, none⟩
 
 private def rightEnv : Env :=
@@ -47,7 +47,7 @@ private def leftEnv : Env :=
 private def entryEnv : Env :=
   ⟨[("result", ⟨3, 0⟩), ("a", ⟨1, 0⟩)], .undef, none⟩
 
-private def ready (w : World) (display : Display) : State w :=
+public def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
   { initialState w 3 display with cells := #[#[], frame, frame, frame] }
 

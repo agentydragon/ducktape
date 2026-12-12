@@ -3464,15 +3464,13 @@ lean_library(
     name = "exact_literal_move_fixture",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
-    meta_deps = [
+    module_system = True,
+    deps = [
         ":corejs_binding_moves",
         ":corejs_linked_behavior",
         ":exact_literal_move",
         ":split",
     ],
-    module_system = True,
-    public_meta_deps = [":exact_literal_move"],
-    deps = [":exact_literal_move"],
 )
 
 lean_proof_test(
