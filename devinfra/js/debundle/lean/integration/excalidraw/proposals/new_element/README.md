@@ -8,15 +8,30 @@ The [named selection](ownership.json) places 283 of 1,787 units in 30 upstream o
 | [groups.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/groups.ts)     | `getNewGroupIdsForDuplication` (1352)                                  | Called by `duplicateElement` to remap group IDs.                                                                       |
 | [random.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/random.ts#L14) | `testIdBase` (1429), `randomId` (1431)                                 | The ID factory increments the counter under `isTestEnv()`; otherwise it calls the bundle's public nanoid helper (305). |
 
-## Reproduce the passing placement
+## Current ownership
 
-Start with the full editor spec at `368bc9fa`. In a scratch checkout, add the [colors](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/colors.yaml) and [random](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/random.yaml) owner files under `devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/`. Append the `source_matches` entries of the groups and constants fragments to their respective owners. The groups entry now lives in the spec tree. The constants fragment claimed `DEFAULT_ELEMENT_PROPS` and `ORIG_ID`; both stay out of the tree because Lean refuses them ([integration README](../../../../excalidraw/deferred_placements.md#editor)). In the editor import priority insert colors before constants and random before newelement. Leave other owners' relative order unchanged.
+The editor spec now places `DEFAULT_ELEMENT_PROPS` and `ORIG_ID` in
+[constants.yaml](../../../../../excalidraw/spec/modules/editor/packages/excalidraw/constants.yaml).
+It groups `_newElementBase` and its ten callers in
+[newElement.yaml](../../../../../excalidraw/spec/modules/editor/packages/excalidraw/element/newElement.yaml).
+See the [source-order repairs](../../../../../excalidraw/deferred_placements.md#source-order-repairs-in-the-editor-and-main-chunk)
+for how the palette initializes before the defaults.
+
+## Reproduce the historical placement
+
+Start with the [editor spec at `368bc9fa`](https://github.com/agentydragon/ducktape/tree/368bc9fad420ba4bcda94422073d5d28c8085fd9/devinfra/js/debundle/excalidraw/spec/modules/editor).
+Use the [four original proposal files](https://github.com/agentydragon/ducktape/tree/5806c8ae5f85a536e7fa195e5f8afb663f56491d/devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element/packages/excalidraw)
+in a scratch checkout.
+
+1. Copy `colors.yaml` and `random.yaml` into the editor's `packages/excalidraw/`.
+2. Append the `source_matches` entries from the groups and constants fragments to their respective owners.
+3. In the editor import priority insert colors before constants and random before newelement. Leave the other owners in order.
 
 For the original replay, the editor placement target took this proposal's `ownership.json` as its `ownership_subset`. Both the selected and full `debundle_resolve_placement` targets must see the same augmented tree. [Resolver export](https://app.buildbuddy.io/invocation/93ee3ca0-03c2-40b8-983f-73500af17096). The source SHA-256 is `fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`. The [selected owner priority](owner_order.json) records the resolver's order. Source ordinals in this note identify observations; the placement input consists of names.
 
 A [historical deployment replay](../../joint.md) exercised the selection in Chromium. The adapter checked the hash and compared each selected owner to the full resolution, then passed the selection and priority to Lean. [Emit, disk recheck and Chromium](https://app.buildbuddy.io/invocation/195eb64c-c6b7-40da-824b-1b3740f4ceb6) passed. In that replay Chromium also checked the five shade indices, returned the first two pinned gray swatches, and called the random factory through the same function object as the editor's public export. The [282-unit trial](https://app.buildbuddy.io/invocation/8540a187-f2c9-4a05-b09a-febfcbab8622) omitted the groups helper. Neither trial used a Rust emit schedule.
 
-## Why the factories stay in the entry
+## Why the trial left the factories in the entry
 
 The four module reads in [`_newElementBase`](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/newElement.ts#L77) (1432) have different timing:
 
@@ -35,4 +50,4 @@ The ten direct callers in newElement.ts are `newElement`, `newEmbeddableElement`
 | [Add `adjustXYWithRotation`](https://app.buildbuddy.io/invocation/fd98467f-3e1a-420d-8e86-c37aa2a9cb2f)                                               | 1440 already has access to the moved region of 1441. [Moving both and `refreshTextDimensions`](https://app.buildbuddy.io/invocation/770fd194-4fa5-4616-8e66-2340ac011185) exposes the private bounds helper `getResizedElementAbsoluteCoords` (1267) as an extra entry export. |
 | [Add both duplication entry points, `__test__defineOrigId`, and `ORIG_ID`](https://app.buildbuddy.io/invocation/99fa50c2-b23d-4c72-bd3d-bd5591554033) | 472, the constants initializer calling `Symbol.for("__test__originalId__")`. The group-ID mapper certifies independently.                                                                                                                                                      |
 
-These refusals concern the recorded placements. They do not disprove all possible placements of the factories. The selectors here are proposal inputs; the ordinary Rust gate and the shared smoke subset are unchanged.
+These refusals apply to the recorded placements. The proposal names and ordinals describe that replay.
