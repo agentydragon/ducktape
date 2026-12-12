@@ -331,6 +331,29 @@ availability gates are listed in [the acceptance record](../debug/conversation_a
 Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavailable: 0`,
 `maxSurge: 1`) and a PodDisruptionBudget of one available; testing stays at one replica.
 
+### Composer draft retention
+
+The composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
+draft until a live receipt matches the Session, command and original text. It checks saved drafts
+when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
+and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
+
+[Migration 9](internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
+successor replaces it, the operator discards it, or the browser confirms submission. The database
+retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
+writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
+restoring another tab's queued edits. Retired ranges keep retries idempotent across reloads.
+
+During a rolling update, older App replicas can list and retire new revisions. A replay or stale
+branch against compacted data can fail there and retry on an upgraded replica. Keep the migration
+and a replay-aware App binary on rollback. If needed, roll back the frontend first. Verify a saved
+draft survives reload and editing a pinned stale draft leaves both branches available.
+
+Legacy UUIDv4 tombstones have no ancestry. A missing ID could be either a delayed replay or an
+unsaved offline edit. Keep these tombstones until all writers and rollback binaries enforce a
+legacy write fence and clients can recover unconfirmed legacy edits without replaying them
+automatically. An elapsed retention period cannot establish either condition.
+
 ### Inventory snapshots
 
 The shared Sandbox inventory uses the generated EnvironmentService watch through
