@@ -276,7 +276,7 @@ impl AdaptiveLimiter {
             backoff_seconds: state
                 .backoff_until
                 .and_then(|until| until.checked_duration_since(now))
-                .and_then(|duration| retry_after_seconds(Some(duration))),
+                .map(crate::util::ceil_seconds),
             recent_events: state.events.len(),
             recent_failures: state.events.iter().filter(|event| event.failed).count(),
         }
@@ -287,8 +287,4 @@ impl AdaptiveLimiter {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-}
-
-fn retry_after_seconds(duration: Option<Duration>) -> Option<u64> {
-    duration.map(|duration| duration.as_secs() + u64::from(duration.subsec_nanos() > 0))
 }

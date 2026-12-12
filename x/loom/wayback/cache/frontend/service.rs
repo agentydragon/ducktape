@@ -6,11 +6,11 @@ use http::StatusCode;
 use log::warn;
 use prometheus::{HistogramOpts, HistogramVec, Registry};
 
+use crate::DEFAULT_MAX_QUEUE_WAIT;
 use crate::path::{parse_metadata_request, parse_replay_path};
 use crate::response::{ArchiveResponse, stored_metadata_response, stored_replay_response};
 use crate::store::ArchiveStore;
 use crate::types::{Endpoint, FillRequest};
-use crate::{DEFAULT_MAX_QUEUE_WAIT, RETRY_AFTER_SECONDS};
 
 const WAIT_BUCKETS: [f64; 12] = [
     0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
@@ -117,10 +117,7 @@ impl ArchiveInputService {
             }
             let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
                 self.record_fill_wait(endpoint, "timeout", started.elapsed());
-                return ArchiveResponse::retry_after_duration(
-                    endpoint,
-                    Some(Duration::from_secs(RETRY_AFTER_SECONDS)),
-                );
+                return ArchiveResponse::fill_timeout();
             };
             if let Err(error) = self.store.wait_for_fill_change(&lease_key, wait).await {
                 warn!("fill wait failed key={lease_key} error={error:#}");
