@@ -386,13 +386,19 @@ resource "gitlab_project_access_token" "finance" {
   depends_on = [gitlab_branch_protection.finance_main]
 }
 
-# Stage credentials here until each consumer switches its URL and credential together.
+# Reflect only the read-only credential. Agentplane pulls writer credentials through ESO.
 resource "kubernetes_secret_v1" "finance" {
   for_each = gitlab_project_access_token.finance
 
   metadata {
     name      = each.value.name
     namespace = "gitlab"
+    annotations = each.key == "flux" ? {
+      "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "ducktape-flux"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "ducktape-flux"
+    } : null
   }
 
   data = {
@@ -400,4 +406,31 @@ resource "kubernetes_secret_v1" "finance" {
     password = each.value.token
     repo_url = gitlab_project.finance_agent.http_url_to_repo
   }
+}
+
+resource "random_password" "finance_webhook" {
+  length  = 40
+  special = false
+}
+
+resource "kubernetes_secret_v1" "finance_webhook" {
+  metadata {
+    name      = "finance-agent-gitlab-webhook"
+    namespace = "flux-system"
+  }
+
+  data = {
+    token = random_password.finance_webhook.result
+  }
+}
+
+resource "gitlab_project_hook" "finance" {
+  project                   = gitlab_project.finance_agent.id
+  url                       = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.finance_webhook.result, "finance-agent", "flux-system"]))}"
+  name                      = "Flux spending policy"
+  token                     = random_password.finance_webhook.result
+  push_events               = true
+  push_events_branch_filter = "main"
+  tag_push_events           = false
+  enable_ssl_verification   = true
 }
