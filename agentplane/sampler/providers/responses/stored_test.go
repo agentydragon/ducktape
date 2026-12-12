@@ -2,6 +2,7 @@ package responses
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -40,6 +41,18 @@ func TestStoreRecordSharesCompleteNativeItemsAndPreservesProviderFields(t *testi
 		if repeatedID != id || len(memory) != index+1 {
 			t.Fatalf("repeated item added storage: first=%s second=%s rows=%d", id, repeatedID, len(memory))
 		}
+	}
+}
+
+func TestRestoreRecordRejectsToolReference(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	// Tool definitions also have a type field and pass the native item shape check.
+	id, err := memory.PutContent(ContentOpenAITool, json.RawMessage(`{"type":"function","name":"exec"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreRecord(memory, id); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("RestoreRecord(tool) error = %v, want ErrInvalid", err)
 	}
 }
 

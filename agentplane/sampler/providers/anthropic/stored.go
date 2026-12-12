@@ -94,27 +94,23 @@ func StoreRecord(writer content.ContentWriter, record json.RawMessage) (content.
 
 // RestoreRecord resolves an Anthropic message/response content graph back to provider JSON.
 func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.RawMessage, error) {
-	stored, err := loadContent(reader, id, ContentAnthropicMessage)
+	message, err := content.GetJSON[messageContent](reader, id, ContentAnthropicMessage)
 	if err != nil {
 		return nil, err
 	}
-	var content messageContent
-	if err := json.Unmarshal(stored.Payload, &content); err != nil {
-		return nil, fmt.Errorf("decode stored Anthropic message %s: %w", id, err)
-	}
-	fields := content.Fields
+	fields := message.Fields
 	if fields == nil {
 		fields = make(map[string]json.RawMessage)
 	}
-	switch content.ContentMode {
+	switch message.ContentMode {
 	case contentModeAbsent:
 	case contentModeInline:
 		if _, ok := fields["content"]; !ok {
 			return nil, fmt.Errorf("stored Anthropic message %s has inline content mode without content", id)
 		}
 	case contentModeArray:
-		blocks := make([]json.RawMessage, 0, len(content.Blocks))
-		for index, blockID := range content.Blocks {
+		blocks := make([]json.RawMessage, 0, len(message.Blocks))
+		for index, blockID := range message.Blocks {
 			block, err := restoreBlock(reader, blockID)
 			if err != nil {
 				return nil, fmt.Errorf("restore Anthropic content block %d: %w", index, err)
@@ -127,7 +123,7 @@ func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.Raw
 		}
 		fields["content"] = raw
 	default:
-		return nil, fmt.Errorf("stored Anthropic message %s has unknown content mode %q", id, content.ContentMode)
+		return nil, fmt.Errorf("stored Anthropic message %s has unknown content mode %q", id, message.ContentMode)
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {
@@ -180,13 +176,9 @@ func StoreRequest(writer content.ContentWriter, request Request) (content.Conten
 
 // RestoreRequest reconstructs a request from its shared profile and already-restored messages.
 func RestoreRequest(reader content.ContentReader, profile content.ContentID, records []json.RawMessage) ([]byte, error) {
-	stored, err := loadContent(reader, profile, ContentAnthropicRequest)
+	profileData, err := content.GetJSON[requestContent](reader, profile, ContentAnthropicRequest)
 	if err != nil {
 		return nil, err
-	}
-	var profileData requestContent
-	if err := json.Unmarshal(stored.Payload, &profileData); err != nil {
-		return nil, fmt.Errorf("decode stored Anthropic request profile %s: %w", profile, err)
 	}
 	system, err := loadString(reader, profileData.SystemID, content.ContentText)
 	if err != nil {
@@ -194,11 +186,11 @@ func RestoreRequest(reader content.ContentReader, profile content.ContentID, rec
 	}
 	tools := make([]json.RawMessage, len(profileData.Tools))
 	for index, toolID := range profileData.Tools {
-		tool, err := loadContent(reader, toolID, ContentAnthropicTool)
+		tool, err := content.GetPayload(reader, toolID, ContentAnthropicTool)
 		if err != nil {
 			return nil, fmt.Errorf("restore Anthropic tool %d: %w", index, err)
 		}
-		tools[index] = tool.Payload
+		tools[index] = tool
 	}
 	return json.Marshal(struct {
 		requestMetadata
@@ -297,30 +289,19 @@ func blockStorageKind(blockType BlockType) content.ContentKind {
 	}
 }
 
-func loadContent(reader content.ContentReader, id content.ContentID, kind content.ContentKind) (content.StoredContent, error) {
-	stored, err := reader.GetContent(id)
-	if err != nil {
-		return content.StoredContent{}, fmt.Errorf("load content %s: %w", id, err)
-	}
-	if stored.Kind != kind {
-		return content.StoredContent{}, fmt.Errorf("content %s has kind %q, want %q", id, stored.Kind, kind)
-	}
-	return stored, nil
-}
-
 func loadString(reader content.ContentReader, id content.ContentID, kind content.ContentKind) (json.RawMessage, error) {
 	if id == "" {
 		return nil, fmt.Errorf("missing %s content reference", kind)
 	}
-	content, err := loadContent(reader, id, kind)
+	payload, err := content.GetPayload(reader, id, kind)
 	if err != nil {
 		return nil, err
 	}
 	var value string
-	if err := json.Unmarshal(content.Payload, &value); err != nil {
+	if err := json.Unmarshal(payload, &value); err != nil {
 		return nil, fmt.Errorf("content %s is not a JSON string: %w", id, err)
 	}
-	return content.Payload, nil
+	return payload, nil
 }
 
 func decodeObject(raw []byte) (map[string]json.RawMessage, error) {

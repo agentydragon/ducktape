@@ -44,7 +44,7 @@ func StoreRecord(writer content.ContentWriter, record json.RawMessage) (content.
 
 // RestoreRecord loads a complete native item without rebuilding its internal fields.
 func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.RawMessage, error) {
-	payload, err := getPayload(reader, id, ContentOpenAIItem)
+	payload, err := content.GetPayload(reader, id, ContentOpenAIItem)
 	if err != nil {
 		return nil, err
 	}
@@ -135,21 +135,17 @@ func storeRequestProfile(writer content.ContentWriter, request Request) (content
 // RestoreRequest restores a request profile and inserts the already-restored
 // native item JSON records in their original order.
 func RestoreRequest(reader content.ContentReader, profile content.ContentID, records []json.RawMessage) ([]byte, error) {
-	payload, err := getPayload(reader, profile, ContentOpenAIRequest)
+	stored, err := content.GetJSON[storedRequestProfile](reader, profile, ContentOpenAIRequest)
 	if err != nil {
 		return nil, err
 	}
-	var stored storedRequestProfile
-	if err := json.Unmarshal(payload, &stored); err != nil {
-		return nil, fmt.Errorf("decode stored Responses request profile: %w", err)
-	}
-	instructions, err := restoreString(reader, stored.Instructions, content.ContentText)
+	instructions, err := content.GetJSON[string](reader, stored.Instructions, content.ContentText)
 	if err != nil {
 		return nil, fmt.Errorf("restore request instructions: %w", err)
 	}
 	tools := make([]json.RawMessage, 0, len(stored.Tools))
 	for index, id := range stored.Tools {
-		toolPayload, err := getPayload(reader, id, ContentOpenAITool)
+		toolPayload, err := content.GetPayload(reader, id, ContentOpenAITool)
 		if err != nil {
 			return nil, fmt.Errorf("restore request tool %d: %w", index, err)
 		}
@@ -178,32 +174,6 @@ type requestWithTools struct {
 	Request
 	Input []json.RawMessage `json:"input"`
 	Tools []json.RawMessage `json:"tools,omitempty"`
-}
-
-func restoreString(reader content.ContentReader, id content.ContentID, kind content.ContentKind) (string, error) {
-	payload, err := getPayload(reader, id, kind)
-	if err != nil {
-		return "", err
-	}
-	var value string
-	if err := json.Unmarshal(payload, &value); err != nil {
-		return "", fmt.Errorf("decode stored %s string: %w", kind, err)
-	}
-	return value, nil
-}
-
-func getPayload(reader content.ContentReader, id content.ContentID, kind content.ContentKind) (json.RawMessage, error) {
-	if reader == nil {
-		return nil, errors.New("nil content reader")
-	}
-	content, err := reader.GetContent(id)
-	if err != nil {
-		return nil, err
-	}
-	if content.ID != id || content.Kind != kind {
-		return nil, fmt.Errorf("stored content %s has unexpected kind or identity: %w", id, protocol.ErrInvalid)
-	}
-	return content.Payload, nil
 }
 
 func validateObject(raw json.RawMessage) error {
