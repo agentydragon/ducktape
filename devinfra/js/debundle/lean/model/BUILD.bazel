@@ -60,6 +60,12 @@ _TEST262_PROXY_SET_CASES = [
     "@test262//:test/built-ins/Proxy/set/trap-is-undefined.js",
 ]
 
+_TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-14.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-15.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-19.js",
+]
+
 _TEST262_STRING_CODE_POINT_AT_CASES = [
     "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
 ]
@@ -96,6 +102,15 @@ js_test(
     copy_data_to_bin = False,
     data = _TEST262_PROXY_SET_CASES + _TEST262_COMMON_DATA,
     entry_point = "test262_proxy_set_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_object_define_property_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_OBJECT_DEFINE_PROPERTY_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_OBJECT_DEFINE_PROPERTY_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_object_define_property_test.mjs",
     env = _TEST262_COMMON_ENV,
 )
 
