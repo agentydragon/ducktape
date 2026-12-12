@@ -428,6 +428,13 @@ each source reference and exact presentation; the proxy alone reads Kubernetes S
 and the local API bearer. The [credential definition cutover](docs/credential_definition_cutover.md)
 describes ownership and verification.
 
+## Passthrough identity tracking
+
+A rejected passthrough CONNECT logs `track_identity` with a fixed `reason`: `identity_unknown`,
+`policy_unavailable`, `request_canceled`, or `request_deadline`. These describe the proxy's
+last observed policy view, not a definitive diagnosis of the upstream cause. The counter
+`agentplane_egress_identity_tracking_failures_total` uses only that bounded reason as an attribute.
+
 ## Decision history
 
 The proxy commits one redacted admission record to PostgreSQL before forwarding HTTP or opening
