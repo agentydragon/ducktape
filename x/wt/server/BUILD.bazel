@@ -226,6 +226,7 @@ py_test(
         "@pypi//psutil",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//reaktiv",
     ],
 )
 
