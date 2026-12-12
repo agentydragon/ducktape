@@ -395,6 +395,37 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
 
+test("reentrant Proxy reads see a trap deleted during lookup", () => {
+  const source = `const marker = 1;
+    let trace = "";
+    const handler = {
+      get get() {
+        trace += "lookup ";
+        delete this.get;
+        const nested = wrapper.answer;
+        trace += "resume ";
+        return function (target, key, receiver) {
+          if (this !== handler || key !== "answer" || receiver !== wrapper) throw 1;
+          trace += "trap ";
+          return nested + 1;
+        };
+      }
+    };
+    const wrapper = new Proxy({
+      get answer() {
+        if (this !== wrapper) throw 2;
+        trace += "forward ";
+        return 41;
+      }
+    }, handler);
+    if (wrapper.answer !== 42 || trace !== "lookup forward resume trap ") throw 3;
+    if (wrapper.answer !== 41 || trace !== "lookup forward resume trap forward ") throw 4;`;
+  vm.runInNewContext(`"use strict";\n${source}`);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world runs shared primitive calls", () => {
   const files = {
     "entry.mjs": `const marker = 1;
