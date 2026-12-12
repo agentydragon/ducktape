@@ -53,6 +53,14 @@ theorem normalEquivalent_of_bounded {worlds : World → Prop} {source candidate 
   · rintro ⟨n, after, existsOutcome⟩
     exact ⟨n, (run w hw display n final).mpr after, existsOutcome⟩
 
+theorem ScheduleEquivalent.of_allOutcomes {worlds : World → Prop} {source candidate : Program}
+    (requested : Guarantee) (runs : ScheduleEquivalent .allOutcomes worlds source candidate) :
+    ScheduleEquivalent requested worlds source candidate := by
+  cases requested with
+  | allOutcomes => exact runs
+  | normalCompletion =>
+    exact normalEquivalent_of_bounded fun w hw display n _ => by rw [runs w hw display n]
+
 /-- One shared normal final state in every allowed world gives the same successful final
 states in both directions: a run has at most one result. -/
 theorem normalEquivalent_of_shared {worlds : World → Prop} {source candidate : Program}

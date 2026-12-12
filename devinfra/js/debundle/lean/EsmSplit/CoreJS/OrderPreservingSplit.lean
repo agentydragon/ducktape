@@ -78,16 +78,6 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   planned : plan = makePlan bundle
   constructed : program = splitProgram (sourceStatements source) bundle plan
 
-theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
-    ScheduleEquivalent requested (fun _ => True) source output := by
-  cases requested with
-  | allOutcomes => exact fun w _ display n => runs w display n
-  | normalCompletion =>
-    apply normalEquivalent_of_bounded
-    intro w _ display n final
-    rw [runs w display n]
-
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
 def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
@@ -143,8 +133,8 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
   let ⟨placed⟩ ← checkPlaces (placementOf bundle spec) source output
   let links ← checkProbePair source output
   if exportsMatch : exportsMatchFrom links.before links.after = true then
-    have runs : ∀ w display n, runProgram w display n source = runProgram w display n output := by
-      intro w display n
+    have runs : ScheduleEquivalent .allOutcomes (fun _ => True) source output := by
+      intro w _ display n
       have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
         rw [sourceShape]
         exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
@@ -158,7 +148,7 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
       simp only [sourceStatements, body]
       exact List.map_snd_zip (by simp)
     return ⟨bundle, plan, output,
-        ⟨placed, links.sameExports exportsMatch, forRequest requested runs⟩,
+        ⟨placed, links.sameExports exportsMatch, ScheduleEquivalent.of_allOutcomes requested runs⟩,
         originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
   else
     throw "the split entry does not export the source's public live cells"
