@@ -80,12 +80,13 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 		t.Fatal(err)
 	}
 	sandbox.ResourceVersion = notified(t, db, sandbox.Namespace+"/"+sandbox.Name, `INSERT INTO sandbox_record
-		(uid, namespace, name, object, resource_version)
-		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')))
+		(uid, namespace, name, object, resource_version, template_uid)
+		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')), NULLIF($6, '')::uuid)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version
+		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version,
+			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion)
+		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID)
 }
 
 // Forget deletes the named Sandbox's row and notifies its change as a store write does.

@@ -89,9 +89,11 @@ type SandboxTemplateSpec struct {
 }
 
 type SandboxSpec struct {
-	// Template names an Environments template, read again at every start.
+	// Template is the display name and watch key of the template chosen at create.
 	Template string `json:"template"`
-	Running  bool   `json:"running"`
+	// TemplateUID is the canonical reference. The record store keeps it in a UUID column.
+	TemplateUID string `json:"-"`
+	Running     bool   `json:"running"`
 	// WakeOnSend allows queued delivery to request an automatic resume when it needs a suspended
 	// Sandbox. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`

@@ -19,6 +19,7 @@ go_library(
         "//agentplane/postgres/wakeups",
         "//agentplane/sandboxes/api",
         "@com_github_google_uuid//:uuid",
+        "@com_github_pressly_goose_v3//:goose",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",

@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -424,7 +425,7 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
 	name := request.GetName()
-	if !sandboxapi.IsValidSandboxName(name) || request.GetTemplate() == "" {
+	if !sandboxapi.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
 	if request.GetIdentity() == "" {

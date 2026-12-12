@@ -158,6 +158,10 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
+	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &sandboxapi.SandboxTemplateSpec{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
@@ -180,9 +184,18 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] == "" {
 		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
 	}
+	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rows.store.CreateTemplate(t.Context(), template.Name, &sandboxapi.SandboxTemplateSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	retry, err := access.Create(context.Background(), request)
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
+	}
+	if got := rows.read(t, request.Name).Spec.TemplateUID; got != template.UID.String() {
+		t.Fatalf("retry's template UID = %q, want %s", got, template.UID)
 	}
 	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
