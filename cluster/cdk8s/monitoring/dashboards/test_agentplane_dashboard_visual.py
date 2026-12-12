@@ -15,6 +15,7 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
+_SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
 
 
 def _samples() -> str:
@@ -51,6 +52,20 @@ def _samples() -> str:
     ]:
         for bucket, rate in [(scale / 2, 5), (scale, 10), ("+Inf", 10)]:
             series(f"sampler_{metric}_seconds_bucket", f'{job}{extra},le="{bucket}"', rate, counter=True)
+    for operation, scale in [("execute", 0.3), ("wait", 0.2), ("other", 0.1)]:
+        labels = f'{job},operation="{operation}"'
+        for phase, weight in zip(_SEND_PHASES, [1, 3, 2, 4, 5, 6], strict=True):
+            values = f'{labels},phase="{phase}"'
+            series("sampler_javascript_send_phase_seconds_sum", values, scale * weight, counter=True)
+            series("sampler_javascript_send_phase_seconds_count", values, 21, counter=True)
+        for outcome, total in [("ok", 21), ("error", 2)]:
+            for bucket, count in [(scale, total // 2), (2 * scale, total), ("+Inf", total)]:
+                series(
+                    "sampler_javascript_send_journal_seconds_bucket",
+                    f'{labels},outcome="{outcome}",le="{bucket}"',
+                    count,
+                    counter=True,
+                )
     for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
         labels = f'{job},direction="{direction}"'
         paths = [("separate", 12)]
@@ -111,6 +126,14 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
         await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+        for operation in ("execute", "wait", "other"):
+            title = f"JavaScript SEND · {operation} · mean time per phase"
+            panel = page.get_by_role("region", name=title, exact=True)
+            for phase in _SEND_PHASES:
+                await expect(panel.get_by_text(phase, exact=True)).to_be_visible()
+            for outcome in ("ok", "error"):
+                for quantile in ("p50", "p95"):
+                    await expect(page.get_by_text(f"{operation} {outcome} {quantile}", exact=True)).to_be_visible()
         for legend in ("shared p50", "shared p95", "paired_shared"):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
