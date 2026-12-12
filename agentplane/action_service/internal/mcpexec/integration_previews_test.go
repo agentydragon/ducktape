@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -197,6 +199,20 @@ func TestGrocySummariesMatchExactTypedReferences(t *testing.T) {
 	}
 }
 
+type previewAccount struct {
+	token atomic.Pointer[linkage.Token]
+}
+
+func (a *previewAccount) Token(context.Context, string) (*linkage.Token, error) {
+	return a.token.Load(), nil
+}
+
+func (a *previewAccount) link(e *Executor) {
+	a.token.Store(&linkage.Token{AccessToken: "first"})
+	e.server = httpServer{credential: linkedAccount{serverID: e.key}}
+	e.linkages = a
+}
+
 func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "gmail-preview-test"}, nil)
 	for _, name := range []string{"messages_get", "threads_get"} {
@@ -216,6 +232,7 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 			return &mcp.CallToolResult{StructuredContent: map[string]any{"id": params.ID}}, nil
 		})
 	}
+	var account previewAccount
 	labelCalls := make(chan string, 3)
 	server.AddTool(&mcp.Tool{Name: "labels_get", InputSchema: json.RawMessage(`{
 		"type": "object",
@@ -229,6 +246,9 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 		}
 		select {
 		case labelCalls <- params.ID:
+			if params.ID == "Label_20" {
+				account.token.Store(&linkage.Token{AccessToken: "second"})
+			}
 		default:
 			t.Error("unexpected label read")
 		}
@@ -245,13 +265,17 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	if got := executor.GmailMailLabelNames(t.Context(), "former-account", false, []string{"Label_19"}); len(got) != 0 {
 		t.Errorf("receipt from former mailbox produced %v", got)
 	}
+	account.link(executor)
+	if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{"Label_20"}); got != nil {
+		t.Errorf("labels survived an account change during labels_get: %v", got)
+	}
 	close(labelCalls)
 	var ids []string
 	for id := range labelCalls {
 		ids = append(ids, id)
 	}
-	if len(ids) != 2 || ids[0] != "Label_19" || ids[1] != "Label_19" {
-		t.Errorf("label reads = %q, want exactly two Label_19 reads", ids)
+	if !slices.Equal(ids, []string{"Label_19", "Label_19", "Label_20"}) {
+		t.Errorf("label reads = %q, want Label_19 twice then Label_20", ids)
 	}
 }
 
@@ -415,6 +439,7 @@ func TestGitHubLabelSummariesUseRecordedNames(t *testing.T) {
 }
 
 func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
+	var account previewAccount
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	server := mcp.NewServer(&mcp.Implementation{Name: "github-push-preview-test"}, nil)
 	server.AddTool(&mcp.Tool{Name: "get_commit", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -444,6 +469,8 @@ func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
 		case "empty":
 			block.Text = ""
 			marker = "successfully downloaded empty file (SHA: " + sha + ")"
+		case "relinked":
+			account.token.Store(&linkage.Token{AccessToken: "second"})
 		case "wrong":
 			block.URI = prefix + "other"
 		case "symlink":
@@ -464,5 +491,15 @@ func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
 		preview.GetFiles()[0].GetPath() != "docs/guide one" || preview.GetFiles()[0].GetContent() != "previous text\n" ||
 		preview.GetFiles()[1].GetPath() != "empty" || preview.GetFiles()[1].GetContent() != "" {
 		t.Errorf("GitHub push preview = %v", preview)
+	}
+	account.link(executor)
+	if got := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"empty"}); got.GetBaseCommitSha() != sha || len(got.GetFiles()) != 1 {
+		t.Errorf("preview with a stable account = %v", got)
+	}
+	if got := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"relinked"}); got != nil {
+		t.Errorf("preview survived an account change during get_file_contents: %v", got)
+	}
+	if account.token.Load().AccessToken != "second" {
+		t.Fatal("file lookup never reached the account change")
 	}
 }
