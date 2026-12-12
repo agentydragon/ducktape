@@ -48,6 +48,7 @@ go_test(
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/observedstate",
+        "//agentplane/environments/templatespec",
         "//agentplane/environments/testing/testscheme",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",

@@ -15,6 +15,7 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -159,7 +160,7 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
-	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &sandboxapi.SandboxTemplateSpec{}, nil)
+	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &templatespec.SandboxTemplateSpec{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +189,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rows.store.CreateTemplate(t.Context(), template.Name, &sandboxapi.SandboxTemplateSpec{}, nil); err != nil {
+	if _, err := rows.store.CreateTemplate(t.Context(), template.Name, &templatespec.SandboxTemplateSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	retry, err := access.Create(context.Background(), request)
