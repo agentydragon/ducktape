@@ -816,28 +816,6 @@ class RecallByExample(Base):
     recall_stats: Mapped[StatsWithCI | None] = mapped_column(StatsWithCIType(), nullable=True)
 
 
-class ParetoFrontierByExample(Base):
-    """Definitions tied at best mean credit for each (snapshot, split, kind, files_hash, model).
-
-    Built on recall_by_definition_example; failed/timed-out runs count as zero credit.
-    winning_definitions share the best credit_stats.mean; divide by recall_denominator
-    for recall. Each winner carries image_digest, credit_stats and n_runs.
-    """
-
-    __tablename__ = "pareto_frontier_by_example"
-    __table_args__ = ({"info": {"is_view": True}, "extend_existing": True},)
-
-    snapshot_slug: Mapped[SnapshotSlug] = mapped_column(SnapshotSlugColumn(), primary_key=True)
-    split: Mapped[Split] = mapped_column(primary_key=True)
-    example_kind: Mapped[ExampleKind] = mapped_column(EXAMPLE_KIND_ENUM_TYPE, primary_key=True)
-    files_hash: Mapped[str | None] = mapped_column(String, primary_key=True)
-    critic_model: Mapped[str] = mapped_column(String, primary_key=True)
-
-    recall_denominator: Mapped[int] = mapped_column(Integer, nullable=False)
-
-    _winning_definitions_raw: Mapped[list[dict[str, Any]]] = mapped_column("winning_definitions", JSONB, nullable=False)
-
-
 class OccurrenceStatistics(Base):
     """Per-occurrence/run statistics: credit_stats.n is critic run count, .mean is average credit."""
 
@@ -857,42 +835,6 @@ class OccurrenceStatistics(Base):
 
     # Credit statistics across critic runs (stats_with_ci: .n = critic run count, .mean = avg credit)
     credit_stats: Mapped[StatsWithCI | None] = mapped_column(StatsWithCIType(), nullable=True)
-
-
-class LLMRequestCost(Base):
-    __tablename__ = "llm_request_costs"
-    __table_args__ = (
-        {
-            "info": {"is_view": True},
-            "extend_existing": True,
-            "comment": "Per-request LLM cost (joins llm_requests with model_metadata pricing).",
-        },
-    )
-
-    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
-    agent_run_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
-    model: Mapped[str] = mapped_column(String, nullable=False)
-    input_tokens: Mapped[int] = mapped_column(nullable=True)
-    cached_input_tokens: Mapped[int] = mapped_column(nullable=True)
-    output_tokens: Mapped[int] = mapped_column(nullable=True)
-    latency_ms: Mapped[int] = mapped_column(nullable=True)
-    created_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
-    cost_usd: Mapped[float] = mapped_column(nullable=True)
-
-
-class ValidationRecallByDefinition(Base):
-    __tablename__ = "validation_recall_by_definition"
-    __table_args__ = (
-        {
-            "info": {"is_view": True},
-            "extend_existing": True,
-            "comment": "Aggregated validation recall by (definition, model) over full-snapshot validation examples.",
-        },
-    )
-
-    critic_image_digest: Mapped[str] = mapped_column(String, primary_key=True)
-    critic_model: Mapped[str] = mapped_column(String, primary_key=True)
-    recall_stats: Mapped[StatsWithCI | None] = mapped_column(StatsWithCIType(), nullable=True)
 
 
 class AgentDefinition(Base):
