@@ -32,10 +32,14 @@ test("a graph rename through a temporary name leaves other scopes alone", async 
   const entry = path.join(tmp, "main.mjs");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "out");
-  writeFileSync(entry, 'import { read, echo } from "./lib.mjs"; const size = 7; export { size, read, echo };');
+  writeFileSync(
+    entry,
+    'import { read, echo, add } from "./lib.mjs"; const size = 7; export { size, read, echo, add };'
+  );
   writeFileSync(
     path.join(tmp, "lib.mjs"),
-    "const size = 3;\nfunction read() { return size; }\nfunction echo(size) { return size; }\nexport { read, echo };\n"
+    "const size = 3;\nfunction read() { return size; }\nfunction echo(size) { return size; }\n" +
+      "function add(delta) { return size + delta; }\nexport { read, echo, add };\n"
   );
   const rename = (binding, to) => ({ op: "rename", module: "lib.mjs", binding, to });
   writeFileSync(ops, JSON.stringify([rename("size", "temp"), rename("temp", "limit")]));
@@ -45,8 +49,15 @@ test("a graph rename through a temporary name leaves other scopes alone", async 
   assert.match(lib, /const limit = 3;/);
   assert.match(lib, /function read\(\) \{ return limit; \}/);
   assert.match(lib, /function echo\(size\) \{ return size; \}/);
-  const { size, read, echo } = await import(path.join(out, "main.mjs"));
+  const { size, read, echo, add } = await import(path.join(out, "main.mjs"));
   assert.deepEqual([size, read(), echo(11)], [7, 3, 11]);
+  assert.equal(add(5), 8);
+  const unsafe = path.join(tmp, "unsafe");
+  writeFileSync(ops, JSON.stringify([rename("size", "temp"), rename("temp", "delta")]));
+  const refused = operations(entry, ops, unsafe);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /^operation 2: .*delta.*already names/);
+  assert.equal(existsSync(unsafe), false);
 });
 
 test("a graph rename without a move rewrites the binding and keeps the importer verbatim", async () => {
