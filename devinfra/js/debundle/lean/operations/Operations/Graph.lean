@@ -1234,6 +1234,125 @@ theorem GraphState.apply_move_sources {state next : GraphState} {request existin
     rename_i planned _ _ settled _ _ _
     exact (settle_sources (of_mapError_ok settled)).trans (plan_sources (of_mapError_ok planned))
 
+private theorem declare_sources {parts result imports} (done : declare parts imports = .ok result) :
+    sourceRows result = sourceRows parts := by
+  unfold declare at done
+  induction imports generalizing parts with
+  | nil => cases done; rfl
+  | cons item rest ih =>
+    obtain ⟨moduleName, order⟩ := item
+    simp only [List.foldlM_cons, bind, Except.bind, pure, Except.pure] at done
+    split at done <;> try contradiction
+    rename_i result
+    split at result <;> try contradiction
+    cases result
+    rw [ih done]
+    rename_i index _
+    by_cases bound : index < parts.size
+    · have atIndex : parts[index]? = some parts[index] := by simp [bound]
+      have same := sourceRows_set (part := { parts[index] with
+        declared := parts[index].declared.insert moduleName order }) atIndex rfl
+      simpa [Array.modify, Array.modifyM, Array.set!, Array.setIfInBounds, bound] using same
+    · simp [Array.modify, Array.modifyM, bound]
+
+private theorem declaredLoop_sources {α : Type} {xs : List α} {parts result : Array GraphPart}
+    {step : α → Array GraphPart → Option (ForInStep (Array GraphPart))}
+    (done : forIn xs parts step = some result)
+    (one : ∀ x ps r, step x ps = some r → ∃ qs, r = .yield qs ∧ sourceRows qs = sourceRows ps) :
+    sourceRows result = sourceRows parts := by
+  induction xs generalizing parts with
+  | nil => cases done; rfl
+  | cons x xs ih =>
+    simp only [List.forIn_cons, bind, Option.bind_eq_some_iff] at done
+    obtain ⟨r, h, rest⟩ := done
+    obtain ⟨qs, rfl, kept⟩ := one x parts r h
+    exact (ih (parts := qs) rest).trans kept
+
+private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves planned}
+    (done : state.planDeclared? parts existing moves = some planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.planDeclared?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at done
+  obtain ⟨_, _, _, loop, rfl⟩ := done
+  refine declaredLoop_sources loop ?_
+  rintro ⟨index, requests⟩ ps r h
+  simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
+  obtain ⟨p, found, q, moved, rfl⟩ := h
+  refine ⟨_, rfl, sourceRows_set found ?_⟩
+  simp only [Except.toOption] at moved
+  split at moved <;> try contradiction
+  cases moved
+  rename_i result
+  simp only [GraphPart.moveAll, bind, Except.bind, pure, Except.pure] at result
+  repeat' first | contradiction | split at result
+  cases result
+  rfl
+
+private theorem plannedLoop_sources {α β ε : Type} {xs : List α} {initial final : Array GraphPart × β}
+    {step : α → Array GraphPart × β → Except ε (ForInStep (Array GraphPart × β))}
+    (done : forIn xs initial step = .ok final)
+    (one : ∀ x s r, step x s = .ok r → ∃ t, r = .yield t ∧ sourceRows t.1 = sourceRows s.1) :
+    sourceRows final.1 = sourceRows initial.1 := by
+  induction xs generalizing initial with
+  | nil => cases done; rfl
+  | cons x xs ih =>
+    cases h : step x initial with
+    | error => simp [List.forIn_cons, h, bind, Except.bind] at done
+    | ok r =>
+      obtain ⟨t, rfl, kept⟩ := one x initial r h
+      simp only [List.forIn_cons, h, bind, Except.bind] at done
+      exact (ih done).trans kept
+
+private theorem GraphState.planAll_sources {state : GraphState} {parts existing moves retain planned}
+    (done : state.planAll parts existing moves retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.planAll, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  · cases done; exact planDeclared_sources (by assumption)
+  · cases done
+    rename_i loop
+    refine plannedLoop_sources loop ?_
+    rintro ⟨request, k⟩ s r h
+    split at h <;> try contradiction
+    cases h
+    rename_i planned
+    exact ⟨_, rfl, plan_sources (of_mapError_ok planned)⟩
+
+private theorem GraphState.batch_sources {state next : GraphState} {existing moves imports}
+    (done : state.batch existing moves imports = .ok next) :
+    sourceRows next.parts = sourceRows state.parts := by
+  simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at done
+  split at done <;> try contradiction
+  rename_i declared
+  have start := declare_sources (of_mapError_ok declared)
+  split at done <;> try contradiction
+  rename_i plain
+  repeat' first | contradiction | split at plain
+  rename_i planned _ _ settled
+  have kept := (settle_sources (of_mapError_ok settled)).trans
+    ((planAll_sources (of_mapError_ok planned)).trans start)
+  cases plain
+  repeat' first | contradiction | split at done
+  · cases done; exact kept
+  · cases done
+    rename_i retry _ _ _ _
+    repeat' first | contradiction | split at retry
+    rename_i replanned _ _ resettled
+    have retried := (settle_sources (of_mapError_ok resettled)).trans
+      ((planAll_sources (of_mapError_ok replanned)).trans start)
+    cases retry
+    exact retried
+
+private theorem GraphState.phases_sources {state : GraphState} {existing source phases checked}
+    (done : state.extractPhases existing source phases = .ok checked) :
+    sourceRows checked.val.parts = sourceRows state.parts := by
+  simp only [GraphState.extractPhases, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  cases done
+  have planned := planAll_sources (of_mapError_ok (by assumption))
+  have declared := declare_sources (of_mapError_ok (by assumption))
+  have settled := settle_sources (of_mapError_ok (by assumption))
+  exact settled.trans (declared.trans planned)
+
 private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Nat} {p : GraphPart × Nat → Bool}
     (found : parts.toList.zipIdx.find? p = some (part, i)) (renames : Renames) :
     (parts.set! i { part with renames }).toList.flatMap (·.modules) = parts.toList.flatMap (·.modules) := by
@@ -1583,6 +1702,49 @@ private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {op
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
   (replayLevels (ops := acceptedOperations ops refused) (offset := 0) (existing := existing)
     (state := state) (initial := #[]) (applyKeepGoing_replay run)).1 0
+
+private theorem GraphState.apply_sources {state next : GraphState} {op existing}
+    (accepted : state.apply op existing = .ok next) : sourceRows next.parts = sourceRows state.parts := by
+  cases op with
+  | move => exact apply_move_sources accepted
+  | batch => exact batch_sources accepted
+  | phases =>
+    simp only [GraphState.apply, Functor.map, Except.map] at accepted
+    split at accepted <;> try contradiction
+    cases accepted
+    exact phases_sources (by assumption)
+  | rename =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
+    simp at index
+    exact sourceRows_set index rfl
+
+/-- The retained log has exactly the initial source names, original modules
+and stand-in markers. This includes declared batches, inferred phase imports
+and retries, regardless of which requests were refused. -/
+theorem GraphState.applyKeepGoing_sources {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  have done := applyKeepGoing_accepted run
+  clear run
+  unfold applyAll at done
+  generalize (acceptedOperations ops refused).zipIdx = steps at done
+  induction steps generalizing state with
+  | nil => cases done; rfl
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
+    | ok mid =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
+      exact (ih done).trans (apply_sources h)
 
 /-- Locate any batch in the final retained log. The level at that slot
 comes from its own intermediate installation, even after later operations

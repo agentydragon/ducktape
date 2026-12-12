@@ -9,6 +9,39 @@ public section
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+/-- A declared batch splits the first two initializers. A request to
+rewrite the stand-in's imports fails between the batch and two phases. -/
+private def retainedLog : IO Unit := do
+  let entry := "entry.mjs"
+  let dep := "shared.mjs"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    "import './shared.mjs'; const a = 1; const b = a+1; const c = b+1; const d = c+1; export const total = d+1;")
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let provider ← IO.ofExcept (NativeJs.resolveSource "export const unit = 1;")
+  let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
+  let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
+  let initial ← IO.ofExcept (GraphState.init [] entry preview)
+  let batch := Operation.batch [⟨entry, "a.mjs", [1], .declared []⟩,
+    ⟨entry, "b.mjs", [2], .declared ["a.mjs"]⟩] [(entry, [dep, "b.mjs"])]
+  -- The phases can reuse c.mjs only if the failed batch leaves it free.
+  let rewrite := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩]
+    [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])]
+  let phases := Operation.phases entry [⟨"c.mjs", [3]⟩, ⟨"d.mjs", [4]⟩]
+  let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+  match run : applyKeepGoing step (initial, #[]) [batch, rewrite, phases] with
+  | ((next, levels), [bad]) =>
+    have _sources := GraphState.applyKeepGoing_sources run
+    unless bad.operation == 2 && bad.refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
+      throw (IO.userError (toString bad))
+    unless levels.size == 2 && next.layout.installed.evalOrder ==
+        [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
+      throw (IO.userError "lost an accepted placement from the log")
+    let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
+    unless part.file.name == dep && part.original.imports.isEmpty && part.declared.isEmpty do
+      throw (IO.userError "the refused declaration leaked into the retained graph")
+  | (_, bad) => throw (IO.userError s!"unexpected refusals: {bad.map toString}")
+
 /-- Moving the last reader of first.mjs would put the second log first.
 The retry keeps a bare request and leaves the opaque provider untouched. -/
 private def retainedProvider : IO Unit := do
@@ -73,5 +106,6 @@ def main : IO Unit := do
         | throw (IO.userError "unexpected outcome from the deferred function")
       unless reason.contains "unsupported literal" do throw (IO.userError reason)
   retainedProvider
+  retainedLog
 
 end
