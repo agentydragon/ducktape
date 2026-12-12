@@ -6133,6 +6133,8 @@ data:
         session_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id
         sandbox_namespace_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace
         sandbox_service_account_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account
+        sandbox_identity_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity
+        sandbox_identity_uid_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid
     egress_admin_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/egress-proxy

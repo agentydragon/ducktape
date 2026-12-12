@@ -184,8 +184,12 @@ message LangfuseSearchSettings {
   string base_url = 1;
   string project_id = 2;
   string session_metadata_key = 3;
-  string sandbox_namespace_metadata_key = 4;
-  string sandbox_service_account_metadata_key = 5;
+  reserved 4, 5;
+  reserved "sandbox_namespace_metadata_key", "sandbox_service_account_metadata_key";
+  // Langfuse metadata keys populated from the Sandbox's authenticated bound Identity. Both may be
+  // empty while an older App image's settings are being read; Sandbox links stay hidden then.
+  string sandbox_identity_metadata_key = 6;
+  string sandbox_identity_uid_metadata_key = 7;
 }
 message GetSandboxFormRequest {}
 

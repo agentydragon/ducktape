@@ -136,9 +136,14 @@ def config(
             langfuse_search=LangfuseSearchSettings(
                 base_url=AnyHttpUrl("https://langfuse.allegedly.works"),
                 project_id="langfuse-litellm-project",
+                # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
                 sandbox_namespace_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace",
                 sandbox_service_account_metadata_key=(
                     "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+                ),
+                sandbox_identity_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+                sandbox_identity_uid_metadata_key=(
+                    "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
                 ),
             ),
         ),

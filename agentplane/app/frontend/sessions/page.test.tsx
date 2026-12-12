@@ -128,6 +128,8 @@ function inventorySandbox(scenario: "ready" | "suspended" = "ready", wakeOnSend 
     scenario === "ready"
       ? readySandbox(THREAD.summary.sandbox!.name, uid)
       : suspendedSandbox(THREAD.summary.sandbox!.name, uid);
+  sandbox.identityName = "composer-test-identity";
+  sandbox.identityUid = "00000000-0000-4000-8000-000000000003";
   if (sandbox.kubernetesDiagnostics?.pod) sandbox.kubernetesDiagnostics.pod.uid = "test-pod-1";
   sandbox.configuration!.wakeOnSend = wakeOnSend;
   return sandbox;
@@ -383,19 +385,51 @@ it("offers a Grafana trace link from the thread menu when configured", async () 
 });
 
 it("offers a Sandbox-scoped Langfuse link from the active Thread menu", async () => {
-  const link = menuItem(await threadMenuItems(), "Sandbox LLM traces in Langfuse");
+  const link = menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   const url = new URL((link as HTMLAnchorElement).href);
   expect(url.searchParams.get("filter")).toBe(
-    "metadata;stringObject;attributes.agentplane.namespace;=;agentplane-test," +
-      "metadata;stringObject;attributes.agentplane.service_account;=;composer-test"
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;composer-test-identity," +
+      "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid;=;00000000-0000-4000-8000-000000000003"
   );
   expect((link as HTMLAnchorElement).target).toBe("_blank");
 });
 
 it("keeps the Langfuse link available from a stale Sandbox snapshot", async () => {
   inventoryFresh = false;
-  expect(menuItem(await threadMenuItems(), "Sandbox LLM traces in Langfuse")).toBeDefined();
+  expect(menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse")).toBeDefined();
+});
+
+it("hides the Sandbox Langfuse link when the snapshot lacks an Identity UID", async () => {
+  const sandbox = inventorySandbox();
+  sandbox.identityUid = undefined;
+  sandboxes = [sandbox];
+  expect(menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse")).toBeUndefined();
+});
+
+it("keeps central Session Langfuse links filtered by Session ID", async () => {
+  sharedThread = {
+    summary: {
+      attached: {
+        spec: {
+          placement: {
+            kind: {
+              case: "centralSamplerV1",
+              value: {
+                executorEnvironment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const link = menuItem(await threadMenuItems(), "Session LLM traces in Langfuse");
+  expect(link).toBeInstanceOf(HTMLAnchorElement);
+  expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
+      THREAD.metadata.threadId
+  );
 });
 
 it("hides the Grafana trace link from the thread menu when unconfigured", async () => {
@@ -406,7 +440,7 @@ it("hides the Grafana trace link from the thread menu when unconfigured", async 
 it("hides only the Langfuse link when Langfuse search is unconfigured", async () => {
   langfuseSearchSettings = null;
   const items = await threadMenuItems();
-  expect(menuItem(items, "Sandbox LLM traces in Langfuse")).toBeUndefined();
+  expect(menuItem(items, "Identity LLM traces in Langfuse")).toBeUndefined();
   expect(menuItem(items, "Find Thread traces in Grafana")).toBeDefined();
 });
 

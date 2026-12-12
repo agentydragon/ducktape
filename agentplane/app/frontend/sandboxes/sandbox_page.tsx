@@ -160,6 +160,10 @@ export function SandboxPage({
           (item) => item.identity?.name === identityName && item.identity.uid === identityUid
         ) ?? null)
       : null;
+  const langfuseSandboxUrl =
+    langfuseSearch && identityName && identityUid
+      ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
+      : null;
   // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
   // as the delete preflight does, and fence the watch by both resource incarnations. Older
   // ServiceAccount-backed Sandboxes keep their existing selector.
@@ -406,17 +410,9 @@ export function SandboxPage({
                   Find Sandbox traces in Grafana
                 </Menu.Item>
               )}
-              {langfuseSearch && (
-                <Menu.Item
-                  component="a"
-                  href={langfuseSandboxTraceUrl(langfuseSearch, {
-                    namespace: sandbox.executionAccount?.account?.namespace ?? sandbox.target!.namespace,
-                    serviceAccount: sandbox.executionAccount?.account?.name ?? sandbox.target!.name,
-                  })}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Find Sandbox LLM traces in Langfuse
+              {langfuseSandboxUrl && (
+                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
+                  Find Identity LLM traces in Langfuse
                 </Menu.Item>
               )}
               <Menu.Item

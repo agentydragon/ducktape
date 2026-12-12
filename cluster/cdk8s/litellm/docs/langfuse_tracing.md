@@ -26,6 +26,16 @@ Pinned versions: LiteLLM `1.103.0`, Langfuse `4.67.0`.
 - Requests rejected before reaching a model have no model-call span, so they don't appear in
   Langfuse. LiteLLM's logs and Prometheus metrics still record them.
 
+## Agentplane metadata
+
+The ingress stamps verified `agentplane.identity` and `agentplane.identity_uid` claims into the
+`x-litellm-spend-logs-metadata` header and W3C baggage. LiteLLM promotes them to span attributes
+`litellm.metadata.spend_logs_metadata.agentplane.identity` and
+`litellm.metadata.spend_logs_metadata.agentplane.identity_uid`. Sandbox trace links filter both
+attributes; Thread Session links filter the similarly promoted `agentplane.session_id` attribute.
+`test_config.py` checks baggage promotion, and `test_attribution_export.py` exercises the pinned
+LiteLLM span path.
+
 ## Gotcha: the `langfuse_otel` callback writes prompts to pod logs
 
 We use the generic `otel` callback rather than `langfuse_otel` for this reason (#11937,

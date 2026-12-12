@@ -37,8 +37,8 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
               baseUrl: "https://langfuse.example.test/",
               projectId: "fixture-project",
               sessionMetadataKey: "session",
-              sandboxNamespaceMetadataKey: "namespace",
-              sandboxServiceAccountMetadataKey: "account",
+              sandboxIdentityMetadataKey: "identity",
+              sandboxIdentityUidMetadataKey: "identity_uid",
             },
           },
         });
@@ -82,7 +82,8 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   ]);
   const config = await getFrontendConfig();
   expect(config.traceSearch?.grafanaBaseUrl).toBe("https://grafana.example.test/");
-  expect(config.langfuseSearch?.sandboxServiceAccountMetadataKey).toBe("account");
+  expect(config.langfuseSearch?.sandboxIdentityMetadataKey).toBe("identity");
+  expect(config.langfuseSearch?.sandboxIdentityUidMetadataKey).toBe("identity_uid");
   const [preset] = await listSandboxPresets();
   expect(preset?.sessionDefaults?.harness).toBe(Harness.CODEX);
   expect(preset?.sessionDefaults?.reasoningEffort).toBe("medium");
