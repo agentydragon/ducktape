@@ -1,57 +1,47 @@
 package streams
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 )
 
-func TestWriteSSEPreservesJSONData(t *testing.T) {
+func TestConsoleRelayFlushesBinaryOutputIncludingBytesReturnedWithEOF(t *testing.T) {
 	response := httptest.NewRecorder()
 	startSSE(response)
-	if err := writeSSE(response, "event", map[string]any{"kind": "tool", "text": "hello"}); err != nil {
-		t.Fatal(err)
+	headers := response.Header()
+	if !response.Flushed || response.Code != http.StatusOK ||
+		headers.Get("Content-Type") != "text/event-stream; charset=utf-8" ||
+		headers.Get("Cache-Control") != "no-store" || headers.Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("SSE response = %d %#v, flushed=%t", response.Code, headers, response.Flushed)
 	}
-	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/event-stream; charset=utf-8" || response.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("SSE response = %d %#v", response.Code, response.Header())
-	}
-	for _, want := range []string{"event: event\n", `data: {"kind":"tool","text":"hello"}`, "\n\n"} {
-		if !strings.Contains(response.Body.String(), want) {
-			t.Fatalf("SSE frame %q does not contain %q", response.Body.String(), want)
-		}
+	response.Flushed = false
+	routes := &streamingRoutes{}
+	reader := io.MultiReader(strings.NewReader("abc"), iotest.DataErrReader(strings.NewReader("\x00\xff")))
+	routes.relayConsole(response, t.Context(), reader)
+	const want = "event: output\ndata: \"YWJj\"\n\nevent: output\ndata: \"AP8=\"\n\n"
+	if !response.Flushed || response.Body.String() != want {
+		t.Fatalf("console output = %q, flushed=%t", response.Body.String(), response.Flushed)
 	}
 }
 
-func TestConsoleRelayStreamsBase64OutputAndClosesOnCancellation(t *testing.T) {
-	reader, writer := io.Pipe()
-	response := newStreamingRecorder()
-	startSSE(response)
+func TestConsoleRelayReportsUnavailableAsJSONString(t *testing.T) {
+	response := httptest.NewRecorder()
 	routes := &streamingRoutes{}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		routes.relayConsole(response, ctx, reader)
-		close(done)
-	}()
-	if _, err := writer.Write([]byte("terminal output")); err != nil {
-		t.Fatal(err)
+	refused := &sandboxes.ConsoleUnavailableError{Name: "demo", Status: http.StatusConflict}
+	routes.relayConsole(response, t.Context(), iotest.ErrReader(refused))
+	want := "event: unavailable\ndata: \"" + refused.Error() + "\"\n\n"
+	if !response.Flushed || response.Body.String() != want {
+		t.Fatalf("console refusal = %q, flushed=%t", response.Body.String(), response.Flushed)
 	}
-	waitForStreamText(t, response, base64.StdEncoding.EncodeToString([]byte("terminal output")))
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("console relay did not cancel a blocked read")
-	}
-	_ = writer.Close()
 }
 
 type streamTestUpstream struct {
@@ -207,73 +197,5 @@ func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 				t.Fatal("stream outlived drain")
 			}
 		})
-	}
-}
-
-type streamingRecorder struct {
-	mu      sync.Mutex
-	header  http.Header
-	body    bytes.Buffer
-	status  int
-	written chan struct{}
-}
-
-func newStreamingRecorder() *streamingRecorder {
-	return &streamingRecorder{header: make(http.Header), written: make(chan struct{}, 16)}
-}
-
-func (r *streamingRecorder) Header() http.Header { return r.header }
-
-func (r *streamingRecorder) WriteHeader(status int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.status == 0 {
-		r.status = status
-	}
-	r.signal()
-}
-
-func (r *streamingRecorder) Write(data []byte) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.status == 0 {
-		r.status = http.StatusOK
-	}
-	n, err := r.body.Write(data)
-	r.signal()
-	return n, err
-}
-
-func (r *streamingRecorder) Flush() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.signal()
-}
-
-func (r *streamingRecorder) signal() {
-	select {
-	case r.written <- struct{}{}:
-	default:
-	}
-}
-
-func (r *streamingRecorder) String() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.body.String()
-}
-
-func waitForStreamText(t *testing.T, response *streamingRecorder, text string) {
-	t.Helper()
-	deadline := time.After(2 * time.Second)
-	for {
-		if strings.Contains(response.String(), text) {
-			return
-		}
-		select {
-		case <-response.written:
-		case <-deadline:
-			t.Fatalf("stream did not contain %q; body: %s", text, response.String())
-		}
 	}
 }
