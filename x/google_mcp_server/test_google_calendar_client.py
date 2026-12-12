@@ -295,13 +295,24 @@ def test_list_events_maps_filters_and_pagination(service: _FakeCalendarService, 
     ]
 
 
+def test_list_events_keeps_series_masters_by_default(
+    service: _FakeCalendarService, client: CalendarToolsClient
+) -> None:
+    client.list_events(ListCalendarEventsArgs(max_results=1))
+    assert service.events_.listed == [{"calendarId": "primary", "singleEvents": False, "maxResults": 1}]
+
+
 def test_list_event_instances_preserves_instance_linkage(
     service: _FakeCalendarService, client: CalendarToolsClient
 ) -> None:
-    page = client.list_event_instances(ListCalendarEventInstancesArgs(recurring_event_id="series1", max_results=25))
+    page = client.list_event_instances(
+        ListCalendarEventInstancesArgs(recurring_event_id="series1", max_results=25, page_token="more")
+    )
     assert page.events[0].recurring_event_id == "series1"
     assert page.events[0].original_start_time is not None
-    assert service.events_.instances_listed == [{"calendarId": "primary", "eventId": "series1", "maxResults": 25}]
+    assert service.events_.instances_listed == [
+        {"calendarId": "primary", "eventId": "series1", "maxResults": 25, "pageToken": "more"}
+    ]
 
 
 if __name__ == "__main__":

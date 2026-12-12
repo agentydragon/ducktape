@@ -235,25 +235,29 @@ class CalendarEventsPage(BaseModel):
     )
 
 
-class ListCalendarEventsArgs(BaseModel):
-    calendar_id: str = "primary"
-    time_min: str | None = Field(default=None, description="RFC3339 lower bound for event end time.")
-    time_max: str | None = Field(default=None, description="RFC3339 upper bound for event start time.")
-    query: str | None = Field(default=None, description="Free-text search query.")
-    expand_recurring: bool = Field(
-        default=False, description="Expand recurring series into instances instead of returning series masters."
+class _CalendarPageArgs(BaseModel):
+    calendar_id: str = Field(default="primary", serialization_alias="calendarId")
+    time_min: str | None = Field(
+        default=None, serialization_alias="timeMin", description="RFC3339 lower bound for event end time."
     )
-    max_results: int = Field(default=50, ge=1, le=250)
-    page_token: str | None = None
+    time_max: str | None = Field(
+        default=None, serialization_alias="timeMax", description="RFC3339 upper bound for event start time."
+    )
+    max_results: int = Field(default=50, ge=1, le=250, serialization_alias="maxResults")
+    page_token: str | None = Field(default=None, serialization_alias="pageToken")
 
 
-class ListCalendarEventInstancesArgs(BaseModel):
-    recurring_event_id: str
-    calendar_id: str = "primary"
-    time_min: str | None = Field(default=None, description="RFC3339 lower bound for instance end time.")
-    time_max: str | None = Field(default=None, description="RFC3339 upper bound for instance start time.")
-    max_results: int = Field(default=50, ge=1, le=250)
-    page_token: str | None = None
+class ListCalendarEventsArgs(_CalendarPageArgs):
+    query: str | None = Field(default=None, serialization_alias="q", description="Free-text search query.")
+    expand_recurring: bool = Field(
+        default=False,
+        serialization_alias="singleEvents",
+        description="Expand recurring series into instances instead of returning series masters.",
+    )
+
+
+class ListCalendarEventInstancesArgs(_CalendarPageArgs):
+    recurring_event_id: str = Field(serialization_alias="eventId")
 
 
 # Google Calendar request bodies. Keep serialization aliases off shared MCP input/output types.
@@ -353,31 +357,9 @@ class CalendarToolsClient:
         return CalendarEvent.model_validate(event)
 
     def list_events(self, args: ListCalendarEventsArgs) -> CalendarEventsPage:
-        params: dict[str, Any] = {
-            "calendarId": args.calendar_id,
-            "singleEvents": args.expand_recurring,
-            "maxResults": args.max_results,
-        }
-        if args.time_min is not None:
-            params["timeMin"] = args.time_min
-        if args.time_max is not None:
-            params["timeMax"] = args.time_max
-        if args.query is not None:
-            params["q"] = args.query
-        if args.page_token is not None:
-            params["pageToken"] = args.page_token
+        params = args.model_dump(by_alias=True, exclude_none=True)
         return CalendarEventsPage.model_validate(self.service.events().list(**params).execute())
 
     def list_event_instances(self, args: ListCalendarEventInstancesArgs) -> CalendarEventsPage:
-        params: dict[str, Any] = {
-            "calendarId": args.calendar_id,
-            "eventId": args.recurring_event_id,
-            "maxResults": args.max_results,
-        }
-        if args.time_min is not None:
-            params["timeMin"] = args.time_min
-        if args.time_max is not None:
-            params["timeMax"] = args.time_max
-        if args.page_token is not None:
-            params["pageToken"] = args.page_token
+        params = args.model_dump(by_alias=True, exclude_none=True)
         return CalendarEventsPage.model_validate(self.service.events().instances(**params).execute())
