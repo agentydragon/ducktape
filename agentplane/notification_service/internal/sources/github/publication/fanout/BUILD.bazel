@@ -42,6 +42,7 @@ go_test(
         "github_commit_integration_test.go",
         "github_fixture_test.go",
         "github_ingest_integration_test.go",
+        "github_matching_equivalence_integration_test.go",
         "github_matching_integration_test.go",
         "github_mergeability_integration_test.go",
         "github_mergeability_retention_integration_test.go",
