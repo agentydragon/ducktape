@@ -601,6 +601,32 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_expression_call",
+    srcs = ["EsmSplit/CoreJS/ExpressionCall.lean"],
+    module_system = True,
+    deps = [":corejs_open_call"],
+)
+
+executable_test(
+    name = "corejs_expression_call_test",
+    src = "ExpressionCallTest.lean",
+    module_system = True,
+    deps = [":corejs_expression_call"],
+)
+
+lean_proof_test(
+    name = "corejs_expression_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.ExpressionCall"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.expressionCall",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.expressionReplies",
+        "CoreJS.HoistedFunctionLink.ReachesExpression.run",
+        "CoreJS.HoistedFunctionLink.ReachesExpression.runProgram",
+    ],
+    deps = [":corejs_expression_call"],
+)
+
+lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
     module_system = True,
