@@ -115,9 +115,14 @@ private def Registered (result : Res W WVal) : Prop :=
     | none => False
   | _ => False
 
-private theorem observations_of_registered {result : Res W WVal} (n : Nat) (ready : Registered result) :
-    ∃ s, result = .ok (.handle 0) s ∧
-      Observations s 0 owner ⟨1, 0⟩ (.bool false) (.bool true) (n + 4) := by
+/-- A host step can remember a handle in private state without changing the
+table that resolves handles or the store that the closure reads. -/
+def withHostState (s : State W) (state : W.σ) : State W :=
+  { s with world := { s.world with state } }
+
+private theorem observations_of_registered {result : Res W WVal} (ready : Registered result) :
+    ∃ s, result = .ok (.handle 0) s ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧
+      ∀ state n, Observations (withHostState s state) 0 owner ⟨1, 0⟩ (.bool false) (.bool true) (n + 4) := by
   unfold Registered at ready
   split at ready
   · rename_i s
@@ -125,10 +130,25 @@ private theorem observations_of_registered {result : Res W WVal} (n : Nat) (read
     split at ready
     · rename_i o found
       obtain ⟨held, ordinary, code, live⟩ := ready
-      exact across_write (writer := owner) (before := .bool false)
+      refine ⟨held, fun state n => ?_⟩
+      exact across_write (s := withHostState s state) (writer := owner) (before := .bool false)
         held found ordinary code rfl rfl live (.bool true) n
     · contradiction
   · contradiction
+
+/-- The ordered hoist supplies one concrete reader for every later value
+of the host's private state. Its handle still names the original object. -/
+theorem ordered_hoist_host (W : World) {moved : LinkedUnit} (same : SameUnit original moved) :
+    register (W := W) original = register moved ∧
+    ∃ s, register moved (initialState W 2 []) = .ok (.handle 0) s ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧
+      ∀ state n, Observations (withHostState s state) 0 owner ⟨1, 0⟩ (.bool false) (.bool true) (n + 4) := by
+  have transfer : register (W := W) original = register moved := by
+    unfold register
+    rw [initFunctions_same (W := W) (.cons same .nil)]
+  refine ⟨transfer, ?_⟩
+  rw [← transfer]
+  apply observations_of_registered
+  cbv
 
 /-- A concrete witness from the initial state for every world. The ordered
 move's unit agreement transfers the hoist, including its live capture.
@@ -137,13 +157,8 @@ theorem ordered_hoist (W : World) {moved : LinkedUnit} (same : SameUnit original
     register (W := W) original = register moved ∧
     ∃ s, register moved (initialState W 2 []) = .ok (.handle 0) s ∧
       Observations s 0 owner ⟨1, 0⟩ (.bool false) (.bool true) (n + 4) := by
-  have transfer : register (W := W) original = register moved := by
-    unfold register
-    rw [initFunctions_same (W := W) (.cons same .nil)]
-  refine ⟨transfer, ?_⟩
-  rw [← transfer]
-  apply observations_of_registered
-  cbv
+  obtain ⟨transfer, s, sent, _, seen⟩ := ordered_hoist_host W same
+  exact ⟨transfer, s, sent, seen s.world.state n⟩
 
 end CoreJS.RetainedCallback
 
