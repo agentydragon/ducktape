@@ -5,7 +5,7 @@ use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
 use debundle_e2e_support::*;
 
 fn probe_opts<'a>(source: &'a str) -> FixtureOpts<'a> {
-    let mut opts = FixtureOpts::new(
+    FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -15,9 +15,9 @@ fn probe_opts<'a>(source: &'a str) -> FixtureOpts<'a> {
             ),
             logical_module("state/value", &binding_members(["read", "later"])),
         ],
-    );
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    opts.extra_files = &[
+    )
+    .without_synchronous_module_loader()
+    .with_extra_files(&[
         (
             "static/app/prelude.js",
             "globalThis.window = globalThis; globalThis.addEventListener = () => {}; export {};\n",
@@ -26,8 +26,7 @@ fn probe_opts<'a>(source: &'a str) -> FixtureOpts<'a> {
             "static/prelude.js",
             "globalThis.window = globalThis; globalThis.addEventListener = () => {}; export {};\n",
         ),
-    ];
-    opts
+    ])
 }
 
 const SOURCE: &str = "import './prelude.js';\nfunction read() { return later; }\nglobalThis.addEventListener('neutral', read);\nconst supported = 'feature' in globalThis;\nconst later = supported ? 42 : 42;\nconsole.log(read());\n";
@@ -159,16 +158,16 @@ fn descendant_write_calls_keep_ordinary_callback_reads() {
         Member::new("supported"),
     ];
     let statements = ["globalThis.neutralCache = {};", "store();", "later = 42;"];
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon("all", &members, &statements)],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     let colocated = colocated
         .with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")]);
     let fixture = run_fixture(colocated);
     assert_preserved_entry_output(&fixture, "0 42\n");
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -182,10 +181,9 @@ fn descendant_write_calls_keep_ordinary_callback_reads() {
                 &["later = 42;"],
             ),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split =
-        split.with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")]);
+    )
+    .without_synchronous_module_loader()
+    .with_non_reentrant_global_membership(&[(BuiltinGlobalRoot::GlobalThis, "feature")]);
     expect_atomic_conflict_rejection(split, &["startup/probe", "state/value"], &[]);
 }
 
@@ -219,30 +217,30 @@ fn assert_conservative_probe(
         (BuiltinGlobalRoot::Window, "feature"),
         (BuiltinGlobalRoot::GlobalThis, "\u{fffd}"),
     ];
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "all",
             &colocated_members,
             &all_statements,
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let colocated = colocated.with_non_reentrant_global_membership(&assertions);
+    )
+    .without_synchronous_module_loader()
+    .with_non_reentrant_global_membership(&assertions);
     let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, expected);
     assert_probe_read(&fixture, true);
     let mut callback_statements = statements.to_vec();
     callback_statements.push("globalThis.inspectState = read;");
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon("startup/probe", &callbacks, &callback_statements),
             logical_module_with_anon("state/value", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split = split.with_non_reentrant_global_membership(&assertions);
+    )
+    .without_synchronous_module_loader()
+    .with_non_reentrant_global_membership(&assertions);
     expect_atomic_conflict_rejection(split, &["startup/probe", "state/value"], &[]);
 }
 

@@ -8,15 +8,14 @@ export function read() { return value; }
 "#;
 
 fn provider_opts<'a>(source: &'a str) -> FixtureOpts<'a> {
-    let mut opts = FixtureOpts::new(
+    FixtureOpts::new(
         source,
         vec![
             logical_module("startup", &[Member::new("prefix")]),
             logical_module("values", &binding_members(["value", "read"])),
         ],
-    );
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    opts
+    )
+    .without_synchronous_module_loader()
 }
 
 #[test]
@@ -56,17 +55,17 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "startup/all",
             &binding_members(["startup", "later"]),
             &["globalThis.inspectState = () => later;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "42\n");
-    let mut opts = FixtureOpts::new(
+    let opts = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -77,9 +76,9 @@ console.log(later);
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     let fixture = run_fixture(opts);
     assert_preserved_entry_output(&fixture, "42\n");
 }
@@ -91,15 +90,15 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut opts = FixtureOpts::new(
+    let opts = FixtureOpts::new(
         source,
         vec![
             logical_module("debug/exposure", &[Member::new("unusedReader")]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     let fixture = run_fixture(opts);
     assert_preserved_entry_output(&fixture, "42\n");
 }
@@ -133,14 +132,15 @@ console.log(later);
             logical_module("state/later", &[Member::new("later")]),
         ]
     };
-    let mut unasserted = FixtureOpts::new(source, modules()).with_extra_files(&files);
-    unasserted.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    let unasserted = FixtureOpts::new(source, modules())
+        .with_extra_files(&files)
+        .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(unasserted, &["startup", "state/later"], &[]);
 
-    let mut asserted = FixtureOpts::new(source, modules()).with_extra_files(&files);
-    asserted.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let asserted =
-        asserted.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
+    let asserted = FixtureOpts::new(source, modules())
+        .with_extra_files(&files)
+        .without_synchronous_module_loader()
+        .with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     let fixture = run_fixture(asserted);
     assert_preserved_entry_output(&fixture, "42\n");
     assert_generated_module_after_entry_script(
@@ -160,15 +160,15 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "startup/all",
             &binding_members(["startup", "later"]),
             &[probe, write],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "42\n");
 
     let source_without_publication = r#"'cache' in globalThis;
@@ -176,28 +176,27 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut no_publication = FixtureOpts::new(
+    let no_publication = FixtureOpts::new(
         source_without_publication,
         vec![
             logical_module_with_anon("debug/exposure", &[], &[probe]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    no_publication.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(no_publication), "42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon("debug/exposure", &[], &[probe, write]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split =
-        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     assert_preserved_entry_output(&run_fixture(split), "42\n");
 }
 
@@ -209,18 +208,18 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "startup/all",
             &binding_members(["available", "startup", "later"]),
             &["globalThis.inspectState = () => later;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -231,10 +230,9 @@ console.log(later);
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split =
-        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     assert_preserved_entry_output(&run_fixture(split), "42\n");
 }
 
@@ -248,28 +246,27 @@ fn confined_local_global_alias_is_not_a_publication() {
         let source = format!(
             "{setup}\n{write}\nconst startup = new globalThis.Date();\nconst later = 42;\nconsole.log(later);\n"
         );
-        let mut colocated = FixtureOpts::new(
+        let colocated = FixtureOpts::new(
             &source,
             vec![logical_module_with_anon(
                 "state/all",
                 &binding_members(["startup", "later"]),
                 &[setup, write],
             )],
-        );
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), "42\n");
 
-        let mut split = FixtureOpts::new(
+        let split = FixtureOpts::new(
             &source,
             vec![
                 logical_module_with_anon("debug/exposure", &[], &[setup, write]),
                 logical_module("startup", &[Member::new("startup")]),
                 logical_module("state/later", &[Member::new("later")]),
             ],
-        );
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        let split =
-            split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+        )
+        .without_synchronous_module_loader()
+        .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         assert_preserved_entry_output(&run_fixture(split), "42\n");
     }
 }
@@ -280,25 +277,25 @@ fn private_frozen_namespace_does_not_publish_its_callback() {
     let source = format!(
         "{facade}\nconst startup = new globalThis.Date();\nconst later = 42;\nconsole.log(facade.callback(), later);\n"
     );
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module(
             "state/all",
             &binding_members(["facade", "startup", "later"]),
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "42 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module("state/facade", &[Member::new("facade")]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(split), "42 42\n");
 }
 
@@ -308,26 +305,26 @@ fn consuming_a_frozen_namespace_still_invokes_its_callback() {
     let source = format!(
         "let later = 0;\n{facade}\nconst startup = facade.callback();\nlater = 42;\nconsole.log(startup, later);\n"
     );
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["facade", "startup", "later"]),
             &["later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module("state/facade", &[Member::new("facade")]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -339,26 +336,26 @@ fn opaque_consumer_of_frozen_namespace_keeps_stored_callback() {
     let source = format!(
         "let later = 0;\n{consumer}\n{facade}\nconst startup = globalThis.consume(facade);\nlater = 42;\nconsole.log(globalThis.observed, later);\n"
     );
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["facade", "startup", "later"]),
             &[consumer, "later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module_with_anon("state/facade", &[Member::new("facade")], &[consumer]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -377,26 +374,26 @@ fn unsupported_frozen_namespace_shapes_keep_callback_reentry() {
         let source = format!(
             "let later = 0;\n{setup}\n{facade}\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(globalThis.observed, later);\n"
         );
-        let mut colocated = FixtureOpts::new(
+        let colocated = FixtureOpts::new(
             &source,
             vec![logical_module_with_anon(
                 "state/all",
                 &binding_members(["source", "facade", "startup", "later"]),
                 &["later = 42;"],
             )],
-        );
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-        let mut split = FixtureOpts::new(
+        let split = FixtureOpts::new(
             &source,
             vec![
                 logical_module("state/facade", &binding_members(["source", "facade"])),
                 logical_module("startup", &[Member::new("startup")]),
                 logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
             ],
-        );
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         expect_atomic_conflict_rejection(split, &["state/facade", "state/later"], &[]);
     }
 }
@@ -410,26 +407,26 @@ const startup = new globalThis.Date();
 later = 42;
 console.log(globalThis.observed, later);
 ";
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["Object", "facade", "startup", "later"]),
             &["later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module("state/facade", &binding_members(["Object", "facade"])),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["state/facade", "state/later"], &[]);
 }
 
@@ -456,18 +453,18 @@ fn replaced_frozen_namespace_intrinsics_keep_early_reads() {
         let source = format!(
             "let later = 0;\n{saved}\n{mutate}\n{facade}\n{restore}\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(globalThis.observed, later);\n"
         );
-        let mut colocated = FixtureOpts::new(
+        let colocated = FixtureOpts::new(
             &source,
             vec![logical_module_with_anon(
                 "state/all",
                 &binding_members(["saved", "facade", "startup", "later"]),
                 &[mutate, restore, "later = 42;"],
             )],
-        );
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-        let mut split = FixtureOpts::new(
+        let split = FixtureOpts::new(
             &source,
             vec![
                 logical_module_with_anon(
@@ -478,8 +475,8 @@ fn replaced_frozen_namespace_intrinsics_keep_early_reads() {
                 logical_module("startup", &[Member::new("startup")]),
                 logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
             ],
-        );
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         expect_atomic_conflict_rejection(split, &["state/facade", "state/later"], &[]);
     }
 }
@@ -491,18 +488,18 @@ fn aliased_symbol_replacement_keeps_early_read() {
     let source = format!(
         "let later = 0;\nconst root = globalThis;\nconst saved = root.Symbol;\n{mutate}\nconst facade = Object.freeze(Object.defineProperty({{__proto__: null, callback: () => later}}, Symbol.toStringTag, {{value: 'Module'}}));\n{restore}\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(globalThis.observed, later);\n"
     );
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["root", "saved", "facade", "startup", "later"]),
             &[mutate, restore, "later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module_with_anon(
@@ -513,8 +510,8 @@ fn aliased_symbol_replacement_keeps_early_read() {
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["state/facade", "state/later"], &[]);
 }
 
@@ -532,7 +529,7 @@ fn local_global_alias_must_not_escape_its_one_shot_iife() {
         let source = format!(
             "{setup}\nglobalThis.inspectState = () => later;\nconst startup = new globalThis.Date();\nconst later = 42;\nconsole.log(later);\n"
         );
-        let mut opts = FixtureOpts::new(
+        let opts = FixtureOpts::new(
             &source,
             vec![
                 logical_module_with_anon(
@@ -543,10 +540,9 @@ fn local_global_alias_must_not_escape_its_one_shot_iife() {
                 logical_module("startup", &[Member::new("startup")]),
                 logical_module("state/later", &[Member::new("later")]),
             ],
-        );
-        opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        let opts =
-            opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+        )
+        .without_synchronous_module_loader()
+        .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
     }
 }
@@ -567,9 +563,9 @@ console.log(later);
         logical_module("startup", &[Member::new("startup")]),
         logical_module("state/later", &[Member::new("later")]),
     ];
-    let mut opts = FixtureOpts::new(source, modules);
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    let opts = FixtureOpts::new(source, modules)
+        .without_synchronous_module_loader()
+        .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 
     let source = r#"globalThis.inspectState = () => later;
@@ -578,7 +574,7 @@ const startup = new globalThis.Date();
 const later = 42;
 console.log(later);
 "#;
-    let mut opts = FixtureOpts::new(
+    let opts = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -589,9 +585,9 @@ console.log(later);
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 }
 
@@ -618,7 +614,7 @@ fn deferred_global_certificate_rejects_visible_descriptor_or_alias() {
         let source = format!(
             "let later = 0;\n{before}\nglobalThis.inspectState = () => later;\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(later);\n"
         );
-        let mut opts = FixtureOpts::new(
+        let opts = FixtureOpts::new(
             &source,
             vec![
                 logical_module_with_anon(
@@ -634,10 +630,9 @@ fn deferred_global_certificate_rejects_visible_descriptor_or_alias() {
             &["debug/exposure", "startup", "state/later", "residual"]
         } else {
             &["debug/exposure", "startup", "state/later"]
-        });
-        opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-        let opts =
-            opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+        })
+        .without_synchronous_module_loader()
+        .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
         expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
     }
 }
@@ -655,28 +650,27 @@ console.log(globalThis.observed, later);
     let setup = "key in globalThis;";
     let write = "globalThis.inspectState = () => later;";
     let assignment = "later = 42;";
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["key", "startup", "later"]),
             &[setup, write, assignment],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon("debug/exposure", &[Member::new("key")], &[setup, write]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &[assignment]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split =
-        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -697,7 +691,7 @@ fn block_shadowed_window_in_protocol_cannot_hide_proxy_reentry() {
             "globalThis.window = globalThis; export {};\n",
         ),
     ];
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module_with_anon(
             "state/all",
@@ -705,11 +699,11 @@ fn block_shadowed_window_in_protocol_cannot_hide_proxy_reentry() {
             &[block, write, "later = 42;"],
         )],
     )
-    .with_extra_files(&files);
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    .with_extra_files(&files)
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module_with_anon("debug/exposure", &[], &[block, write]),
@@ -717,9 +711,9 @@ fn block_shadowed_window_in_protocol_cannot_hide_proxy_reentry() {
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
     )
-    .with_extra_files(&files);
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split = split.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
+    .with_extra_files(&files)
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -730,27 +724,27 @@ fn replaced_window_alias_cannot_certify_a_global_write() {
     let source = format!(
         "let later = 0;\n{setup}\n{write}\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(globalThis.observed, later);\n"
     );
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         &source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["startup", "later"]),
             &[setup, write, "later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         &source,
         vec![
             logical_module_with_anon("debug/exposure", &[], &[setup, write]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split = split.with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::Window, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -762,18 +756,18 @@ const startup = globalThis.inspectState();
 later = 42;
 console.log(startup, later);
 "#;
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["startup", "later"]),
             &["globalThis.inspectState = () => later;", "later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -784,10 +778,9 @@ console.log(startup, later);
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let split =
-        split.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    )
+    .without_synchronous_module_loader()
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(split, &["startup", "state/later"], &[]);
 }
 
@@ -813,8 +806,8 @@ console.log(startup, later);
             logical_module("state/later", &[Member::new("later")]),
         ],
     )
-    .with_extra_files(&files);
-    let opts = opts.with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
+    .with_extra_files(&files)
+    .with_deferred_global_publication(BuiltinGlobalRoot::GlobalThis, "inspectState");
     expect_atomic_conflict_rejection(opts, &["startup", "state/later"], &[]);
 }
 

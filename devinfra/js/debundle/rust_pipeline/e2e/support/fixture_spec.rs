@@ -848,6 +848,11 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
+    pub fn without_synchronous_module_loader(mut self) -> Self {
+        self.host_behavior.synchronous_module_loader = spec::SynchronousModuleLoader::None;
+        self
+    }
+
     /// See [`Self::raw_spec_keys`].
     pub fn with_raw_spec_key(mut self, key: &'a str, value: serde_json::Value) -> Self {
         self.raw_spec_keys.push((key, value));
