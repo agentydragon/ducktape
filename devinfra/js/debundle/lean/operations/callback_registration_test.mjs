@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -15,10 +15,14 @@ function split(name, order, expectedExit) {
     { source: "entry.mjs", target: "register.mjs", units: [2], importOrder: ["host.mjs", "counter.mjs"] },
     { source: "entry.mjs", target: "advance.mjs", units: [3], importOrder: ["counter.mjs"] },
   ];
+  return transform(name, "entry.mjs", [{ op: "batch", moves, imports: { "entry.mjs": order } }], expectedExit);
+}
+
+function transform(name, entry, operations, expectedExit) {
   const log = path.join(tmp, `${name}.json`);
-  writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports: { "entry.mjs": order } }]));
+  writeFileSync(log, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, ["--lower-all", path.join(fixture, "entry.mjs"), log, out], {
+  const result = spawnSync(process.env.OPERATIONS, ["--lower-all", path.join(fixture, entry), log, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -27,12 +31,17 @@ function split(name, order, expectedExit) {
   return { out, verdict: JSON.parse(result.stdout) };
 }
 
-async function observe(tree, mode) {
+async function fresh(tree, mode) {
   // Give each run fresh module cells, including after a failed import.
   const dir = mkdtempSync(path.join(tmp, `${mode}-`));
   cpSync(tree, dir, { recursive: true, dereference: true });
   const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
   host.mode = mode;
+  return { dir, host };
+}
+
+async function observe(tree, mode) {
+  const { dir, host } = await fresh(tree, mode);
   const startup = import(pathToFileURL(path.join(dir, "entry.mjs")));
   if (mode === "throw") await assert.rejects(startup, { name: "Error", message: "registration failed" });
   else await startup;
@@ -75,5 +84,46 @@ test("one successful startup misses a write moved ahead of callback registration
     assert.deepEqual(await observe(fixture, mode), expected, `original: ${mode}`);
     assert.deepEqual(await observe(out, mode), expected, `split: ${mode}`);
     assert.deepEqual(await observe(mutant, mode), reordered, `early write: ${mode}`);
+  }
+});
+
+test("reentry before let initialization throws through the same retained reader", async () => {
+  const move = { source: "tdz.mjs", target: "reader.mjs", units: [1, 2, 3], importOrder: ["host.mjs"] };
+  const { out, verdict } = transform("tdz", "tdz.mjs", [move], 0);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  const refused = transform("early", "tdz.mjs", [{ ...move, units: [1, 3], importOrder: [] }], 1);
+  const { movedUnits, crossedUnits } = refused.verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    movedUnits.map((unit) => unit.candidate.module),
+    ["reader.mjs"]
+  );
+  assert.deepEqual(
+    crossedUnits.map((unit) => unit.candidate.module),
+    ["tdz.mjs"]
+  );
+
+  // Advance only the let in the emitted worker. A later delivery alone misses the change.
+  const mutant = path.join(tmp, "early-let");
+  cpSync(out, mutant, { recursive: true });
+  const worker = path.join(mutant, "reader.mjs");
+  const code = readFileSync(worker, "utf8");
+  const originalOrder = /register\(read\);\s*let value = false;/;
+  assert.match(code, originalOrder);
+  writeFileSync(worker, code.replace(originalOrder, "let value = false;\nregister(read);"));
+
+  for (const tree of [fixture, out, mutant]) {
+    for (const mode of ["later", "catch", "now"]) {
+      const { dir, host } = await fresh(tree, mode);
+      const startup = import(pathToFileURL(path.join(dir, "tdz.mjs")));
+      if (mode === "now" && tree !== mutant) {
+        await assert.rejects(startup, ReferenceError);
+        assert.throws(() => host.retained(), ReferenceError);
+        continue;
+      }
+      const { read } = await startup;
+      assert.equal(host.retained, read);
+      assert.equal(host.retained(), false);
+      assert.equal(host.immediate, mode === "later" ? undefined : tree === mutant ? false : "ReferenceError");
+    }
   }
 });
