@@ -72,19 +72,28 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
                 runProgram w [] referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
 
-def DeploymentStartup.report (startup : DeploymentStartup ps d baseline raw templates) : Lean.Json :=
+/-- Installing templates on the independent decode yields the very program
+whose run supplies the synchronous fields of the deployment report. -/
+@[expose]
+def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates)
+    (actual : Except String Program) : Prop :=
+  (actual >>= (LinkedInput.installTemplates · templates)) = .ok startup.candidate ∧
+    let w := (HostPromise.premisesFor ps).specialize d.world
+    ∃ final, runProgram w [] referenceFuel baseline = .ok () final ∧
+      runProgram w [] referenceFuel startup.candidate = .ok () final ∧
+      startup.observations = deployedObservations d ps final
+
+theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates)
+    {actual : Except String Program} (same : actual = .ok program) : startup.Verified actual := by
+  refine ⟨?_, startup.completed⟩
+  rw [same]
+  exact startup.installed
+
+def DeploymentStartup.report (startup : DeploymentStartup ps d baseline raw templates)
+    {α : Type} (decode : α → Except String Program) (_ : ∃ files, startup.Verified (decode files)) : Lean.Json :=
   Lean.Json.mkObj ([("world", .str "deployment"), ("end", .str "normal"),
     ("units", Lean.toJson startup.units), ("candidateCertifiedNormal", .bool true),
     ("candidateReplayMatched", .bool true), ("collectionSites", startup.collectionSites)] ++ startup.observations)
-
-theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates)
-    {actual : Except String Program} (same : actual = .ok program) :
-    ∃ installed, (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed ∧
-      ∃ final, Ends ((HostPromise.premisesFor ps).specialize d.world) [] installed (.ok () final) := by
-  obtain ⟨final, _, ran, _⟩ := startup.completed
-  refine ⟨startup.candidate, ?_, final, referenceFuel, ran, by intro h; cases h⟩
-  rw [same]
-  exact startup.installed
 
 private def checkConsumed (replay : StartupReplay) (state : ReplayWindowState) : Except String Unit := do
   unless state.mutationObservers.observations.isEmpty do

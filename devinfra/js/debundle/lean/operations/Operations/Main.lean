@@ -283,12 +283,18 @@ private structure OutputLayout where
   pinned : List String
   standIns : List CoreJS.Module := []
 
+private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+    (files : ESTree.Files) : Except String CoreJS.Program :=
+  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program .openWorldReferences
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
+    (post : Except String CoreJS.Program → Prop)
     (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
-      Except String Unit := fun _ _ => .ok ()) :
-    IO CoreJS.Program := do
+      Except String (PLift (post actual))) :
+    IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
   let program := layout.program
   let parts := layout.parts
   let nodes := layout.nodes
@@ -301,17 +307,16 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String Unit := do
+      let verified : Except String (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
           (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys) (emptyMap := emptyMap)
-        checkReadback _ same
+        let ⟨evidence⟩ ← checkReadback _ same
+        return ⟨files, evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes pinned program readback files))
       pure verified
-  if let .error refusal := result then throw (IO.userError refusal)
-
-  return program
+  IO.ofExcept result
 
 private def graphOutput (graph : CheckedGraph)
     (parsed : Option NativeJs.ResolvedProgram := none) :
@@ -394,7 +399,10 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     return (graphOutput graph, refused)
   let (prepare, refused) ← check
   record refused
-  publish (← prepare) out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+  let layout ← prepare
+  let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
+    (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
+  return layout.program
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -464,22 +472,19 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let init ← IO.ofExcept (GraphState.init promises name files)
   let publish (state : GraphState) := do
     let layout ← graphOutput state.checked originalParse
-    let checked : Option (Σ d : WindowDeployment,
-        DeploymentStartup state.promises d state.installed
-          state.checked.program state.templates) ← (guarantees.referenceDeployment.filter (·.checkStartup)).mapM fun d => do
+    let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+    let stage := EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
+      absentKeys files.emptyMap guarantees.frameMap
+    if let some d := guarantees.referenceDeployment.filter (·.checkStartup) then
       let startup ← state.boundedDeploymentStartup d guarantees.budgetMs
-      pure ⟨d, startup⟩
-    let verify (actual : Except String CoreJS.Program) (read : actual = .ok layout.program) : Except String Unit := do
-      if let some ⟨_, startup⟩ := checked then
+      let ⟨published⟩ ← stage startup.Verified fun _ read => do
         let some ⟨same⟩ := CoreJS.SyntaxMatch.programEq layout.program state.checked.program |
           throw "deployment startup witness is for a different output program"
-        have _evidence := startup.readback (read.trans (congrArg Except.ok same))
-      return ()
-    let result ← EsmSplit.Approaches.Operations.publish layout out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap guarantees.frameMap
-      (checkReadback := verify)
-    if let some ⟨_, startup⟩ := checked then guarantees.startup.set (some startup.report)
-    return result
+        return ⟨startup.readback (read.trans (congrArg Except.ok same))⟩
+      guarantees.startup.set (some (startup.report (layout.decode absentKeys files.emptyMap) published))
+    else
+      let _ ← stage (· = .ok layout.program) (fun _ same => .ok ⟨same⟩)
+    return layout.program
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
