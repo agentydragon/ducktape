@@ -89,13 +89,21 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String("test-identity"),
 	}
-	if b.Identity != nil {
-		descriptor.IdentityName = proto.String(b.Identity.GetName())
-		if uid := b.Identity.GetUid(); uid != "" {
+	if b.Identity != nil || !b.Direct {
+		identity := b.recordedIdentity()
+		descriptor.IdentityName = proto.String(identity.GetName())
+		if uid := identity.GetUid(); uid != "" {
 			descriptor.IdentityUid = proto.String(uid)
 		}
 	}
 	return descriptor, nil
+}
+
+func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {
+	if b.Identity != nil {
+		return b.Identity
+	}
+	return &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
 }
 
 func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
@@ -173,10 +181,7 @@ func (b *RecordingBackend) assertCaller(ctx context.Context) {
 	if envelope.GetAction().GetRequestId() != requestID.String() || envelope.GetAction().GetExecutionId() != executionID.String() {
 		b.T.Fatalf("delegation envelope = %v", &envelope)
 	}
-	wantIdentity := b.Identity
-	if wantIdentity == nil {
-		wantIdentity = &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
-	}
+	wantIdentity := b.recordedIdentity()
 	if !proto.Equal(envelope.GetIdentity(), wantIdentity) {
 		b.T.Fatalf("delegation envelope = %v, want it for Identity %v", &envelope, wantIdentity)
 	}
