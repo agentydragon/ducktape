@@ -1,5 +1,4 @@
 # gazelle:exclude migrations
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
@@ -252,12 +251,6 @@ py_test(
     ],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    main = "app.py",
-    deps = [":app"],
-)
-
 pkg_files(
     name = "web_files",
     srcs = ["//haku/console/frontend:bundle"],
@@ -285,14 +278,10 @@ py_oci_image(
     name = "server_image",
     binary_name = "server_bin",
     layer_name = "server_layers",
+    local_repo = "haku-console",
+    module = "app",
     title = "haku-console",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["haku-console:latest"],
 )
 
 oci_image(
