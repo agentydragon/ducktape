@@ -14,10 +14,9 @@ const (
 	secondUID = "00000000-0000-0000-0000-000000000002"
 )
 
-func openMigrated(t *testing.T) (*Store, *sql.DB) {
+func openMigrated(t *testing.T) *Store {
 	t.Helper()
-	url := integrationDatabase.Clone(t)
-	store, err := Open(t.Context(), url, 4)
+	store, err := Open(t.Context(), integrationDatabase.Clone(t), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +25,7 @@ func openMigrated(t *testing.T) (*Store, *sql.DB) {
 			t.Error(err)
 		}
 	})
-	return store, postgres.Open(t, url)
+	return store
 }
 
 func exec(t *testing.T, db *sql.DB, query string, args ...any) error {
@@ -58,12 +57,12 @@ func insertIdentity(t *testing.T, db *sql.DB, uid, name string, deleted bool, ke
 }
 
 func TestOpenMigratesAndServesConnections(t *testing.T) {
-	store, db := openMigrated(t)
+	store := openMigrated(t)
 	if err := store.db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var revision int64
-	if err := db.QueryRowContext(t.Context(), `SELECT revision FROM identity_revision`).Scan(&revision); err != nil || revision != 0 {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT revision FROM identity_revision`).Scan(&revision); err != nil || revision != 0 {
 		t.Fatalf("initial revision = %d, error %v", revision, err)
 	}
 }
@@ -74,8 +73,7 @@ func TestOpenAgainKeepsMigratedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := postgres.Open(t, url)
-	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {
+	if err := insertIdentity(t, first.db, firstUID, "agent", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.Close(); err != nil {
@@ -87,13 +85,13 @@ func TestOpenAgainKeepsMigratedData(t *testing.T) {
 	}
 	defer second.Close()
 	var count int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM identity`).Scan(&count); err != nil || count != 1 {
+	if err := second.db.QueryRowContext(t.Context(), `SELECT count(*) FROM identity`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("identity rows after restart = %d, error %v", count, err)
 	}
 }
 
 func TestIdentityNameIsUniqueAmongLiveRowsOnly(t *testing.T) {
-	_, db := openMigrated(t)
+	db := openMigrated(t).db
 	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +105,7 @@ func TestIdentityNameIsUniqueAmongLiveRowsOnly(t *testing.T) {
 }
 
 func TestIdempotencyKeyIsUniqueAndNeedsDigest(t *testing.T) {
-	_, db := openMigrated(t)
+	db := openMigrated(t).db
 	if err := insertIdentity(t, db, firstUID, "one", false, "key"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +115,7 @@ func TestIdempotencyKeyIsUniqueAndNeedsDigest(t *testing.T) {
 }
 
 func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
-	_, db := openMigrated(t)
+	db := openMigrated(t).db
 	claim := `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, $2, 'k', now())`
 	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23503")
 	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {

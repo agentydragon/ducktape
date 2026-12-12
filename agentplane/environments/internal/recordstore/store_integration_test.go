@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -19,10 +18,9 @@ const (
 	thirdUID      = types.UID("00000000-0000-0000-0000-000000000003")
 )
 
-func openMigrated(t *testing.T) (*Store, *sql.DB) {
+func openMigrated(t *testing.T) *Store {
 	t.Helper()
-	url := integrationDatabase.Clone(t)
-	store, err := Open(t.Context(), url, 4)
+	store, err := Open(t.Context(), integrationDatabase.Clone(t), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +29,7 @@ func openMigrated(t *testing.T) (*Store, *sql.DB) {
 			t.Error(err)
 		}
 	})
-	return store, postgres.Open(t, url)
+	return store
 }
 
 func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {

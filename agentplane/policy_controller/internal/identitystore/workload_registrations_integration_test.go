@@ -45,7 +45,7 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 }
 
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -111,7 +111,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 }
 
 func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -159,7 +159,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 }
 
 func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
