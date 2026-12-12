@@ -396,6 +396,30 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
 
+test("Proxy key reflection forwards an inherited null trap without reading values", () => {
+  const source = `const marker = 1;
+    const token = Symbol("token");
+    const target = { get hidden() { throw 1; }, [token]: 0, 2: 0 };
+    const wrapper = new Proxy(target, Object.create({ ownKeys: null }));
+    const keys = Reflect.ownKeys(wrapper);
+    if (keys.length !== 3 || keys[0] !== "2" || keys[1] !== "hidden" || keys[2] !== token) throw 2;
+    if (Object.getOwnPropertyNames(wrapper).length !== 2) throw 3;
+    if (Object.getOwnPropertySymbols(wrapper)[0] !== token) throw 4;`;
+  vm.runInNewContext(source);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = split({ "entry.mjs": source }, [0], flags);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const custom = `const marker = 1;
+    const proxy = new Proxy({}, { ownKeys() { return ["virtual"]; } });
+    if (Reflect.ownKeys(proxy)[0] !== "virtual") throw 1;`;
+  vm.runInNewContext(custom);
+  const stopped = split({ "entry.mjs": custom }, [0], ["--placement-only", ...flags]).reference;
+  assert.equal(stopped.end, "stopped");
+  assert.equal(stopped.reason, "unsupported Proxy ownKeys trap");
+});
+
 test("reentrant Proxy reads see a trap deleted during lookup", () => {
   const source = `const marker = 1;
     let trace = "";

@@ -369,6 +369,22 @@ theorem reachFrame_toKey (r R cells A) (v : Val) :
     ReachFrame G r R cells A (fun _ => True) (toKey v : M W PropertyKey) :=
   reachFrame_lift _ (fun _ _ => trivial)
 
+theorem reachFrame_defaultProxyTarget {r R cells A} (away : Away r R A)
+    {a : Addr} (ha : A (.obj a)) (method : String) :
+    ReachFrame G r R cells A (fun b => A (.obj b)) (defaultProxyTarget a method : M W Addr) := by
+  unfold defaultProxyTarget
+  apply (reachFrame_proxyOf away (.obj a) (safeVal_obj.2 ha)).bind
+  intro slot hs
+  cases slot with
+  | none => exact reachFrame_pure r R cells A a ha
+  | some proxy =>
+    obtain ⟨target, handler⟩ := hs proxy rfl
+    apply (reachFrame_lookupProp away handler (.str method)).bind
+    intro _ _
+    split <;> first
+      | exact reachFrame_pure r R cells A proxy.target target
+      | exact reachFrame_unknown r R cells A _ _
+
 theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
     (hb : SafeVal A base) : ReachFrame G r R cells A (SafeVal A) (hasProp key base : M W Val) := by
   cases base <;> simp only [hasProp] <;>

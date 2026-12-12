@@ -182,6 +182,8 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
   · exact reachFrame_collectionCall r R cells A _ this args away ht ha
   simp only [getState, bind]
   let worldCall := hostWorldCall (W := W) (converse n) name this args
+  have hostFrame := reachFrame_hostCall (W := W) r R cells A name this args
+    (fun ha => reachFrame_defaultProxyTarget away ha "ownKeys") outside arrayRoot regexpRoot away ht ha
   have worldFrame := reachFrame_hostWorldCall (cells := cells) conversation name this args ht ha
   have answersPut (s : State W) (H : Array Obj) (C : Array Binding) :
       hostAnswers (s.put r H C) name this args = hostAnswers s name this args :=
@@ -193,21 +195,21 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     rw [answersPut s H C]
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).replace
+      exact hostFrame.replace
         s H C hs hr
     · rw [ite_eq_right h]
       exact worldFrame.replace s H C hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).preserves
+      exact hostFrame.preserves
         s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.preserves s hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).accessible
+      exact hostFrame.accessible
         s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.accessible s hs hr

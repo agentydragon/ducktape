@@ -125,6 +125,17 @@ def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
     if hostConstructorLookup s a k then unknown "property lookup reaches a host constructor" s
     else .ok (findProp s s.objectCount a k) s
 
+/-- Forward one internal method when GetMethod can be resolved without a
+callback. An accessor with a getter or an active trap needs full dispatch. -/
+def defaultProxyTarget (a : Addr) (method : String) : M W Addr := do
+  match ← inspectProxy (.obj a) with
+  | none => pure a
+  | some proxy =>
+    match ← lookupProp proxy.handler (.str method) with
+    | none | some (.data .undef ..) | some (.data .null ..) | some (.accessor .undef ..) =>
+      pure proxy.target
+    | _ => unknown s!"unsupported Proxy {method} trap"
+
 /-- Preserve symbol identities. Other supported keys use `ToString`. -/
 def toKey (k : Val) : M W PropertyKey :=
   lift
