@@ -1,187 +1,79 @@
-# Running Props Evaluation with a Local LLM
+# Local LLM evaluation configuration
 
-End-to-end procedure for running the props critic and grader against committed
-specimen snapshots using an open-weight LLM.
+For [local evaluation setup](../evaluation_setup.md), copy only the upstream
+and model sections from one sample below. Set `grader_model` at the top level,
+match `api_key_env` to the LLM proxy's `PROPS_EVAL_KEY` and keep Compose networking.
+Both samples predate the separate LLM proxy. Their loopback service addresses apply
+only to processes sharing a network namespace.
 
-See <benchmarks.md> for model performance data.
+## Remote Ollama via LiteLLM
 
-## Remote Ollama Cluster (Recommended)
+[`config.ollama.toml`](../../../.claude/skills/test_props/config.ollama.toml)
+defines `gpt-oss-20b`. Verify the endpoint, served model name, context size and
+[API shape](../backend_api.md#available-endpoints) with the operator. The historical
+sandbox used the `api-key` field of `claude-sandbox/ollama-api-key`. Supply an
+authorized credential privately to the proxy. The sample's zero prices assume
+unbilled inference.
 
-The repo ships a `config.ollama.toml` in `.claude/skills/test_props/` that
-points to the shared LiteLLM cluster at `litellm.allegedly.works`. The cluster
-runs `gpt-oss:20b` with `OLLAMA_NUM_CTX=131072` (128k context).
+## Self-hosted llama-server
 
-**Prerequisites:**
+Use [`props_config.toml`](props_config.toml) for `local-llm`. Set the upstream URL to
+the server's `/v1` address **as seen from the LLM proxy**. For example, a Compose
+service named `llama` on the same network listening on port `11434` can use
+`http://llama:11434/v1`. Match `upstream_model` to the identifier from `/v1/models`.
+For an unauthenticated test server use a nonempty dummy key. The proxy sends a
+Bearer header.
 
-- A running props stack — see the `test_props` skill for infrastructure setup
-- `OLLAMA_API_KEY` from k8s: `kubectl get secret ollama-api-key -n claude-sandbox -o jsonpath='{.data.api-key}' | base64 -d`
+### Reproducing the CPU experiment
 
-Start the backend with the Ollama config:
+The [benchmarks](benchmarks.md) record model sizes, throughput and KV cache memory
+for the older 21 GiB sandbox. Qwen3-8B left room for other services and handled
+tool calls. Tool calls were untested on gpt-oss-20b. At 4096 tokens, the critic's
+prompt and tools alone used about half the context.
 
-```bash
-export OLLAMA_API_KEY=$(kubectl get secret ollama-api-key -n claude-sandbox \
-  -o jsonpath='{.data.api-key}' | base64 -d)
-
-PROPS_CONFIG_FILE=.claude/skills/test_props/config.ollama.toml \
-OLLAMA_API_KEY=$OLLAMA_API_KEY \
-# ... (see test_props skill for full backend startup command)
-bazel-bin/props/backend/backend_bin serve > /tmp/backend.log 2>&1 &
-```
-
-The model name is `gpt-oss-20b` (as defined in `config.ollama.toml`).
-
-## Self-Hosted llama-server (Local Machine)
-
-For running inference locally rather than via the cluster, use `llama-server`.
-
-### Tested Models
-
-| Model       | GGUF (Q4_K_M)              | Download | RAM (loaded) |   tg128 | Tool calling |
-| ----------- | -------------------------- | -------: | -----------: | ------: | ------------ |
-| gpt-oss-20b | `unsloth/gpt-oss-20b-GGUF` | 10.8 GiB |      ~12 GiB | ~12 t/s | untested     |
-| Qwen3-8B    | `unsloth/Qwen3-8B-GGUF`    |  4.7 GiB |       ~6 GiB |  ~9 t/s | works        |
-
-**Recommendation**: Qwen3-8B fits comfortably in the 21 GiB environment and
-leaves headroom for all services. gpt-oss-20b is faster at generation but
-tight on RAM.
-
-### Memory Estimates (Qwen3-8B)
-
-Model weights: ~4.7 GB. Process overhead (compute buffers, allocator): ~3.5 GB.
-The remaining budget goes to the KV cache, whose size depends on context length
-and cache quantization (`-ctk`/`-ctv` flags).
-
-Qwen3-8B KV cache: 36 layers, 8 GQA heads, 128 head dim.
-
-| `--ctx-size` | KV (f16) | KV (q8_0) | KV (q4_0) | Total (q4_0) |
-| -----------: | -------: | --------: | --------: | -----------: |
-|         4096 |  0.56 GB |   0.28 GB |   0.14 GB |       8.3 GB |
-|         8192 |  1.12 GB |   0.56 GB |   0.28 GB |       8.5 GB |
-|        16384 |  2.25 GB |   1.12 GB |   0.56 GB |       8.8 GB |
-|        32768 |  4.50 GB |   2.25 GB |   1.12 GB |       9.3 GB |
-
-With q4_0 KV cache (`-ctk q4_0 -ctv q4_0`), the full 32K native context fits
-comfortably under the 15 GB `process_api` kill threshold (~9.3 GB measured).
-The critic agent's system prompt and tool definitions consume ~2K tokens, so
-4096 total context is too small for useful code analysis. **Use 32768** (the
-model's full native context window).
-
-### Step 1: Download and Start llama-server
+The following commands describe the original host-local inference setup. A server
+bound to `127.0.0.1` requires a proxy in the same network namespace. Use a private
+working directory with room for the archive and weights. Check `findmnt -T "$work"`
+and `df -h "$work"`. A GGUF file disappeared from `/dev/shm` during the original
+experiment. The cause was unconfirmed. Check mount visibility and cleanup if it
+recurs.
 
 ```bash
-mkdir -p /tmp/benchmark
-LLAMA_VERSION=b7993
-ASSET_URL=$(curl -s "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${LLAMA_VERSION}" | \
-  python3 -c "import json,sys; d=json.load(sys.stdin); print(next(a['url'] for a in d['assets'] if a['name'] == f'llama-{\"${LLAMA_VERSION}\"}-bin-ubuntu-x64.tar.gz'))")
-curl -L -H "Accept: application/octet-stream" \
-  -o /tmp/benchmark/llama-server.tar.gz "$ASSET_URL"
-tar -xzf /tmp/benchmark/llama-server.tar.gz -C /tmp/benchmark
+: "${work:?use the working directory from local evaluation setup}"
+version=b7993
+asset=$(curl -fsSL "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$version" |
+  jq -er --arg name "llama-$version-bin-ubuntu-x64.tar.gz" '.assets[] | select(.name == $name) | .url')
+curl -fL -H "Accept: application/octet-stream" -o "$work/llama-server.tar.gz" "$asset"
+tar -xzf "$work/llama-server.tar.gz" -C "$work"
 ```
 
-> **Note**: `curl -sL | tar` fails because GitHub redirects to a different
-> domain. Download to a file first, then extract.
-
-### Step 2: Download the GGUF Model
-
-Download to `/tmp` (disk-backed), **not** `/dev/shm` (tmpfs). Files on `/dev/shm`
-are evicted when the process that mmapped them exits.
+Downloading before extraction made release redirects easier to diagnose. Pick one model.
 
 ```bash
-# Option A: Qwen3-8B (recommended — 4.7 GiB, leaves RAM headroom)
-curl -L --progress-bar -o /tmp/benchmark/Qwen3-8B-Q4_K_M.gguf \
-  "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
-
-# Option B: gpt-oss-20b (10.8 GiB, faster generation, tight on RAM)
-curl -L --progress-bar -o /tmp/benchmark/gpt-oss-20b-Q4_K_M.gguf \
-  "https://huggingface.co/unsloth/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-Q4_K_M.gguf"
+model=Qwen3-8B
+# model=gpt-oss-20b
+file="$model-Q4_K_M.gguf"
+curl -fL --progress-bar -o "$work/$file" "https://huggingface.co/unsloth/$model-GGUF/resolve/main/$file"
 ```
 
-### Step 3: Start Inference Server
+The experiment used a single slot and `--jinja` for tool calls. Check the
+server's `/health` and `/v1/models` before starting a run.
 
 ```bash
-MODEL_FILE=/tmp/benchmark/Qwen3-8B-Q4_K_M.gguf  # or gpt-oss-20b-Q4_K_M.gguf
-
-LD_LIBRARY_PATH="/tmp/benchmark/llama-b7993" \
-  nohup /tmp/benchmark/llama-b7993/llama-server \
-    --model "$MODEL_FILE" \
-    --host 127.0.0.1 --port 11434 \
-    --ctx-size 32768 --parallel 1 \
-    -ctk q4_0 -ctv q4_0 \
-    --jinja \
-    --no-warmup --cache-ram 0 \
-    > /dev/shm/llama.log 2>&1 &
+LD_LIBRARY_PATH="$work/llama-$version" \
+  nohup "$work/llama-$version/llama-server" \
+    --model "$work/$file" --host 127.0.0.1 --port 11434 \
+    --ctx-size 32768 --parallel 1 -ctk q4_0 -ctv q4_0 \
+    --jinja --no-warmup --cache-ram 0 > "$work/llama.log" 2>&1 &
 ```
-
-Wait for health: `curl -s http://127.0.0.1:11434/health`
-
-**Key flags**:
-
-- `--ctx-size 32768` — full native context window (see memory estimates above)
-- `-ctk q4_0 -ctv q4_0` — 4-bit KV cache quantization (4x RAM savings)
-- `--jinja` — chat template processing; required for tool calling (Qwen3-8B)
-- `--no-warmup --cache-ram 0` — skip KV cache pre-allocation to save RAM
-- `--parallel 1` — single slot (one request at a time)
-
-The model name reported by `/v1/models` is the GGUF filename (e.g.,
-`Qwen3-8B-Q4_K_M.gguf`). This must match `upstream_model` in the config.
-
-### Step 4: Configure the Props Backend for Local LLM
-
-Copy <props_config.toml> and edit `upstream_model` to match your GGUF filename:
-
-```bash
-cp props/docs/local_llm_evaluation/props_config.toml /tmp/props-ollama-config.toml
-```
-
-The config defines:
-
-1. **`grader_model`**: Enables the `GraderSupervisor` (auto-grades after each
-   critic finishes)
-2. **Upstream** (`[upstreams.ollama]`): llama-server on port 11434. `api_key_env`
-   points to a dummy env var (llama-server ignores API keys)
-3. **Custom model** (`[[models]]`): Zero pricing (local inference is free).
-   `upstream_model` must match the GGUF filename from `/v1/models`
-
-Pass `PROPS_CONFIG_FILE=/tmp/props-ollama-config.toml` and
-`OLLAMA_DUMMY_KEY=dummy` when starting the backend.
 
 ## Running a Critic
 
-```bash
-ADMIN_TOKEN="$(printf '%s:%s' "$PGUSER" "$PGPASSWORD" | base64 -w0)"
-MODEL_NAME="local-llm"  # or "gpt-oss-20b" for the remote cluster config
-
-curl -s -X POST "http://localhost:8000/api/runs/critic" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "definition_id": "latest",
-    "example": {"kind": "whole_snapshot", "snapshot_slug": "wt/2025-01-03-00"},
-    "critic_model": "'"$MODEL_NAME"'",
-    "timeout_seconds": 1800,
-    "budget_usd": 0.0
-  }'
-```
-
-`budget_usd=0.0` — local models have zero cost.
-
-Monitor and wait for grading as described in
-<../openai_evaluation/evaluation.md> ("Running Critics" section).
+Use [Run and grade one Props critic](../evaluation.md) with `MODEL_NAME=local-llm`
+or `MODEL_NAME=gpt-oss-20b`. Use `BUDGET_USD=0` only for an unbilled upstream with
+zero prices in Props.
 
 ## Exporting Results
 
 Follow [the shared transfer procedure](../evaluation_results.md) for local or remote
 models. The checked-in local LLM archive uses the historical schema.
-
-## Troubleshooting
-
-### GGUF file vanishes after llama-server exits
-
-Files on `/dev/shm` (tmpfs) are backed by RAM. When the process that mmapped
-the file exits, the kernel may reclaim the pages. Always store GGUF files on
-`/tmp` (disk-backed), not `/dev/shm`.
-
-### llama-server download: `curl -sL | tar` fails
-
-GitHub release asset downloads redirect to a different domain. Download to a
-file first, then extract.
