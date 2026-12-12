@@ -19,6 +19,7 @@ from pydantic import SecretStr
 
 from testing.asgi import bind_http_server
 from testing.mock_oidc import RSAKeyPair, build_mock_oidc_app, generate_rsa_keypair
+from testing.oidc_session import sign_user_payload
 from util.oidc_login import LoginConfig, LoginSession, install_login, valid_claims
 
 ISSUER = "https://idp.test/application/o/test/"
@@ -140,9 +141,7 @@ def _session_payload(**overrides: Any) -> dict[str, Any]:
 
 
 def _cookie(config: LoginConfig, payload: dict[str, Any], *, name: str | None = None) -> dict[str, str]:
-    """The `Cookie` header a browser holding this session sends, signed the way SessionMiddleware signs."""
-    data = base64.b64encode(json.dumps({"user": payload}).encode())
-    signed = TimestampSigner(config.session_secret.get_secret_value()).sign(data).decode()
+    signed = sign_user_payload(config.session_secret, payload)
     return {"Cookie": f"{name or config.session_cookie_name}={signed}"}
 
 

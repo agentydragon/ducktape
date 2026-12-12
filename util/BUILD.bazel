@@ -175,6 +175,7 @@ py_test(
         "//:conftest",
         "//testing:asgi",
         "//testing:mock_oidc",
+        "//testing:oidc_session",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//itsdangerous",
