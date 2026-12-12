@@ -160,6 +160,7 @@ py_test(
         ":batch_tools",
         ":client",
         ":conftest",
+        ":dump_tools",
         ":mcp_types",
         ":request_scoped_openapi",
         ":server",
@@ -176,11 +177,8 @@ py_test(
     name = "test_docstring_cross_links",
     srcs = ["test_docstring_cross_links.py"],
     deps = [
-        ":client",
         ":conftest",
-        ":mcp_types",
-        ":request_scoped_openapi",
-        ":server",
+        ":dump_tools",
         "//:conftest",
         "@pypi//fastmcp_slim",
         "@pypi//pytest_bazel",
@@ -202,10 +200,9 @@ py_library(
     name = "dump_tools",
     srcs = ["dump_tools.py"],
     deps = [
-        ":client",
         ":mcp_types",
-        ":request_scoped_openapi",
         ":server",
+        "@pypi//fastmcp_slim",
     ],
 )
 
