@@ -180,7 +180,7 @@ private theorem withRest_nil (site : TerminalCall) (dispatch : Nat → Call w) (
     site.withRest dispatch n [] = site.pending := by
   simp [TerminalCall.withRest, run, TerminalCall.pending]
 
-private theorem suspend_checked {pre : List LinkedUnit} {initial : State w}
+theorem suspend_checked {pre : List LinkedUnit} {initial : State w}
     (ran : run dispatch (n + 4) pre initial = .ok () s)
     (checked : directInitializer? s u = some site) (tail : List LinkedUnit) :
     ∃ env x f arg, u = (site.id, .decl .const x (.call (.var f) [.var arg]), env) ∧
