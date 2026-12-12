@@ -16,10 +16,6 @@ import (
 	"github.com/lib/pq"
 )
 
-// requestPreparation is private transaction-local plumbing. Public Store methods accept the
-// typed providerrequest.Preparation recipe and build this operation inside the transaction.
-type requestPreparation func(context.Context, *sql.Tx, *contentdb.Store, *Conversation, ProviderRequest) (ProviderRequest, error)
-
 func renderProviderRequest(store *contentdb.Store, request ProviderRequest) ([]byte, error) {
 	ids, err := store.LoadContext(request.ContextID)
 	if err != nil {
@@ -70,16 +66,6 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		return id, nil, fmt.Errorf("render committed provider request %s: %w", id, err)
 	}
 	return id, body, nil
-}
-
-func finishStoredRequest(store *contentdb.Store, request ProviderRequest, profile content.ContentID, ids []content.ContentID) (ProviderRequest, error) {
-	contextID, err := store.StoreContext(request.API, ids)
-	if err != nil {
-		return ProviderRequest{}, err
-	}
-	request.ContextID = contextID
-	request.ProfileID = profile
-	return request, nil
 }
 
 func saveProviderRequest(ctx context.Context, tx *sql.Tx, id, conversationID string, request *ProviderRequest) error {

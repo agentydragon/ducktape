@@ -18,10 +18,6 @@ import (
 )
 
 func (s *Store) Begin(ctx context.Context, owner Owner, request IntentPayload, preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy) (string, []byte, error) {
-	return s.begin(ctx, owner, request, requestPreparationFor(preparation), policy)
-}
-
-func (s *Store) begin(ctx context.Context, owner Owner, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy) (string, []byte, error) {
 	kind := request.Kind
 	if !kind.valid() || kind == PendingIntentCompaction {
 		return "", nil, protocol.ErrInvalid
@@ -47,7 +43,7 @@ func (s *Store) begin(ctx context.Context, owner Owner, request IntentPayload, p
 		if err != nil {
 			return err
 		}
-		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, prepare, policy)
+		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, policy)
 		return err
 	})
 	if err != nil {
@@ -69,13 +65,13 @@ func checkIntentStart(ctx context.Context, tx *sql.Tx, owner Owner, conversation
 // Fresh attempts pin their source after preparation. Ordinary retries instead
 // reuse the frozen request from the predecessor, including its original source.
 func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, conversation *Conversation,
-	prepare requestPreparation, policy *ProviderAttemptPolicy,
+	preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy,
 ) (string, error) {
 	if request.ProviderRequest != nil {
-		if prepare == nil || request.API != conversation.API {
+		if preparation == nil || request.API != conversation.API {
 			return "", protocol.ErrInvalid
 		}
-		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
+		prepared, err := prepareProviderRequest(ctx, tx, conversation, *request.ProviderRequest, *preparation)
 		if err != nil {
 			return "", err
 		}
@@ -92,9 +88,9 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 }
 
 func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session,
-	id string, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy,
+	id string, request IntentPayload, preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy,
 ) (*ProviderRequest, error) {
-	requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, policy)
+	requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -308,10 +304,6 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 }
 
 func (s *Store) BeginCompaction(ctx context.Context, owner Owner, request IntentPayload, original protocol.Context, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy) (string, []byte, error) {
-	return s.beginCompaction(ctx, owner, request, original, requestPreparationFor(preparation), policy)
-}
-
-func (s *Store) beginCompaction(ctx context.Context, owner Owner, request IntentPayload, original protocol.Context, prepare requestPreparation, policy ProviderAttemptPolicy) (string, []byte, error) {
 	if request.Kind != PendingIntentCompaction || policy.validate() != nil {
 		return "", nil, protocol.ErrInvalid
 	}
@@ -343,7 +335,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		if blocking {
 			return &protocol.UnknownEffectError{Reason: "unresolved execution work blocks compaction"}
 		}
-		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, &policy)
 		if err != nil {
 			return err
 		}
