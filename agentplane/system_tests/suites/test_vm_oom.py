@@ -14,7 +14,7 @@ from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.scenario import ScenarioResources
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import traced_scenario
-from agentplane.system_tests.scenarios import vm_sandbox
+from agentplane.system_tests.scenarios import vm_sandbox_oom
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
@@ -36,7 +36,7 @@ async def test_codex_tool_oom(
     async with scenario_resources() as (owned_client, sandbox), sandbox_harness_host(cluster) as control:
         await traced_scenario(
             "codex-tool-oom",
-            vm_sandbox.codex_tool_oom(
+            vm_sandbox_oom.codex_tool_oom(
                 cluster,
                 owned_client,
                 dispatcher,
