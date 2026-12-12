@@ -4,8 +4,10 @@
 
 GitLab is authoritative for the five repositories below. Their Forgejo originals have been deleted.
 The checkboxes track repository cutover. Remaining workload checks are listed separately.
-**Haku is paused on Forgejo.** Leave `agentydragon/ducktape`, `agentydragon/gaffer-private` and
-`haku/ducktape` in place. The Forgejo OCI registry is a separate migration. Keep Forgejo running.
+**Haku is paused on Forgejo.** Leave `haku/ducktape` in place. `agentydragon/ducktape` and
+`agentydragon/gaffer-private` will not move to GitLab (operator, 2026-12-12). Before Forgejo retires, move
+their Forgejo consumers elsewhere, e.g. `gaffer-private`'s Ducktape flake input
+(`nix/debug/devshell_activation.md`). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
 
 ## Completed repository cutovers
 
@@ -65,8 +67,8 @@ remains authoritative, so the GitLab copy drifts until the final sync.
    registry publishing and pull paths. Verify required checks before enabling merge requests.
 2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
    `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
-   GitLab-owned refs. Resolve or recreate the four open PRs with their authors. Historical review metadata is
-   outside scope. Compare refs and reachable objects from a fresh clone again.
+   GitLab-owned refs. Pre-existing open haku-state PRs are not recreated (operator, 2026-12-12): their branches
+   and pull refs carry over, so a merge request can be opened later. Historical review metadata is outside scope. Compare refs and reachable objects from a fresh clone again.
 3. Prepare both sides of the switch. In Ducktape, update Flux's read source and Git push webhook, Secret delivery,
    Agentplane thread setup, egress policies and credential injection. Preserve the registry package webhook.
    In Haku, update the Flux image automation write source, UI, Anki, Jupyter, scan jobs, scripts and repository
@@ -213,8 +215,8 @@ the most permissive rule for most settings, so test the resulting permissions ra
    cannot be assumed to work in GitLab. Prototype an appropriately scoped fork/MR or equivalent; test protected-branch
    enforcement, SSH, HTTP and injected credentials. Maintain Haku's allowed direct writes to its state while preserving
    branch protection.
-5. Implement GitHub -> GitLab mirror for each needed mirror. The observed Forgejo pull mirror is `haku/ducktape`;
-   determine the disposition of the separate `agentydragon/ducktape` copy. GitLab Free lacks built-in pull mirroring; either drop
+5. Implement GitHub -> GitLab mirror for each needed mirror. The observed Forgejo pull mirror is `haku/ducktape`.
+   The separate `agentydragon/ducktape` copy is not migrated. GitLab Free lacks built-in pull mirroring; either drop
    unused mirrors or run a narrowly credentialed, monitored fetch/push job. Define ref deletion and force-update
    behavior and prevent it from overwriting GitLab-owned refs. Native pull mirroring is Premium/Ultimate.
    [GitLab pull mirror](https://docs.gitlab.com/user/project/repository/mirror/pull/)
