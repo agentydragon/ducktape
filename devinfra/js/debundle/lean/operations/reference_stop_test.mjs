@@ -525,6 +525,22 @@ test("the reference world declines a nonintrinsic Array.flat constructor", () =>
   assert.match(verdict.reference.reason, /unsupported Array\.flat receiver or species/);
 });
 
+test("the ecmascript promise supplies only selected Math members", () => {
+  const run = (body, status) =>
+    split(
+      { "entry.mjs": `const marker = 1; ${body} export { marker };` },
+      [0],
+      ["--host-promise", "ecmascript"],
+      status
+    ).reference;
+  assert.equal(run('if (Math.min("2", true) !== 1 || Math.max(null, "3") !== 3) throw 0;', 0).end, "normal");
+  for (const key of ["imul", "trunc"]) {
+    const reference = run(`Math.${key}(2.5, 3);`, 1);
+    assert.equal(reference.end, "stopped");
+    assert.equal(reference.reason, `unsupported host reference %Math%.${key}`);
+  }
+});
+
 test("the stock CLI uses only the selected startup type observations", () => {
   const files = {
     "entry.mjs": `const marker = 1;
