@@ -1,7 +1,10 @@
-import EsmSplit.CoreJS.OrderPreservingSplit
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.StateMatch
+module
+public import EsmSplit.CoreJS.OrderPreservingSplit
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.StateMatch
+
+@[expose] public section
 
 open CoreJS CoreJS.OrderPreservingSplit
 

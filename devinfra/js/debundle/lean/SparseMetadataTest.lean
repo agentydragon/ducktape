@@ -1,5 +1,8 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.LinkedPivotCertificate
+module
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.LinkedPivotCertificate
+
+@[expose] public section
 
 /-! Proof-only examples of one omitted metadata ordinal. The modeled programs
 are explicit CoreJS fixtures; this file does not add a decoder or a move rule. -/

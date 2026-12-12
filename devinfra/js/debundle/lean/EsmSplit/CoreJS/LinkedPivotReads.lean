@@ -269,7 +269,7 @@ theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : Li
     hcomm).symm
 
 /-- Check one region holding a read binding, naming the obligation that fails. -/
-private def checkRegion {w : World} (ready : State w)
+def checkRegion {w : World} (ready : State w)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed : List PreparedUnit)
     (pivot : Nat) (read : RegionBinding) :
     Except StructuralRefusal

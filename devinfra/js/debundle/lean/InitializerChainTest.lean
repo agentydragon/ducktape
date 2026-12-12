@@ -1,6 +1,9 @@
-import EsmSplit.CoreJS.InitializerChain
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.StateMatch
+module
+public import EsmSplit.CoreJS.InitializerChain
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.StateMatch
+
+@[expose] public section
 
 open CoreJS CoreJS.InitializerCallBody CoreJS.LinkedBehavior
 

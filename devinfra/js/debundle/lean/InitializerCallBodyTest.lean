@@ -1,4 +1,7 @@
-import EsmSplit.CoreJS.InitializerCallBody
+module
+public import EsmSplit.CoreJS.InitializerCallBody
+
+@[expose] public section
 
 open CoreJS CoreJS.InitializerCallBody
 

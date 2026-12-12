@@ -6,7 +6,6 @@ public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
-
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in
 an envelope `A` that excludes the pivot's region; rows outside `A`, such as
@@ -208,28 +207,28 @@ def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : 
   none
 
 /-- The records a node points to in `ready`. -/
-private def edgesOf {w} (ready : State w) : HeapNode → List HeapNode
+def edgesOf {w} (ready : State w) : HeapNode → List HeapNode
   | .obj a => ((ready.objAt a).map Obj.nodes).getD []
   | .cell a => ((ready.cellAt a).map Binding.nodes).getD []
 
-private def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
+def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
   ((ready.heap[q]?).getD #[]).mapIdx (fun i _ => HeapNode.obj ⟨q, i⟩) ++
     ((ready.cells[q]?).getD #[]).mapIdx (fun i _ => HeapNode.cell ⟨q, i⟩)
 
-private structure EnvelopeVisit where
+structure EnvelopeVisit where
   root : RegionPathRoot
   node : HeapNode
   stepsRev : List HeapNode := []
 
-private def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
+def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
   { root, node := root.node }
 
-private def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
+def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
   { visit with node, stepsRev := node :: visit.stepsRev }
 
 /-- Depth-first closure. An edge into region `r` stops it with the path from
 the window's root. The pending visits share previously traversed path tails. -/
-private partial def closeFrom {w} (ready : State w) (r : Nat) (safeRegion : Nat → Bool) (stack : Array EnvelopeVisit)
+partial def closeFrom {w} (ready : State w) (r : Nat) (safeRegion : Nat → Bool) (stack : Array EnvelopeVisit)
     (seen : Std.HashSet HeapNode) : Except EnvelopeVisit (Std.HashSet HeapNode) :=
   match stack.back? with
   | none => .ok seen
@@ -274,7 +273,7 @@ def keptEnvelope {w} (ready : State w) (pre crossed : List PreparedUnit) (r : Na
   let N ← (closeFrom ready r safeRegion stack {}).mapError path
   return (K, N)
 
-private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
+partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
     (stack : List Nat) (seen : Std.HashSet Nat) : Std.HashSet Nat :=
   match stack with
   | [] => seen
@@ -290,7 +289,7 @@ def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Na
 /-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
 The coarser region graph is tried first; the record-level envelope can still
 succeed when the region check loses precision. -/
-private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
+def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) (blocked : Std.HashSet Nat) :
     Option (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
   let allowed (node : HeapNode) := !blocked.contains node.addr.region
@@ -307,9 +306,9 @@ private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions 
                 cases mark : blocked.contains dst.addr.region with
                 | false => simp [allowed, mark]
                 | true =>
-                  have dstMem : dst.addr.region ∈ blocked.toList := Std.HashSet.mem_toList.mp mark
+                  have dstMem : dst.addr.region ∈ blocked.toList := Std.HashSet.mem_toList.mpr mark
                   have pred := List.all_eq_true.mp closed _ dstMem
-                  have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mp (index.complete edge))
+                  have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mpr (index.complete edge))
                   simp [allowed, srcMark] at srcOk⟩
               away := fun node good eq => by simp [allowed, eq, pivotBlocked] at good
               intrinsic := fun i => by simp [allowed, HeapNode.addr, promises]

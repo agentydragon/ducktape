@@ -403,7 +403,7 @@ theorem trans (ab : AgreeAbove observe promises ready a b) (bc : AgreeAbove obse
 
 end AgreeAbove
 
-private abbrev Effects (w : World) := Array String × Host w × (HeapNode → Option (Obj ⊕ Binding))
+abbrev Effects (w : World) := Array String × Host w × (HeapNode → Option (Obj ⊕ Binding))
 
 /-- Normal results agree at every fuel and uncaught exceptions agree above some bound. -/
 def RunsAgree (promises : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Prop :=

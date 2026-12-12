@@ -1344,6 +1344,7 @@ lean_library(
 executable_test(
     name = "linked_pivot_check_test",
     src = "LinkedPivotCheckTest.lean",
+    module_system = True,
     deps = [":corejs_linked_pivot_check"],
 )
 
@@ -1475,6 +1476,7 @@ lean_proof_test(
 executable_test(
     name = "initializer_call_body_test",
     src = "InitializerCallBodyTest.lean",
+    module_system = True,
     deps = [":corejs_initializer_call_body"],
 )
 
@@ -1504,6 +1506,7 @@ lean_proof_test(
 executable_test(
     name = "linked_initializer_test",
     src = "LinkedInitializerTest.lean",
+    module_system = True,
     deps = [
         ":corejs_link_world",
         ":corejs_linked_initializer",
@@ -1554,6 +1557,7 @@ lean_proof_test(
 executable_test(
     name = "initializer_chain_test",
     src = "InitializerChainTest.lean",
+    module_system = True,
     deps = [
         ":corejs_initializer_chain",
         ":corejs_link_world",
@@ -2084,6 +2088,7 @@ lean_proof_test(
 executable_test(
     name = "order_preserving_split_test",
     src = "OrderPreservingSplitTest.lean",
+    module_system = True,
     deps = [
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
@@ -2223,6 +2228,7 @@ lean_library(
     name = "sparse_metadata_axioms_test_modules",
     testonly = True,
     srcs = ["SparseMetadataTest.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":corejs_deployment_placement",

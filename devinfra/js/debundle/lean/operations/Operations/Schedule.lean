@@ -1,13 +1,16 @@
-import Operations.ScheduleEvidence
-import EsmSplit.CoreJS.ExactProjectedSwap
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.HoistedFunctionLink
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedPivotCertificate
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.OrdinaryEnumMove
-import EsmSplit.CoreJS.RunAhead
-import EsmSplit.CoreJS.StateMatch
+module
+public import Operations.ScheduleEvidence
+public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.HoistedFunctionLink
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedPivotCertificate
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.OrdinaryEnumMove
+public import EsmSplit.CoreJS.RunAhead
+public import EsmSplit.CoreJS.StateMatch
+
+@[expose] public section
 
 /-! Compare linked schedules modulo inert declaration rows and an optional
 sequence of checked initializer exchanges. The linker does not call the host.

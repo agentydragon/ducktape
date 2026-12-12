@@ -1,4 +1,7 @@
-import EsmSplit.CoreJS.LinkedPivotCheck
+module
+public import EsmSplit.CoreJS.LinkedPivotCheck
+
+@[expose] public section
 
 open CoreJS CoreJS.LinkedBehavior
 
