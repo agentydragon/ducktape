@@ -282,6 +282,38 @@ def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
 theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
   simp [Separated]
 
+private theorem lookup_mem {r : Renames} {x shown : String} (h : r.lookup x = some shown) :
+    (x, shown) ∈ r := by
+  induction r with
+  | nil => contradiction
+  | cons p tail ih =>
+    obtain ⟨key, value⟩ := p
+    simp only [List.lookup_cons] at h
+    split at h <;> simp only [List.mem_cons] <;> grind
+
+/-- Renamed identifiers read back through the unique owner of their
+spelling. Unchanged identifiers cannot be mistaken for any chosen alias. -/
+theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
+    (separated : r.Separated facts) {x : String} (resolved : facts.resolved.contains x) :
+    r.restore (r.display x) = x := by
+  unfold Renames.display Renames.restore
+  cases entry : r.lookup x with
+  | none =>
+    have absent : r.find? (·.2 == x) = none := by
+      apply List.find?_eq_none.mpr
+      intro p mem
+      have := separated.1 p mem
+      grind
+    simp [absent]
+  | some shown =>
+    have owner := lookup_mem entry
+    cases found : r.find? (·.2 == shown) with
+    | none => exact False.elim (List.find?_eq_none.mp found _ owner (by simp))
+    | some p =>
+      have matchName : p.2 = shown := by simpa using List.find?_some found
+      have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
+      simpa [found] using same
+
 theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :

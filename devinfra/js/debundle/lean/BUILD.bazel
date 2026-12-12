@@ -2524,6 +2524,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_body_name",
         "EsmSplit.Approaches.Operations.RenameOperation.check_separated",
         "EsmSplit.Approaches.Operations.Renames.separated_empty",
+        "EsmSplit.Approaches.Operations.Renames.Separated.restore_display",
         "EsmSplit.Approaches.Operations.Renames.display_set",
         "EsmSplit.Approaches.Operations.Renames.intermediate",
         "EsmSplit.Approaches.Operations.Renames.restore_reuse",
