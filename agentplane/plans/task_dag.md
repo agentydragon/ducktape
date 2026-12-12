@@ -217,7 +217,6 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[Roll out the unified mailbox append RPC]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
@@ -356,14 +355,6 @@ membership and auto-merge unless the reviewed design establishes an equivalent g
 **Exit:** decide whether to extract a service, share code or keep the current boundaries. For
 anything shared, name the owner and consumers, define credential scope and freshness, and specify
 failure and revocation behavior. Create implementation and rollout nodes only for the chosen design.
-
-### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
-
-**Rollout.** Deploy Dispatcher with [`AppendMailboxEntry`](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
-on all replicas before switching Notifications and the CLI. Keep the two old RPCs through
-the client roll, including CLIs installed in running Sandboxes. Verify event delivery and
-direct sends. Remove the old methods once no live caller or supported rollback needs them.
-Roll back clients before reverting Dispatcher support.
 
 ### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
 

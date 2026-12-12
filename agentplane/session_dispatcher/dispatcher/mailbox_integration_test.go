@@ -95,19 +95,6 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if err != nil || sent.GetEntry().GetCursor() != 2 || sent.GetEntry().GetMessage().GetMessageId() == "" {
 		t.Fatalf("append message: %v %v", sent, err)
 	}
-	// During a roll a caller may retry either entry through an older RPC.
-	oldEvent, err := client.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
-		SessionId: session, Event: appended.GetEntry().GetEvent(),
-	})
-	if err != nil || oldEvent.GetEntry().GetCursor() != 1 {
-		t.Fatalf("legacy event retry: %v %v", oldEvent, err)
-	}
-	oldMessage, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: session, Message: sent.GetEntry().GetMessage(),
-	})
-	if err != nil || oldMessage.GetEntry().GetMessage().GetMessageId() != sent.GetEntry().GetMessage().GetMessageId() {
-		t.Fatalf("legacy message retry: %v %v", oldMessage, err)
-	}
 	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
 		t.Fatalf("live message frame: %v", entry)
 	}
