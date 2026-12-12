@@ -343,10 +343,7 @@ func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput)
 	}
 	d := &viewDecoder{}
 	view := d.policyView(response.GetActionPolicy(), input.IncludeFields)
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*mcp.CallToolResult, error) {
@@ -411,10 +408,7 @@ func sameFields(a, b []string) bool {
 func receiptResult(request *pb.ActionRequest, fields []string) (*mcp.CallToolResult, error) {
 	d := &viewDecoder{}
 	view := d.receiptView(request, fields)
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 func (t *tools) getActionRequest(ctx context.Context, input getActionRequestInput) (*mcp.CallToolResult, error) {
@@ -510,13 +504,10 @@ func (t *tools) cancelActionRequest(ctx context.Context, input cancelActionReque
 	}
 	d := &viewDecoder{}
 	view := cancellation{
-		Outcome: enum(d, response.GetOutcome(), "CANCELLATION_OUTCOME_"),
+		Outcome: d.Enum(response.GetOutcome(), "CANCELLATION_OUTCOME_"),
 		Request: d.receiptView(response.GetActionRequest(), input.IncludeFields),
 	}
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 type eventPage struct {
@@ -550,8 +541,5 @@ func (t *tools) listActionRequestEvents(ctx context.Context, input listActionReq
 		next := events[input.Limit-1].GetSequence()
 		view.NextAfterSequence = &next
 	}
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
