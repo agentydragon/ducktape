@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -313,6 +314,62 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	}
 	if after.Cursor != before.Cursor || len(events) != 0 {
 		t.Fatalf("failed evidence committed events=%d, cursor before=%d after=%d", len(events), before.Cursor, after.Cursor)
+	}
+}
+
+func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `
+		CREATE TABLE sampler_test_projection_statements (table_name text PRIMARY KEY, statements integer NOT NULL);
+		INSERT INTO sampler_test_projection_statements VALUES
+			('sampler_intent_source', 0), ('sampler_intent_started_item', 0);
+		CREATE FUNCTION sampler_test_count_projection_statement() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			UPDATE sampler_test_projection_statements
+			SET statements=statements+1 WHERE table_name=TG_TABLE_NAME;
+			RETURN NULL;
+		END $$;
+		CREATE TRIGGER sampler_test_source_projection_statement AFTER INSERT ON sampler_intent_source
+			FOR EACH STATEMENT EXECUTE FUNCTION sampler_test_count_projection_statement();
+		CREATE TRIGGER sampler_test_item_projection_statement AFTER INSERT ON sampler_intent_started_item
+			FOR EACH STATEMENT EXECUTE FUNCTION sampler_test_count_projection_statement();
+	`)
+
+	const itemCount, recordCount = 4, 3
+	records := make([]protocol.EvidenceRecord, recordCount)
+	for i := range records {
+		var observations []*eventpb.Event
+		if i < recordCount-1 {
+			observations = make([]*eventpb.Event, itemCount/2)
+		}
+		for j := range observations {
+			observations[j] = &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+				ItemId: fmt.Sprintf("item-%d-%d", i, j),
+			}}}
+		}
+		records[i] = protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: []byte(fmt.Sprintf("frame-%d", i))}, Observations: observations}
+	}
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records); err != nil {
+		t.Fatal(err)
+	}
+	for table, wantRows := range map[string]int{
+		"sampler_intent_source":       recordCount - 1,
+		"sampler_intent_started_item": itemCount,
+	} {
+		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != wantRows {
+			t.Errorf("%s rows=%d, want %d", table, got, wantRows)
+		}
+		var statements int
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT statements FROM sampler_test_projection_statements WHERE table_name=$1`, table).Scan(&statements); err != nil {
+			t.Fatal(err)
+		}
+		if statements != 1 {
+			t.Errorf("%s insert statements=%d, want one statement for the evidence batch", table, statements)
+		}
 	}
 }
 
