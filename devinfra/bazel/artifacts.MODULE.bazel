@@ -727,20 +727,6 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledobjects.yaml"],
 )
 
-http_file(
-    name = "keda_scaledjob_crd",
-    downloaded_file_path = "keda.sh_scaledjobs.yaml",
-    sha256 = "917ad920607b67f1eb18a7101e74d0a1643883d9f4d4a0b4fb4f78bbb1bc517f",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledjobs.yaml"],
-)
-
-http_file(
-    name = "keda_triggerauthentication_crd",
-    downloaded_file_path = "keda.sh_triggerauthentications.yaml",
-    sha256 = "ed59ab37b2fa9a18119484a3dbd849b0b18ed25e1aea91d9f1305d4da2215bd8",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_triggerauthentications.yaml"],
-)
-
 # Match the altinity-clickhouse-operator chart 0.27.4 in cluster/cdk8s/clickhouse/operator.py.
 http_file(
     name = "clickhouse_installation_crd",

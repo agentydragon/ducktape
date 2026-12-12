@@ -880,7 +880,6 @@ py_test(
         ":conftest",
         ":node_scheduling",
         ":pod_policy",
-        "//cluster/cdk8s/providers/keda:scaledjob",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//pytest",
