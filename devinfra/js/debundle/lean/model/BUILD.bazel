@@ -368,6 +368,13 @@ executable_test(
 )
 
 executable_test(
+    name = "host_interaction_order_test",
+    src = "HostInteractionOrderTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
     name = "inherited_native_apply_test",
     src = "InheritedNativeApplyTest.lean",
     module_system = True,
