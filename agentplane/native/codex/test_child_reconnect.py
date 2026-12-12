@@ -16,7 +16,8 @@ from uuid import uuid4
 
 import pytest
 import pytest_bazel
-from aiohttp import ClientSession, ClientWebSocketResponse
+from aiohttp import ClientConnectorError, ClientSession, ClientWebSocketResponse
+from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.native.codex import scenarios
 from agentplane.native.codex.testing import responses_sse
@@ -27,20 +28,12 @@ from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.native.testing.async_process import AsyncNativeProcess
 
 
-async def _wait_for_child_server(port: int) -> None:
-    host = "127.0.0.1"
-    try:
-        async with asyncio.timeout(10):
-            while True:
-                try:
-                    _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=0.5)
-                    writer.close()
-                    await writer.wait_closed()
-                    return
-                except OSError, TimeoutError:
-                    await asyncio.sleep(0.25)
-    except TimeoutError as error:
-        raise TimeoutError(f"child server did not become ready: {host}:{port}") from error
+@retry(
+    stop=stop_after_delay(10), wait=wait_fixed(0.25), retry=retry_if_exception_type(ClientConnectorError), reraise=True
+)
+async def _connect_to_child_server(client: ClientSession, address: str) -> ClientWebSocketResponse:
+    """Connect when the child server's listener is ready, retrying refused connections."""
+    return await client.ws_connect(address)
 
 
 @dataclass
@@ -114,8 +107,8 @@ async def test_live_child_survives_disconnect_and_history_joins_the_new_stream(
         ) as process,
         ClientSession() as client,
     ):
-        await _wait_for_child_server(unused_tcp_port)
-        async with client.ws_connect(address) as socket:
+        socket = await _connect_to_child_server(client, address)
+        async with socket:
             initial = Connection(socket, codex.logs / "initial-peer")
             await initial.initialize()
             root = (

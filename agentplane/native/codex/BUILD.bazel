@@ -343,6 +343,7 @@ py_test(
         "@pypi//aiohttp",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//tenacity",
     ],
 )
 
