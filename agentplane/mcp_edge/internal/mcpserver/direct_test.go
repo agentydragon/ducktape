@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +118,34 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	})
 	if rpcs, _ := recorder.recorded(); slices.Contains(rpcs, "SubmitActionRequest") {
 		t.Errorf("core saw %v, want no submission", rpcs)
+	}
+}
+
+func TestDirectCallRejectsProfileChangeAfterRegistration(t *testing.T) {
+	catalog := proto.CloneOf(directCatalog)
+	action := catalog.ActionGroups[0].Actions[0]
+	action.AllowedProfileIds = []string{"caller", "service"}
+	action.DirectToolProfileId = new("caller")
+	changed := proto.CloneOf(catalog)
+	changed.ActionGroups[0].Actions[0].DirectToolProfileId = new("service")
+
+	var reads atomic.Int32
+	core := &fakeCore{unary: func(_ context.Context, rpc string, _ proto.Message) (proto.Message, error) {
+		if rpc != "ListActionGroups" {
+			t.Errorf("unexpected RPC after profile change: %s", rpc)
+			return nil, status.Error(codes.Unimplemented, rpc)
+		}
+		if reads.Add(1) == 1 {
+			return catalog, nil
+		}
+		return changed, nil
+	}}
+	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test-mcp__alpha","arguments":{}}}`
+	response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
+	body, err := io.ReadAll(response.Body)
+	if err != nil || reads.Load() < 2 || !bytes.Contains(body, []byte("unknown tool")) {
+		t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
 	}
 }
 

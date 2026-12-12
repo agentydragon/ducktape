@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -45,18 +44,10 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 	logger *slog.Logger,
 ) (map[string]policyActionIdentity, error) {
 	direct := map[string]policyActionIdentity{}
-	groups := slices.SortedFunc(slices.Values(catalog.GetActionGroups()), func(a, b *pb.ActionGroup) int {
-		return strings.Compare(a.GetKey(), b.GetKey())
-	})
-	for _, group := range groups {
+	for _, group := range sortedGroups(catalog) {
 		for _, name := range slices.Sorted(slices.Values(group.GetDirectTools())) {
-			action := offered(group, name)
+			action, selector := offered(group, name)
 			if action == nil {
-				continue
-			}
-			identity := actionIdentity{Group: group.GetKey(), Name: name}
-			selector, supported := directPolicySelector(identity, action)
-			if !supported {
 				continue
 			}
 			tool := t.directTool(group, action)
@@ -119,21 +110,6 @@ func (t *tools) directTools(logger *slog.Logger, direct map[string]policyActionI
 	}
 }
 
-func directPolicySelector(identity actionIdentity, action *pb.Action) (policyActionIdentity, bool) {
-	selector := policyActionIdentity{actionIdentity: identity}
-	if action == nil {
-		return selector, false
-	}
-	id, err := executionprofile.SelectID(action.GetAllowedProfileIds(), action.DirectToolProfileId)
-	if err != nil {
-		return selector, false
-	}
-	if id != nil {
-		selector.executionProfileID = *id
-	}
-	return selector, true
-}
-
 func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity, candidates map[policyActionIdentity]bool) []*mcp.Tool {
 	return slices.DeleteFunc(tools, func(tool *mcp.Tool) bool {
 		selector, isDirect := direct[tool.Name]
@@ -147,20 +123,12 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selec
 	ctx = context.WithoutCancel(ctx)
 	identity := selector.actionIdentity
 	name := request.Params.Name
-	groups, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
+	group, err := t.lookupGroup(ctx, identity.Group)
 	if err != nil {
 		return failedResult(ctx, logger, name, err), nil
 	}
-	var group *pb.ActionGroup
-	for _, candidate := range groups.GetActionGroups() {
-		if candidate.GetKey() == identity.Group {
-			group = candidate
-			break
-		}
-	}
-	action := offered(group, identity.Name)
-	current, ok := directPolicySelector(identity, action)
-	if !ok || current != selector {
+	action, current := offered(group, identity.Name)
+	if action == nil || current != selector {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
 	}
 	var arguments map[string]any
@@ -176,18 +144,27 @@ func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selec
 	return result, nil
 }
 
-// offered is the Action a group's direct tool name runs: one of its reviewed direct tools that the group offers now.
-// An unavailable group lists no Actions, so it offers none.
-func offered(group *pb.ActionGroup, name string) *pb.Action {
+// Registration and dispatch must agree on both the reviewed tool and its
+// execution profile. An unavailable group offers no Actions.
+func offered(group *pb.ActionGroup, name string) (*pb.Action, policyActionIdentity) {
 	if !slices.Contains(group.GetDirectTools(), name) {
-		return nil
+		return nil, policyActionIdentity{}
 	}
 	for _, action := range group.GetActions() {
-		if action.GetName() == name {
-			return action
+		if action.GetName() != name {
+			continue
 		}
+		id, err := executionprofile.SelectID(action.GetAllowedProfileIds(), action.DirectToolProfileId)
+		if err != nil {
+			return nil, policyActionIdentity{}
+		}
+		selector := policyActionIdentity{actionIdentity: actionIdentity{Group: group.GetKey(), Name: name}}
+		if id != nil {
+			selector.executionProfileID = *id
+		}
+		return action, selector
 	}
-	return nil
+	return nil, policyActionIdentity{}
 }
 
 func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {

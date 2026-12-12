@@ -136,48 +136,66 @@ type groupHealth struct {
 	Failures        int32      `json:"failures"`
 }
 
-// getActionGroup shows the connection state even when it is unavailable and offers no Actions.
-func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (*mcp.CallToolResult, error) {
+// lookupGroup reads the caller's current catalog. A missing group is distinct
+// from an unavailable one, whose health and executor are still visible.
+func (t *tools) lookupGroup(ctx context.Context, key string) (*pb.ActionGroup, error) {
 	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
 	if err != nil {
 		return nil, err
 	}
 	for _, group := range response.GetActionGroups() {
-		if group.GetKey() != input.Group {
-			continue
+		if group.GetKey() == key {
+			return group, nil
 		}
-		warnings := []groupWarning{}
-		for _, action := range group.GetActions() {
-			if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
-				warnings = append(warnings, groupWarning{Action: action.GetName(), Code: "input_schema_not_enforced", Detail: action.GetInputSchemaValidation().GetDetail()})
-			}
-		}
-		slices.SortFunc(warnings, func(a, b groupWarning) int { return strings.Compare(a.Action, b.Action) })
-		view := struct {
-			Group     string         `json:"group"`
-			Title     string         `json:"title"`
-			Available bool           `json:"available"`
-			Health    *groupHealth   `json:"health"`
-			Warnings  []groupWarning `json:"warnings"`
-		}{Group: group.GetKey(), Title: group.GetTitle(), Available: group.GetAvailable(), Warnings: warnings}
-		if health := group.GetHealth(); health != nil {
-			view.Health = &groupHealth{State: strings.ToLower(strings.TrimPrefix(health.GetState().String(), "MCP_LIFECYCLE_")), Failures: health.GetFailures()}
-			if health.Reason != nil {
-				reason := strings.ToLower(strings.TrimPrefix(health.GetReason().String(), "MCP_UNAVAILABLE_REASON_"))
-				view.Health.Reason = &reason
-			}
-			if stamp := health.GetLastDiscoveryAt(); stamp != nil {
-				at := stamp.AsTime()
-				view.Health.LastDiscoveryAt = &at
-			}
-			if stamp := health.GetRetryAt(); stamp != nil {
-				at := stamp.AsTime()
-				view.Health.RetryAt = &at
-			}
-		}
-		return actionresult.StructuredResult(view)
 	}
-	return nil, unknownGroup
+	return nil, nil
+}
+
+func sortedGroups(catalog *pb.ListActionGroupsResponse) []*pb.ActionGroup {
+	return slices.SortedFunc(slices.Values(catalog.GetActionGroups()), func(a, b *pb.ActionGroup) int {
+		return strings.Compare(a.GetKey(), b.GetKey())
+	})
+}
+
+// getActionGroup shows the connection state even when it is unavailable and offers no Actions.
+func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (*mcp.CallToolResult, error) {
+	group, err := t.lookupGroup(ctx, input.Group)
+	if err != nil {
+		return nil, err
+	}
+	if group == nil {
+		return nil, unknownGroup
+	}
+	warnings := []groupWarning{}
+	for _, action := range group.GetActions() {
+		if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
+			warnings = append(warnings, groupWarning{Action: action.GetName(), Code: "input_schema_not_enforced", Detail: action.GetInputSchemaValidation().GetDetail()})
+		}
+	}
+	slices.SortFunc(warnings, func(a, b groupWarning) int { return strings.Compare(a.Action, b.Action) })
+	view := struct {
+		Group     string         `json:"group"`
+		Title     string         `json:"title"`
+		Available bool           `json:"available"`
+		Health    *groupHealth   `json:"health"`
+		Warnings  []groupWarning `json:"warnings"`
+	}{Group: group.GetKey(), Title: group.GetTitle(), Available: group.GetAvailable(), Warnings: warnings}
+	if health := group.GetHealth(); health != nil {
+		view.Health = &groupHealth{State: strings.ToLower(strings.TrimPrefix(health.GetState().String(), "MCP_LIFECYCLE_")), Failures: health.GetFailures()}
+		if health.Reason != nil {
+			reason := strings.ToLower(strings.TrimPrefix(health.GetReason().String(), "MCP_UNAVAILABLE_REASON_"))
+			view.Health.Reason = &reason
+		}
+		if stamp := health.GetLastDiscoveryAt(); stamp != nil {
+			at := stamp.AsTime()
+			view.Health.LastDiscoveryAt = &at
+		}
+		if stamp := health.GetRetryAt(); stamp != nil {
+			at := stamp.AsTime()
+			view.Health.RetryAt = &at
+		}
+	}
+	return actionresult.StructuredResult(view)
 }
 
 type getActionPolicyInput struct {
@@ -245,27 +263,29 @@ type listActionRequestEventsInput struct {
 }
 
 func (t *tools) listActions(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	groups := slices.SortedFunc(slices.Values(response.GetActionGroups()), func(a, b *pb.ActionGroup) int {
-		return strings.Compare(a.GetKey(), b.GetKey())
-	})
-	if input.Group != nil && !slices.ContainsFunc(groups, func(group *pb.ActionGroup) bool {
-		return group.GetKey() == *input.Group
-	}) {
-		return nil, unknownGroup
-	}
-	if input.After != nil && input.Group != nil && input.After.Group != *input.Group {
-		return nil, afterElsewhere
+	var groups []*pb.ActionGroup
+	if input.Group != nil {
+		group, err := t.lookupGroup(ctx, *input.Group)
+		if err != nil {
+			return nil, err
+		}
+		if group == nil {
+			return nil, unknownGroup
+		}
+		if input.After != nil && input.After.Group != *input.Group {
+			return nil, afterElsewhere
+		}
+		groups = []*pb.ActionGroup{group}
+	} else {
+		response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
+		if err != nil {
+			return nil, err
+		}
+		groups = sortedGroups(response)
 	}
 	view := actionPage{Actions: []actionSummary{}}
 scan:
 	for _, group := range groups {
-		if input.Group != nil && group.GetKey() != *input.Group {
-			continue
-		}
 		actions := slices.SortedFunc(slices.Values(group.GetActions()), func(a, b *pb.Action) int {
 			return strings.Compare(a.GetName(), b.GetName())
 		})
@@ -376,14 +396,14 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 	}
 	switch input.RespondWith {
 	case "result":
-		executor, found, err := t.executor(ctx, request.GetAction().GetGroup())
+		group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 		if err != nil {
 			return nil, err
 		}
-		if !found {
+		if group == nil {
 			return nil, fmt.Errorf("group %q of request %s is not configured", request.GetAction().GetGroup(), request.GetId())
 		}
-		return actionresult.Result(request, executor, t.maxWaitSeconds)
+		return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
 	case "receipt":
 		return receiptResult(request, input.IncludeFields)
 	default:
@@ -424,14 +444,14 @@ func (t *tools) getActionResult(ctx context.Context, input namedRequest) (*mcp.C
 	if err != nil {
 		return nil, err
 	}
-	executor, found, err := t.executor(ctx, request.GetAction().GetGroup())
+	group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 	if err != nil {
 		return nil, err
 	}
-	if !found {
+	if group == nil {
 		return nil, groupGone
 	}
-	return actionresult.Result(request, executor, t.maxWaitSeconds)
+	return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
 }
 
 // namedReceipt reads the request a caller names, waiting as it asks.
@@ -472,20 +492,6 @@ func parseRequestID(text string) (string, error) {
 		return "", toolError(fmt.Sprintf("request_id %q is not a UUID: %v", text, err))
 	}
 	return id.String(), nil
-}
-
-// executor is the executor kind of a configured group, and whether the group is configured.
-func (t *tools) executor(ctx context.Context, group string) (pb.ExecutorKind, bool, error) {
-	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-	if err != nil {
-		return 0, false, err
-	}
-	for _, configured := range response.GetActionGroups() {
-		if configured.GetKey() == group {
-			return configured.GetExecutorKind(), true, nil
-		}
-	}
-	return 0, false, nil
 }
 
 type cancellation struct {
