@@ -38,6 +38,7 @@ func (s *targetTestServer) GetTargetHistory(_ context.Context, req *targetpb.Get
 	pageToken := req.GetPageToken()
 	s.pageTokens = append(s.pageTokens, pageToken)
 	page, ok := s.pages[pageToken]
+	delete(s.pages, pageToken) // A pagination loop must fail the test instead of spinning.
 	if !ok {
 		s.t.Errorf("unexpected page token %q", pageToken)
 		return nil, grpcstatus.Error(codes.InvalidArgument, "unexpected page token")
@@ -53,6 +54,7 @@ func (s *targetTestServer) GetTargetStats(_ context.Context, req *targetpb.GetTa
 func (s *targetTestServer) GetTargetFlakeSamples(_ context.Context, req *targetpb.GetTargetFlakeSamplesRequest) (*targetpb.GetTargetFlakeSamplesResponse, error) {
 	s.flakeRequests = append(s.flakeRequests, proto.Clone(req).(*targetpb.GetTargetFlakeSamplesRequest))
 	page, ok := s.flakePages[req.GetPageToken()]
+	delete(s.flakePages, req.GetPageToken())
 	if !ok {
 		s.t.Errorf("unexpected flake page token %q", req.GetPageToken())
 		return nil, grpcstatus.Error(codes.InvalidArgument, "unexpected page token")
@@ -374,6 +376,25 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 	}
 	if response.GetNextPageToken() != "" {
 		t.Errorf("combined response kept next page token %q", response.GetNextPageToken())
+	}
+}
+
+func TestTargetHistoryRejectsPageCycleBeforeOutput(t *testing.T) {
+	service := &targetTestServer{
+		t: t,
+		pages: map[string]*targetpb.GetTargetHistoryResponse{
+			"":  {NextPageToken: "a"},
+			"a": {NextPageToken: "b"},
+			"b": {NextPageToken: "a"},
+		},
+	}
+	startBuildBuddyTestServer(t, service)
+	setJSONOutput(t, true)
+	cmd := targetHistorySubCmd()
+	cmd.SetArgs([]string{"--repo", "https://repo.test/project"})
+	output, err := captureStdout(t, cmd.Execute)
+	if err == nil || len(service.pageTokens) != 3 || len(output) != 0 {
+		t.Fatalf("history cycle: error %v, tokens %q, output %q", err, service.pageTokens, output)
 	}
 }
 

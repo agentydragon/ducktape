@@ -231,13 +231,11 @@ func searchInvocationList(c *client, req *invocationpb.SearchInvocationRequest, 
 	}
 
 	result := &invocationpb.SearchInvocationResponse{}
-	seenPageTokens := make(map[string]struct{})
+	seen := pageTokens{}
 	for {
-		pageToken := req.GetPageToken()
-		if _, ok := seenPageTokens[pageToken]; ok {
-			return nil, fmt.Errorf("SearchInvocation returned repeated page token %q", pageToken)
+		if err := seen.check("SearchInvocation", req.GetPageToken()); err != nil {
+			return nil, err
 		}
-		seenPageTokens[pageToken] = struct{}{}
 		page, err := c.rpc.SearchInvocation(context.Background(), req)
 		if err != nil {
 			return nil, err
@@ -249,9 +247,6 @@ func searchInvocationList(c *client, req *invocationpb.SearchInvocationRequest, 
 		nextPageToken := page.GetNextPageToken()
 		if nextPageToken == "" {
 			return result, nil
-		}
-		if _, ok := seenPageTokens[nextPageToken]; ok {
-			return nil, fmt.Errorf("SearchInvocation returned repeated page token %q", nextPageToken)
 		}
 		req.PageToken = nextPageToken
 	}

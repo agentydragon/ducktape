@@ -150,7 +150,11 @@ func executionFilesCmd() *cobra.Command {
 		RunE: withClient(func(c *client, args []string) error {
 			out := &cachepb.GetExecutionDownloadsResponse{}
 			var pageToken string
+			seen := pageTokens{}
 			for i := 0; i < 100; i++ { // bound pagination as a safety cap
+				if err := seen.check("GetExecutionDownloads", pageToken); err != nil {
+					return err
+				}
 				req := &cachepb.GetExecutionDownloadsRequest{
 					InvocationId: args[0],
 					ExecutionId:  args[1],

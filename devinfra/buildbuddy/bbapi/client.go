@@ -121,6 +121,16 @@ func (c *client) resolveGroupID(repo string) (string, error) {
 	return "", fmt.Errorf("no invocations found for repo %s; cannot determine group_id", repo)
 }
 
+type pageTokens map[string]bool
+
+func (seen pageTokens) check(method, token string) error {
+	if seen[token] {
+		return fmt.Errorf("%s returned repeated page token %q", method, token)
+	}
+	seen[token] = true
+	return nil
+}
+
 type httpError struct {
 	status int
 	body   string

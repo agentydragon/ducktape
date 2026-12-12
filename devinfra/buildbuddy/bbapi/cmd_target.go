@@ -124,7 +124,11 @@ func targetHistorySubCmd() *cobra.Command {
 func fetchAllTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, since time.Time) (*targetpb.GetTargetHistoryResponse, error) {
 	result := &targetpb.GetTargetHistoryResponse{}
 	indexesByLabel := make(map[string]int)
+	seen := pageTokens{}
 	for {
+		if err := seen.check("GetTargetHistory", req.GetPageToken()); err != nil {
+			return nil, err
+		}
 		page, err := c.rpc.GetTargetHistory(context.Background(), req)
 		if err != nil {
 			return nil, err
@@ -328,11 +332,11 @@ func targetFlakesSubCmd() *cobra.Command {
 
 func fetchAllTargetFlakeSamples(c *client, req *targetpb.GetTargetFlakeSamplesRequest) (*targetpb.GetTargetFlakeSamplesResponse, error) {
 	result := &targetpb.GetTargetFlakeSamplesResponse{}
-	seenPageTokens := make(map[string]struct{})
-	if token := req.GetPageToken(); token != "" {
-		seenPageTokens[token] = struct{}{}
-	}
+	seen := pageTokens{}
 	for {
+		if err := seen.check("GetTargetFlakeSamples", req.GetPageToken()); err != nil {
+			return nil, err
+		}
 		page, err := c.rpc.GetTargetFlakeSamples(context.Background(), req)
 		if err != nil {
 			return nil, err
@@ -345,10 +349,6 @@ func fetchAllTargetFlakeSamples(c *client, req *targetpb.GetTargetFlakeSamplesRe
 		if nextPageToken == "" {
 			break
 		}
-		if _, ok := seenPageTokens[nextPageToken]; ok {
-			return nil, fmt.Errorf("GetTargetFlakeSamples returned repeated next_page_token %q", nextPageToken)
-		}
-		seenPageTokens[nextPageToken] = struct{}{}
 		req.PageToken = nextPageToken
 	}
 	return result, nil
