@@ -695,13 +695,24 @@ def checkProxyHandler (handler : Addr) : M W Unit := fun s =>
   | some _ => .ok () s
   | none => .unknown (.model "model: no object at the address") s
 
-/-- The target must still support the model's own-descriptor checks. -/
+/-- Permit one non-callable Proxy target over an ordinary object. Missing
+get traps can forward through both layers. A successful outer trap still
+needs the inner Proxy's unsupported [[GetOwnProperty]] operation. -/
+def proxyTargetCallable (target : Addr) : M W Bool := do
+  match ← inspectProxy (.obj target) with
+  | none => return (← getNonProxyObj target).code.isSome
+  | some inner =>
+    if inner.callable then unknown "unsupported callable Proxy target"
+    else
+      let _ ← getNonProxyObj inner.target
+      pure false
+
 def constructProxy (args : List Val) : M W Val := do
   match args.headD .undef, args[1]?.getD .undef with
   | .obj target, .obj handler =>
-    let object ← getNonProxyObj target
+    let callable ← proxyTargetCallable target
     checkProxyHandler handler
-    .obj <$> alloc (proxyObject target handler object.code.isSome)
+    .obj <$> alloc (proxyObject target handler callable)
   | .host _, _ | _, .host _ | .error .., _ | _, .error .. =>
     unknown "Proxy requires modeled target and handler objects"
   | _, _ => throwErr .type "Proxy target and handler must be objects"

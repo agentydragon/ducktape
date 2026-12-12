@@ -174,10 +174,34 @@ for (const trap of ['throw "lookup";', 'return function () { throw "call"; };'])
   );
 }
 
-// Target descriptor checks still require a non-Proxy target.
+checkReads(
+  `"use strict";
+   const target = new Proxy({ answer: 42, get self() { return this; } }, {});
+   const outer = new Proxy(target, {});
+   const receiver = {};
+   console.log(outer.answer, outer.self === outer, Reflect.get(outer, "self", receiver) === receiver);`,
+  ["42 true true"]
+);
+
+// A successful outer trap needs the inner Proxy's own descriptor.
 const nestedTarget = evaluate(`"use strict";
   const target = new Proxy({ answer: 42 }, {});
-  console.log(new Proxy(target, {}).answer);`);
-assert.deepEqual(nestedTarget.node, ["42"]);
+  console.log(new Proxy(target, { get() { console.log("trap"); return 42; } }).answer);`);
+assert.deepEqual(nestedTarget.node, ["trap", "42"]);
+assert.deepEqual(nestedTarget.model.out, ["trap"]);
 assert.equal(nestedTarget.model.end, "unknown");
 assert.equal(nestedTarget.model.detail, "unsupported Proxy internal method");
+
+const tooDeep = evaluate(`"use strict";
+  const target = new Proxy(new Proxy({ answer: 42 }, {}), {});
+  console.log(new Proxy(target, {}).answer);`);
+assert.deepEqual(tooDeep.node, ["42"]);
+assert.equal(tooDeep.model.end, "unknown");
+assert.equal(tooDeep.model.detail, "unsupported Proxy internal method");
+
+const callableTarget = evaluate(`"use strict";
+  const target = new Proxy(function () {}, {});
+  console.log(typeof new Proxy(target, {}));`);
+assert.deepEqual(callableTarget.node, ["function"]);
+assert.equal(callableTarget.model.end, "unknown");
+assert.equal(callableTarget.model.detail, "unsupported callable Proxy target");
