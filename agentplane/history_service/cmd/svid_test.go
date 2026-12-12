@@ -259,9 +259,8 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		t.Fatalf("another Identity read the Session: %v", err)
 	}
 
-	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
-	successor := successorIdentity
-	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
+	successor := policy.ReplaceIdentityAndWait(t, first.Identity)
+	successorWorkload := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8], successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(ca.Connect(t, service.rpcAddress, successorWorkload.URI, peertls.HistoryIngressURI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)

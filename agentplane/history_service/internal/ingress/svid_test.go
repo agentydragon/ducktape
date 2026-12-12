@@ -169,7 +169,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
 	policy := defaultPolicyOf(t)
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-first-sandbox")
-	sibling := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-sibling-sandbox"), first.Identity)
+	sibling := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-sibling-sandbox", first.Identity)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-other-sandbox")
 	account := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-account-sandbox")
 	service, _ := newService(t, testSilenceLimit)
@@ -207,16 +207,14 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		}
 	}
 
-	// A same-named successor Identity in the same Sandbox is another writer.
+	// A same-named successor Identity cannot write to the retained Session.
 	first.Revoke(t)
-	firstIdentity := auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)}
-	policy.DeleteOutOfBandAndWait(t, firstIdentity)
+	policy.DeleteOutOfBandAndWait(t, first.Identity)
 	if !readsAs(t, service.History, first.Identity, session) {
 		t.Fatal("a retained Session stopped reading once its Sandbox and Identity were deleted")
 	}
-	successor := policy.CreateIdentityAndWait(t, firstIdentity.Name)
-	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-recreated-sandbox"),
-		successor)
+	successor := policy.CreateIdentityAndWait(t, first.Identity.Name)
+	recreated := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-recreated-sandbox", successor)
 	// The view has the successor, so the recreated Sandbox's credential is authenticated and is no writer of the
 	// predecessor's Session.
 	refused := connect(recreated.URI).open(t, "")
