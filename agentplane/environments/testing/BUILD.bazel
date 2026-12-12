@@ -19,7 +19,6 @@ py_library(
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
-        "//devinfra/testing:undeclared_outputs",
         "//util:db_url",
         "@pypi//grpcio",
         "@pypi//protobuf",
