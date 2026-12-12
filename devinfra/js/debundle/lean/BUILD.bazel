@@ -603,6 +603,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
+    module_system = True,
     deps = [
         ":corejs_from_estree",
         ":corejs_opaque_context",
@@ -868,6 +869,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
+    module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
@@ -895,6 +897,7 @@ lean_library(
 lean_library(
     name = "corejs_authenticated_source",
     srcs = ["EsmSplit/CoreJS/AuthenticatedSource.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_input",
         ":estree_units",
@@ -904,6 +907,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_input_census",
     srcs = ["EsmSplit/CoreJS/LinkedInputCensus.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":corejs_host_profile",
@@ -918,6 +922,7 @@ lean_library(
 lean_library(
     name = "corejs_constructed_output",
     srcs = ["EsmSplit/CoreJS/ConstructedOutput.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_input",
         ":corejs_plan_placement",
@@ -1851,6 +1856,7 @@ lean_library(
 lean_library(
     name = "corejs_indexed_source_schedule",
     srcs = ["EsmSplit/CoreJS/IndexedSourceSchedule.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_linked_input",
@@ -2925,6 +2931,7 @@ lean_library(
 lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
+    module_system = True,
     deps = [
         ":corejs_estree_name",
         ":corejs_fragment",
@@ -2992,6 +2999,7 @@ executable_test(
 lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
+    module_system = True,
     deps = [
         ":corejs_decode",
         ":corejs_eval",
@@ -3050,6 +3058,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_modules",
     srcs = ["EsmSplit/CoreJSMain.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":corejs_fragment",
@@ -3931,6 +3940,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_inline_plan",
     srcs = ["EsmSplit/CoreJS/IndexedInlinePlan.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_indexed_input_checks",
@@ -3956,6 +3966,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_placement_constructor",
     srcs = ["EsmSplit/CoreJS/PlacementConstructor.lean"],
+    module_system = True,
     deps = [
         ":corejs_authenticated_source",
         ":corejs_indexed_checked_split",
@@ -4137,6 +4148,7 @@ lean_proof_test(
 test_runner(
     name = "retrier_pending_runner",
     src = "RetrierPendingTest.lean",
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
         ":corejs_authenticated_source",

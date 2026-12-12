@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.IndexedInputChecks
-import EsmSplit.CoreJS.IndexedReorder
-import EsmSplit.CoreJS.IndexedSourceSchedule
+module
+
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.IndexedInputChecks
+public import EsmSplit.CoreJS.IndexedReorder
+public import EsmSplit.CoreJS.IndexedSourceSchedule
+
+public section
 
 /-! A checked inline-export source family for the actual indexed decoder and
 supplied plan. Helpers extract declarations. The entry retains the remaining
