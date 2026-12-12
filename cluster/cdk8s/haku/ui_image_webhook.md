@@ -4,7 +4,9 @@ The **operator-owned** half of haku-ui's image automation: a generic Flux `Recei
 Forgejo `package` (image publish) and `push` (git push) webhooks — both provisioned by
 `tf/gitops/haku-state` — hit, so Flux reconciles the whole deploy chain immediately instead
 of stacking 5m polls: ImageRepository scan, ImageUpdateAutomation tag-bump commit, and the
-GitRepository fetch that feeds the `haku-state-workloads` apply.
+GitRepository fetch that feeds the `haku-state-workloads` apply. A second Receiver,
+`haku-state-gitlab` (type `gitlab`, token-verified), takes `main` pushes from the GitLab
+project hook in `tf/gitops/gitlab` and fetches both haku-state sources.
 
 **Why this isn't in Haku's haku-state** (where the rest of the automation lives —
 its `k8s/haku-ui-image-automation/`): a `Receiver` can force-reconcile any

@@ -617,6 +617,36 @@ resource "kubernetes_secret_v1" "haku_state" {
   }
 }
 
+resource "random_password" "haku_state_webhook" {
+  length  = 40
+  special = false
+}
+
+# Read by the haku-state-gitlab Receiver (cluster/cdk8s/haku/ui_image_webhook.py).
+resource "kubernetes_secret_v1" "haku_state_webhook" {
+  metadata {
+    name      = "haku-state-gitlab-webhook"
+    namespace = "flux-system"
+  }
+
+  data = {
+    token = random_password.haku_state_webhook.result
+  }
+}
+
+# Push events only. The Forgejo package webhook (tf/gitops/haku-state) still
+# reports Haku's image publishes, since the registry stays on Forgejo.
+resource "gitlab_project_hook" "haku_state" {
+  project                   = gitlab_project.haku_state.id
+  url                       = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.haku_state_webhook.result, "haku-state-gitlab", "flux-system"]))}"
+  name                      = "Flux haku-state"
+  token                     = random_password.haku_state_webhook.result
+  push_events               = true
+  push_events_branch_filter = "main"
+  tag_push_events           = false
+  enable_ssl_verification   = true
+}
+
 # Haku-authored jobs run only here, never on another project's runner. Branch
 # pipelines need it too, so it is not limited to protected refs.
 resource "gitlab_user_runner" "haku_state" {
