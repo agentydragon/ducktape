@@ -248,13 +248,7 @@ func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
 	if err != nil {
 		return nil, err
 	}
-	pending := make([]protocol.ToolInvocation, 0, len(calls))
-	for _, call := range calls {
-		if !answered[call.CallID] {
-			pending = append(pending, call)
-		}
-	}
-	return pending, nil
+	return protocol.DeleteAnsweredCalls(calls, answered), nil
 }
 
 func (c *Context) visitToolBlocks(role Role, kind BlockType, visit func(int, map[string]json.RawMessage) error) error {

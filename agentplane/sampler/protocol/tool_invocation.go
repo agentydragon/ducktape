@@ -1,6 +1,9 @@
 package protocol
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ToolInvocation is a provider-neutral projection of a model tool call. SourceRecord is the
 // one-based position in the native conversation, so an adapter can answer the originating call
@@ -20,6 +23,11 @@ func FindToolCall(calls []ToolInvocation, callID string) (ToolInvocation, error)
 		}
 	}
 	return ToolInvocation{}, ErrMissing
+}
+
+// DeleteAnsweredCalls filters a freshly decoded slice in place, preserving call order.
+func DeleteAnsweredCalls(calls []ToolInvocation, answered map[string]bool) []ToolInvocation {
+	return slices.DeleteFunc(calls, func(call ToolInvocation) bool { return answered[call.CallID] })
 }
 
 // MatchesRecord checks a result against its native call. A result without

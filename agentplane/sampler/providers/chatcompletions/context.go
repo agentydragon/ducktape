@@ -185,7 +185,7 @@ func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(calls, func(call protocol.ToolInvocation) bool { return answered[call.CallID] }), nil
+	return protocol.DeleteAnsweredCalls(calls, answered), nil
 }
 
 func (c *Context) CheckSettled() error {
