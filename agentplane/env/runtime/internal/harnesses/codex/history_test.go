@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex/protocol"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/testing/adaptertest"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 )
 
@@ -24,7 +25,7 @@ func (j *historyJournal) ObservedItems(_ context.Context, turn string) (map[stri
 func (j *historyJournal) RecoveryTurns(context.Context) ([]string, error) { return j.turns, nil }
 
 type historyHost struct {
-	harness.AdapterHost
+	*adaptertest.Host
 	journal  *historyJournal
 	pages    []string
 	requests []protocol.ThreadItemsListParams
@@ -53,13 +54,22 @@ func (h *historyHost) RequestNativeHandshake(_ context.Context, raw json.RawMess
 	if !matches(raw) {
 		return harness.NativeReceipt{}, errors.New("history RPC response did not match")
 	}
-	return harness.NativeReceipt{Frame: raw}, nil
+	return harness.NativeReceipt{Frame: raw, Sequence: uint64(len(h.requests))}, nil
 }
 
 func newHistoryAdapter(items map[string]harness.ObservedItem, pages ...string) (*codexAdapter, *historyHost) {
 	mode := protocol.Paginated
-	host := &historyHost{journal: &historyJournal{observed: map[string]map[string]harness.ObservedItem{"turn": items}, turns: []string{"turn"}}, pages: pages}
-	return &codexAdapter{host: host, threadID: "thread", historyMode: &mode}, host
+	base := adaptertest.NewHost()
+	host := &historyHost{
+		Host: base,
+		journal: &historyJournal{
+			AdapterJournal: base.Journal(), observed: map[string]map[string]harness.ObservedItem{"turn": items}, turns: []string{"turn"},
+		},
+		pages: pages,
+	}
+	adapter := New(host).(*codexAdapter)
+	adapter.historyMode = &mode
+	return adapter, host
 }
 
 func assertDisposition(t *testing.T, report *eventpb.ConversationReconciled, id string, want eventpb.RecoveryDisposition) {
@@ -97,7 +107,7 @@ func TestHistoryReadsOnlyRequestedTurnAndFollowsEveryPage(t *testing.T) {
 		t.Fatalf("requests = %v", host.requests)
 	}
 	for _, req := range host.requests {
-		if req.ThreadID != "thread" || req.TurnID == nil || *req.TurnID != "turn" || req.Limit == nil || *req.Limit != 100 {
+		if req.ThreadID != host.SessionState.NativeSessionID || req.TurnID == nil || *req.TurnID != "turn" || req.Limit == nil || *req.Limit != 100 {
 			t.Fatalf("unbounded or incorrectly scoped history request: %+v", req)
 		}
 	}

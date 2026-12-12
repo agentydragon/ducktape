@@ -12,11 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/testing/adaptertest"
 )
 
-func newAdapterTestHost() *adaptertest.Host { return adaptertest.NewHost() }
-
 func TestClaudeLateControlResponseSettlesPendingModelChange(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 	if err := adapter.ChangeModel(ctx, "model-1", "claude-model"); err != nil {
 		t.Fatalf("ChangeModel error = %v", err)
@@ -55,7 +53,7 @@ func TestClaudeLateControlResponseSettlesPendingModelChange(t *testing.T) {
 
 func TestClaudeOutboundFramesKeepNativeNullableFields(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 	if err := adapter.Submit(ctx, "input-1", "hello"); err != nil {
 		t.Fatal(err)
@@ -98,7 +96,7 @@ func TestClaudePermissionReplyPreservesInput(t *testing.T) {
 		`null`,
 	} {
 		t.Run(input, func(t *testing.T) {
-			host := newAdapterTestHost()
+			host := adaptertest.NewHost()
 			adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 			frame := json.RawMessage(`{"type":"control_request","request_id":"permission-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":` + input + `}}`)
 			if err := adapter.OnFrame(context.Background(), frame, 1); err != nil {
@@ -133,7 +131,7 @@ func TestClaudePermissionReplyPreservesInput(t *testing.T) {
 func TestClaudePermissionReplyRejectsNonObjectInput(t *testing.T) {
 	for _, input := range []string{`[]`, `"text"`, `42`} {
 		t.Run(input, func(t *testing.T) {
-			host := newAdapterTestHost()
+			host := adaptertest.NewHost()
 			adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 			frame := json.RawMessage(`{"type":"control_request","request_id":"permission-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":` + input + `}}`)
 			if err := adapter.OnFrame(context.Background(), frame, 1); err == nil {
@@ -147,7 +145,7 @@ func TestClaudePermissionReplyRejectsNonObjectInput(t *testing.T) {
 }
 
 func TestClaudeUnknownControlRequestGetsCorrelatedError(t *testing.T) {
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 	frame := json.RawMessage(`{"type":"control_request","request_id":"future-request","request":{"subtype":"future_control","payload":{"large":9007199254740993}}}`)
 	original := append(json.RawMessage(nil), frame...)
@@ -177,7 +175,7 @@ func TestClaudeUnknownControlRequestGetsCorrelatedError(t *testing.T) {
 func TestClaudeToolArgumentsPreserveNativePayload(t *testing.T) {
 	for _, input := range []string{`{ "large": 9007199254740993, "escaped": "\u0061", "text": "<&>" }`, `null`} {
 		t.Run(input, func(t *testing.T) {
-			host := newAdapterTestHost()
+			host := adaptertest.NewHost()
 			adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 			frame := json.RawMessage(`{"type":"assistant","message":{"id":"message-1","content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":` + input + `}]}}`)
 			original := append(json.RawMessage(nil), frame...)
@@ -202,7 +200,7 @@ func TestClaudeToolArgumentsPreserveNativePayload(t *testing.T) {
 
 func TestClaudeChildFramesStayOutsideRootTurnAndInputCohort(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 	if err := adapter.Submit(ctx, "input-1", "ROOT_INPUT"); err != nil {
 		t.Fatal(err)
@@ -256,7 +254,7 @@ func uint64Bytes(values []uint64) []byte {
 
 func TestClaudeCancellationSettlesOnlyPendingInputOnce(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host, harness.LaunchConfig{Binary: "/bin/false"})
 	if err := adapter.Submit(ctx, "input-1", "hello"); err != nil {
 		t.Fatal(err)
