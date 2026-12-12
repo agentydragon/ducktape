@@ -645,6 +645,28 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_retained_callback",
+    srcs = ["EsmSplit/CoreJS/RetainedCallback.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_reachability",
+        ":corejs_split",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_retained_callback_axioms_test",
+    modules = ["EsmSplit.CoreJS.RetainedCallback"],
+    required_theorems = [
+        "CoreJS.RetainedCallback.call_reads",
+        "CoreJS.RetainedCallback.across_write",
+        "CoreJS.RetainedCallback.Observations.no_snapshot",
+        "CoreJS.RetainedCallback.ordered_hoist",
+    ],
+    deps = [":corejs_retained_callback"],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
