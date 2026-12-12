@@ -4,6 +4,7 @@ import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
@@ -268,6 +269,63 @@ private def keepGoingTest : IO Unit := do
       let .ok () final := runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
       let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
 
+/-- A dependency moves its tag, then its site. The middle request omits
+the new dependency. The template registry exists only in the installed
+program, and the entry observes just one of the library's two sevens. -/
+private def checkedLayoutTest : IO Unit := do
+  let add (input : GraphInput) (name text : String) : Except String GraphInput := do
+    let parsed ← NativeJs.resolveSource text
+    input.push (← GraphModule.fromAST name parsed.program)
+  let entry := "entry.mjs"
+  let library := "library.mjs"
+  let input ← IO.ofExcept (add {} entry "import { answer } from './library.mjs'; export const result = answer;")
+  let input ← IO.ofExcept (add input library
+    "export function tag(strings) { return 7; } export const answer = tag`x`; export const twin = 7;")
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let tag : MoveOperation := ⟨library, "tag.mjs", [0], .exact []⟩
+    let site : MoveOperation := ⟨library, "site.mjs", [1], .exact [tag.target]⟩
+    let bad := { site with target := "missing-import.mjs", importOrder := .exact [] }
+    let ops := [Operation.move tag, .move bad, .move site]
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match run : applyKeepGoing step (graph, #[]) ops with
+    | ((next, levels), refused) =>
+      let [failure] := refused | throw (IO.userError "expected just the middle refusal")
+      unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
+          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+        throw (IO.userError failure.refusal.reason)
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the retained steps lost their ordered schedule")
+      have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
+      let raw := next.checked.program
+      let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
+          (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
+          (SyntaxMatch.programEq output next.layout.installed).isSome do
+        throw (IO.userError "the accepted layout did not reconstruct the installed program")
+      let cells (p : CoreJS.Program) : IO EntryExports.Bindings := do
+        let link ← IO.ofExcept (checkLink p)
+        IO.ofExcept (EntryExports.resolve library link.linked)
+      let original ← cells graph.installed
+      let some answer := original.lookup "answer" | throw (IO.userError "missing answer")
+      let some twin := original.lookup "twin" | throw (IO.userError "missing twin")
+      let actual ← cells output
+      unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
+        throw (IO.userError "the library lost a public cell")
+      let .ok () final := runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      for addr in [answer, twin] do
+        let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
+      -- Redirect only the unused export. Even ordered links for the entry
+      -- do not suffice to establish the graph-wide public cell property.
+      let wrong := { output with modules := output.modules.map fun m =>
+        if m.name != library then m else
+          { m with exports := m.exports.map fun (name, localName) =>
+            (name, if name == "twin" then "answer" else localName) } }
+      unless (← cells wrong).lookup "twin" == some answer &&
+          (checkMoveSchedule [] graph.installed wrong matches .ok (.ordered _)) do
+        throw (IO.userError "the control did not isolate the non-entry export")
+
 end EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
@@ -278,3 +336,4 @@ def main : IO Unit := do
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.terminalExportTest
   EsmSplit.Approaches.Operations.keepGoingTest
+  EsmSplit.Approaches.Operations.checkedLayoutTest
