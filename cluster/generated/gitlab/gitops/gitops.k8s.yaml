@@ -1024,13 +1024,15 @@ spec:
         allow_force_push = false
       }
 
+      # Reflector delivers each credential to its consumer namespace. Agentplane copies
+      # its writer through ESO, so it has no Reflector target.
       locals {
         haku_state_clients = {
-          runtime    = { role = "developer", scope = "write_repository" }
-          agentplane = { role = "developer", scope = "write_repository" }
-          flux-write = { role = "developer", scope = "write_repository" }
-          flux-read  = { role = "reporter", scope = "read_repository" }
-          claude     = { role = "reporter", scope = "read_repository" }
+          runtime    = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
+          agentplane = { role = "developer", scope = "write_repository", namespace = null }
+          flux-write = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
+          flux-read  = { role = "reporter", scope = "read_repository", namespace = "flux-system" }
+          claude     = { role = "reporter", scope = "read_repository", namespace = "claude-sandbox" }
         }
       }
 
@@ -1050,13 +1052,19 @@ spec:
         depends_on = [gitlab_branch_protection.haku_state_main]
       }
 
-      # Stage Git credentials without distributing them or switching any consumer.
+      # Consumers keep reading Forgejo until the cutover switches URL and credential together.
       resource "kubernetes_secret_v1" "haku_state" {
         for_each = gitlab_project_access_token.haku_state
 
         metadata {
           name      = each.value.name
           namespace = "gitlab"
+          annotations = local.haku_state_clients[each.key].namespace == null ? null : {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = local.haku_state_clients[each.key].namespace
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = local.haku_state_clients[each.key].namespace
+          }
         }
 
         data = {
