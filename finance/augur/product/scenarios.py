@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
@@ -61,7 +61,6 @@ from finance.augur.sim.income import ORDINARY_INCOME, InterestIncome, TransferDe
 from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import Amount, IndexedAmount, MarketPath, Series
 from finance.augur.sim.money import Currency
-from finance.augur.sim.pricing import OccupancyMode, insurance_rate, maintenance_rate
 from finance.augur.sim.private_equity import TenderPolicy
 from finance.augur.sim.private_equity_series import compile_private_equity_series
 from finance.augur.sim.property import (
@@ -296,15 +295,9 @@ def build_situation(
                         for jurisdiction_id, cap in MORTGAGE_INTEREST_PRINCIPAL_CAPS.items()
                     },
                 )
-        expense_wiring = _wire_property_expenses(
-            scenario_key,
-            property_=property_,
-            primary_agent_id=primary_agent_id,
-            horizon_months=horizon_months,
-            currency=currency,
-        )
-        accounts.extend(expense_wiring.accounts)
-        obligations.extend(expense_wiring.obligations)
+        for expense in _property_expenses(scenario_key, property_=property_, primary=primary, currency=currency):
+            accounts.append((expense.to_account, 0))
+            obligations.append(expense)
         rental_wiring = _wire_landlord_rental(
             purchase,
             property_=property_,
@@ -529,130 +522,60 @@ def _resolve_monthly_rent(rental: RentalIncomePlan, *, property_: Property) -> D
     return _amount(property_.rent_estimate)
 
 
-def _schedule_e_split(rented_fraction: float) -> tuple[TransferDeductionCategory | None, float]:
-    """Compute the (`deduction_category`, `deductible_fraction`) pair for a property expense.
-
-    Rented fraction > 0 → property expenses route a `rented_fraction` share to Schedule E
-    against rental income; fraction = 0 (pure owner-occupied) → no Schedule E deduction
-    (mortgage interest and SALT are handled separately); this helper only handles
-    the Schedule E expense share.
-    """
-
-    if rented_fraction <= 0.0:
-        return (None, 0.0)
-    return ("ordinary", float(rented_fraction))
-
-
-def _initial_occupancy(purchase: PropertyPurchase) -> tuple[OccupancyMode, float]:
-    """Initial-month (occupancy_mode, rented_fraction) implied by the purchase.
-
-    Expense pricing still uses the initial state. Section 121 primary-residence use is now
-    tracked separately by sim-side agent assignment events.
-    """
-
-    if purchase.initial_rental is None:
-        return OccupancyMode.OWNER_OCCUPIED if purchase.is_primary_residence else OccupancyMode.OFF, 0.0
-    fraction = float(purchase.initial_rental.fraction_rented)
-    if fraction >= 1.0:
-        return OccupancyMode.RENTED_FULL, 1.0
-    return OccupancyMode.RENTED_PARTIAL, fraction
-
-
-@dataclass(frozen=True)
-class PropertyExpenseWiring:
-    """Payees and obligations for recurring property expenses."""
-
-    accounts: tuple[tuple[AccountRef, int], ...]
-    obligations: tuple[Obligation, ...]
-
-
-def _wire_property_expenses(
-    scenario_key: ScenarioKey,
-    *,
-    property_: Property,
-    primary_agent_id: AgentId,
-    horizon_months: int,
-    currency: Currency,
-) -> PropertyExpenseWiring:
-    """Wire HOA, insurance, and maintenance payees for one purchased property.
-
-    The returned tuple fields are immutable so the caller can merge this property's wiring
-    into the scenario's parallel collections without handing mutable lists into the helper.
-    Property tax remains a policy rather than a payee obligation and is wired by the caller.
-    """
+def _property_expenses(
+    scenario_key: ScenarioKey, *, property_: Property, primary: AccountRef, currency: Currency
+) -> Iterator[Obligation]:
+    """Recurring bills priced at purchase. Property tax is handled separately."""
 
     purchase = scenario_key.property_purchase
     assert purchase is not None
-    initial_occupancy_mode, initial_rented_fraction = _initial_occupancy(purchase)
-    # When these obligations carry `property_id`, the sim reads the runtime rented fraction at
-    # settlement time so mid-horizon stop/restart events resize the Schedule E share.
-    deduction_category, deductible_fraction = _schedule_e_split(initial_rented_fraction)
+    rented_fraction = _initial_rented_fraction(purchase)
+
+    def monthly_cost(annual_pct: float, *, landlord_multiplier: float) -> Decimal:
+        # Interpolate from the owner rate to the full rental rate. Vacancies get no surcharge.
+        rate = annual_pct * (1.0 + (landlord_multiplier - 1.0) * rented_fraction)
+        return round_currency_amount(
+            _amount(property_.price) * _amount(rate) / Decimal(100 * 12), quantum=currency.quantum
+        )
 
     def bill(
         obligation_id: str, obligation_type: ObligationType, payee: AccountRef, monthly_amount: Decimal
     ) -> Obligation:
         return Obligation(
-            schedule=Recurring(start_month=0, end_month=horizon_months - 1),
+            schedule=Recurring(start_month=0, end_month=scenario_key.horizon_months - 1),
             obligation_id=obligation_id,
             obligation_type=obligation_type,
-            from_account=AccountRef(agent_id=primary_agent_id, account_id=PRIMARY_ACCOUNT_ID),
+            from_account=primary,
             to_account=payee,
             amount_due=_indexed(currency.quanta(monthly_amount), InflationKey(), adjustment_period_months=1),
             property_id=property_.id,
-            deduction_category=deduction_category,
-            # The wire's rented fraction is a float, so the share rounds onto the ppb grid.
-            deductible_fraction_ppb=int(round_ppb(deductible_fraction)),
+            # For initial rentals, Biller uses the current rented share for each month's Schedule E deduction.
+            deduction_category="ordinary" if rented_fraction > 0 else None,
+            deductible_fraction_ppb=int(round_ppb(rented_fraction)),
         )
 
-    accounts: list[tuple[AccountRef, int]] = []
-    obligations: list[Obligation] = []
     if property_.hoa_monthly > 0:
-        accounts.append(_empty_account(HOA_AGENT_ID, HOA_ACCOUNT_ID))
-        obligations.append(
-            bill(
-                HOA_OBLIGATION_ID,
-                ObligationType.HOA_DUES,
-                AccountRef(agent_id=HOA_AGENT_ID, account_id=HOA_ACCOUNT_ID),
-                _amount(property_.hoa_monthly),
-            )
+        yield bill(
+            HOA_OBLIGATION_ID,
+            ObligationType.HOA_DUES,
+            AccountRef(agent_id=HOA_AGENT_ID, account_id=HOA_ACCOUNT_ID),
+            _amount(property_.hoa_monthly),
         )
+    # Heuristics for landlord insurance (DP-3 vs HO-3) and higher rental upkeep.
     if scenario_key.annual_insurance_pct > 0:
-        accounts.append(_empty_account(INSURER_AGENT_ID, INSURER_ACCOUNT_ID))
-        effective_insurance_pct = insurance_rate(
-            base_annual_pct=float(scenario_key.annual_insurance_pct),
-            occupancy_mode=initial_occupancy_mode,
-            rented_fraction=initial_rented_fraction,
-        )
-        obligations.append(
-            bill(
-                INSURANCE_OBLIGATION_ID,
-                ObligationType.HOMEOWNERS_INSURANCE,
-                AccountRef(agent_id=INSURER_AGENT_ID, account_id=INSURER_ACCOUNT_ID),
-                round_currency_amount(
-                    _amount(property_.price) * _amount(effective_insurance_pct) / Decimal(100 * 12),
-                    quantum=currency.quantum,
-                ),
-            )
+        yield bill(
+            INSURANCE_OBLIGATION_ID,
+            ObligationType.HOMEOWNERS_INSURANCE,
+            AccountRef(agent_id=INSURER_AGENT_ID, account_id=INSURER_ACCOUNT_ID),
+            monthly_cost(scenario_key.annual_insurance_pct, landlord_multiplier=1.20),
         )
     if scenario_key.annual_maintenance_pct > 0:
-        accounts.append(_empty_account(MAINTENANCE_VENDOR_AGENT_ID, MAINTENANCE_VENDOR_ACCOUNT_ID))
-        effective_maintenance_pct = maintenance_rate(
-            base_annual_pct=float(scenario_key.annual_maintenance_pct),
-            occupancy_mode=initial_occupancy_mode,
-            rented_fraction=initial_rented_fraction,
+        yield bill(
+            MAINTENANCE_OBLIGATION_ID,
+            ObligationType.PROPERTY_MAINTENANCE,
+            AccountRef(agent_id=MAINTENANCE_VENDOR_AGENT_ID, account_id=MAINTENANCE_VENDOR_ACCOUNT_ID),
+            monthly_cost(scenario_key.annual_maintenance_pct, landlord_multiplier=1.50),
         )
-        obligations.append(
-            bill(
-                MAINTENANCE_OBLIGATION_ID,
-                ObligationType.PROPERTY_MAINTENANCE,
-                AccountRef(agent_id=MAINTENANCE_VENDOR_AGENT_ID, account_id=MAINTENANCE_VENDOR_ACCOUNT_ID),
-                round_currency_amount(
-                    _amount(property_.price) * _amount(effective_maintenance_pct) / Decimal(100 * 12),
-                    quantum=currency.quantum,
-                ),
-            )
-        )
-    return PropertyExpenseWiring(accounts=tuple(accounts), obligations=tuple(obligations))
 
 
 @dataclass(frozen=True)
@@ -826,7 +749,7 @@ def _has_positive_rented_fraction_event(purchase: PropertyPurchase) -> bool:
 def _rental_cashflow_segments(purchase: PropertyPurchase, *, horizon_months: int) -> tuple[_RentalCashflowSegment, ...]:
     end_month = horizon_months - 1
     current_start = 0
-    current_fraction = _initial_rented_fraction(purchase)
+    current_fraction = _amount(_initial_rented_fraction(purchase))
     segments: list[_RentalCashflowSegment] = []
     for event in sorted(
         (
@@ -942,7 +865,6 @@ def _housing(
             case _:
                 assert_never(event)
     purchase_price = _amount(property_.price)
-    _, rented_fraction = _initial_occupancy(purchase)
     return Housing(
         purchases=(
             ScheduledPurchase(
@@ -962,7 +884,7 @@ def _housing(
                         purchase_price * _amount(purchase.closing_cost_pct) / Decimal(100), quantum=currency.quantum
                     )
                 ),
-                rented_fraction_ppb=int(round_ppb(rented_fraction)),
+                rented_fraction_ppb=int(round_ppb(_initial_rented_fraction(purchase))),
                 land_value_fraction_ppb=LAND_VALUE_FRACTION_PPB,
                 mortgage=mortgage,
             ),
@@ -1005,8 +927,8 @@ def _parcel(property_: Property, locations: Mapping[LocationId, LocationConfig],
     )
 
 
-def _initial_rented_fraction(purchase: PropertyPurchase) -> Decimal:
-    return Decimal(str(purchase.initial_rental.fraction_rented)) if purchase.initial_rental is not None else Decimal(0)
+def _initial_rented_fraction(purchase: PropertyPurchase) -> float:
+    return purchase.initial_rental.fraction_rented if purchase.initial_rental is not None else 0.0
 
 
 def _monthly_spend_amount(scenario_key: ScenarioKey, *, currency: Currency) -> Amount:

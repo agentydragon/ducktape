@@ -117,23 +117,6 @@ py_library(
 )
 
 py_library(
-    name = "pricing",
-    srcs = ["pricing.py"],
-)
-
-py_test(
-    name = "pricing_test",
-    srcs = ["pricing_test.py"],
-    deps = [
-        ":pricing",
-        "//:conftest",
-        "//finance/augur:conftest",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
     name = "enums",
     srcs = ["enums.py"],
 )
