@@ -4,9 +4,9 @@ Status: **proposed policy design**, not an implemented permission or a grant to 
 callers. Tracked as `THREAD_READ_POLICY_DESIGN` in [the task DAG](task_dag.md), where the operator
 holds its decisions for now (2026-10-17 UTC). Review the choices below before implementing the policy. The durable raw Session Event
 history and its Thread fold live in the [History Service](../history_service/README.md).
-Narrow same-principal retained reads are already implemented for
-[caller-privilege delegation](session_delegation_workflows.md), independently of this held
-cross-ServiceAccount policy. Configured privileged readers remain a separate authority path.
+[Identity-scoped Session access](../policy/sessionaccess/README.md) already defines own and
+delegated reads by retained execution Identity. The ServiceAccount proposal below does not
+gate those reads. Configured privileged readers remain a separate authority path.
 
 **Reconsideration, 2026-11-04:** the Sandbox-scoped grouping below is earlier direction, not a
 settled boundary for independent Sessions. Revisit it with

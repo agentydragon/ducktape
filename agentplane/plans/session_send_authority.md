@@ -1,6 +1,6 @@
 # Session-addressed command authority
 
-Status: **first native cutover implemented; outcome visibility, revocation, central Sessions and
+Status: **first native cutover implemented; outcome visibility, service revocation, central Sessions and
 post-deletion inbox sends remain open.** Commands address a globally unique Session UUID, and the
 Dispatcher PostgreSQL Session directory is the placement authority. The implemented caller,
 binding, deletion-fence and possible-forwarding rules are the
@@ -35,9 +35,9 @@ cached generation without that validation is not a fence; do not assume cross-se
    foreground deletion bypasses the managed handshake. See
    [Session and inbox lifetime](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
    for retention and reconciliation after future explicit Session deletion.
-2. **Queued sender revocation.** The first cutover retains current service trust and effective-caller
-   checks. Whether an accepted command is cancelled on a later user grant revocation remains a
-   separate generalized-policy decision in
+2. **Queued sender revocation.** Dispatcher rechecks external Identity control before wake
+   and claim. Revocation fails queued commands; already claimed work may run. Generalizing
+   trusted service checks remains in
    [`DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`](task_dag.md#dispatcher_send_authorization_generalize--replace-v0-service-trust-with-scoped-sender-grants);
    a subscription is not a lasting send grant.
 3. **Central Sessions.** A central scope with no environment has no UID or current native
