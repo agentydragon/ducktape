@@ -689,8 +689,8 @@ export function selectThreadWindow(
     );
   });
   candidates.sort((left, right) => {
-    const l = left.metadata.createdAt,
-      r = right.metadata.createdAt;
+    const l = left.session?.createdAt ?? left.metadata.createdAt,
+      r = right.session?.createdAt ?? right.metadata.createdAt;
     if (l?.seconds !== r?.seconds) return (l?.seconds ?? 0n) > (r?.seconds ?? 0n) ? -1 : 1;
     return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.metadata.threadId.localeCompare(left.metadata.threadId);
   });
