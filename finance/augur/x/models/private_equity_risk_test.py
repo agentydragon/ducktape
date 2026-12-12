@@ -47,25 +47,37 @@ def _issuer(**updates: object) -> PrivateEquityRiskIssuerConfig:
     return PrivateEquityRiskIssuerConfig.model_validate(fields)
 
 
-def _sample(issuer: PrivateEquityRiskIssuerConfig, *, horizon_months: int = 4) -> SampledExogenousBundle:
+def _sample(
+    issuer: PrivateEquityRiskIssuerConfig, *, horizon_months: int = 4, rollout_seeds: tuple[int, ...] = (7,)
+) -> SampledExogenousBundle:
     model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
     return model.sample(
         ExogenousSamplingRequest(
-            horizon_months=horizon_months, rollout_seeds=(7,), required_private_equity_issuers=frozenset({ACME})
+            horizon_months=horizon_months,
+            rollout_seeds=rollout_seeds,
+            required_private_equity_issuers=frozenset({ACME}),
         )
     )
 
 
-def _float(sampled: SampledExogenousBundle, channel: PrivateEquityFloatChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+def _float(
+    sampled: SampledExogenousBundle, channel: PrivateEquityFloatChannel, horizon: int, *, rollout_count: int = 1
+) -> np.ndarray:
+    return sampled.private_equity.issuer_float_matrix(
+        ACME, str(channel), rollout_count=rollout_count, horizon_months=horizon
+    )
 
 
-def _int(sampled: SampledExogenousBundle, channel: PrivateEquityIntChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_int_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+def _int(
+    sampled: SampledExogenousBundle, channel: PrivateEquityIntChannel, horizon: int, *, rollout_count: int = 1
+) -> np.ndarray:
+    return sampled.private_equity.issuer_int_matrix(
+        ACME, str(channel), rollout_count=rollout_count, horizon_months=horizon
+    )
 
 
 def _bool(sampled: SampledExogenousBundle, channel: PrivateEquityBoolChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_bool_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+    return sampled.private_equity.issuer_bool_matrix(ACME, str(channel), rollout_count=1, horizon_months=horizon)
 
 
 def test_private_equity_risk_provider_config_roundtrips_through_union() -> None:
@@ -606,59 +618,36 @@ def test_valuation_channel_off_is_byte_identical_to_pre_m2_baseline() -> None:
         "annual_legal_event_probability": 0.05,
         "annual_forced_sale_probability": 0.02,
     }
-    rollout_count = 256
-    rollout_seeds = tuple(range(4242, 4242 + rollout_count))
-    request = ExogenousSamplingRequest(
-        horizon_months=18, rollout_seeds=rollout_seeds, required_private_equity_issuers=frozenset({ACME})
+    horizon = 18
+    seeds = tuple(range(4242, 4242 + 256))
+    bare = _sample(_issuer(**legacy_params), horizon_months=horizon, rollout_seeds=seeds)
+    # The missing valuation anchor leaves the channel off. Nonzero parameters must not leak
+    # into the mark or event streams while it is disabled.
+    disabled = _sample(
+        _issuer(
+            valuation_monthly_log_return_mu=0.5,
+            valuation_monthly_log_return_sigma=0.5,
+            valuation_student_t_nu=3.0,
+            annual_dilution_rate=0.4,
+            **legacy_params,
+        ),
+        horizon_months=horizon,
+        rollout_seeds=seeds,
     )
 
-    # Pre-M2 shape: no valuation fields set at all.
-    bare = PrivateEquityRiskProviderConfig(issuers={ACME: _issuer(**legacy_params)}).realize_model().sample(request)
-    # M2 fields present but channel OFF (current_valuation_usd unset). Set the inert
-    # valuation RW params to NON-zero values to prove they cannot leak when the channel
-    # is off (their seed stream is never derived).
-    disabled = (
-        PrivateEquityRiskProviderConfig(
-            issuers={
-                ACME: _issuer(
-                    valuation_monthly_log_return_mu=0.5,
-                    valuation_monthly_log_return_sigma=0.5,
-                    valuation_student_t_nu=3.0,
-                    annual_dilution_rate=0.4,
-                    **legacy_params,
-                )
-            }
+    mark = PrivateEquityFloatChannel.MARK_USD_PER_UNIT
+    np.testing.assert_array_equal(
+        _float(bare, mark, horizon, rollout_count=len(seeds)), _float(disabled, mark, horizon, rollout_count=len(seeds))
+    )
+    for channel in (PrivateEquityIntChannel.EVENT_KIND_CODE, PrivateEquityIntChannel.REGIME_CODE):
+        np.testing.assert_array_equal(
+            _int(bare, channel, horizon, rollout_count=len(seeds)),
+            _int(disabled, channel, horizon, rollout_count=len(seeds)),
+            err_msg=str(channel),
         )
-        .realize_model()
-        .sample(request)
-    )
-
-    def matrix(bundle: SampledExogenousBundle, channel: PrivateEquityFloatChannel) -> np.ndarray:
-        return bundle.private_equity.issuer_float_matrix(
-            "acme", str(channel), rollout_count=rollout_count, horizon_months=18
-        )
-
-    def int_matrix(bundle: SampledExogenousBundle, channel: PrivateEquityIntChannel) -> np.ndarray:
-        return bundle.private_equity.issuer_int_matrix(
-            "acme", str(channel), rollout_count=rollout_count, horizon_months=18
-        )
-
-    # Mark and event-kind arrays must be byte-identical between the bare and disabled issuers.
     np.testing.assert_array_equal(
-        matrix(bare, PrivateEquityFloatChannel.MARK_USD_PER_UNIT),
-        matrix(disabled, PrivateEquityFloatChannel.MARK_USD_PER_UNIT),
-    )
-    np.testing.assert_array_equal(
-        int_matrix(bare, PrivateEquityIntChannel.EVENT_KIND_CODE),
-        int_matrix(disabled, PrivateEquityIntChannel.EVENT_KIND_CODE),
-    )
-    np.testing.assert_array_equal(
-        int_matrix(bare, PrivateEquityIntChannel.REGIME_CODE), int_matrix(disabled, PrivateEquityIntChannel.REGIME_CODE)
-    )
-    # Disabled channel emits the all-zeros sentinel.
-    np.testing.assert_array_equal(
-        matrix(disabled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        np.zeros((rollout_count, 19), dtype=np.float64),
+        _float(disabled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD, horizon, rollout_count=len(seeds)),
+        np.zeros((len(seeds), horizon + 1), dtype=np.float64),
     )
 
 
@@ -951,8 +940,8 @@ def test_mint_streams_determinism_under_fixed_seeds() -> None:
     b = model.sample(request)
     for channel in (PrivateEquityFloatChannel.COMPANY_VALUATION_USD, PrivateEquityFloatChannel.MARK_USD_PER_UNIT):
         np.testing.assert_array_equal(
-            a.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=3, horizon_months=24),
-            b.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=3, horizon_months=24),
+            _float(a, channel, request.horizon_months, rollout_count=request.rollout_count),
+            _float(b, channel, request.horizon_months, rollout_count=request.rollout_count),
         )
 
 
