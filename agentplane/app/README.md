@@ -618,7 +618,7 @@ Each service has its own gRPC health probe.
 The MCP servers tab lists the Action Service's OAuth-linked MCP server groups and links or
 disconnects each one. It follows independent gRPC `WatchMcpServers` and `WatchActionGroups` streams
 through the app's NDJSON BFF routes at `/upstream/actions/v1/operator/mcp-servers:watch` and
-`/upstream/actions/v1/action-groups:watch`. Both replay a bounded snapshot before upserts; the tab
+`/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`. Both replay a bounded snapshot before upserts; the tab
 joins their latest states by group key/server ID without coupling their change rates. Link and
 disconnect use the app's `POST /upstream/actions/v1/operator/mcp-servers/{id}/linkage/start` and
 `.../linkage/disconnect` routes, which call the Operator Action Service with the request-bound

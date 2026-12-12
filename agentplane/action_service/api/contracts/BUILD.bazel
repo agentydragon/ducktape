@@ -16,6 +16,7 @@ proto_library(
         "@googleapis//google/api:annotations_proto",
         "@googleapis//google/rpc:code_proto",
         "@protobuf//:empty_proto",
+        "@protobuf//:field_mask_proto",
         "@protobuf//:struct_proto",
         "@protobuf//:timestamp_proto",
     ],

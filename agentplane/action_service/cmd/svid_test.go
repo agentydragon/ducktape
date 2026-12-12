@@ -292,6 +292,28 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 
 	samplerConn := dialServiceAs(t, service.address, ca, peertls.CentralSamplerURI)
 	sampler := action_servicepb.NewActionServiceClient(samplerConn)
+	watch, err := sampler.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := watch.Recv()
+	if err != nil || len(snapshot.GetSnapshot().GetActionGroups()) == 0 {
+		t.Fatalf("sampler groups = %v, %v", snapshot, err)
+	}
+	profiles, err := sampler.WatchExecutionProfiles(ctx, &action_servicepb.WatchExecutionProfilesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := profiles.Recv(); err != nil || frame.GetSnapshot() == nil {
+		t.Fatalf("sampler profiles = %v, %v", frame, err)
+	}
+	other, err := edgeClient.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Recv(); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("edge catalog watch = %v", err)
+	}
 	sessionID := uuid.NewString()
 	sessionEnvelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: wantCaller},
