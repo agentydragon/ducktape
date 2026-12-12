@@ -1244,43 +1244,14 @@ flowchart LR
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
-    CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
     AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
-    SESSION_SETUP_FAILURE_CAUSE[Unscheduled: show why a Session's setup failed]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
     CLAUDE_CUSTOM_SAMPLER[In review: custom Claude sampler evidence]
 ```
-
-### `SESSION_SETUP_FAILURE_CAUSE` — show why a Session's setup failed
-
-**Unscheduled to-do; the operator, 2026-11-17 07:20 UTC:** "yeah, do add a todo that it would be nice
-to have this fixed." That morning five Codex Sessions on one shared worker Sandbox failed setup and
-never ran a turn. Their launcher saw only launch outcome FAILED and the Runtime's refusal "session
-setup failed or was interrupted; create a new session" (`env/runtime/session/session.go`).
-
-**Observed cause: storage exhaustion; node remains unreleased.** The operator, 2026-11-17
-13:04 UTC: "i think the setup failure was most likely from a full disk". Runtime journals for all
-five failed Sessions on `codex-workers` confirm `SetupFinished` exit `128` with `ENOSPC`
-("No space left on device") during `git clone --depth 1 --branch devel` of the repo:
-`2a52f30b`, `af580cbf` and `c2914da1` failed in checkout at 06:35 UTC; `a5a49b01` and
-`cfd63a3b` failed in fetch/`index-pack` at 06:55 UTC. Workspace PVC samples at five-minute
-resolution peaked near 94% bytes / 92% inodes; the volume filled between samples. The journals
-cannot distinguish exhausted bytes from inodes. Workspaces are never removed when a Session ends.
-
-- Setup output is journaled (`SetupOutput`, `SetupFinished{exit_code}`), but `get_session` and the
-  refusal do not surface it, and `SetupInterrupted` carries no error: `runSetup` only logs it
-  (`env/runtime/session/setup.go`). Carry the exit status or interruption error, with the output's
-  tail, to the Session's status and to the error a refused command returns.
-- A Sandbox admits new Sessions whatever room its workspace volume has left, and each Session's
-  setup can clone a full checkout. Decide whether that needs a guard (refuse or warn near capacity),
-  or whether the visible cause is enough.
-
-**Exit:** a Session whose setup fails because its volume is full says so in `get_session` and the
-App, without reading Runtime logs or metrics.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -1580,12 +1551,6 @@ public model aliases, including the stock checkpoint. Verify streamed tool use a
 placement of a mid-conversation system message. Repeat through LiteLLM’s Responses and Anthropic
 Messages bridges with their native reasoning items; the old stock route accepted both but
 showed no prompt-token increase. Budget for the larger prompts; any omission at compaction is a separate policy.
-
-### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show when the sampler compacts context
-
-**Unscheduled.** Render sampler compaction as a timeline activity with start and terminal
-outcome. It can use the tool-row presentation, but must not count as a model-issued tool call.
-Verify successful and failed compaction in both the live stream and reloaded History.
 
 ### `CENTRAL_SAMPLER_BACKGROUND_COMPACTION` — summarize while sampling continues
 
