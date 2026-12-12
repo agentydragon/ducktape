@@ -144,6 +144,33 @@ def graph_wide_change_reason(paths: list[str]) -> str | None:
     return None
 
 
+def _package_features_reason(packages: set[Path]) -> str | None:
+    build_files = set()
+    for package in packages:
+        for name in ("BUILD.bazel", "BUILD"):
+            if (package / name).is_file():
+                build_files.add(f"//{'/'.join(package.parts)}:{name}")
+                break
+    if not build_files:
+        return None
+
+    # Read Bazel's evaluated BUILD-file metadata, including calls from loaded macros.
+    labels = " ".join(map(json.dumps, sorted(build_files)))
+    try:
+        output = _capture(["bazel", "query", "--output=streamed_jsonproto", f"set({labels})"])
+        sources = [json.loads(line)["sourceFile"] for line in output.splitlines()]
+        if {source["name"] for source in sources} != build_files:
+            return "package metadata missing for a changed BUILD file"
+        for source in sources:
+            if source.get("packageContainsErrors") is not False:
+                return f"could not evaluate package metadata for {source['name']}"
+            if source.get("feature"):
+                return f"{source['name']} declares package features"
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
+        return f"could not read package metadata for changed BUILD files ({type(exc).__name__})"
+    return None
+
+
 def _quote_labels(path: Path) -> str:
     """Format labels as literals in a Bazel ``set()`` expression."""
     labels = [line for line in path.read_text().splitlines() if line]
@@ -237,10 +264,7 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     print(f"pr-head:         {pr_head}")
     print(f"merge:           {head_sha}")
 
-    changed_files = temp_dir / "changed-files.txt"
-    changed_files.write_text(_capture(["git", "diff", "--name-only", base, head_sha]))
-    reason = graph_wide_change_reason(changed_files.read_text().splitlines())
-    if reason is not None:
+    def full_sweep(reason: str) -> TargetSelection:
         print(f"graph-wide change: {reason}")
         test_query.write_text("tests(//...)\n")
         return TargetSelection(
@@ -253,6 +277,15 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
             event_base_sha=event_base or None,
             merge_sha=head_sha,
         )
+
+    changed_paths = _capture(["git", "diff", "--name-only", "--no-renames", "-z", base, head_sha]).split("\0")[:-1]
+    reason = graph_wide_change_reason(changed_paths)
+    if reason is not None:
+        return full_sweep(reason)
+    changed_packages = {Path(path).parent for path in changed_paths if Path(path).name in {"BUILD", "BUILD.bazel"}}
+    reason = _package_features_reason(changed_packages)
+    if reason is not None:
+        return full_sweep(reason)
 
     cache_dir = temp_dir / "bd-cache"
     cache_dir.mkdir()
@@ -285,9 +318,15 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         "-b",
         "bazel",
     ]
-    _run(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", base])
-    _run([*hash_command, str(base_hashes)])
-    _run(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", head_sha])
+    checkout = ["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force"]
+    _run([*checkout, base])
+    try:
+        reason = _package_features_reason(changed_packages)
+        if reason is not None:
+            return full_sweep(reason)
+        _run([*hash_command, str(base_hashes)])
+    finally:
+        _run([*checkout, head_sha])
     _run([*hash_command, str(head_hashes)])
     affected_raw.write_text(
         _capture(
