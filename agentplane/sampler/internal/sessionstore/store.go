@@ -71,8 +71,13 @@ func (s *Store) transaction(ctx context.Context, operation string, f func(contex
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	ctx, commitMetrics := samplermetrics.TrackTransaction(ctx)
+	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
-		return f(ctx, tx)
+		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
+		if err := f(ctx, tx); err != nil {
+			return err
+		}
+		return journalBatch.flush(ctx, tx)
 	})
 	if err == nil {
 		commitMetrics()
@@ -298,6 +303,9 @@ func lockSessionHeader(ctx context.Context, tx *sql.Tx, sessionID string) (*Conv
 }
 
 func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadItems bool) (*Conversation, *Session, error) {
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return nil, nil, err
+	}
 	var conversationID string
 	err := tx.QueryRowContext(ctx, `SELECT c.id::text FROM sampler_conversation c
 		JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=$1 FOR UPDATE OF c`, sessionID).Scan(&conversationID)
@@ -326,6 +334,9 @@ func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadIte
 }
 
 func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conversationID string) (*Session, error) {
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return nil, err
+	}
 	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
 		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
 		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID))
@@ -361,6 +372,12 @@ func scanSession(row rowScanner) (*Session, error) {
 }
 
 func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, event *eventpb.Event) (*eventlogpb.EventEntry, error) {
+	batch := journalBatchFromContext(ctx)
+	if batch != nil {
+		if err := batch.prepareAppend(ctx, tx, session); err != nil {
+			return nil, err
+		}
+	}
 	session.Cursor++
 	event.At = timestamppb.Now()
 	entry := &eventlogpb.EventEntry{
@@ -376,8 +393,14 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 	if err != nil {
 		return nil, err
 	}
-	if session.pendingJournal != nil {
+	if batch != nil || session.pendingJournal != nil {
+		if session.pendingJournal == nil {
+			session.pendingJournal = make([][]byte, 0, 4)
+		}
 		session.pendingJournal = append(session.pendingJournal, wire)
+		if batch != nil {
+			batch.sessions[session.ID] = session
+		}
 		return entry, nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, session.Cursor, wire); err != nil {
@@ -389,16 +412,40 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 // Flush in bounded groups so the tail packer's lookback still includes the
 // previous partial block. The session cursor and wakeup publish only once.
 func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if err := s.flushJournalRows(ctx, tx, session); err != nil {
+		return err
+	}
+	if err := s.finishJournal(ctx, tx, session); err != nil {
+		return err
+	}
+	if batch := journalBatchFromContext(ctx); batch != nil {
+		delete(batch.sessions, session.ID)
+	}
+	return nil
+}
+
+// flushJournalRows writes pending rows in byte- and entry-bounded groups. The
+// byte cap leaves room for both the live tail's profile-sized lookback and
+// pq.ByteaArray's hexadecimal expansion of bytea parameters.
+func (s *Store) flushJournalRows(ctx context.Context, tx *sql.Tx, session *Session) error {
 	rows := session.pendingJournal
 	session.pendingJournal = nil
 	through := session.Cursor - uint64(len(rows))
 	for len(rows) > 0 {
-		n := len(rows)
+		maxEntries := eventblock.MaxEntries
 		if s.eventBlockV2Writes {
 			// Up to TargetEntries-1 older rows can still be waiting for a seal.
-			n = min(n, eventblock.MaxEntries-s.eventBlockProfile.TargetEntries+1)
+			maxEntries -= s.eventBlockProfile.TargetEntries - 1
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry)
+		maxBytes := s.journalInsertBatchBytes()
+		n := journalBatchPrefix(rows, maxEntries, maxBytes)
+		if n == 1 && len(rows[0]) > maxBytes {
+			// Avoid doubling an individually large row through pq.ByteaArray's
+			// hexadecimal array representation.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, through+1, rows[0]); err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry)
 			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`, session.ID, through, pq.ByteaArray(rows[:n])); err != nil {
 			return err
 		}
@@ -410,7 +457,45 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 			}
 		}
 	}
-	return s.finishJournal(ctx, tx, session)
+	return nil
+}
+
+const journalInsertParameterBytes = eventblock.MaxBytes / 2
+
+func (s *Store) journalInsertBatchBytes() int {
+	maxBytes := journalInsertParameterBytes
+	if !s.eventBlockV2Writes {
+		return maxBytes
+	}
+	// sealJournalTail's descending lookback admits at most MaxBytes+64 KiB of
+	// stored rows. A pending partial block can consume up to TargetBytes of that
+	// budget before the new rows are considered.
+	lookbackBytes := eventblock.MaxBytes + (64 << 10)
+	priorTailBytes := min(max(s.eventBlockProfile.TargetBytes, 0), eventblock.MaxBytes)
+	return max(1, min(maxBytes, lookbackBytes-priorTailBytes))
+}
+
+func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
+	if maxEntries < 1 {
+		maxEntries = 1
+	}
+	if maxBytes < 1 {
+		maxBytes = 1
+	}
+	n, totalBytes := 0, 0
+	for n < len(rows) && n < maxEntries {
+		rowBytes := len(rows[n])
+		if n > 0 && rowBytes > maxBytes-totalBytes {
+			break
+		}
+		totalBytes += rowBytes
+		n++
+		// One large row still progresses as a standalone group.
+		if totalBytes >= maxBytes {
+			break
+		}
+	}
+	return n
 }
 
 func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uint64) error {
@@ -427,10 +512,17 @@ func (s *Store) finishJournal(ctx context.Context, tx *sql.Tx, session *Session)
 	if err := s.sealTail(ctx, tx, session.ID, session.Cursor); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
+	if err := s.updateJournalCursor(ctx, tx, session); err != nil {
 		return err
 	}
-	if err := notify(ctx, tx); err != nil {
+	if batch := journalBatchFromContext(ctx); batch != nil {
+		return batch.notify(ctx, tx)
+	}
+	return notify(ctx, tx)
+}
+
+func (s *Store) updateJournalCursor(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
 		return err
 	}
 	return nil
