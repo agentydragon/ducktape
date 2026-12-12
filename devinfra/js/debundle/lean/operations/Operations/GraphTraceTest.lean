@@ -197,6 +197,59 @@ private def orderedGraphTest : IO Unit := do
       else throw (IO.userError "the graph move lost its ordered links")
 
 open CoreJS.HoistedFunctionLink in
+/-- The second argument is unavailable at link time. Use the first reply
+to reach the call on the source, then transfer it through the checked move. -/
+private def reachedCallTest : IO Unit := do
+  let graph ← parseGraph
+    ("function save(fn) { return fn; } function read() { return 7; } function invoke(fn) { return fn(); } " ++
+      "const saved = save(read); export const result = invoke(saved);")
+  let original ← IO.ofExcept graph.originalLink
+  let op := Operation.move ⟨graph.entry, "provider.mjs", [0, 1, 2], .exact []⟩
+  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let output := moved.layout.installed
+  let checked ← IO.ofExcept ((checkMoveSchedule [] graph.installed output).mapError (·.reason))
+  let links := checked.orderedLinks
+  match units : executableUnits original.link with
+  | [first, second] =>
+    if (directInitializer? original.link.ready second).isSome then
+      throw (IO.userError "reached invoke before initializing saved")
+    if root : original.link.ready.region = 0 then
+      have start : AfterPrefix graph.installed [] callFn 96 [first, second] original.link.ready := by
+        rw [← units]
+        exact .start original.link root
+      match initial : directInitializer? original.link.ready first with
+      | none => throw (IO.userError "missing save call")
+      | some save =>
+        match reply : save.pending.invoke (callFn 98) { original.link.ready with region := save.id + 1 } with
+        | .ok () after =>
+          match found : directInitializer? after second with
+          | none => throw (IO.userError "missing invoke after saving callback")
+          | some site =>
+            have hit := (start.resume initial reply).reaches found
+            have transferred := links.openCall hit
+            have _run : runProgram World.probe [] 100 output =
+                (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
+              transferred.runProgram
+            unless site.argument == save.argument do throw (IO.userError "lost saved callback")
+            let .ok () final := runProgram World.probe [] 100 output
+              | throw (IO.userError "moved callback did not finish")
+            let .ok (.num 7) _ := readCell site.result final
+              | throw (IO.userError "missing callback result")
+        | _ => throw (IO.userError "saving callback did not return")
+    else throw (IO.userError "link did not finish at the root")
+  | _ => throw (IO.userError "expected two executable calls")
+  -- Import save as invoke: both calls still return, but the second now
+  -- returns the callback itself instead of calling it.
+  let wrong := { output with modules := output.modules.map fun m =>
+    if m.name != graph.entry then m else
+      { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
+  let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
+  let .ok () final := runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
+  if (checkMoveSchedule [] graph.installed wrong).isOk then
+    throw (IO.userError "accepted a retargeted second callee")
+
+open CoreJS.HoistedFunctionLink in
 /-- The first phase supplies the functions, the second owns the call.
 The entry re-exports two different cells holding the very same function. -/
 private def terminalExportTest : IO Unit := do
@@ -276,5 +329,6 @@ def main : IO Unit := do
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest
+  EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
   EsmSplit.Approaches.Operations.keepGoingTest
