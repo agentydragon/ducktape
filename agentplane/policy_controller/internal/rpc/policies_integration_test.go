@@ -461,3 +461,32 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
 	}
 }
+
+func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
+	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
+	f := openPolicyFixture(t, sandbox)
+	ctx := testContext(t)
+	create := func(name string) string {
+		result, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: name, Description: "launch"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.GetIdentity().GetIdentity().GetUid()
+	}
+	req := &policypb.PutSandboxLauncherGrantRequest{SandboxName: sandbox.name, SandboxUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: create("parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	child := create("child")
+	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
+	wantCode(t, "wrong execution Identity", err, codes.NotFound)
+	req.ExecutionIdentityUid = child
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := current.GetPolicySet().GetSpec().GetRules()
+	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != sandbox.uid {
+		t.Fatalf("launcher grants: %v", rules)
+	}
+}

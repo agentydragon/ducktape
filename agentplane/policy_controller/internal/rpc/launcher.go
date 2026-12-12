@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -31,12 +32,31 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err != nil || ownerUID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "sandbox_uid is required")
 	}
-	if sandbox, err := s.sandbox(ctx, s.namespace, request.GetSandboxName(), ownerUID.String()); err != nil {
+	sandbox, err := s.sandbox(ctx, s.namespace, request.GetSandboxName(), ownerUID.String())
+	if err != nil {
 		return nil, err
 	} else if sandbox.deleting {
 		return nil, errSandboxNotFound
 	}
-	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, request.GetGrants())
+	var target *policyapi.SessionIdentity
+	for _, grant := range request.GetGrants() {
+		if grant != "session_read" && grant != "session_control" && grant != "session_create" {
+			continue
+		}
+		if request.GetSubject().GetIdentity() == nil || request.GetExecutionIdentityUid() == "" || sandbox.identity == "" {
+			return nil, status.Error(codes.InvalidArgument, "Session grants require a launcher Identity and exact execution Identity")
+		}
+		child, err := s.getIdentity(ctx, sandbox.identity, errIdentityNotFound)
+		if err != nil {
+			return nil, err
+		}
+		if child.DeletionRequested != nil || child.UID != request.GetExecutionIdentityUid() {
+			return nil, errIdentityNotFound
+		}
+		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID)}
+		break
+	}
+	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, target, request.GetGrants())
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +104,14 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 
 // launcherPolicySpec retains the former Kubernetes launcher admission boundary. The Actions
 // service selects grants for its caller, but it cannot supply a broader rule or a different target.
-func launcherPolicySpec(name string, uid uuid.UUID, grants []string) (policyapi.PolicySetSpec, error) {
+func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIdentity, grants []string) (policyapi.PolicySetSpec, error) {
 	var spec policyapi.PolicySetSpec
+	var operations []string
 	var actions policyapi.ActionNames
 	for _, grant := range grants {
 		switch grant {
+		case "session_read", "session_control", "session_create":
+			operations = append(operations, strings.TrimPrefix(grant, "session_"))
 		case "send_message":
 			spec.Rules = []policyapi.Rule{{
 				Type: "session_inbox_access", Operations: []string{"send_message"},
@@ -101,6 +124,13 @@ func launcherPolicySpec(name string, uid uuid.UUID, grants []string) (policyapi.
 			}
 		default:
 			return policyapi.PolicySetSpec{}, status.Errorf(codes.InvalidArgument, "unknown launcher grant %q", grant)
+		}
+	}
+	if len(operations) > 0 {
+		slices.Sort(operations)
+		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "session_access", Operations: slices.Compact(operations), TargetIdentity: target})
+		if slices.Contains(operations, "create") {
+			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name}}}})
 		}
 	}
 	if len(actions) != 0 {
