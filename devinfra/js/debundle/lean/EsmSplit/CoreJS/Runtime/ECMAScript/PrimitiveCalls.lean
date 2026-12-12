@@ -73,19 +73,26 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   | .error (.error kind message) => return .error kind message
   | .error (.unknown reason) => return .unknown reason
 
-/-- The one-string-argument forms used in browser feature detection. String
-indices are UTF-16 code unit indices, including for isolated surrogates. -/
+/-- Dispatch by intrinsic identity. With primitive string receiver and query, ToString
+is the identity and IsRegExp is false without a property lookup. Only
+[endsWith](https://tc39.es/ecma262/#sec-string.prototype.endswith) defaults an
+undefined position to the length. Compare code units even inside surrogate pairs. -/
 def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
   let .str input := receiver | none
-  let [.str query] := args | none
+  let .str query :: rest := args | none
   let source := input.units
   let needle := query.units
-  let atIndex := fun (i : Nat) => needle.isPrefixOf (source.drop i)
+  let position := rest.headD .undef
+  let offset ← match fn, position with
+    | "String.prototype.endsWith", .undef => some source.length
+    | _, _ => (stringBound source.length position).toOption
   match fn with
-  | "String.prototype.startsWith" => return .ret (.bool (atIndex 0))
-  | "String.prototype.includes" => return .ret (.bool ((List.range (source.length + 1)).any atIndex))
+  | "String.prototype.startsWith" => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
+  | "String.prototype.endsWith" =>
+    return .ret (.bool (needle.length ≤ offset && needle.isPrefixOf (source.drop (offset - needle.length))))
+  | "String.prototype.includes" => return .ret (.bool (stringIndexOf source needle offset).isSome)
   | "String.prototype.indexOf" =>
-    match (List.range (source.length + 1)).find? atIndex with
+    match stringIndexOf source needle offset with
     | some i => return .ret (.num (Float.ofNat i))
     | none => return .ret (.num (-1))
   | _ => none

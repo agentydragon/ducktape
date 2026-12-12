@@ -27,7 +27,14 @@ const result = vm.runInContext(
   // Resolve the reference before its assignment value deletes the property.
   const l = capture(() => { "use strict"; accessor = (delete globalThis.accessor, "late"); });
   let tdz;
-  [a,b,c,d,e,f,g,h,i,j,String(del),k,l];
+  const original = {};
+  globalThis.service = original;
+  const saved = service;
+  function replace() { return this.service = {}; }
+  const replacement = replace.call(globalThis);
+  const fresh = service;
+  [a,b,c,d,e,f,g,h,i,j,String(del),k,l,
+    String(saved === original), String(saved === fresh), String(fresh === replacement)];
 `,
   context
 );

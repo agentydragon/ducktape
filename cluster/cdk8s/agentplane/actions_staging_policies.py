@@ -42,13 +42,11 @@ from cluster.cdk8s.agentplane.egress import (
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     ACTIVITYWATCH_READ_POLICY,
     AIQUOTA_READ_POLICY,
-    FORGEJO_HAKU_POLICY,
     GOOGLE_READONLY_POLICY,
     GROCY_SF_READONLY_CREDENTIAL,
     HAKU_FINANCE_POLICY,
     HAKU_GITLAB_POLICY,
     HAKU_MAILBOX_POLICY,
-    HAKU_STATE_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
     PLAID_PGWEB_CREDENTIAL,
     QUEST_SCHEDULER_READ_POLICY,
@@ -142,10 +140,8 @@ HAKU_SHARED_ACTION_SETS = (
 )
 
 HAKU_SHARED_CORE_POLICIES = (
-    FORGEJO_HAKU_POLICY,
     HAKU_FINANCE_POLICY,
     HAKU_GITLAB_POLICY,
-    HAKU_STATE_POLICY,
     PACKAGES_POLICY,
     GOOGLE_READONLY_POLICY,
     ACTIVITYWATCH_READ_POLICY,
@@ -453,7 +449,7 @@ def add_staging_action_policies(
     # A dedicated identity for the "haku" sandbox preset (staging_config.py), which clones
     # haku-state and works from there the way Haku itself does. Separate from claude-ai
     # rather than reusing it: claude-ai is the Claude.ai MCP connector's principal, and
-    # Haku's own credentials (forgejo-haku, haku-mailbox) are bound to claude-ai today only
+    # Haku's own credentials (haku-gitlab, haku-mailbox) are bound to claude-ai today only
     # because claude-ai happens to be "the connection Haku runs through" (see the
     # egress PolicyBinding comment below) -- a historical accident, not a reason to keep growing
     # that account's authority. haku-agent is a static caller identity, not the per-Sandbox
@@ -759,18 +755,18 @@ def add_staging_action_policies(
     # What a box of this Identity may reach. Egress and Action grants bind to the Identity;
     # Kubernetes API rights stay behind its named account use set and exact ServiceAccountGrant.
     #
-    # `forgejo-haku` is the widest of these by some distance: it substitutes the `haku` account's
-    # own Forgejo password, so a sandbox of this caller's acts as haku across every repository that
-    # account owns. It is here because the operator asked for it; it is not a default any caller
-    # should inherit. `packages` is the opposite end: public mirrors, no credential, GET and HEAD.
+    # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so a sandbox of
+    # this caller's acts as haku-agent across every project that account belongs to. It is here
+    # because the operator asked for it; it is not a default any caller should inherit. `packages`
+    # is the opposite end: public mirrors, no credential, GET and HEAD.
     # `github-clone` is a strict subset of `github-agentydragon-agent`; kept bound so clone still
     # works if that credential is ever unbound again. `github-agentydragon-agent` (egress.py)
     # substitutes a write-capable PAT with no path limit, so a sandbox of this caller's can act as
     # that bot across the whole GitHub REST API and git protocol -- not just clone/push, and not
     # just create: it can edit and close what it opened -- by the operator's explicit choice, the
-    # same shape of tradeoff `forgejo-haku` above already accepts for Forgejo.
+    # same shape of tradeoff `haku-gitlab` above already accepts for GitLab.
     #
-    # TODO: `forgejo-haku` and `haku-mailbox` stay bound here for now even though haku-agent
+    # TODO: `haku-gitlab` and `haku-mailbox` stay bound here for now even though haku-agent
     # (below) exists specifically to run in-cluster Haku-like sandboxes: claude-ai is still the
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit

@@ -144,7 +144,7 @@ def config(
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-gitlab, haku-state-gitlab-agentplane, haku-mailbox; finance-agent:
+    # haku-gitlab, haku-mailbox; finance-agent:
     # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
     # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
@@ -180,8 +180,8 @@ def config(
             "your run procedure at memory/procedures/run.md. Read those, then "
             "execute the run procedure end to end."
         ),
-        # The haku-state-gitlab-agentplane egress policy substitutes the inert
-        # password placeholder in the setup script with the GitLab project token.
+        # The haku-gitlab egress policy substitutes the inert password placeholder in the
+        # setup script with haku-agent's GitLab token.
         setup_script=_HAKU_THREAD_SETUP,
     )
     cfg.sandbox_presets["haku"] = SandboxPreset(

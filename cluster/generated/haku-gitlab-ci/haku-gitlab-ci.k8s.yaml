@@ -206,6 +206,7 @@ spec:
         [[runners]]
         executor = "kubernetes"
         clone_url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+        request_concurrency = 4
         environment = [
             "HOME=/home/ci",
             "USER=ci",
