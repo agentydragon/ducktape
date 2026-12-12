@@ -680,7 +680,6 @@ py_test(
         "//finance/augur/model:exogenous",
         "//finance/augur/model:private_equity_bundle",
         "//finance/augur/model:series",
-        "//finance/augur/model:series_model",
         "@pypi//numpy",
         "@pypi//pydantic",
         "@pypi//pytest",
