@@ -24,6 +24,40 @@ import (
 
 const lifecycleTestTimeout = 10 * time.Second
 
+type completingInterruptAdapter struct {
+	harness.Adapter
+	journal *journal.Journal
+}
+
+func (a completingInterruptAdapter) Interrupt(ctx context.Context, turn string) error {
+	// Stop at the boundary between journal.Append and Session.apply. No
+	// subsequent event will wake a reader waiting past this completion.
+	_, err := a.journal.Append(ctx, harness.Observation(&eventpb.TurnCompleted{
+		TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_INTERRUPTED, EndedByTeardown: true,
+	}), journal.AppendOptions{})
+	return err
+}
+
+func TestHaltObservesCommittedCompletionBeforeSessionApply(t *testing.T) {
+	s, process, _ := frameTestSession(t, []string{"/bin/cat"})
+	if err := s.Emit(t.Context(), harness.Observation(&eventpb.TurnStarted{TurnId: "running"}), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.adapter = completingInterruptAdapter{journal: s.journal}
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	s.halt(ctx, stopQuiesce)
+	if got := s.journal.RecoveryState(); got.ActiveTurnID != "" || !process.Running() {
+		t.Fatalf("expected committed completion with harness still running, checkpoint = %+v", got)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("halt waited for another event after the interrupted turn had ended")
+	}
+}
+
 func TestCloseStopsNativeProcessAfterJournalFailure(t *testing.T) {
 	var gate sync.Mutex
 	s, process, manager := frameTestSessionWithControllerGate(t, []string{"/bin/cat"}, true, &gate)
