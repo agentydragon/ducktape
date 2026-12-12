@@ -36,7 +36,7 @@ import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from aiquota.testing.quota_fixtures import FIXTURE_NAMES, load_quota_view_fixture, meter_quota_view
+from aiquota.testing.quota_fixtures import fixture_paths, load_quota_view_fixture, meter_quota_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
 from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session, string_reply, wait_until
@@ -120,12 +120,10 @@ def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
 
 
 @pytest.fixture(scope="module")
-def fixture_json_dir(runfiles: Runfiles, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def fixture_json_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Materialize the normal API view payload for the GNOME JS test hook."""
     dest = tmp_path_factory.mktemp("ai-quota-fixtures")
-    runfiles_root = runfiles.root()
-    for fixture_name in FIXTURE_NAMES:
-        src = runfiles_root / f"ducktape/aiquota/testing/fixtures/{fixture_name}.yaml"
+    for fixture_name, src in fixture_paths().items():
         data = load_quota_view_fixture(src)
         (dest / f"{fixture_name}.json").write_text(json.dumps(data, indent=2) + "\n")
     return dest
@@ -173,7 +171,7 @@ def _reload_fixture(session: GnomeSession, fixture_name: str) -> None:
     assert string_reply(session.call("GetStreamStatus")) == "Connected"
 
 
-@pytest.mark.parametrize("fixture_name", FIXTURE_NAMES)
+@pytest.mark.parametrize("fixture_name", tuple(fixture_paths()))
 def test_render(session: GnomeSession, fixture_name: str, capture_menu: GnomeMenuCapture) -> None:
     _reload_fixture(session, fixture_name)
     geometry = session.open_menu()

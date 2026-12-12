@@ -2,12 +2,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_bazel
-from python.runfiles import Runfiles
 
 from aiquota.models import AllQuotas, FetchError, FetchSuccess, PaidCredits, ProviderFetch, ProviderQuota, QuotaWindow
 from aiquota.render.tmux import _AI_GLYPH, render_view
 from aiquota.render.view_model import to_view
-from aiquota.testing.quota_fixtures import load_quota_fixture
+from aiquota.testing.quota_fixtures import quota_fixture
 
 if __name__ == "__main__":
     pytest_bazel.main()
@@ -153,8 +152,8 @@ def test_render_provider_error_only() -> None:
 
 
 @pytest.mark.parametrize("fixture_name", ["multi_window_reset_pending", "stale_paid_signals"])
-def test_uncertain_paid_signals_keep_pending_or_stale_markers(runfiles: Runfiles, fixture_name: str) -> None:
-    quotas = load_quota_fixture(runfiles.root() / f"ducktape/aiquota/testing/fixtures/{fixture_name}.yaml")
+def test_uncertain_paid_signals_keep_pending_or_stale_markers(fixture_name: str) -> None:
+    quotas = quota_fixture(fixture_name)
     view = to_view(quotas, quotas.fetched_at)
     rendered = render_view(view.providers)
     assert "⚡" not in rendered
