@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.PrivateCall
 public import EsmSplit.CoreJS.PrivatePrefix
+public import EsmSplit.CoreJS.PrivateRoot
 
 @[expose] public section
 
@@ -43,6 +44,34 @@ theorem runs (e : PrivatePrefix.Evidence l r mode) (move : OrderedLinks q moved)
   all_goals
     refine ⟨kept.trans hidden, fun b mem => PrivateFrame.publicCell ?_ mem _⟩
     first | exact safe.2 | exact safe
+
+structure Checked (e : PrivatePrefix.Evidence l r mode) (pair : CheckedProbePair p moved)
+    (w : World) (display : Display) where
+  publicRoots : PrivateRoot.Evidence pair e.cell
+  isolated : eligible e w display publicRoots.roots
+
+/-- Compare the original and final entry namespaces. The middle program
+is used to certify the prefix and move, not to choose observable cells. -/
+def check (e : PrivatePrefix.Evidence l r mode) (pair : CheckedProbePair p moved)
+    (w : World) (display : Display) : Option (Checked e pair w display) := do
+  let publicRoots ← PrivateRoot.check pair e.cell
+  if ok : eligible e w display publicRoots.roots then
+    some ⟨publicRoots, ok⟩
+  else none
+
+theorem Checked.exports {e : PrivatePrefix.Evidence l r mode} {pair : CheckedProbePair p moved}
+    {w : World} {display : Display} (checked : Checked e pair w display)
+    (move : OrderedLinks q moved) (n : Nat) :
+    let source := runProgram w display (mode.fuel n + 4) p
+    runProgram w display (mode.fuel n + 4) moved = PrivateFrame.replay e.cell (.bool true) source ∧
+    ∃ xs ys, LinkedBehavior.exports w p = some xs ∧ LinkedBehavior.exports w moved = some ys ∧
+      xs.Perm ys ∧ ∀ name b, (name, b) ∈ xs ∨ (name, b) ∈ ys →
+        source.StateOutcome (fun t => (t.assign e.cell (.bool true)).cellAt b = t.cellAt b) := by
+  obtain ⟨same, _⟩ := runs e move checked.isolated n
+  obtain ⟨xs, ys, left, right, perm, cover⟩ := checked.publicRoots.coverage w
+  refine ⟨same, xs, ys, left, right, perm, fun name b mem => ?_⟩
+  have stable := (cover name b mem).2.2
+  cases runProgram w display (mode.fuel n + 4) p <;> first | exact stable _ _ | trivial
 
 end CoreJS.HoistedFunctionLink.PrivateChain
 
