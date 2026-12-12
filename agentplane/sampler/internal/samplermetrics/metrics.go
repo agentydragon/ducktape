@@ -32,6 +32,7 @@ type instruments struct {
 	events, pairs                                                       metric.Int64Counter
 	mu                                                                  sync.Mutex
 	pending                                                             map[*Stream]int
+	sendPhase                                                           metric.Float64Histogram
 	sendJournal                                                         metric.Float64Histogram
 }
 
@@ -40,6 +41,7 @@ func newInstruments(m metric.Meter) *instruments {
 		return must(m.Float64Histogram("sampler_"+name+"_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
 	}
 	i := &instruments{
+		sendPhase:   seconds("javascript_send_phase"),
 		sendJournal: seconds("javascript_send_journal"),
 		generation:  seconds("provider_generation"), lag: seconds("provider_completion_lag"),
 		projection: seconds("wire_to_projection"), transaction: seconds("evidence_transaction"),
@@ -177,16 +179,7 @@ func (s *Stream) Persisted(projected bool) {
 // JavaScriptSendJournal covers the store transaction through commit, excluding
 // the initial frame conversion, host write and remote execution.
 func JavaScriptSendJournal(ctx context.Context, frame map[string]any, elapsed time.Duration, err error) {
-	operation := "other"
-	if frame["type"] == "operation/request" {
-		request, _ := frame["request"].(map[string]any)
-		switch request["method"] {
-		case "session/execute":
-			operation = "execute"
-		case "session/wait":
-			operation = "wait"
-		}
-	}
+	operation := sendOperation(frame)
 	outcome := "ok"
 	if err != nil {
 		outcome = "error"
@@ -400,4 +393,40 @@ func operationGroup(operation string) string {
 	default:
 		return "other"
 	}
+}
+
+func sendOperation(frame map[string]any) string {
+	operation := "other"
+	if frame["type"] == "operation/request" {
+		request, _ := frame["request"].(map[string]any)
+		switch request["method"] {
+		case "session/execute":
+			operation = "execute"
+		case "session/wait":
+			operation = "wait"
+		}
+	}
+	return operation
+}
+
+// SendTiming partitions successful JavaScript SEND transactions. The lock
+// queries include reads and scans. Commit includes transaction teardown.
+type SendTiming struct {
+	Start, Begun, OwnerLocked, SessionLocked, Encoded, Flushed, Finished time.Time
+}
+
+func (t SendTiming) Record(ctx context.Context, frame map[string]any) {
+	operation := attribute.String("operation", sendOperation(frame))
+	h := defaultMetrics().sendPhase
+	previous := t.Start
+	record := func(phase string, end time.Time) {
+		h.Record(ctx, end.Sub(previous).Seconds(), metric.WithAttributes(operation, attribute.String("phase", phase)))
+		previous = end
+	}
+	record("begin_and_name", t.Begun)
+	record("owner_lock", t.OwnerLocked)
+	record("session_lock", t.SessionLocked)
+	record("encode", t.Encoded)
+	record("flush", t.Flushed)
+	record("commit", t.Finished)
 }

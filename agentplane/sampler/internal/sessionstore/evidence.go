@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -20,17 +21,32 @@ const BoundaryBytes = 1024 * 1024
 func (s *Store) ProtocolEvent(ctx context.Context, owner Owner, operationID string, kind eventpb.ExecutionProgress_Kind,
 	phase eventpb.ExecutionProgress_Phase, payload map[string]any,
 ) error {
-	return s.transaction(ctx, "sampler.protocol_event", func(ctx context.Context, tx *sql.Tx) error {
+	var timing samplermetrics.SendTiming
+	timing.Start = time.Now()
+	err := s.transactionWithTiming(ctx, "sampler.protocol_event", &timing.Flushed, func(ctx context.Context, tx *sql.Tx) error {
+		timing.Begun = time.Now()
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
+		timing.OwnerLocked = time.Now()
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
-		return s.recordEvidence(ctx, tx, conversation, session, operationID, kind, phase, payload)
+		timing.SessionLocked = time.Now()
+		err = s.recordEvidence(ctx, tx, conversation, session, operationID, kind, phase, payload)
+		timing.Encoded = time.Now()
+		return err
 	})
+	if kind == eventpb.ExecutionProgress_KIND_JAVASCRIPT && phase == eventpb.ExecutionProgress_PHASE_SEND {
+		timing.Finished = time.Now()
+		samplermetrics.JavaScriptSendJournal(ctx, payload, timing.Finished.Sub(timing.Start), err)
+		if err == nil {
+			timing.Record(ctx, payload)
+		}
+	}
+	return err
 }
 
 func sessionForConversation(ctx context.Context, tx *sql.Tx, conversationID string) (*Session, error) {

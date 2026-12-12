@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -76,12 +74,7 @@ func (j codeJournal) StampHost(ctx context.Context, instanceID string) error {
 }
 
 func (j codeJournal) ProtocolEvent(ctx context.Context, operationID string, phase eventpb.ExecutionProgress_Phase, object map[string]any) error {
-	start := time.Now()
-	err := j.store.ProtocolEvent(ctx, j.owner, operationID, eventpb.ExecutionProgress_KIND_JAVASCRIPT, phase, object)
-	if phase == eventpb.ExecutionProgress_PHASE_SEND {
-		samplermetrics.JavaScriptSendJournal(ctx, object, time.Since(start), err)
-	}
-	return err
+	return j.store.ProtocolEvent(ctx, j.owner, operationID, eventpb.ExecutionProgress_KIND_JAVASCRIPT, phase, object)
 }
 
 func (j codeJournal) CellStarted(ctx context.Context, cellID string) error {

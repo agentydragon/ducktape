@@ -356,3 +356,24 @@ func TestRequestHandoffCoverage(t *testing.T) {
 		t.Fatal(remaining)
 	}
 }
+
+func TestSendTiming(t *testing.T) {
+	reader, _ := testInstruments(t)
+	base := time.Now()
+	at := func(n time.Duration) time.Time { return base.Add(n * time.Second) }
+	timing := SendTiming{Start: base, Begun: at(1), OwnerLocked: at(3), SessionLocked: at(6), Encoded: at(10), Flushed: at(15), Finished: at(21)}
+	timing.Record(t.Context(), map[string]any{"type": "operation/request", "request": map[string]any{"method": "session/execute"}})
+	got := collectMetrics(t, reader)["sampler_javascript_send_phase_seconds"].(metricdata.Histogram[float64])
+	want := map[string]float64{"begin_and_name": 1, "owner_lock": 2, "session_lock": 3, "encode": 4, "flush": 5, "commit": 6}
+	for _, p := range got.DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		phase := labels["phase"]
+		if len(labels) != 2 || labels["operation"] != "execute" || p.Count != 1 || want[phase] != p.Sum {
+			t.Fatal(p)
+		}
+		delete(want, phase)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}

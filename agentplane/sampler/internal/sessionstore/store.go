@@ -69,6 +69,10 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 func (s *Store) DB() *sql.DB { return s.db }
 
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
+	return s.transactionWithTiming(ctx, operation, nil, f)
+}
+
+func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
@@ -78,7 +82,11 @@ func (s *Store) transaction(ctx context.Context, operation string, f func(contex
 		if err := f(ctx, tx); err != nil {
 			return err
 		}
-		return journalBatch.flush(ctx, tx)
+		err := journalBatch.flush(ctx, tx)
+		if flushed != nil {
+			*flushed = time.Now()
+		}
+		return err
 	})
 	finishMetrics(err == nil)
 	return err
