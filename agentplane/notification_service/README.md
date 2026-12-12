@@ -53,8 +53,9 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 ### Rollback
 
 [Baseline 36](migrations/notifications/00036_baseline.sql) creates a fresh database or adds branch
-observations and checkpoints to staging version 35. Roll back the service image with the schema
-in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
+observations and checkpoints to staging version 35. Before upgrading version 35 it checks
+the repository and subscription tables and both delivery matching indexes. If that check fails,
+repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
@@ -124,10 +125,9 @@ YAML `null` for infinite body retention. It cannot exceed fact retention, and nu
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies without backfilling. Migration 00033 marks old receipts without a compact fact as JSON null;
-matching skips those receipts, while the receipt and body remain intact until their configured
-retention expires. Receipt cleanup at the configured fact
-retention later deletes the whole receipt and its links; `fact_retention_hours: null`
+bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+column contains JSON null. The same body and fact retention settings apply to them.
+Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
 disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
 
@@ -142,17 +142,9 @@ For a rollback across the [hourly settings change](https://github.com/agentydrag
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
 newer binaries reject day keys. Convert custom windows when switching binaries (24 hours per day).
 
-Before shortening or disabling raw body retention, verify every replica writes and matches compact
-facts. Receipts predating compact facts are marked JSON null and are not matched; their raw bodies
-still expire at the configured raw-body cutoff, while the receipts remain until fact retention.
-PostgreSQL makes deleted space available for page reuse.
-
-Migration 00033 requires a writer that inserts compact facts. It safely overlaps the current
-Notification Service image, which does so. Do not roll back to an image from before compact-fact
-ingestion; those writers omit the now-required column. The immediately previous compact-fact image
-can roll back against the verified staging state, which had no legacy markers at preflight. On a
-database with markers, that image does not filter them and could publish a JSON-null payload; it
-cannot restore matching for those receipts.
+Use a rollback image that writes compact facts and skips JSON-null markers. Writers that omit
+the required fact column cannot insert receipts. Readers that treat a marker as a fact could
+publish a JSON-null payload.
 
 ### GitHub source work and mailbox delivery
 

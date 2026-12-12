@@ -3,6 +3,7 @@ package migrations
 import (
 	"database/sql"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -136,12 +137,38 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 	t.Fatalf("Goose version %d is not applied", version)
 }
 
-func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
+func version35Database(t *testing.T) *sql.DB {
+	t.Helper()
 	db := cloneDatabase(t)
-	_, subscription := seedSubscription(t, db, "existing-session")
 	postgres.Exec(t, db, `DROP TABLE github_branch_subscription_checkpoint, github_branch_observation;
 		DROP SEQUENCE github_branch_observation_version;
 		UPDATE notification_service_goose_version SET version_id=35 WHERE version_id=36`)
+	return db
+}
+
+func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
+	db := version35Database(t)
+	_, subscription := seedSubscription(t, db, "existing-session")
+	postgres.Exec(t, db, `DROP INDEX ix_github_delivery_match_event_fanout`)
+	before := readHistory(t, db)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "Incomplete Notifications v35 schema") {
+		t.Fatalf("Up error = %v", err)
+	}
+	if after := readHistory(t, db); !slices.Equal(before, after) {
+		t.Fatalf("Goose history changed from %v to %v", before, after)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id = $1`, subscription.ID) != 1 {
+		t.Fatal("lost existing subscription")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE relnamespace = current_schema()::regnamespace
+		AND relname IN ('github_branch_subscription_checkpoint', 'github_branch_observation', 'github_branch_observation_version')`) != 0 {
+		t.Fatal("branch observation objects created on incomplete schema")
+	}
+}
+
+func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
+	db := version35Database(t)
+	_, subscription := seedSubscription(t, db, "existing-session")
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
