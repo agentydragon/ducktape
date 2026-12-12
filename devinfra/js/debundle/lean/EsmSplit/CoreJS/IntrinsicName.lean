@@ -26,6 +26,7 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev throwTypeError : String := "%ThrowTypeError%"
 @[match_pattern] abbrev math : String := "%Math%"
 @[match_pattern] abbrev reflect : String := "%Reflect%"
+@[match_pattern] abbrev reflectGet : String := "%Reflect.get%"
 @[match_pattern] abbrev reflectOwnKeys : String := "%Reflect.ownKeys%"
 @[match_pattern] abbrev reflectSet : String := "%Reflect.set%"
 

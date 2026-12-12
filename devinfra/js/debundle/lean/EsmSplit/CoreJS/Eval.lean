@@ -982,6 +982,8 @@ def callFn : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, .host IntrinsicName.reflectSet, _, args =>
     reflectedSetWith (fun run => run) (callFn n) args
+  | n + 1, .host IntrinsicName.reflectGet, _, args =>
+    reflectedGetWith (fun run => run) (callFn n) args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, callee, this, args =>

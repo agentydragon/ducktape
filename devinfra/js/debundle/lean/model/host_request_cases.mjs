@@ -78,7 +78,7 @@ export const hostRequestCases = [
     hostScripts: [
       // `has.call(o, key)`: the receiver is `hasOwnProperty`, the arguments `o` and the key.
       {
-        fn: "Object.prototype.hasOwnProperty.call",
+        fn: "Function.prototype.call",
         expectedKeys: [["own"]],
         steps: [
           ["keys", r(2)],
@@ -86,7 +86,7 @@ export const hostRequestCases = [
         ],
       },
       {
-        fn: "Object.prototype.hasOwnProperty.call",
+        fn: "Function.prototype.call",
         expectedKeys: [["own"]],
         steps: [
           ["keys", r(2)],
