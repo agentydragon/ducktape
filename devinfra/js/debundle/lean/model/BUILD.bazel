@@ -44,11 +44,11 @@ _DIFFERENTIAL_ENV = {
 }
 
 _TEST262_PROXY_GET_CASES = [
-    "@test262_proxy_get_call_parameters//file",
-    "@test262_proxy_get_return_is_abrupt//file",
-    "@test262_proxy_get_return_trap_result//file",
-    "@test262_proxy_get_trap_is_undefined_no_property//file",
-    "@test262_proxy_get_trap_is_undefined_receiver//file",
+    "@test262//:test/built-ins/Proxy/get/call-parameters.js",
+    "@test262//:test/built-ins/Proxy/get/return-is-abrupt.js",
+    "@test262//:test/built-ins/Proxy/get/return-trap-result.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-no-property.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-receiver.js",
 ]
 
 js_test(

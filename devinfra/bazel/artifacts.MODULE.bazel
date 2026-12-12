@@ -1038,42 +1038,14 @@ http_archive(
     urls = ["https://registry.npmjs.org/d3-path/-/d3-path-1.0.9.tgz"],
 )
 
-# Only fetch the Proxy [[Get]] cases exercised by the CoreJS conformance test.
-_TEST262_PROXY_GET = "https://raw.githubusercontent.com/tc39/test262/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get/"
-
-http_file(
-    name = "test262_proxy_get_call_parameters",
-    downloaded_file_path = "call-parameters.js",
-    sha256 = "a9bad7aae10dc656761eaab21f075a9681509c948957ea07356e0662f2877182",
-    urls = [_TEST262_PROXY_GET + "call-parameters.js"],
-)
-
-http_file(
-    name = "test262_proxy_get_return_is_abrupt",
-    downloaded_file_path = "return-is-abrupt.js",
-    sha256 = "90c542dbcfc430a62248391e8814e9329f7d2b026004927dd9f10f113dfca9c0",
-    urls = [_TEST262_PROXY_GET + "return-is-abrupt.js"],
-)
-
-http_file(
-    name = "test262_proxy_get_return_trap_result",
-    downloaded_file_path = "return-trap-result.js",
-    sha256 = "59accbb71b9a0b5707390b3fbf50bf11b615973615a97a252b0d0670faffec5c",
-    urls = [_TEST262_PROXY_GET + "return-trap-result.js"],
-)
-
-http_file(
-    name = "test262_proxy_get_trap_is_undefined_no_property",
-    downloaded_file_path = "trap-is-undefined-no-property.js",
-    sha256 = "8d6d7afb6b4705f0b0d61c0d2a057f7604eab25c66763d7f8cf021cf30d60a57",
-    urls = [_TEST262_PROXY_GET + "trap-is-undefined-no-property.js"],
-)
-
-http_file(
-    name = "test262_proxy_get_trap_is_undefined_receiver",
-    downloaded_file_path = "trap-is-undefined-receiver.js",
-    sha256 = "04acf514b056dc93e294dc795e2e633dfc4802e01f831bbe013c6474a717e3ba",
-    urls = [_TEST262_PROXY_GET + "trap-is-undefined-receiver.js"],
+# ECMAScript conformance cases used by the Lean CoreJS tests.
+http_archive(
+    name = "test262",
+    build_file_content = 'exports_files(glob(["test/**/*.js", "harness/*.js"]), visibility = ["//visibility:public"])',
+    sha256 = "fee9b564c9079619cef71b69363201c89f10c2d555f0c8b250ab7a9462c6c3ba",
+    strip_prefix = "test262-a0d14da652463c0e3f2c8503d0f164a39ba6787d",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/tc39/test262/tar.gz/a0d14da652463c0e3f2c8503d0f164a39ba6787d"],
 )
 
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.

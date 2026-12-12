@@ -75,7 +75,7 @@ runtime coverage.
 [`test262_proxy_get_test`](BUILD.bazel) runs five unmodified Test262 Proxy `[[Get]]` cases
 through the Lean native JavaScript parser, CoreJS lowering, and interpreter. Node runs the same
 sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../bazel/artifacts.MODULE.bazel)
-fetches each file from a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
+fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
 and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
 a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
 propagation through a proxy prototype. Its harness supplies only the two assertion methods the
