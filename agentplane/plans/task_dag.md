@@ -1246,7 +1246,7 @@ flowchart LR
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
+    AGENT_JSON_PERSISTENCE[Unscheduled: check remaining JSON and text inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1459,19 +1459,18 @@ without regressing first-delta latency, ordered replay or rejection of a stale w
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Unscheduled follow-up; no prerequisites.** The original sampler effect-storage bug is fixed and
-the old effect columns are gone in staging. The already migrated boundaries and incident evidence
-are recorded in the [storage rollout notes](../sampler/docs/effect_json_rollout.md).
+**Unscheduled follow-up.** The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
+records the completed migrations, including workload registrations, and identifies remaining
+JSONB uses. Browser login attempts contain app-generated values.
 
-Audit any remaining PostgreSQL `jsonb` or text boundary reachable by arbitrary agent, tool, or
-provider input. Start with the producers of workload registrations, MCP connection caller and
-identity snapshots, Dispatcher service attribution, and browser-session payloads. Distinguish
-validated structural fields from opaque data. GitHub notification payloads are lower priority. Where a producer can
-reach a storage type that rejects NUL or a lone surrogate escape, preserve the supported value
-without discarding evidence or replaying an uncertain effect.
+Trace caller-controlled fields in Sandbox records and templates, Action execution profiles,
+PolicyBinding checks, MCP Identity snapshots and Dispatcher attribution. Distinguish validated
+identifiers from arbitrary text. GitHub webhook bodies and derived facts remain lower priority.
 
-**Exit:** document which boundaries are reachable and why the others are safe; add lossless
-round-trip and recovery coverage for any newly fixed boundary.
+**Exit:** document where arbitrary input can reach a JSONB cast, JSONB column or text column
+that rejects it. For each reachable failure, preserve the supported input and test round-trip
+and recovery without replaying uncertain effects. Cover escaped NUL and lone surrogates in
+opaque JSON and literal NUL in arbitrary bytes.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
