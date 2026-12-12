@@ -556,6 +556,11 @@ it.each([
     fields: { effort: "high" },
     call: () => changeReasoningEffort("thread", input.commandId, "high"),
   },
+  {
+    operation: "interruptTurn",
+    fields: { turnId: "turn-id" },
+    call: () => interruptTurn("thread", input.commandId, "turn-id"),
+  },
 ])("uses the generated $operation route and preserves a queued Dispatch", async ({ operation, fields, call }) => {
   const requests: Request[] = [];
   vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
@@ -572,9 +577,7 @@ it.each([
     });
   });
   const result = await call();
-  expect(result.kind).toBe("dispatch");
-  if (result.kind !== "dispatch") throw new Error("Expected Dispatcher receipt");
-  expect(result.dispatch).toMatchObject({
+  expect(result).toMatchObject({
     commandId: input.commandId,
     sessionId: "thread",
     ...target,
@@ -582,38 +585,13 @@ it.each([
     reason: "sandbox_resuming",
     updatedAt: { seconds: BigInt(Date.parse("2026-10-14T12:00:00Z") / 1000), nanos: 0 },
   });
-  expect(result.dispatch.admission).toBeUndefined();
+  expect(result.admission).toBeUndefined();
   expect(requests).toHaveLength(1);
   expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${operation}`);
   expect(requests[0]!.method).toBe("POST");
   expect(await requests[0]!.json()).toEqual({
     commandId: input.commandId,
     ...fields,
-  });
-});
-
-it("returns a durable Dispatch for an interrupt", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(url, init));
-    return Response.json({
-      dispatch: {
-        commandId: "interrupt-id",
-        sessionId: "thread",
-        ...target,
-        state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-      },
-    });
-  });
-  const result = await interruptTurn("thread", "interrupt-id", "turn-id");
-  expect(result).toMatchObject({
-    kind: "dispatch",
-    dispatch: { state: DeliveryState.QUEUED_IN_DISPATCHER },
-  });
-  expect(new URL(requests[0]!.url).pathname).toBe("/upstream/dispatcher/v1/sessions/thread:interruptTurn");
-  expect(await requests[0]!.json()).toEqual({
-    commandId: "interrupt-id",
-    turnId: "turn-id",
   });
 });
 
