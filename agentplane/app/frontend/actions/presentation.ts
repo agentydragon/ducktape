@@ -1,4 +1,4 @@
-import { sessionReadScope } from "./schemas/session_reads";
+import { sessionReads, sessionReadScope } from "./schemas/session_reads";
 import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
@@ -111,15 +111,21 @@ export function executionPrincipal(
   }
 }
 
-/** Both quick-decision surfaces must identify the same read and execution authority. */
-export function sessionReadPreview(request: ActionRequest): string | undefined {
+/** Preserve ordinary notification decisions. Profiled requests require a recognized
+ * read, its complete scope and a verifiable principal. */
+export function notificationDecision(request: ActionRequest): { body?: string } | undefined {
   const action = actionIdentity(request);
-  if (action.presentationContract || !supportsSessionReadProfile(request.executionProfile)) return undefined;
-  const scope = sessionReadScope(`${action.group}/${action.name}`, actionArguments(request));
-  if (!scope || !request.executionProfile) return scope;
+  const operation = `${action.group}/${action.name}`;
+  if (action.presentationContract || !Object.hasOwn(sessionReads, operation)) {
+    return request.executionProfile ? undefined : {};
+  }
+  const scope = sessionReadScope(operation, actionArguments(request));
+  if (!scope || !supportsSessionReadProfile(request.executionProfile)) return undefined;
+  const body = `${operation} · ${scope}`;
+  if (!request.executionProfile) return { body };
   const principal = executionPrincipal(request);
   if (!principal?.canApprove) return undefined;
-  return `${scope} · ${request.executionProfile.id} · ${principal.label}`;
+  return { body: `${body} · ${request.executionProfile.id} · ${principal.label}` };
 }
 
 export function mcpLifecycleLabel(value: McpLifecycle): string {

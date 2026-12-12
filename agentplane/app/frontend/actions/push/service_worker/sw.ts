@@ -4,7 +4,7 @@ import {
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
-import { actionIdentity, sessionReadPreview } from "../../presentation";
+import { actionIdentity, notificationDecision } from "../../presentation";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
 
@@ -51,14 +51,6 @@ interface PendingSummary {
   kind: "summary";
 }
 
-function requiresReview(request: ActionRequest): boolean {
-  const { group } = actionIdentity(request);
-  return (
-    (request.executionProfile !== undefined || group === "sessions" || group === "history") &&
-    !sessionReadPreview(request)
-  );
-}
-
 async function fetchPending(): Promise<ActionRequest[] | null> {
   try {
     return await listActionRequests(ActionState.DECISION_PENDING, fetch);
@@ -100,7 +92,8 @@ async function showPending(message: PushMessage): Promise<void> {
     const includeNames = names && (await notificationPreviewsEnabled());
     if (revision !== pendingRevision) return;
     const content = formatActionNotification(request, includeNames ? names : undefined);
-    if (requiresReview(request)) {
+    const decision = notificationDecision(request);
+    if (!decision) {
       await self.registration.showNotification(content.title, {
         ...options,
         body: !request.executionProfile
@@ -114,9 +107,7 @@ async function showPending(message: PushMessage): Promise<void> {
     }
     await self.registration.showNotification(content.title, {
       ...options,
-      body: sessionReadPreview(request)
-        ? `${action.group}/${action.name} · ${sessionReadPreview(request)}`
-        : content.text,
+      body: decision.body ?? content.text,
       renotify: message.kind === "show",
       silent: message.kind === "retract",
       actions: [
@@ -173,7 +164,7 @@ self.addEventListener("notificationclick", (event) => {
           current.id !== message.action_id ||
           current.state !== ActionState.DECISION_PENDING ||
           current.version !== BigInt(message.version) ||
-          requiresReview(current)
+          !notificationDecision(current)
         ) {
           await self.clients.openWindow(detailsUrl);
           return;
