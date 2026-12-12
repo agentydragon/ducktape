@@ -4,8 +4,9 @@ from datetime import date
 
 import pytest_bazel
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.bundle_tasks import BundleSpec, tasks_for_bundle, tasks_for_bundle_spec
-from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.task import BinaryOutcome, CategoricalOutcome, CategoricalQuestion
 
 # Linear ramp 100, 102, ... over 2020-01..2021-06: at +12m from 2020-01 the
@@ -15,7 +16,7 @@ RAMP = MonthlySeries(
     description="test ramp",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(18)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(18)},
 )
 
 SPEC = BundleSpec(series=RAMP, level_multipliers=(0.95, 1.05, 1.15), band_fractions=(0.05, 0.1, 0.2))

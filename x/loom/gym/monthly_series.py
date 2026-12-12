@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from finance.calendar_months import offset_calendar_month
 from finance.evidence.loading import read_monthly_levels
 from finance.evidence.sources import (
     FRED_CPI,
@@ -33,14 +34,8 @@ from finance.evidence.sources import (
 _HISTORY_START = date(2013, 1, 1)
 
 
-def add_months(month: date, n: int) -> date:
-    """First-of-month date `n` months after `month` (itself first-of-month)."""
-    year, month_index = divmod(month.year * 12 + month.month - 1 + n, 12)
-    return date(year, month_index + 1, 1)
-
-
 def month_end(month: date) -> date:
-    return add_months(month, 1) - timedelta(days=1)
+    return offset_calendar_month(month, 1) - timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -54,7 +49,7 @@ class AnchorGrid:
         anchor = self.start
         while anchor <= last:
             yield anchor
-            anchor = add_months(anchor, self.step_months)
+            anchor = offset_calendar_month(anchor, self.step_months)
 
 
 # Mar/Jun/Sep/Dec includes glm-4.5's probed cutoff month (June 2024),
@@ -75,7 +70,7 @@ class MonthlySeries:
         return [
             value
             for offset in range(1, horizon_months + 1)
-            if (value := self.values.get(add_months(anchor, offset))) is not None
+            if (value := self.values.get(offset_calendar_month(anchor, offset))) is not None
         ]
 
     def last_month(self) -> date:

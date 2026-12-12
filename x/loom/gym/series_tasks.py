@@ -17,11 +17,12 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.bundle_tasks import bundle_tasks
 from x.loom.gym.comparison_tasks import comparison_tasks
 from x.loom.gym.market_seed_tasks import MARKET_SEED_TASKS
 from x.loom.gym.model_cutoffs import KNOWN_MODEL_CUTOFFS
-from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.path_tasks import FIRST_CROSS_THRESHOLDS, path_tasks
 from x.loom.gym.seed_tasks import SEED_TASKS
 from x.loom.gym.task import (
@@ -94,11 +95,11 @@ def tasks_for_spec(spec: SeriesTaskSpec, grid: AnchorGrid) -> list[Task]:
         anchor_level = series.values.get(anchor)
         if anchor_level is None:
             continue
-        as_of = add_months(anchor, 1)
+        as_of = offset_calendar_month(anchor, 1)
         header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
 
         for horizon in spec.scalar_horizons:
-            target = add_months(anchor, horizon)
+            target = offset_calendar_month(anchor, horizon)
             if (target_value := series.values.get(target)) is None:
                 continue
             tasks.append(
@@ -118,7 +119,7 @@ def tasks_for_spec(spec: SeriesTaskSpec, grid: AnchorGrid) -> list[Task]:
             (GridShape.FLOOR, spec.binary_floor_thresholds),
         ):
             for horizon, multiplier in thresholds:
-                through = add_months(anchor, horizon)
+                through = offset_calendar_month(anchor, horizon)
                 if through > last_month or not (window := series.observed_after(anchor, horizon)):
                     continue
                 threshold = round(anchor_level * multiplier, 2)

@@ -4,8 +4,9 @@ from datetime import date
 
 import pytest_bazel
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.comparison_tasks import comparison_task, comparison_tasks
-from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.task import BinaryOutcome
 
 
@@ -49,7 +50,7 @@ def test_missing_month_yields_no_task() -> None:
 
 def test_comparison_tasks_grid_and_bundles() -> None:
     # 16 months of data: anchors 2020-01 and 2020-04 have +12m targets; all four pairs emit at each.
-    months = {add_months(date(2020, 1, 1), n): 100.0 + n for n in range(16)}
+    months = {offset_calendar_month(date(2020, 1, 1), n): 100.0 + n for n in range(16)}
     series = [_series(series_id, months) for series_id in ("btcusd", "sp500", "eth", "cpi")]
     tasks = comparison_tasks(series, grid=AnchorGrid(date(2020, 1, 1), step_months=3))
     assert len(tasks) == 8

@@ -24,6 +24,7 @@ from more_itertools import one
 
 from devinfra.oci.oci import load_oci_image
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from finance.calendar_months import offset_calendar_month
 from third_party.containers import python_3_14_slim
 from x.loom.gym.dossier import series_dossier
 from x.loom.gym.inspect_harness import (
@@ -34,7 +35,7 @@ from x.loom.gym.inspect_harness import (
     sample_for_task,
     write_sandbox_compose,
 )
-from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.series_tasks import SeriesTaskSpec, tasks_for_spec
 from x.loom.gym.task import BinaryOutcome, EvidenceItem, ScalarOutcome, ScalarQuestion, Task
 from x.loom.wayback.proxy import fake_ia, wayback_proxy_image
@@ -48,7 +49,7 @@ RAMP = MonthlySeries(
     description="test ramp",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12)},
 )
 
 GYM_TASK = one(

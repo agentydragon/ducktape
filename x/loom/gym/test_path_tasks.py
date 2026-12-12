@@ -5,7 +5,8 @@ from datetime import date
 
 import pytest_bazel
 
-from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.path_tasks import path_tasks, tasks_for_path
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion
 
@@ -19,7 +20,7 @@ def _series(series_id: str, levels: Sequence[float | None]) -> MonthlySeries:
         description=f"test {series_id}",
         unit="units",
         provenance="synthetic",
-        values={add_months(ANCHOR, n): level for n, level in enumerate(levels) if level is not None},
+        values={offset_calendar_month(ANCHOR, n): level for n, level in enumerate(levels) if level is not None},
     )
 
 

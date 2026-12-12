@@ -14,8 +14,9 @@ from datetime import date
 
 from more_itertools import first
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.bundle_tasks import HORIZON_MONTHS, bucket_for, bucket_labels, series_bundle_id
-from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion, GridCoordinates, GridShape, Task
 
 # Realized CPI year-over-year change bucket edges, in percent.
@@ -42,13 +43,13 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     anchor_level = series.values.get(anchor)
     if anchor_level is None:
         return []
-    target = add_months(anchor, HORIZON_MONTHS)
+    target = offset_calendar_month(anchor, HORIZON_MONTHS)
     # Path tasks join the per-(series, anchor) bundle from bundle_tasks: same
     # dossier, same as_of, so one bundled request elicits all of them together.
     bundle_id = series_bundle_id(series, anchor)
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
     source = f"computed from {series.provenance}"
-    as_of = add_months(anchor, 1)
+    as_of = offset_calendar_month(anchor, 1)
     resolution = month_end(target)
 
     tasks: list[Task] = []
@@ -125,7 +126,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
                 question=CategoricalQuestion(
                     text=(
                         f"{header} In which window of months after {anchor:%Y-%m} (if any) will its value first "
-                        f"be at or above {threshold:,.2f}? Month 1 is {add_months(anchor, 1):%Y-%m}; the last "
+                        f"be at or above {threshold:,.2f}? Month 1 is {offset_calendar_month(anchor, 1):%Y-%m}; the last "
                         f"counted month, month {HORIZON_MONTHS}, is {target:%Y-%m}."
                     ),
                     categories=_FIRST_CROSS_CATEGORIES,

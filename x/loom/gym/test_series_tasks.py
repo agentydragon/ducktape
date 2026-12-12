@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest_bazel
 
-from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries, add_months
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.series_tasks import SeriesTaskSpec, tasks_for_spec
 from x.loom.gym.task import BinaryOutcome, GridCoordinates, GridShape, ScalarOutcome, Task
 
@@ -15,7 +16,7 @@ RAMP = MonthlySeries(
     description="test ramp",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12) if n != 4},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12) if n != 4},
 )
 
 # Linear decline 100, 98, ... over 2020-01..2020-12.
@@ -24,7 +25,7 @@ DECLINE = MonthlySeries(
     description="test decline",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 - 2 * n for n in range(12)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 - 2 * n for n in range(12)},
 )
 
 FLAT = MonthlySeries(
@@ -32,7 +33,7 @@ FLAT = MonthlySeries(
     description="test flat",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 for n in range(12)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 for n in range(12)},
 )
 
 

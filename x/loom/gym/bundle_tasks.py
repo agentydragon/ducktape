@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
-from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.task import (
     BinaryOutcome,
     BinaryQuestion,
@@ -81,7 +82,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     anchor_level = series.values.get(anchor)
     if anchor_level is None:
         return []
-    target = add_months(anchor, HORIZON_MONTHS)
+    target = offset_calendar_month(anchor, HORIZON_MONTHS)
     if target > series.last_month():
         return []
     target_value = series.values.get(target)
@@ -102,7 +103,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-level",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=f"{header} Into which range ({series.unit}) will its value for {target:%Y-%m} fall?",
@@ -118,7 +119,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-dir",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=BinaryQuestion(
                     text=f"{header} Will its value for {target:%Y-%m} be at or above {anchor_level:,.2f}?"
@@ -133,7 +134,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-band",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=(
@@ -161,7 +162,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-joint",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=(
