@@ -11,6 +11,50 @@ Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_
 
 ## Defer broad renames
 
-The module path `Operations.*` and declaration namespace `EsmSplit.Approaches.Operations` differ. Aligning them, regrouping `CoreJS.LinkedBehavior` under a schedule directory or dropping the `EsmSplit/` prefix would touch many proofs. Revisit only when a specific dependency or naming conflict warrants it. Keep graph input ([LinkedInput](../EsmSplit/CoreJS/LinkedInput.lean)) distinct from schedule equivalence ([LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)).
+The remaining proposals from #22250 are grouped below for reference. Revisit broad moves only for a specific dependency or naming conflict.
 
 For a necessary move, change one module and its callers together. Update imports, Bazel labels, [Lake roots](../lakefile.toml) and links. Compare `lean_proof_test` modules and required theorems before and after the rename, then run the affected tests and axiom audits. Keep proof changes separate.
+
+Paths relative to `devinfra/js/debundle/lean/`.
+
+## 1. Operations naming
+
+- Align the declaration namespace `EsmSplit.Approaches.Operations` with the `Operations.*` modules in [operations/Operations/](../operations/Operations/).
+- Rename `Graph.lean` to `OperationLog.lean` and `Resolved.lean` to `ResolverPlacement.lean`.
+
+## 2. `Linked*` → `CoreJS/Schedule/`
+
+"Linked" names the post-link schedule checker (namespace `CoreJS.LinkedBehavior`) and, separately, graph lowering (`LinkedInput`). One PR per namespace so rebases are one `sed`.
+
+| Old                                                                                                            | New                                                                        |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| namespace `CoreJS.LinkedBehavior`                                                                              | `CoreJS.Schedule`                                                          |
+| `CoreJS/LinkedBehavior.lean` (`NormalEquivalent`, `ScheduleEquivalent`, `Guarantee`)                           | `CoreJS/Schedule/Equivalence.lean`                                         |
+| `CoreJS/LinkedPivotCertificate.lean`, `checkLinkedSchedules`                                                   | `CoreJS/Schedule/Check.lean`, `checkSchedules`                             |
+| `CoreJS/LinkedPivot{,Check,Init,Reads}.lean`                                                                   | `CoreJS/Schedule/{Pivot,PivotFrame,PivotInit,PivotReads}.lean`             |
+| `CoreJS/KeptPivot.lean`                                                                                        | `CoreJS/Schedule/PivotEnvelope.lean` (its subject is the envelope `A`)     |
+| `CoreJS/ThrowPivot.lean`, `ThrowEquivalent.lean`                                                               | `CoreJS/Schedule/{PivotThrows,ThrowEquivalent}.lean`                       |
+| `CoreJS/QuietAhead.lean`                                                                                       | `CoreJS/Schedule/NeverThrows.lean` (it proves `NeverThrows`)               |
+| `CoreJS/LinkWorld.lean`                                                                                        | `CoreJS/Schedule/LinkState.lean`                                           |
+| `CoreJS/{HiddenRegion,StructuralRefusal,ExactProjectedSwap,PrefixProjection,LiteralSwapCheck,StateMatch}.lean` | `CoreJS/Schedule/…` (`StructuralRefusal` → `Refusal`)                      |
+| `CoreJS/Move.lean` (allocation-region locality)                                                                | `CoreJS/Schedule/RegionLocal.lean` (frees `Move` for the operation)        |
+| `CoreJS/Split.lean` (`order_kept_preserves`)                                                                   | `CoreJS/Schedule/OrderKept.lean` (frees `Split`)                           |
+| `CoreJS/LinkedInput.lean`, namespace `CoreJS.LinkedInput`                                                      | `CoreJS/GraphInput.lean`, `CoreJS.GraphInput`                              |
+| `CoreJS/LinkedCells.lean`                                                                                      | `CoreJS/LinkCells.lean`                                                    |
+| `CoreJS/LinkedDeployment.lean`                                                                                 | `CoreJS/DynamicImportScope.lean` (it resolves dynamic-import target names) |
+
+## 3. Vocabulary from dead designs (after 2; one PR per term)
+
+- Treat checker renames as internal cleanup. Keep public refusal codes stable.
+- **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
+- Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
+
+## 4. Research tracks → `x/`, frontend split
+
+Remaining moves after the [Node frontend](../frontend/README.md) split: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`. Paired gaffer PR for `host_inventory/run.sh`.
+
+Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`: keep lessons in `docs/lessons_learned.md`, delete the rest. Split `operations/README.md` by section into `operations/docs/`.
+
+## 5. Namespace = directory (last, only if the owner wants it)
+
+Files under `EsmSplit/` declare `CoreJS`, `ESTree`, `Effects`, `Lower`, `Translate`, not `EsmSplit`. Drop the `EsmSplit/` prefix for those trees. Touches every file and every `lean_proof_test` list; highest churn, lowest reader value.
