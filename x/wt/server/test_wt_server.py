@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 import pytest_bazel
+from reaktiv import Effect
 
 from x.wt.server import wt_server
 from x.wt.server.types import DiscoveredWorktree
@@ -144,6 +145,48 @@ async def test_stop_cancels_periodic_discovery(real_config):
     await daemon.stop()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+@pytest.mark.parametrize("linked", [False, True])
+async def test_status_refresh_follows_the_worktree_git_directory(real_config, tmp_path, linked):
+    daemon = WtDaemon(real_config)
+    worktree = DiscoveredWorktree(tmp_path, "topic", make_worktree_id("topic"))
+    git_dir = tmp_path / ("metadata" if linked else ".git")
+    git_dir.mkdir()
+    if linked:
+        (tmp_path / ".git").write_text("gitdir: metadata\n")
+    refreshed = asyncio.Event()
+    daemon.gitstatusd_clients[worktree.wtid] = AsyncMock(update_working_status=AsyncMock(side_effect=refreshed.set))
+    try:
+        daemon._ensure_git_watcher(worktree)
+        (git_dir / "HEAD").write_text("ref: refs/heads/topic\n")
+        await asyncio.wait_for(refreshed.wait(), timeout=5)
+    finally:
+        await daemon.stop()
+
+
+async def test_refs_watcher_populates_cache_at_start_and_after_branch_creation(real_config):
+    daemon = WtDaemon(real_config)
+    upstream = real_config.upstream_branch
+    daemon.store.active_branches = lambda: frozenset({upstream, "topic"})
+    watcher = daemon.git_refs_watcher
+    refreshed = asyncio.Event()
+
+    def watch_cache() -> None:
+        if "topic" in watcher.ahead_behind_cache():
+            refreshed.set()
+
+    effect = Effect(watch_cache)
+    try:
+        await watcher.start()
+        assert set(watcher.ahead_behind_cache()) == {upstream}
+        daemon.git_manager.create_branch("topic")
+        await asyncio.wait_for(refreshed.wait(), timeout=5)
+        topic = watcher.ahead_behind_cache()["topic"]
+        assert (topic.ahead, topic.behind) == (0, 0)
+    finally:
+        effect.dispose()
+        await daemon.stop()
 
 
 async def test_stop_clears_git_watchers_even_if_one_fails(real_config):
