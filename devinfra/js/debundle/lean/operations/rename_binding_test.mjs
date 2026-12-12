@@ -27,6 +27,28 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
+test("a graph rename through a temporary name leaves other scopes alone", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-scope-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, 'import { read, echo } from "./lib.mjs"; const size = 7; export { size, read, echo };');
+  writeFileSync(
+    path.join(tmp, "lib.mjs"),
+    "const size = 3;\nfunction read() { return size; }\nfunction echo(size) { return size; }\nexport { read, echo };\n"
+  );
+  const rename = (binding, to) => ({ op: "rename", module: "lib.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([rename("size", "temp"), rename("temp", "limit")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const lib = readFileSync(path.join(out, "lib.mjs"), "utf8");
+  assert.match(lib, /const limit = 3;/);
+  assert.match(lib, /function read\(\) \{ return limit; \}/);
+  assert.match(lib, /function echo\(size\) \{ return size; \}/);
+  const { size, read, echo } = await import(path.join(out, "main.mjs"));
+  assert.deepEqual([size, read(), echo(11)], [7, 3, 11]);
+});
+
 test("a graph rename without a move rewrites the binding and keeps the importer verbatim", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-only-"));
   const entry = path.join(tmp, "main.mjs");

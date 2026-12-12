@@ -265,6 +265,23 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
 
 /-! ## Printing and reading back -/
 
+/-- The identifier callback in `corePrograms` gives both the declaration and
+each resolved module use the requested spelling, even if the request used
+an intermediate name. All other identifier metadata stays intact. -/
+theorem RenameOperation.emits_target {op : RenameOperation} {facts : RenameFacts}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
+    (accepted : op.check facts r holds opaqueCode = .ok x)
+    (self : Option ClassSelf.Binding) (id : Identifier) (resolved : id.binding = some .module)
+    (selected : r.identity? op.binding = some id.name) :
+    ESTreeEmit.displayIdentifier (r.set x op.to).display self id = { id with name := op.to } := by
+  have same : id.name = x := by
+    have refusal (reason : RenameRefusal) :
+        (throw reason : Except RenameRefusal Unit) = .error reason := rfl
+    simp only [RenameOperation.check, selected, refusal, bind, Except.bind, pure, Except.pure] at accepted
+    grind
+  simp [ESTreeEmit.displayIdentifier, resolved, Renames.display_set, same,
+    show (Resolution.module == Resolution.module) = true from rfl]
+
 def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
   | .identifier id => .identifier { id with name := restore id.name }
   | name => name
