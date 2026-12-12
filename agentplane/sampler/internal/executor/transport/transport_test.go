@@ -328,12 +328,12 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
 		reads = append(reads, proto.CloneOf(request))
-		return &executorpb.ReadProcessResponse{Status: &executorpb.ExecutionStatus{
+		return &executorpb.ReadProcessResponse{NativeFrames: []*executorpb.ExecutionNativeFrame{{Direction: "response", Payload: []byte(strconv.Itoa(len(reads)))}}, Status: &executorpb.ExecutionStatus{
 			Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "fake adapter cannot recover read outcome",
 		}}, nil
 	}
 	opens := recordOpens(client)
-	transport, _ := newTestTransport(client, nil, "", transportOptions{})
+	transport, journal := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(5)
@@ -343,6 +343,10 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
 		t.Fatalf("read retry count=%d open count=%d requests=%+v opens=%+v", len(reads), len(opens()), reads, opens())
+	}
+	frames := journal.framesSnapshot()
+	if len(frames) != 2 || string(frames[0].Payload) != "1" || string(frames[1].Payload) != "2" || frames[0].OperationID != operation.IntentID || frames[1].OperationID != operation.IntentID {
+		t.Fatalf("expected both responses under one intent %q, got %+v", operation.IntentID, frames)
 	}
 }
 

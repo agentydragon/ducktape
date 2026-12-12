@@ -135,47 +135,23 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		}
 		return operation, err
 	}
-	statusValue := executionStatus(response)
-	frames := executionFrames(response)
-	frameErr := e.recordNativeFrames(ctx, intent, e.sessionID, method, frames)
-	var frameJournalErr error
-	if frameErr != nil {
-		frameJournalErr = fmt.Errorf("record typed %s native evidence: %w", method, frameErr)
-		e.setSessionError(frameJournalErr)
+	statusValue, frameJournalErr := e.recordResponse(ctx, intent, method, response)
+	if statusValue.Outcome == executorpb.ExecutionStatus_OUTCOME_UNKNOWN && method == MethodProcessRead && !readRetried && ctx.Err() == nil && frameJournalErr == nil {
 		e.setReconnectRequired(true)
-	}
-	if statusValue == nil {
-		statusValue = &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "typed execution response omitted its status"}
-	}
-	if statusValue.Outcome == executorpb.ExecutionStatus_OUTCOME_UNKNOWN {
-		if method == MethodProcessRead && !readRetried && ctx.Err() == nil && frameErr == nil {
-			e.setReconnectRequired(true)
-			if reconnectErr := e.reconnectLocked(ctx, processID); reconnectErr == nil {
-				readRetried = true
-				response, err = e.call(ctx, method, request, read.AttemptTimeout)
-				if err == nil {
-					statusValue = executionStatus(response)
-					frames = executionFrames(response)
-					frameErr = errors.Join(frameErr, e.recordNativeFrames(ctx, intent, e.sessionID, method, frames))
-					if frameErr != nil && frameJournalErr == nil {
-						frameJournalErr = fmt.Errorf("record typed %s native evidence: %w", method, frameErr)
-						e.setSessionError(frameJournalErr)
-						e.setReconnectRequired(true)
-					}
-				} else {
-					statusValue.Message = errors.Join(errors.New(statusValue.Message), err).Error()
-				}
-			} else if !isExecutorConnectionFailure(reconnectErr) {
-				transport := &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: processID, ExecutionSessionID: e.sessionID, Cause: errors.New(statusValue.Message)}
-				_, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
-				return operation, fmt.Errorf("resume executor state after %v: %w", transport, errors.Join(reconnectErr, finishErr))
-			} else if statusValue.Message == "" {
-				statusValue.Message = reconnectErr.Error()
+		if reconnectErr := e.reconnectLocked(ctx, processID); reconnectErr == nil {
+			response, err = e.call(ctx, method, request, read.AttemptTimeout)
+			if err == nil {
+				statusValue, frameJournalErr = e.recordResponse(ctx, intent, method, response)
+			} else {
+				statusValue.Message = errors.Join(errors.New(statusValue.Message), err).Error()
 			}
+		} else if !isExecutorConnectionFailure(reconnectErr) {
+			transport := &Failure{Kind: FailureTransport, Method: method, Phase: "native", IntentID: intent, ProcessID: processID, ExecutionSessionID: e.sessionID, Cause: errors.New(statusValue.Message)}
+			_, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
+			return operation, fmt.Errorf("resume executor state after %v: %w", transport, errors.Join(reconnectErr, finishErr))
+		} else if statusValue.Message == "" {
+			statusValue.Message = reconnectErr.Error()
 		}
-	}
-	if statusValue == nil {
-		statusValue = &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "typed execution response omitted its status"}
 	}
 	if statusValue.Outcome == executorpb.ExecutionStatus_OUTCOME_REJECTED {
 		message := statusValue.Message
@@ -226,17 +202,14 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		finishErr := e.finishNested(ctx, intent, map[string]any{"outcome": Completed, "request_id": intent, "execution_session_id": e.sessionID, "result_encoding_error": err.Error()})
 		return operation, errors.Join(frameJournalErr, err, finishErr)
 	}
-	evidenceResult := make(map[string]any, len(result))
-	for key, value := range result {
-		evidenceResult[key] = value
-	}
+	// The caller's result is encoded. Only the journal needs the file block digest.
+	evidence := result
 	if method == MethodFSReadBlock {
-		if chunk, ok := evidenceResult["chunk"].(string); ok {
+		if chunk, ok := evidence["chunk"].(string); ok {
 			digest := sha256.Sum256([]byte(chunk))
-			evidenceResult["chunk"] = map[string]any{"base64_bytes": len(chunk), "base64_sha256": hex.EncodeToString(digest[:])}
+			evidence["chunk"] = map[string]any{"base64_bytes": len(chunk), "base64_sha256": hex.EncodeToString(digest[:])}
 		}
 	}
-	evidence := evidenceResult
 	evidence["outcome"] = Completed
 	evidence["request_id"] = intent
 	evidence["execution_session_id"] = e.sessionID
@@ -389,8 +362,8 @@ func (e *Transport) typedRequest(ctx context.Context, method Method, params any,
 	}
 }
 
-func (e *Transport) call(ctx context.Context, method Method, request proto.Message, pageTimeout time.Duration) (proto.Message, error) {
-	var response proto.Message
+func (e *Transport) call(ctx context.Context, method Method, request proto.Message, pageTimeout time.Duration) (executionResponse, error) {
+	var response executionResponse
 	var err error
 	switch method {
 	case MethodProcessStart:
@@ -436,55 +409,26 @@ func (e *Transport) call(ctx context.Context, method Method, request proto.Messa
 	return response, nil
 }
 
-func executionStatus(response proto.Message) *executorpb.ExecutionStatus {
-	switch r := response.(type) {
-	case *executorpb.StartProcessResponse:
-		return r.Status
-	case *executorpb.ReadProcessResponse:
-		return r.Status
-	case *executorpb.WriteProcessResponse:
-		return r.Status
-	case *executorpb.SignalProcessResponse:
-		return r.Status
-	case *executorpb.TerminateProcessResponse:
-		return r.Status
-	case *executorpb.GetFileMetadataResponse:
-		return r.Status
-	case *executorpb.OpenFileResponse:
-		return r.Status
-	case *executorpb.ReadFileResponse:
-		return r.Status
-	case *executorpb.CloseFileResponse:
-		return r.Status
-	}
-	return nil
+type executionResponse interface {
+	GetStatus() *executorpb.ExecutionStatus
+	GetNativeFrames() []*executorpb.ExecutionNativeFrame
 }
 
-func executionFrames(response proto.Message) []*executorpb.ExecutionNativeFrame {
-	switch r := response.(type) {
-	case *executorpb.StartProcessResponse:
-		return r.NativeFrames
-	case *executorpb.ReadProcessResponse:
-		return r.NativeFrames
-	case *executorpb.WriteProcessResponse:
-		return r.NativeFrames
-	case *executorpb.SignalProcessResponse:
-		return r.NativeFrames
-	case *executorpb.TerminateProcessResponse:
-		return r.NativeFrames
-	case *executorpb.GetFileMetadataResponse:
-		return r.NativeFrames
-	case *executorpb.OpenFileResponse:
-		return r.NativeFrames
-	case *executorpb.ReadFileResponse:
-		return r.NativeFrames
-	case *executorpb.CloseFileResponse:
-		return r.NativeFrames
+func (e *Transport) recordResponse(ctx context.Context, intent string, method Method, response executionResponse) (*executorpb.ExecutionStatus, error) {
+	result := response.GetStatus()
+	if result == nil {
+		result = &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "typed execution response omitted its status"}
 	}
-	return nil
+	if err := e.recordNativeFrames(ctx, intent, e.sessionID, method, response.GetNativeFrames()); err != nil {
+		err = fmt.Errorf("record typed %s native evidence: %w", method, err)
+		e.setSessionError(err)
+		e.setReconnectRequired(true)
+		return result, err
+	}
+	return result, nil
 }
 
-func responseObject(method Method, response proto.Message) (map[string]any, error) {
+func responseObject(method Method, response executionResponse) (map[string]any, error) {
 	switch r := response.(type) {
 	case *executorpb.StartProcessResponse:
 		return jsonwire.Object(Started{ProcessID: r.ProcessId})
