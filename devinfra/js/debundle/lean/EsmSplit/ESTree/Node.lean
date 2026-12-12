@@ -138,7 +138,7 @@ def exprChildren : Expr → Array Node
   | .template t => t.expressions.map ofExpr ++ t.quasis.map .templateElement
   | .taggedTemplate tag quasi => #[.expr (.template quasi), ofExpr tag]
   | .member m => ofMember m
-  | .call callee arguments _ _ | .new callee arguments => arguments.map ofElement ++ #[ofExpr callee]
+  | .call callee arguments _ | .new callee arguments => arguments.map ofElement ++ #[ofExpr callee]
   | .unary _ argument | .update _ _ argument | .await argument => #[ofExpr argument]
   | .binary _ left right | .logical _ left right => #[ofExpr left, ofExpr right]
   | .privateIn name right => #[.privateName name, ofExpr right]

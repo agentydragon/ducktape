@@ -404,7 +404,7 @@ partial def stmtListHole (mode : Mode) : Stmt → Option String
   | _ => none
 
 partial def stmtBindingAnchor (mode : Mode) : Stmt → Except String (Option String)
-  | .expression (.call (.identifier callee) arguments optional _) _ =>
+  | .expression (.call (.identifier callee) arguments optional) _ =>
     bindingPredicateAnchor mode callee arguments optional
   | _ => pure none
 
@@ -580,7 +580,7 @@ partial def exprTree (mode : Mode) (expression : Expr) : Except String Tree := d
   | .template template => return ← templateTree mode "TemplateLiteral" none template
   | .taggedTemplate tag template => return ← templateTree mode "TaggedTemplateExpression" (some tag) template
   | .member member => return ← memberTree mode member
-  | .call callee arguments optional _ =>
+  | .call callee arguments optional =>
     if let .identifier id := callee then
       if mode == .pattern && id.name == "AST_CONTAINS_STRING" then
         match arguments with

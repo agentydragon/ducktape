@@ -18,12 +18,12 @@ private def checkBinderIdentity : IO Unit := do
   let input ← IO.ofExcept (original source [])
   let renumbered := mapIdentifiers (fun id => { id with binder := id.binder.map (· + 10) }) planned
   discard <| IO.ofExcept (compare input planned renumbered)
-  let #[{ item := .statement (.expression (.call (.arrow outer) _ _ _) _), .. },
-    { item := .statement (.expression (.call (.arrow other) _ _ _) _), .. }] := planned.body |
+  let #[{ item := .statement (.expression (.call (.arrow outer) _ _) _), .. },
+    { item := .statement (.expression (.call (.arrow other) _ _) _), .. }] := planned.body |
     throw (IO.userError "expected two arrow calls")
   let #[.identifier { binder := some outerBinder, .. }] := outer.params |
     throw (IO.userError "expected an outer parameter")
-  let .expression (.call (.arrow inner) _ _ _) := outer.body |
+  let .expression (.call (.arrow inner) _ _) := outer.body |
     throw (IO.userError "expected the inner call")
   let .expression (.identifier { span := some site, .. }) := inner.body |
     throw (IO.userError "expected a parameter reference")
