@@ -14,9 +14,8 @@ import pytest_bazel
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing.config import RunnerTestConfig
-from agentplane.env.e2e.testing.gateway import Gateway
+from agentplane.env.e2e.testing.fixtures import history_service, history_writer_namespaces
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.env.e2e.testing.runtime_with_history import run_runtime_with_history
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.environments.testing.environment_service_process import (
@@ -24,8 +23,7 @@ from agentplane.environments.testing.environment_service_process import (
     run_environment_service,
 )
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -33,74 +31,22 @@ from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.native_gateway_fixtures import runtime_client as sandbox_control
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS
 
 # gazelle:include_dep @pypi//protobuf
-# gazelle:include_dep //agentplane/env/e2e/testing:fixtures
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
 # gazelle:include_dep //agentplane/testing:native_gateway_fixtures
 pytest_plugins = (
     "agentplane.testing.native_gateway_fixtures",
-    "agentplane.env.e2e.testing.fixtures",
+    "agentplane.testing.runtime_fixtures",
     "agentplane.history_service.testing.fixtures",
     "agentplane.env.runtime.execution.testing.executor_companion",
 )
 
 
-@pytest.fixture
-async def history_service(
-    service_history_db_url: str,
-    api_server: KubernetesApiServer,
-    sandbox: SandboxCluster,
-    runner_gateway: Gateway,
-    policy_controllers: PolicyControllers,
-    history_certificate_crd: None,
-    tmp_path: Path,
-) -> AsyncIterator[GoHistoryService]:
-    async with go_history_service(
-        service_history_db_url,
-        api=api_server,
-        policy_controller=await policy_controllers.serving(
-            sandbox.namespace,
-            workload_readers=frozenset({HISTORY_SERVICE_URI}),
-            workload_reader_namespaces={HISTORY_SERVICE_URI: {sandbox.namespace, WRITER.namespace}},
-        ),
-        policy_controllers=policy_controllers,
-        directory=tmp_path,
-        writer_namespaces=(sandbox.namespace, WRITER.namespace),
-        svid_ca=runner_gateway.ca,
-    ) as service:
-        yield service
-
-
-@pytest.fixture
-def sandbox_control(gateway_service: DispatcherProcess) -> SandboxControlClient:
-    return gateway_service.environment_runtime_client()
-
-
-@pytest.fixture
-async def runner(
-    config: RunnerTestConfig,
-    runner_gateway: Gateway,
-    history_service: GoHistoryService,
-    sandbox: SandboxCluster,
-    gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-) -> AsyncIterator[RunningRunner]:
-    async with run_runtime_with_history(
-        config,
-        runner_gateway,
-        history_service,
-        sandbox,
-        gateway_service.environment_service,
-        sandbox_control,
-        api=api_server,
-        policy_controller=gateway_service.policy_controller,
-        directory=tmp_path,
-    ) as started:
-        yield started
+__all__ = ["history_service", "history_writer_namespaces", "sandbox_control"]
 
 
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids=["codex"])

@@ -1,16 +1,13 @@
 """Native Runner fixtures used by the Runner client acceptance tests."""
 
-import pytest
-
+from agentplane.env.e2e.testing.fixtures import history_writer_namespaces
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_service,
     service_database_template,
     service_history_db_url,
 )
-from agentplane.history_service.testing.go_service import WRITER
 from agentplane.policy_controller.testing.fixtures import policy_controllers
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.native_gateway_fixtures import (
     controller_enabled,
@@ -69,9 +66,3 @@ __all__ = [
     "spec",
     "workspace",
 ]
-
-
-@pytest.fixture
-def history_writer_namespaces(sandbox: SandboxCluster) -> tuple[str, ...]:
-    """The Sandbox's runner pushes its journal. Scripted writers push as WRITER."""
-    return (sandbox.namespace, WRITER.namespace)
