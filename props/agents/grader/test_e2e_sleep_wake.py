@@ -1,25 +1,13 @@
-"""E2E test for grader sleep-wake cycle.
-
-Tests that the snapshot grader:
-1. Grades initial drift, then sleeps
-2. Wakes on pg_notify when new critic data arrives
-3. Grades the new data in the same agent loop (context retained)
-
-Test flow:
-- Insert critic-1 (one issue) BEFORE starting grader
-- Grader grades issue with insert_edges (credit=0.1), sleeps
-- While sleeping, insert critic-2 (one issue) — triggers pg_notify
-- Grader wakes, grades second issue with insert_edges (credit=0.2)
-- Await explicit round-complete events, then verify edges
-"""
+"""A running snapshot grader handles a second report after its first sleep."""
 
 from __future__ import annotations
 
 import asyncio
-import logging
+from uuid import UUID
 
 import pytest
 import pytest_bazel
+from sqlalchemy import text
 
 from openai_utils.testing.responses import PlayGen
 from props.agents.grader.drift_handler import get_drift
@@ -34,149 +22,71 @@ from props.testing.models import DEFAULT_TEST_MODEL
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
 pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
-logger = logging.getLogger(__name__)
-
 
 async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope, grader_image, db: Database):
-    """Test that snapshot grader sleeps after grading, wakes on new drift, grades again.
+    # Use the fixture's matchable occurrences independently of what the grader reports as pending.
+    file = "subtract.py"
+    with db.session() as session:
+        matches = session.execute(
+            text("SELECT * FROM matchable_occurrences(:snapshot, ARRAY[:file])"),
+            {"snapshot": test_snapshot, "file": file},
+        ).all()
+    tps = [TPRef(tp_id=row.tp_id, occurrence_id=row.tp_occurrence_id) for row in matches if row.tp_id]
+    fps = [FPRef(fp_id=row.fp_id, occurrence_id=row.fp_occurrence_id) for row in matches if row.fp_id]
+    assert tps
+    assert fps
 
-    Train1 fixture for subtract.py produces 6 edges per issue:
-    - 5 TP edges: tp-001/occ-1, tp-003/occ-1, tp-004/occ-1, tp-005/occ-1, tp-006/occ-subtract
-    - 1 FP edge: fp-001/fp-occ-1
-
-    Since we give TP edges credit > 0, issues won't appear in clustering_pending.
-    """
-
-    round_1_complete = asyncio.Event()
-    round_2_complete = asyncio.Event()
+    first_done = asyncio.Event()
+    second_done = asyncio.Event()
 
     @GraderMock.mock()
     def mock(m: GraderMock) -> PlayGen:
-        yield None  # First request (system prompt)
+        yield None
+        for issue, credit, done in (("issue-1", 0.1, first_done), ("issue-2", 0.2, second_done)):
+            drift = yield from m.get_drift_roundtrip()
+            run_id = drift.grading[0].critique_run_id
+            assert {(edge.critique_run_id, edge.critique_issue_id) for edge in drift.grading} == {(run_id, issue)}
+            edges = [EdgeSpec(gt_ref=tp, credit=credit) for tp in tps]
+            edges.extend(EdgeSpec(gt_ref=fp, credit=0.0) for fp in fps)
+            yield from m.insert_edges_roundtrip(run_id, issue, edges, f"All edges for {issue}")
+            yield from m.check_no_drift()
+            done.set()
+            yield m.sleep(f"Graded {issue}")
+        raise AssertionError("Grader woke after the second report")
 
-        # === Round 1: grade issue-1 ===
-        # Train1 fixture for subtract.py: 4 TPs + 1 FP
-        drift_1 = yield from m.get_drift_roundtrip()
-        run_1 = drift_1.grading[0].critique_run_id
-
-        yield from m.insert_edges_roundtrip(
-            run_1,
-            "issue-1",
-            [
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-001", occurrence_id="occ-1"), credit=0.1),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-003", occurrence_id="occ-1"), credit=0.1),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-004", occurrence_id="occ-1"), credit=0.1),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-005", occurrence_id="occ-1"), credit=0.1),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-006", occurrence_id="occ-subtract"), credit=0.1),
-                EdgeSpec(gt_ref=FPRef(fp_id="fp-001", occurrence_id="fp-occ-1"), credit=0.0),
-            ],
-            "All edges for issue-1",
-        )
-
-        # No clustering expected (issue has credit > 0)
-        drift_1_post = yield from m.get_drift_roundtrip()
-        assert not drift_1_post.has_pending, f"Expected no pending after round 1: {drift_1_post!r}"
-
-        round_1_complete.set()
-        yield m.sleep("Round 1 complete")
-
-        # === Round 2: grade issue-2 ===
-        drift_2 = yield from m.get_drift_roundtrip()
-        run_2 = drift_2.grading[0].critique_run_id
-
-        yield from m.insert_edges_roundtrip(
-            run_2,
-            "issue-2",
-            [
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-001", occurrence_id="occ-1"), credit=0.2),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-003", occurrence_id="occ-1"), credit=0.2),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-004", occurrence_id="occ-1"), credit=0.2),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-005", occurrence_id="occ-1"), credit=0.2),
-                EdgeSpec(gt_ref=TPRef(tp_id="tp-006", occurrence_id="occ-subtract"), credit=0.2),
-                EdgeSpec(gt_ref=FPRef(fp_id="fp-001", occurrence_id="fp-occ-1"), credit=0.0),
-            ],
-            "All edges for issue-2",
-        )
-
-        round_2_complete.set()
-        yield from m.sleep_forever("Round 2 complete")
+    def assert_credits(run_id: UUID, issue: str, credit: float) -> None:
+        with db.session() as session:
+            edges = session.query(GradingEdge).filter_by(critique_run_id=run_id, critique_issue_id=issue).all()
+            assert len(edges) == len(matches)
+            assert {(e.tp_id, e.tp_occurrence_id): e.credit for e in edges if e.tp_id} == pytest.approx(
+                {(tp.tp_id, tp.occurrence_id): credit for tp in tps}
+            )
+            assert {(e.fp_id, e.fp_occurrence_id): e.credit for e in edges if e.fp_id} == {
+                (fp.fp_id, fp.occurrence_id): 0.0 for fp in fps
+            }
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
-        # --- Insert critic-1 BEFORE starting grader ---
-        with db.session() as session:
-            critic_1_id = make_critic_report(
-                session=session,
-                example=all_files_scope,
-                model=stack.model,
-                issue_id="issue-1",
-                location_file="subtract.py",
-            )
 
-        assert get_drift(test_snapshot, db).grading, "grading_pending should have rows"
+        def report(issue: str) -> UUID:
+            with db.session() as session:
+                return make_critic_report(
+                    session=session, example=all_files_scope, model=stack.model, issue_id=issue, location_file=file
+                )
 
-        # --- Start snapshot grader ---
-        grader_handle = await stack.registry.start_snapshot_grader(
+        first = report("issue-1")
+        assert get_drift(test_snapshot, db).grading
+        grader = await stack.registry.start_snapshot_grader(
             image=stack.resolved_images["grader"], snapshot_slug=test_snapshot, model=stack.model
         )
+        async with grader:
+            await asyncio.wait_for(first_done.wait(), timeout=90)
+            assert_credits(first, "issue-1", 0.1)
+            # Committing a second report must wake this same grader.
+            second = report("issue-2")
+            await asyncio.wait_for(second_done.wait(), timeout=90)
 
-        async with grader_handle:
-            # --- Wait for round 1 to complete via explicit signal ---
-            try:
-                await asyncio.wait_for(round_1_complete.wait(), timeout=90)
-            except TimeoutError:
-                raise AssertionError("Round 1 did not complete within timeout")
-
-            # Verify round 1 TP edges
-            with db.session() as session:
-                tp_edge_1 = (
-                    session.query(GradingEdge)
-                    .filter_by(critique_run_id=critic_1_id, critique_issue_id="issue-1")
-                    .filter(GradingEdge.credit > 0)
-                    .first()
-                )
-                assert tp_edge_1 is not None, "No TP edge with credit>0 for round 1"
-                assert tp_edge_1.credit == pytest.approx(0.1)
-                logger.info(f"Round 1 TP edge verified: credit={tp_edge_1.credit}")
-
-            # --- Insert critic-2 while grader is sleeping (triggers pg_notify) ---
-            with db.session() as session:
-                critic_2_id = make_critic_report(
-                    session=session,
-                    example=all_files_scope,
-                    model=stack.model,
-                    issue_id="issue-2",
-                    location_file="subtract.py",
-                )
-
-            logger.info("Critic-2 inserted, waiting for grader to wake and grade")
-
-            # --- Wait for round 2 to complete via explicit signal ---
-            try:
-                await asyncio.wait_for(round_2_complete.wait(), timeout=90)
-            except TimeoutError:
-                raise AssertionError("Round 2 did not complete within timeout")
-
-        # Verify both edges exist with correct credits
-        with db.session() as session:
-            tp_edge_1 = (
-                session.query(GradingEdge)
-                .filter_by(critique_run_id=critic_1_id, critique_issue_id="issue-1")
-                .filter(GradingEdge.credit > 0)
-                .first()
-            )
-            tp_edge_2 = (
-                session.query(GradingEdge)
-                .filter_by(critique_run_id=critic_2_id, critique_issue_id="issue-2")
-                .filter(GradingEdge.credit > 0)
-                .first()
-            )
-            assert tp_edge_1 is not None
-            assert tp_edge_2 is not None
-            assert tp_edge_1.credit == pytest.approx(0.1)
-            assert tp_edge_2.credit == pytest.approx(0.2)
-            logger.info("Both edges verified: round 1 credit=0.1, round 2 credit=0.2")
-
-        # Assert no drift remains (grading + clustering)
+        assert_credits(first, "issue-1", 0.1)
+        assert_credits(second, "issue-2", 0.2)
         assert_no_pending(test_snapshot, db)
 
 
