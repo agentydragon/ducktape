@@ -11,7 +11,10 @@ py_library(
     name = "models",
     srcs = ["models.py"],
     visibility = ["//visibility:public"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        ":statuses",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(

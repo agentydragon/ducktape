@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO
 from uuid import UUID, uuid5
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session as DbSession
 
@@ -25,7 +25,7 @@ from ai_session_archive.database import (
 )
 from ai_session_archive.file_publication import SnapshotFileIdentity
 from ai_session_archive.file_staging import FileStaging
-from ai_session_archive.models import Harness, SessionKind
+from ai_session_archive.models import Harness, SessionKind, SnapshotImportState
 from ai_session_archive.record_payloads import PARSER_VERSION
 from ai_session_archive.restic import ResticRepository, ResticSnapshot
 from ai_session_archive.session_identity import SourceSessionIdentity
@@ -38,6 +38,7 @@ from ai_session_archive.snapshot_inventory import (
 )
 from ai_session_archive.source_paths import HarnessRoot, SourceLocation, classify_source_path
 from ai_session_archive.statuses import (
+    FINISHED_METADATA,
     CodexMetadataStatus,
     SnapshotFileStatus,
     SnapshotInventoryStatus,
@@ -113,7 +114,7 @@ class SnapshotIngestor:
             inventory_status, processing_status, metadata_status = snapshot_states[snapshot.id]
             if inventory_status != SnapshotInventoryStatus.COMPLETE:
                 self._inventory.prepare(snapshot, available_snapshot_ids)
-            if metadata_status not in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL):
+            if metadata_status not in FINISHED_METADATA:
                 self._codex_metadata.process_snapshot(snapshot)
             if (
                 inventory_status != SnapshotInventoryStatus.COMPLETE
@@ -397,40 +398,28 @@ class SnapshotIngestor:
                 row.error = error_text(exc)
 
     def _report(self, available_snapshot_ids: set[str]) -> IngestReport:
+        states = self._inventory.states(available_snapshot_ids).values()
+        complete = sum(SnapshotImportState.from_ledger(*state) is SnapshotImportState.COMPLETE for state in states)
         with self._session_factory() as db:
-            snapshots = list(
-                db.scalars(
-                    select(ResticSnapshotRow).where(
-                        ResticSnapshotRow.machine_id == self._source.machine_id,
-                        ResticSnapshotRow.snapshot_id.in_(available_snapshot_ids),
-                    )
-                )
-            )
-            files = list(
-                db.scalars(
-                    select(SnapshotFileRow).where(
+            counts = dict(
+                db.execute(
+                    select(SnapshotFileRow.status, func.count())
+                    .where(
                         SnapshotFileRow.machine_id == self._source.machine_id,
                         SnapshotFileRow.snapshot_id.in_(available_snapshot_ids),
                     )
+                    .group_by(SnapshotFileRow.status)
                 )
+                .tuples()
+                .all()
             )
         return IngestReport(
             snapshots_seen=len(available_snapshot_ids),
-            snapshots_complete=sum(
-                row.inventory_status == SnapshotInventoryStatus.COMPLETE
-                and row.processing_status == SnapshotProcessingStatus.COMPLETE
-                and row.codex_metadata_status in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL)
-                for row in snapshots
-            ),
-            snapshots_incomplete=sum(
-                row.inventory_status != SnapshotInventoryStatus.COMPLETE
-                or row.processing_status != SnapshotProcessingStatus.COMPLETE
-                or row.codex_metadata_status not in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL)
-                for row in snapshots
-            ),
-            files_complete=sum(row.status == SnapshotFileStatus.COMPLETE for row in files),
-            files_partial=sum(row.status == SnapshotFileStatus.PARTIAL for row in files),
-            files_failed=sum(row.status == SnapshotFileStatus.FAILED for row in files),
-            files_unclassified=sum(row.status == SnapshotFileStatus.UNCLASSIFIED for row in files),
-            codex_metadata_partial=sum(row.codex_metadata_status == CodexMetadataStatus.PARTIAL for row in snapshots),
+            snapshots_complete=complete,
+            snapshots_incomplete=len(states) - complete,
+            files_complete=counts.get(SnapshotFileStatus.COMPLETE, 0),
+            files_partial=counts.get(SnapshotFileStatus.PARTIAL, 0),
+            files_failed=counts.get(SnapshotFileStatus.FAILED, 0),
+            files_unclassified=counts.get(SnapshotFileStatus.UNCLASSIFIED, 0),
+            codex_metadata_partial=sum(metadata == CodexMetadataStatus.PARTIAL for _, _, metadata in states),
         )

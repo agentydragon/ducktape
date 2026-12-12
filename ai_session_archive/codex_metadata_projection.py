@@ -15,7 +15,7 @@ from ai_session_archive.database import CodexTitleCandidateRow, CodexTitleObserv
 from ai_session_archive.models import Harness, SessionKind
 from ai_session_archive.restic import ResticRepository, ResticSnapshot
 from ai_session_archive.snapshot_inventory import error_text
-from ai_session_archive.statuses import CodexMetadataStatus
+from ai_session_archive.statuses import FINISHED_METADATA, CodexMetadataStatus
 
 
 class CodexMetadataProjector:
@@ -42,7 +42,7 @@ class CodexMetadataProjector:
             if row is None:
                 row = self._new_snapshot_row(snapshot)
                 db.add(row)
-            if row.codex_metadata_status in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL):
+            if row.codex_metadata_status in FINISHED_METADATA:
                 if not refresh_completed:
                     return
                 refresh_kinds = bool(
@@ -83,7 +83,7 @@ class CodexMetadataProjector:
                                     item.session_kind.value if item is not None else SessionKind.UNKNOWN.value
                                 )
                     return
-                if row.codex_metadata_status in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL):
+                if row.codex_metadata_status in FINISHED_METADATA:
                     return
                 for item in observations:
                     existing_observation = existing_observations.get(item.native_session_id)

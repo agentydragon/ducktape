@@ -22,6 +22,9 @@ class CodexMetadataStatus(StrEnum):
     FAILED = "failed"
 
 
+FINISHED_METADATA = (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL)
+
+
 class SnapshotCaptureStatus(StrEnum):
     UNKNOWN = "unknown"
     COMPLETE = "complete"
