@@ -120,7 +120,10 @@ async def test_action_detail_ssh_raw_view(view: VisualPage, viewport: Viewport) 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("kind", ["text", "json", "email", "manifest"])
 async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str) -> None:
-    text = "\n".join(f"Long action content line {index + 1}" for index in range(48))
+    # Exceed the preview clamp, but fit the expanded editor in both viewports.
+    # CodeMirror only paints lines near the visible portion of the editor.
+    line_count = 32 if kind == "json" else 48
+    text = "\n".join(f"Long action content line {index + 1}" for index in range(line_count))
     group, name = "example_docs", "long_text"
     arguments: dict[str, object] = {"lines": text.splitlines()}
     result: object = {"content": [{"type": "text", "text": text}]}
@@ -134,7 +137,7 @@ async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str)
         group, name = "kubernetes_admin", "resources_create_or_update"
         arguments = {
             "resource": "apiVersion: v1\nkind: ConfigMap\ndata:\n"
-            + "\n".join(f"  line{index}: Long manifest content" for index in range(48))
+            + "\n".join(f"  line{index}: Long manifest content" for index in range(line_count))
         }
         result = {"content": []}
     card = await _mount_receipt(view.page, viewport, group, name, arguments, result)
@@ -161,10 +164,15 @@ async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str)
     await expect(block).to_be_visible()
     await expect(block.locator('[data-clamped="true"]')).to_be_visible()
     await _focus(page, block)
-    await view.capture(target=card)
+    await view.capture(target=block)
     await block.get_by_role("button", name=expand_label, exact=isinstance(expand_label, str)).click()
     await expect(block).to_have_attribute("data-expanded", "true")
     await expect(block.locator('[data-clamped="true"]')).to_have_count(0)
+    await _focus(page, block)
+    last_line = (
+        f"Long manifest content {line_count - 1}" if kind == "manifest" else f"Long action content line {line_count}"
+    )
+    await expect(block.locator(".cm-line").filter(has_text=last_line)).to_be_in_viewport()
     await view.capture("expanded", target=block)
     await block.get_by_role("button", name=collapse_label, exact=isinstance(collapse_label, str)).click()
     await expect(block).to_have_attribute("data-expanded", "false")

@@ -156,6 +156,7 @@ ts_library(
         "//agentplane/app/frontend/actions/rendering:sandbox",
         "//agentplane/app/frontend/actions/rendering:ssh",
         "//agentplane/app/frontend/shell:shell_css",
+        "//agentplane/app/frontend/testing:fetch_mock",
         "//agentplane/app/frontend/testing:mount",
         "//agentplane/app/frontend/transport:query",
     ],

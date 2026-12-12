@@ -7,6 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 
+import { routes } from "../../testing/fetch_mock";
 import { mount } from "../../testing/mount";
 import { createAppQueryClient } from "../../transport/query";
 import { ActionHistoryCard } from "../history";
@@ -17,12 +18,16 @@ import { sandboxPresentationGroup } from "../rendering/sandbox";
 import { sshPresentationGroup } from "../rendering/ssh/index";
 import { PendingActionCard } from "../requests";
 import {
+  actionIntegrationSummaryRoute,
   actionReceipt,
   SSH_COMPLETED_ACTION,
   SSH_PENDING_ACTION,
   type ActionArguments,
   type ActionKey,
 } from "./visual_fixtures";
+
+// These cases exercise recorded calls without supplemental server previews.
+routes.push(actionIntegrationSummaryRoute(() => null));
 
 const registry: ActionRegistry = new Map([
   gmailPresentationGroup,
