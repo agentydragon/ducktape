@@ -1191,6 +1191,7 @@ lean_library(
 lean_library(
     name = "corejs_freeze_initializer",
     srcs = ["EsmSplit/CoreJS/FreezeInitializer.lean"],
+    module_system = True,
     deps = [":corejs_allocating_initializer"],
 )
 
@@ -1244,6 +1245,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_ready_completion",
@@ -1253,6 +1255,7 @@ lean_library(
 lean_library(
     name = "corejs_record_initializer",
     srcs = ["EsmSplit/CoreJS/RecordInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_ready_completion",
