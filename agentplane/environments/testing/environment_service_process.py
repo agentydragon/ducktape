@@ -31,8 +31,8 @@ from agentplane.policy_controller.testing.policy_controller_process import Polic
 from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
-from util.db_url import render_postgresql_url
 
 
 @dataclass
@@ -178,9 +178,7 @@ async def run_environment_service(
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
-            "ENVIRONMENTS_TEST_DATABASE_URL": render_postgresql_url(
-                database_url, "postgresql", query={"sslmode": "disable"}
-            ),
+            "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url),
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),

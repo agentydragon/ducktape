@@ -27,9 +27,9 @@ from agentplane.policy_controller.testing.policy_controller_process import Polic
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -39,15 +39,11 @@ _SESSIONS_BINARY = "ducktape/agentplane/session_dispatcher/cmd/sessions_/session
 _SESSION_DISPATCHER_URI = "spiffe://agentplane/session-dispatcher"
 
 
-def _wire_database_url(database_url: str) -> str:
-    return render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
-
-
 def _migrate(binary: Path, database_url: str, log_path: Path) -> None:
     try:
         result = subprocess.run(
             [binary, "--migrate-only"],
-            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url)},
+            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url)},
             capture_output=True,
             text=True,
             timeout=60,
@@ -199,7 +195,7 @@ async def run_dispatcher(
             environment = {
                 **os.environ,
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
-                "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url),
+                "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url),
             }
             credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
 
