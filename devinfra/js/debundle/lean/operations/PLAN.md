@@ -20,7 +20,7 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 | #23463 | Outcome contract in SPEC, model-stop inventory                   | Docs only                                                       |
 | #23466 | A `World` field with no answer is a `world` stop                 | Exactly the 29 backlog targets fail                             |
 | #23468 | Safety net: an intrinsic that gives up goes to the world         | Lint green; Bazel **not observed** (BuildBuddy disconnected ×2) |
-| next   | This hand-off and the [design review](../plans/design_review.md) | Docs only                                                       |
+| #23469 | This hand-off and the [design review](../plans/design_review.md) | Docs only                                                       |
 
 "Backlog": 27 Operations tests plus `bounds_cache_write_test` and `roughjs_heritage_test` under `integration/excalidraw`. They ask for reorderings that are proved only up to a stop. They stay red until milestone 5 lands; do not skip or weaken them.
 
