@@ -51,5 +51,5 @@ async fn main() -> Result<()> {
 }
 
 async fn metrics(State(service): State<Arc<ArchiveService>>) -> Response<String> {
-    wayback_cache::metrics_response(service.metrics().await)
+    wayback_cache::metrics_response(service.metrics())
 }

@@ -61,7 +61,7 @@ impl ArchiveService {
         self
     }
 
-    pub async fn metrics(&self) -> Result<String> {
+    pub fn metrics(&self) -> Result<String> {
         let registry = Registry::new();
         let limit = GaugeVec::new(
             Opts::new(
@@ -106,7 +106,7 @@ impl ArchiveService {
             &["endpoint"],
         )?;
         for endpoint in Endpoint::ALL {
-            let snapshot = self.limiter(endpoint).snapshot().await;
+            let snapshot = self.limiter(endpoint).snapshot();
             let labels = &[endpoint.as_str()];
             limit
                 .with_label_values(labels)
@@ -166,7 +166,7 @@ impl ArchiveService {
             );
             self.metrics
                 .record_acquisition_failure(endpoint, reason, None);
-            return backoff(endpoint, limiter.retry_after().await);
+            return backoff(endpoint, limiter.retry_after());
         };
         self.metrics.record_limiter_wait_duration(
             endpoint,

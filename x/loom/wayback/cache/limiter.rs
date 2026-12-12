@@ -32,6 +32,24 @@ struct LimiterState {
     events: VecDeque<LimiterEvent>,
 }
 
+impl LimiterState {
+    fn retry_after(&self, now: Instant) -> Option<Duration> {
+        self.backoff_until
+            .and_then(|until| until.checked_duration_since(now))
+            .filter(|remaining| !remaining.is_zero())
+    }
+
+    fn prune_events(&mut self, now: Instant) {
+        while self
+            .events
+            .front()
+            .is_some_and(|event| now.duration_since(event.at) > HEALTH_WINDOW)
+        {
+            self.events.pop_front();
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimiterSnapshot {
     pub current_limit: usize,
@@ -97,10 +115,7 @@ impl AdaptiveLimiter {
             let (wait, notified, _waiter) = {
                 let mut state = self.lock_state();
                 let now = Instant::now();
-                if state.backoff_until.is_some_and(|until| until <= now) {
-                    state.backoff_until = None;
-                }
-                if state.backoff_until.is_none() && state.in_flight < state.current_limit {
+                if state.retry_after(now).is_none() && state.in_flight < state.current_limit {
                     state.in_flight += 1;
                     return Some(LimiterPermit {
                         limiter: self,
@@ -116,15 +131,8 @@ impl AdaptiveLimiter {
         }
     }
 
-    pub async fn retry_after(&self) -> Option<Duration> {
-        let mut state = self.lock_state();
-        let now = Instant::now();
-        if state.backoff_until.is_some_and(|until| until <= now) {
-            state.backoff_until = None;
-        }
-        state
-            .backoff_until
-            .and_then(|until| until.checked_duration_since(now))
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.lock_state().retry_after(Instant::now())
     }
 
     fn release(&self, outcome: Option<AcquisitionOutcome>) {
@@ -155,13 +163,7 @@ impl AdaptiveLimiter {
 
     fn record_health(&self, state: &mut LimiterState, now: Instant, failed: bool) {
         state.events.push_back(LimiterEvent { at: now, failed });
-        while state
-            .events
-            .front()
-            .is_some_and(|event| now.duration_since(event.at) > HEALTH_WINDOW)
-        {
-            state.events.pop_front();
-        }
+        state.prune_events(now);
         if state.events.len() < HEALTH_MIN_SAMPLES {
             return;
         }
@@ -181,31 +183,15 @@ impl AdaptiveLimiter {
         }
     }
 
-    pub async fn current_limit(&self) -> usize {
-        self.lock_state().current_limit
-    }
-
-    pub async fn snapshot(&self) -> LimiterSnapshot {
+    pub fn snapshot(&self) -> LimiterSnapshot {
         let mut state = self.lock_state();
         let now = Instant::now();
-        if state.backoff_until.is_some_and(|until| until <= now) {
-            state.backoff_until = None;
-        }
-        while state
-            .events
-            .front()
-            .is_some_and(|event| now.duration_since(event.at) > HEALTH_WINDOW)
-        {
-            state.events.pop_front();
-        }
+        state.prune_events(now);
         LimiterSnapshot {
             current_limit: state.current_limit,
             in_flight: state.in_flight,
             waiters: state.waiters,
-            backoff_seconds: state
-                .backoff_until
-                .and_then(|until| until.checked_duration_since(now))
-                .map(crate::util::ceil_seconds),
+            backoff_seconds: state.retry_after(now).map(crate::util::ceil_seconds),
             recent_events: state.events.len(),
             recent_failures: state.events.iter().filter(|event| event.failed).count(),
         }

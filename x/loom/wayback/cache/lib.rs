@@ -413,8 +413,8 @@ mod tests {
                 Some("30")
             );
             assert_not_cached(&store, endpoint, path, query).await;
-            assert_eq!(limiter.snapshot().await.backoff_seconds, Some(7));
-            assert!(worker_service.metrics().await.unwrap().contains(&format!(
+            assert_eq!(limiter.snapshot().backoff_seconds, Some(7));
+            assert!(worker_service.metrics().unwrap().contains(&format!(
                 "wayback_cache_acquisition_failures_total{{endpoint=\"{}\",reason=\"upstream_retry_after\",status=\"503\"}} 1",
                 endpoint.as_str()
             )));
@@ -445,7 +445,7 @@ mod tests {
                 Some("30")
             );
             assert_not_cached(&store, endpoint, path, query).await;
-            assert!(worker_service.metrics().await.unwrap().contains(&format!(
+            assert!(worker_service.metrics().unwrap().contains(&format!(
                 "wayback_cache_acquisition_failures_total{{endpoint=\"{}\",reason=\"upstream_transient_status\",status=\"502\"}} 1",
                 endpoint.as_str()
             )));
@@ -467,7 +467,7 @@ mod tests {
             Arc::new(ArchiveService::new(store.clone(), client.clone()).with_queue_wait(wait));
         let replay = worker_service.limiter(Endpoint::Replay);
         let mut held = Vec::new();
-        for _ in 0..replay.snapshot().await.current_limit {
+        for _ in 0..replay.snapshot().current_limit {
             held.push(replay.acquire(wait).await.expect("replay capacity"));
         }
         let key = parse_replay_path("/web/20200115103000id_/https://example.com/").unwrap();
@@ -476,7 +476,7 @@ mod tests {
 
         assert!(worker.run_once().await.unwrap());
         assert_eq!(client.calls.load(Ordering::SeqCst), 0);
-        assert!(worker_service.metrics().await.unwrap().contains(
+        assert!(worker_service.metrics().unwrap().contains(
             "wayback_cache_acquisition_failures_total{endpoint=\"replay\",reason=\"limiter_queue_timeout\",status=\"none\"} 1"
         ));
         drop(held);
@@ -492,7 +492,7 @@ mod tests {
 
         permit.record(AcquisitionOutcome::TransientFailure);
 
-        assert_eq!(limiter.current_limit().await, 2);
+        assert_eq!(limiter.snapshot().current_limit, 2);
     }
 
     #[tokio::test]
@@ -507,12 +507,12 @@ mod tests {
         let mut cx = Context::from_waker(Waker::noop());
         assert!(cancelled.as_mut().poll(&mut cx).is_pending());
         assert!(next.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(limiter.snapshot().await.waiters, 2);
+        assert_eq!(limiter.snapshot().waiters, 2);
         drop(cancelled);
-        assert_eq!(limiter.snapshot().await.waiters, 1);
+        assert_eq!(limiter.snapshot().waiters, 1);
         drop(held);
         assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
-        assert_eq!(limiter.snapshot().await.waiters, 0);
+        assert_eq!(limiter.snapshot().waiters, 0);
     }
 
     #[tokio::test]
@@ -522,18 +522,18 @@ mod tests {
             .acquire(Duration::from_millis(10))
             .await
             .expect("first permit");
-        assert_eq!(limiter.snapshot().await.in_flight, 1);
+        assert_eq!(limiter.snapshot().in_flight, 1);
 
         drop(permit);
 
-        let snapshot = limiter.snapshot().await;
+        let snapshot = limiter.snapshot();
         assert_eq!(snapshot.in_flight, 0);
         assert_eq!(snapshot.recent_events, 0);
         let second = limiter
             .acquire(Duration::from_millis(10))
             .await
             .expect("permit released on drop");
-        assert_eq!(limiter.snapshot().await.in_flight, 1);
+        assert_eq!(limiter.snapshot().in_flight, 1);
         drop(second);
     }
 
