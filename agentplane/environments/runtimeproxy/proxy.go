@@ -13,7 +13,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -74,7 +73,7 @@ func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowS
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "connection_unavailable"))
 		return nil, err
 	}
-	if view.incarnation == nil || !proto.Equal(connection.identity, view.identity) || connection.podUID != view.incarnation.UID {
+	if !connection.matches(view.identity, view.incarnation.UID) {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "incarnation_mismatch"))
 		return nil, status.Error(codes.Unavailable, "Environment Runtime connection belongs to another incarnation")
 	}

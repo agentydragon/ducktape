@@ -38,21 +38,15 @@ func (s *executorServer) executionConnection(
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
-	if view.incarnation == nil {
-		return nil, nil, nil, status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
-	}
 	connection, connectionErr := g.connections.holder(view.identity.Uid)
+	verified := connectionErr == nil && connection.matches(view.identity, view.incarnation.UID)
 	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
-		if connectionErr == nil && proto.Equal(connection.identity, view.identity) && connection.podUID == view.incarnation.UID &&
-			view.identity.Uid != "" && view.incarnation.UID != "" {
+		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
 			return nil, nil, nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
 		}
 		return nil, nil, nil, status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
 	}
-	if connectionErr != nil {
-		return nil, nil, nil, executionEnvironmentStatus(environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE))
-	}
-	if !proto.Equal(connection.identity, view.identity) || connection.podUID != view.incarnation.UID {
+	if !verified {
 		return nil, nil, nil, executionEnvironmentStatus(environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE))
 	}
 	callCtx, stop := context.WithCancel(ctx)
