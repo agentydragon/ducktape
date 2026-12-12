@@ -622,6 +622,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_guard",
+    srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
+    module_system = True,
+    deps = [":corejs_fuel"],
+)
+
+lean_proof_test(
+    name = "window_guard_axioms_test",
+    modules = ["EsmSplit.CoreJS.WindowGuard"],
+    required_theorems = [
+        "CoreJS.WindowGuard.probe_ok",
+        "CoreJS.WindowGuard.run_guard",
+    ],
+    deps = [":corejs_window_guard"],
+)
+
+lean_library(
     name = "corejs_linked_behavior",
     srcs = ["EsmSplit/CoreJS/LinkedBehavior.lean"],
     module_system = True,
