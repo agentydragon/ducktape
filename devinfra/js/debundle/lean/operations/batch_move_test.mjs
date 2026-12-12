@@ -82,6 +82,45 @@ test("a refused batch implicates the move that runs an effect early, and publish
   assert.equal(existsSync(out), false);
 });
 
+test("a refused effect order leaves the earlier batch available to a corrected batch", () => {
+  const prefix = { op: "batch", moves };
+  const effects = (order) => ({
+    op: "batch",
+    moves: [
+      { source: "entry.mjs", target: "ready.mjs", units: [2], importOrder: ["b.mjs"] },
+      { source: "entry.mjs", target: "late.mjs", units: [3], importOrder: [] },
+    ],
+    imports: { "entry.mjs": ["b.mjs", ...order] },
+  });
+  const early = effects(["late.mjs", "ready.mjs"]);
+  const ordered = effects(["ready.mjs", "late.mjs"]);
+  const kept = split("keep-batches", [prefix, early, ordered], entry, ["--placement-only", "--keep-going"]);
+  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.accepted, [1, 3]);
+  assert.deepEqual(
+    kept.verdict.guarantees.map(({ operation, level }) => [operation, level]),
+    [
+      [1, "all-outcomes"],
+      [3, "all-outcomes"],
+    ]
+  );
+  const [failure] = kept.verdict.refused;
+  assert.equal(failure.operation, 2);
+  assert.deepEqual(failure.request, early);
+  assert.deepEqual(
+    failure.scheduleFailure.movedUnits.map(({ id }) => id),
+    [3]
+  );
+  assert.deepEqual(
+    failure.scheduleFailure.crossedUnits.map(({ id }) => id),
+    [2]
+  );
+  const strict = split("ordered-batches", [prefix, ordered], entry, ["--placement-only"]);
+  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  assert.deepEqual(tree(kept.out), tree(strict.out));
+  assert.equal(observe(path.join(kept.out, "entry.mjs")), observe(entry));
+});
+
 test("a batch move that cannot be planned is implicated by position", () => {
   const stale = { source: "entry.mjs", target: "again.mjs", units: [0] };
   const { status, verdict } = split("stale", [{ op: "batch", moves: [...moves, stale] }]);
