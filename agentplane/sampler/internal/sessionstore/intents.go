@@ -147,7 +147,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, "sampler.finish", func(ctx context.Context, tx *sql.Tx) error {
+	var settled *Conversation
+	err = s.transaction(ctx, "sampler.finish", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -202,11 +203,20 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
+		settled = conversation
 		if intent.Kind == IntentSampling {
 			return deleteSamplingRecoveryProjection(ctx, tx, intentID)
 		}
 		return nil
 	})
+	// Without source writes, reloading from storage drops record origins.
+	// Keep that behavior during a rollback of the record format.
+	if err == nil && s.contextSourceWrites {
+		if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
+			checkpoint.Store(settled)
+		}
+	}
+	return err
 }
 
 func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failure *protocol.KnownFailureError) error {
