@@ -402,8 +402,8 @@ an explicit tool operation, separate from cancelling or disconnecting a receipt 
 
 ## Execution ownership and shutdown
 
-Execution renews its ownership lease while the attempt is in flight: MCP schema discovery and the
-tool result, and a sandbox command for as long as its own timeout allows.
+Execution renews its ownership lease throughout MCP argument validation and the tool call, and
+throughout a sandbox command for as long as its own timeout allows.
 Renewal proves that the local owner is alive, not that the backend is making progress. Loss of
 ownership, inability to renew, or an execution deadline stops local waiting and reports an unknown
 outcome. None is evidence that a remote side effect stopped or permission to replay it.
@@ -500,7 +500,12 @@ explicit.
 Backend availability is independent of Action Service readiness and public OAuth availability.
 Malformed local bindings fail startup; unavailable peers, runtime credentials, linkage, and
 invalid discovered catalogs affect only their group and recover without a service restart.
-Discovery exposes replica-local, credential-safe lifecycle diagnostics, never stale runnable tools.
+Each replica serves and executes from its own supervised catalog. Tool-list and linkage change
+notifications withdraw the affected snapshot and invalidate any discovery in flight. Periodic
+refresh covers silent servers and missed notifications. A silent change can remain unseen for the
+snapshot lifetime, at most five minutes after successful discovery. A failed refresh, expiration or
+observed session loss withdraws the tools until discovery succeeds again. Group diagnostics report
+replica-local health without exposing credentials.
 The same diagnostics are also available to operators, for every mcp-kind group regardless of
 whether it uses OAuth linkage or a mounted credential.
 
@@ -512,6 +517,9 @@ redirect URI and PKCE flow.
 
 Approved work remains durably unclaimed during temporary backend outages. Revoked authority
 still becomes terminal; removed Actions and incompatible schemas are not treated as outages.
+Execution validates arguments against the published schema without listing tools again. It checks
+the session, snapshot freshness and schema again after renewing its lease. A changed OAuth bearer
+requires discovery on a new session. These checks do not replace authorization or backend validation.
 Execution pins one connection generation and never automatically replays an ambiguous call.
 A tool's own error output is one of its two valid answers and completes the Action; the caller receives it flagged as an error. Either answer is kept whole: every content block the tool returned, including images, audio and resources, and its structured content. Only unreachable backends and unknown outcomes fail an execution. Draining stops new claims and reconnects while keeping
 in-flight execution leases and connections through bounded result persistence.

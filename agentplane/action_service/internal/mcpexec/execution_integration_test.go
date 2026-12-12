@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
@@ -86,59 +88,54 @@ func TestAToolsErrorResultIsItsAnswerUnlessItCannotTellTheOutcome(t *testing.T) 
 	}
 }
 
-func TestAnExecutionReadsTheToolsAgainBeforeItCallsOne(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		// now is the tool the server offers when the Execution starts; nil when it offers none.
-		now  *mcp.Tool
-		kind action_servicepb.ExecutionErrorKind
-	}{
-		{"of a tool the server no longer offers", nil, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION},
-		{"whose schema the arguments no longer match", &mcp.Tool{Name: "test_echo", InputSchema: json.RawMessage(
-			`{"type": "object", "properties": {"text": {"type": "integer"}}}`,
-		)}, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			before, after := &calls{}, &calls{}
-			first := newServer()
-			first.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(before, textResult("test text")))
-			// A stateless server sends no notification, and the tools are read again every five minutes: the
-			// group offers the first server's tool while the Execution reads the second's.
-			f, u, _ := offered(t, first, &mcp.StreamableHTTPOptions{Stateless: true}, executorTiming(), "test_echo")
-			second := newServer()
-			if test.now != nil {
-				second.AddTool(test.now, answering(after, textResult("test text")))
-			}
-			u.server.Store(second)
-
-			request := f.await(t, f.allowed(t, "test_echo", `{"text": "test text"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
-			if kind := errorKind(t, request); kind != test.kind {
-				t.Errorf("kind %v, want %v", kind, test.kind)
-			}
-			if len(before.made()) != 0 || len(after.made()) != 0 {
-				t.Error("a tool was called")
-			}
-		})
+func TestExecutionsReuseSupervisedDiscovery(t *testing.T) {
+	echo := &calls{}
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(echo, textResult("ok")))
+	f, u, _ := offered(t, server, &mcp.StreamableHTTPOptions{Stateless: true}, executorTiming(), "test_echo")
+	for range 3 {
+		f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	}
+	if got, lists := len(echo.made()), u.lists.Load(); got != 3 || lists != 1 {
+		t.Fatalf("tools/call = %d, tools/list = %d, want three calls and only initial discovery", got, lists)
 	}
 }
 
-func TestAnExecutionForwardsArgumentsWhenTheCurrentSchemaCannotBeCompiled(t *testing.T) {
-	before, after := &calls{}, &calls{}
-	first := newServer()
-	first.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(before, textResult("unused")))
-	f, u, s := offered(t, first, &mcp.StreamableHTTPOptions{Stateless: true}, executorTiming(), "test_echo")
-	second := newServer()
-	second.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: json.RawMessage(
-		`{"type":"object","properties":{"text":{"type":1}}}`,
-	)}, answering(after, textResult("test text")))
-	u.server.Store(second)
-	f.await(t, f.allowed(t, "test_echo", `{"text":"test text"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-	if made := after.made(); len(made) != 1 {
-		t.Fatalf("the backend received %d calls, want 1", len(made))
+func TestExecutionChecksTheRediscoveredSchema(t *testing.T) {
+	echo := &calls{}
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(echo, textResult("unused")))
+	f, u, s := offered(t, server, nil, executorTiming(), "test_echo")
+
+	server.AddTool(&mcp.Tool{Name: "test_echo", Description: "changed", InputSchema: json.RawMessage(
+		`{"type":"object","properties":{"text":{"type":"integer"}}}`,
+	)}, answering(echo, textResult("ok")))
+	awaitGroup(t, s.groups, func(g *catalog.Group) bool { return g.Actions["test_echo"].Description == "changed" })
+	// The fixture writes directly to the store, as if the arguments were admitted before the change.
+	request := f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA {
+		t.Errorf("kind %v", kind)
 	}
-	awaitGroup(t, s.groups, func(g *catalog.Group) bool {
-		return offering("test_echo")(g) && g.Actions["test_echo"].InputSchemaValidation.GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED
-	})
+	f.await(t, f.allowed(t, "test_echo", `{"text":1}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	if got, lists := len(echo.made()), u.lists.Load(); got != 1 || lists != 2 {
+		t.Fatalf("tools/call = %d, tools/list = %d, want one call and two discoveries", got, lists)
+	}
+}
+
+func TestAnExecutionForwardsObjectArgumentsWithThePublishedSchemaWarning(t *testing.T) {
+	echo := &calls{}
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: json.RawMessage(
+		`{"type":"object","properties":{"text":{"type":1}}}`,
+	)}, answering(echo, textResult("ok")))
+	f, _, s := offered(t, server, nil, executorTiming(), "test_echo")
+	if group(t, s.groups).Actions["test_echo"].InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
+		t.Fatal("expected an input schema warning")
+	}
+	f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	if got := len(echo.made()); got != 1 {
+		t.Fatalf("the backend received %d calls, want 1", got)
+	}
 }
 
 func TestASessionThatFailsUnderACallEndsItUnknownAndIsReplaced(t *testing.T) {
@@ -183,28 +180,93 @@ func TestASessionThatFailsUnderACallEndsItUnknownAndIsReplaced(t *testing.T) {
 	}
 }
 
-func TestALeaseLostWhileTheToolsAreReadStopsTheExecutionBeforeTheCall(t *testing.T) {
+// heldLinkages pauses one live credential check between schema validation and lease renewal.
+type heldLinkages struct {
+	Linkages
+	next atomic.Pointer[gate]
+}
+
+func (l *heldLinkages) Token(ctx context.Context, serverID string) (*linkage.Token, error) {
+	if g := l.next.Swap(nil); g != nil && !g.hold(ctx) {
+		return nil, ctx.Err()
+	}
+	return l.Linkages.Token(ctx, serverID)
+}
+
+func linkedEcho(t *testing.T) (fixture, *upstream, supervised, *heldLinkages, *calls) {
+	t.Helper()
+	f := newFixture(t)
+	f.link(t, testGroup, "test-token", nil, nil)
 	echo := &calls{}
 	server := newServer()
-	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(echo, textResult("test text")))
-	f, u, _ := offered(t, server, nil, executorTiming(), "test_echo")
+	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(echo, textResult("ok")))
+	u := newUpstream(t, server, &mcp.StreamableHTTPOptions{Stateless: true})
+	groups := mcpGroup(t, oauthConfig(u.url()))
+	linkages := &heldLinkages{Linkages: f.linkages(t)}
+	s := supervise(t, groups, linkages, executorTiming())
+	awaitGroup(t, groups, offering("test_echo"))
+	f.work(t, groups, s.Executor, workerTiming())
+	return f, u, s, linkages, echo
+}
 
-	listing := u.holdNextList()
-	defer listing.open()
+func TestALeaseLostDuringValidationStopsTheExecutionBeforeTheCall(t *testing.T) {
+	f, _, _, linkages, echo := linkedEcho(t)
+	check := newGate()
+	defer check.open()
+	linkages.next.Store(check)
 	id := f.allowed(t, "test_echo", `{"text": "test text"}`)
-	listing.awaitStarted(t)
-	// The lease lapses while the Execution reads the tools: the sweep ends it as unknown. The worker's lease outlasts
-	// the test, so only the renewal before the call can find the lease gone.
+	check.awaitStarted(t)
+	// The sweep ends the expired lease as unknown. Only renewal before the call can find it gone.
 	if _, err := f.db.ExecContext(t.Context(),
 		`UPDATE action_execution SET lease_expires_at = now() WHERE request_id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	f.await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)
-	listing.open()
+	check.open()
 	// The worker records the Execution's own outcome over the sweep's once Execute has returned.
 	request := f.awaitRequest(t, id, func(request store.ActionRequest) bool { return request.Execution.ReconciledAt != nil })
 	if request.State != action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN || len(echo.made()) != 0 {
 		t.Errorf("the request is %s and the tool was called %d times", request.State, len(echo.made()))
+	}
+}
+
+func TestInvalidationWhileCheckingCredentialsFencesDispatch(t *testing.T) {
+	f, u, s, linkages, echo := linkedEcho(t)
+	check := newGate()
+	defer check.open()
+	linkages.next.Store(check)
+	id := f.allowed(t, "test_echo", `{"text":"hello"}`)
+	check.awaitStarted(t)
+
+	// Even a completed rediscovery of the same schema must fence the previous authorization.
+	listing := u.holdNextList()
+	defer listing.open()
+	s.LinkageChanged()
+	listing.awaitStarted(t)
+	listing.open()
+	awaitGroup(t, s.groups, offering("test_echo"))
+	check.open()
+	request := f.await(t, id, action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
+		t.Fatalf("kind %v, calls %d", kind, len(echo.made()))
+	}
+}
+
+func TestChangedCredentialCannotUsePriorDiscoveryWithoutANotification(t *testing.T) {
+	f, u, s, _, echo := linkedEcho(t)
+	listing := u.holdNextList()
+	defer listing.open()
+	f.link(t, testGroup, "test-new-account", nil, nil)
+	request := f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
+		t.Fatalf("kind %v, calls %d", kind, len(echo.made()))
+	}
+	listing.awaitStarted(t)
+	listing.open()
+	awaitGroup(t, s.groups, offering("test_echo"))
+	f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	if got := len(echo.made()); got != 1 {
+		t.Fatalf("calls after rediscovery = %d", got)
 	}
 }
 

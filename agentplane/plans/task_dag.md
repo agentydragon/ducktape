@@ -1573,16 +1573,6 @@ cells, and ordinary JavaScript still runs across a service roll. Each replica as
 see the same definitions. Verify that submission still enforces the caller's current authorization.
 See the [sampler contract](../sampler/SPEC.md#action-tools).
 
-### `MCP_CATALOG_RECHECK` — avoid redundant upstream discovery at execution
-
-**Unscheduled; operator requested tracking, 2026-12-06 PST.** Action Service already serves
-`ListActionGroups` from its in-memory catalog and supervises background MCP discovery; that list
-does not itself call upstream servers. However, each MCP Action execution calls upstream
-`tools/list` again to recheck its schema. Evaluate a cached, watched catalog instead, including MCP
-change notifications, servers that do not send them, freshness and fail-closed schema/authorization
-behavior. Verify changes, removed tools, disconnections and recovery without an upstream list for
-every execution. No dependency on the sampler watch is assumed.
-
 ### `CENTRAL_SAMPLER_DYNAMIC_TOOLS` — change tool definitions during a Session
 
 **Deferred; operator requested DAG tracking, 2026-10-30 PDT.** Revisit when a concrete Actions/MCP
