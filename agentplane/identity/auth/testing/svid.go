@@ -10,21 +10,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Workload struct {
-	// Objects reads and writes the Pod on the test API server.
-	Objects client.WithWatch
 	// Policy holds the Sandbox's registration.
 	Policy *policyservice.Fixture
 	// Sandbox identifies the Environment hosting the workload. An EnvironmentService fixture can seed
@@ -49,22 +43,12 @@ func NewWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 // newWorkload runs the workload as identity, or as a new Identity named name that policy creates.
 func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity *auth.Identity) Workload {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	pod, err := api.Pod(t.Context(), auth.Account{Namespace: namespace, Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var account corev1.ServiceAccount
-	if err := objects.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: name}, &account); err != nil {
+	account, err := api.Clientset.CoreV1().ServiceAccounts(namespace).Get(t.Context(), name, metav1.GetOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if identity == nil {
@@ -84,7 +68,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 		},
 	}
 	policy.RegisterWorkload(t, record)
-	workload := Workload{Objects: objects, Policy: policy, Sandbox: sandbox, Identity: *identity, Record: record}
+	workload := Workload{Policy: policy, Sandbox: sandbox, Identity: *identity, Record: record}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
 	workload.Principal = auth.Principal{Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: string(account.UID), PodName: pod.Name, PodUID: string(pod.UID)}
 	workload.Subject = identitySubject(workload)
