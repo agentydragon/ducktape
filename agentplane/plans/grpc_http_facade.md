@@ -27,39 +27,29 @@ agent and service callers use native gRPC at the owning backend.
   The [browser client](../app/frontend/sessions/session_client.ts) uses generated codecs and
   constructs the URL itself. Use a generated client route when available, preserving JSON presence
   semantics and reconciliation by Session ID for uncertain responses.
-- **Attribution.** Services see the app, not the operator; the Dispatcher's per-caller wake budget is
-  per app. Per-operator attribution is the separate delegated-caller question.
+- **Attribution.** Dispatcher charges automatic wakes to the
+  [requester's budget](../session_dispatcher/dispatcher/wake/budget.go). Requests made as
+  the App service share its SPIFFE ID. Per-operator attribution needs an explicit identity
+  and authorization design.
 - **Git index.** Its `/search` gets a facade with its Go port, if an agent needs it.
 
 ## Direct browser access, later
 
-_Through the app_ keeps one browser origin, one login and one CSRF check, and leaves the History
-Service, Dispatcher, Notification Service and Egress admin API admitting only service accounts. The
-operator would accept _direct_ calls from the browser to each facade if they work well, and chose the
-app first as the lower risk (2026-10-19). Protos, annotations and facades are identical either way;
-only the proxy hop and the credential change. A service takes it only once these hold:
+The operator chose the app first (2026-10-19) for one origin, login and CSRF boundary.
+Revisit direct access if the proxy hop has a measurable cost (streams per tab, upstream
+configuration) or per-operator attribution is needed. Keep the same protobuf and HTTP contracts.
 
-- **A bearer the browser can hold.** The browser cannot run the Authentik exchange; the login access
-  token it is made from stays in `operator_browser_session`. The route
-  [operator federation](../docs/operator_federation.md) records as available is one
-  cookie-authenticated app call that returns a short-lived token from the same Authentik exchange the
-  Action Service already validates, which the browser sends in a header. Never an app-signed token.
-  The cost is the one federation names: the token is readable by script for its lifetime, where the
-  `__Host-` cookie never is, and revocation is lifetime-bounded rather than immediate.
-- **Operator admission in each service.** Each service validates issuer, audience and signature
-  beside its ServiceAccount TokenReview, using `identity/operator/verifier.go`. Each target
-  needs its own Authentik provider, application and policy under `tf/gitops/sso-providers`, or all
-  share one operator audience, which makes one bearer acceptable everywhere. Choose between them when
-  the first service goes direct.
-- **Edge routing.** One hostname with a path per facade avoids CORS. The Gateway API already routes
-  the app and the public MCP/OAuth routes this way. That public origin keeps operator endpoints off
-  it on purpose, so an operator facade needs a separate route.
-- **Streams end at token expiry.** The browser reopens with a fresh token on `reconnect_required`,
-  the frame `WatchSessionSummaries` already carries. Logout no longer ends a stream; expiry does.
-- **Authorization and attribution:** direct History reads need an operator read policy in place of
-  the app service account's authority. The Dispatcher's wake budget, keyed on a service account now,
-  would need the operator's identity to attribute a wake to them. CSRF stops applying, because the
-  credential is not ambient.
-
-Revisit when the proxy hop costs something measurable (a stream held open per tab, per-upstream
-settings), or when per-operator attribution is wanted.
+- **Browser credential.** [Operator federation](../docs/operator_federation.md#why-the-browser-holds-a-handle-and-not-a-token)
+  describes a possible short-lived RPC bearer obtained through a cookie-authenticated call.
+  This needs a separate credential design. Keep the login token and the Action exchange on
+  the server. Never issue an app-signed token. Account for script access to the bearer and
+  revocation bounded by its lifetime. Keep CSRF protection on cookie-authenticated routes.
+- **Admission.** Each target must [verify the operator](../identity/operator/README.md) and
+  authorize the requested operation independently of service grants. Direct History reads
+  need an operator read policy. Decide between per-service Authentik providers, applications
+  and policies under `tf/gitops/sso-providers` and the wider access of a shared audience.
+- **Routing.** One hostname with paths per facade avoids CORS. Keep operator routes off the
+  public MCP/OAuth origin.
+- **Stream lifetime.** End streams at token expiry. Reconnect with a fresh token on
+  `reconnect_required`, as supported by [History](../history_service/api/history/history_service.proto).
+  Browser logout alone would no longer end a bearer-authenticated stream.
