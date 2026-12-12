@@ -35,6 +35,7 @@ go_test(
     deps = [
         "//agentplane/env/runtime/internal/retained",
         "//agentplane/env/runtime/journal",
+        "//agentplane/env/runtime/stream",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",
@@ -45,7 +46,6 @@ go_test(
         "@com_github_cosi_project_runtime//pkg/state/impl/inmem",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",

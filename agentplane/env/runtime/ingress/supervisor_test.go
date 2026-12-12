@@ -11,6 +11,25 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 )
 
+// inventorySignals mimics the Session manager's subscribe-before-snapshot contract.
+func inventorySignals() (changes func() <-chan struct{}, signal func()) {
+	var mu sync.Mutex
+	changed := make(chan struct{})
+	changes = func() <-chan struct{} {
+		mu.Lock()
+		defer mu.Unlock()
+		return changed
+	}
+	signal = func() {
+		mu.Lock()
+		old := changed
+		changed = make(chan struct{})
+		close(old)
+		mu.Unlock()
+	}
+	return changes, signal
+}
+
 func TestSupervisorStartsOneWorkerPerUnsealedSessionAndJoinsOnCancel(t *testing.T) {
 	waitCtx, timeout := context.WithTimeout(context.Background(), 5*time.Second)
 	defer timeout()
@@ -23,20 +42,7 @@ func TestSupervisorStartsOneWorkerPerUnsealedSessionAndJoinsOnCancel(t *testing.
 	}
 	active := Source{ID: "active-session"}
 
-	var changeMu sync.Mutex
-	changed := make(chan struct{})
-	changes := func() <-chan struct{} {
-		changeMu.Lock()
-		defer changeMu.Unlock()
-		return changed
-	}
-	signalChange := func() {
-		changeMu.Lock()
-		old := changed
-		changed = make(chan struct{})
-		close(old)
-		changeMu.Unlock()
-	}
+	changes, signalChange := inventorySignals()
 	secondScan := make(chan struct{})
 	var inventoryScans int
 	inventory := func() []Source {
@@ -50,8 +56,7 @@ func TestSupervisorStartsOneWorkerPerUnsealedSessionAndJoinsOnCancel(t *testing.
 	started := make(chan string, 8)
 	exiting := make(chan string, 8)
 	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseWorkers := func() { releaseOnce.Do(func() { close(release) }) }
+	releaseWorkers := sync.OnceFunc(func() { close(release) })
 	defer releaseWorkers()
 	var callsMu sync.Mutex
 	calls := make(map[string]int)
@@ -144,8 +149,8 @@ func TestSupervisorReportsFailureBeforeBlockedSiblingJoinsAndIgnoresCancellation
 	defer cancel()
 	blocked := make(chan struct{})
 	release := make(chan struct{})
-	var releaseOnce sync.Once
-	defer releaseOnce.Do(func() { close(release) })
+	releaseSibling := sync.OnceFunc(func() { close(release) })
+	defer releaseSibling()
 	wantErr := errors.New("local Session delivery failed")
 	failures := make(chan error, 2)
 	supervisor := NewSupervisor(SupervisorConfig{
@@ -179,7 +184,7 @@ func TestSupervisorReportsFailureBeforeBlockedSiblingJoinsAndIgnoresCancellation
 	default:
 	}
 	cancel()
-	releaseOnce.Do(func() { close(release) })
+	releaseSibling()
 	if err := await(t, waitCtx, runDone, "canceled sibling join"); err != nil {
 		t.Fatalf("supervisor cancellation = %v", err)
 	}
@@ -202,35 +207,15 @@ func TestSupervisorDiscoversAddedAndReopenedSessions(t *testing.T) {
 	}
 	added := Source{ID: "added-session"}
 
-	var mu sync.Mutex
-	changed := make(chan struct{})
-	var inventory []Source
-	var scans int
-	changes := func() <-chan struct{} {
-		mu.Lock()
-		defer mu.Unlock()
-		return changed
-	}
-	signalChange := func() {
-		mu.Lock()
-		old := changed
-		changed = make(chan struct{})
-		close(old)
-		mu.Unlock()
-	}
-	inventory = []Source{reopened}
+	changes, signalChange := inventorySignals()
+	// Only the supervisor goroutine reads or changes membership.
+	inventory := []Source{reopened}
 	snapshot := func() []Source {
-		mu.Lock()
-		current := append([]Source(nil), inventory...)
-		scans++
-		first := scans == 1
-		mu.Unlock()
-		if first {
+		current := inventory
+		if len(current) == 1 {
 			// Change membership after the snapshot but before the supervisor starts
 			// waiting. Its already-subscribed channel must retain this wakeup.
-			mu.Lock()
-			inventory = append(inventory, added)
-			mu.Unlock()
+			inventory = []Source{reopened, added}
 			signalChange()
 		}
 		return current
