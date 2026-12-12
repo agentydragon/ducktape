@@ -27,9 +27,21 @@ func main() {
 		}
 		return
 	}
-	archiveMigration := len(os.Args) == 2 && (os.Args[1] == "--plan-archive-migration" || os.Args[1] == "--apply-archive-migration" || os.Args[1] == "--close-legacy-archived-sessions")
+	archiveMigration := len(os.Args) >= 2 && (os.Args[1] == "--plan-archive-migration" || os.Args[1] == "--apply-archive-migration" || os.Args[1] == "--close-legacy-archived-sessions")
+	var reviewedAbsentCentral string
+	if archiveMigration && len(os.Args) == 3 && os.Args[1] != "--close-legacy-archived-sessions" {
+		const prefix = "--reviewed-absent-central-session="
+		if strings.HasPrefix(os.Args[2], prefix) {
+			reviewedAbsentCentral = strings.TrimPrefix(os.Args[2], prefix)
+			archiveMigration = reviewedAbsentCentral != ""
+		} else {
+			archiveMigration = false
+		}
+	} else if len(os.Args) != 2 {
+		archiveMigration = false
+	}
 	if len(os.Args) != 1 && !archiveMigration {
-		slog.Error("invalid Agentplane app command line", "error", "expected --migrate-only, --plan-archive-migration, --apply-archive-migration or --close-legacy-archived-sessions")
+		slog.Error("invalid Agentplane app command line", "error", "expected --migrate-only, --plan-archive-migration or --apply-archive-migration with optional --reviewed-absent-central-session=UUID, or --close-legacy-archived-sessions")
 		os.Exit(1)
 	}
 	config, err := settings.Load()
@@ -46,7 +58,7 @@ func main() {
 		return
 	}
 	if archiveMigration {
-		if err := server.RunArchiveMigration(ctx, config, os.Args[1] == "--apply-archive-migration", os.Stdout); err != nil {
+		if err := server.RunArchiveMigration(ctx, config, os.Args[1] == "--apply-archive-migration", reviewedAbsentCentral, os.Stdout); err != nil {
 			slog.Error("archive migration failed", "error", err)
 			os.Exit(1)
 		}

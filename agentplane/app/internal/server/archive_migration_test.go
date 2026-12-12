@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/migrations"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc/codes"
@@ -97,16 +98,16 @@ func TestArchiveMigrationPlansThenRetriesPartialApply(t *testing.T) {
 	}
 	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{first: migrationClosed(first)}}
 	var output bytes.Buffer
-	if err := migrateArchivedSessions(ctx, db, fake, false, &output); err != nil || !bytes.Contains(output.Bytes(), []byte(`"historical":true`)) || len(fake.calls) != 0 {
+	if err := migrateArchivedSessions(ctx, db, fake, false, "", &output); err != nil || !bytes.Contains(output.Bytes(), []byte(`"historical":true`)) || len(fake.calls) != 0 {
 		t.Fatalf("plan: output %s calls %v error %v", &output, fake.calls, err)
 	}
 	fake.sessions[second] = migrationClosed(second)
 	fake.fail = second
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || !fake.sessions[first].Status.Archived {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil || !fake.sessions[first].Status.Archived {
 		t.Fatalf("expected recoverable partial import: %v", err)
 	}
 	fake.fail = ""
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err != nil || !fake.sessions[second].Status.Archived {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err != nil || !fake.sessions[second].Status.Archived {
 		t.Fatalf("retry: %v", err)
 	}
 	var retained int
@@ -126,15 +127,84 @@ func TestArchiveMigrationRefusesOpenAndUnexpectedArchivedSessions(t *testing.T) 
 	open.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_OPEN
 	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{id: open}}
 	var output bytes.Buffer
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || len(fake.calls) != 0 {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil || len(fake.calls) != 0 {
 		t.Fatalf("open Session allowed import: %v %v", fake.calls, err)
 	}
 	open.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_CLOSED
 	extra := migrationClosed("extra")
 	extra.Status.Archived = true
 	fake.sessions["extra"] = extra
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || len(fake.calls) != 0 {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil || len(fake.calls) != 0 {
 		t.Fatalf("unexpected archive allowed import: %v %v", fake.calls, err)
+	}
+}
+
+func TestArchiveMigrationReviewedAbsentCentralSession(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, archiveDatabase.Clone(t))
+	const id = "10000000-0000-4000-8000-000000000001"
+	if _, err := db.ExecContext(ctx, "INSERT INTO thread (id, created_at, archived) VALUES ($1,now(),true)", id); err != nil {
+		t.Fatal(err)
+	}
+	session := &dispatcherpb.Session{
+		SessionId: id,
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}}},
+		Status: &dispatcherpb.SessionStatus{
+			Admission:           dispatcherpb.SessionStatus_ADMISSION_CLOSED,
+			Materialization:     dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED,
+			RequiredEnvironment: dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED,
+			Activity:            &dispatcherpb.SessionActivity{Kind: &dispatcherpb.SessionActivity_Unknown_{Unknown: &dispatcherpb.SessionActivity_Unknown{}}},
+		},
+	}
+	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{id: session}}
+	var output bytes.Buffer
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("unknown activity allowed without review: %v %v", fake.calls, err)
+	}
+	if err := migrateArchivedSessions(ctx, db, fake, true, "10000000-0000-4000-8000-000000000002", &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("unmatched review allowed import: %v %v", fake.calls, err)
+	}
+	session.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_OPEN
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("review allowed open Session: %v %v", fake.calls, err)
+	}
+	session.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_CLOSED
+	session.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_AVAILABLE
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("review allowed a live executor: %v %v", fake.calls, err)
+	}
+	session.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED
+	session.Status.Materialization = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("review allowed materialized Session: %v %v", fake.calls, err)
+	}
+	session.Status.Materialization = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED
+	session.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{}}}
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("review allowed hosted Session: %v %v", fake.calls, err)
+	}
+	session.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}}}
+	const otherID = "10000000-0000-4000-8000-000000000002"
+	if _, err := db.ExecContext(ctx, "INSERT INTO thread (id, created_at, archived) VALUES ($1,now(),true)", otherID); err != nil {
+		t.Fatal(err)
+	}
+	fake.sessions[otherID] = &dispatcherpb.Session{SessionId: otherID, Status: &dispatcherpb.SessionStatus{Admission: dispatcherpb.SessionStatus_ADMISSION_CLOSED}}
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err == nil || len(fake.calls) != 0 {
+		t.Fatalf("review allowed another unknown Session: %v %v", fake.calls, err)
+	}
+	delete(fake.sessions, otherID)
+	if _, err := db.ExecContext(ctx, "DELETE FROM thread WHERE id=$1", otherID); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err != nil || !session.Status.Archived {
+		t.Fatalf("reviewed import: %v %v", fake.calls, err)
+	}
+	if !bytes.Contains(output.Bytes(), []byte(`"reviewed_absent_central":true`)) {
+		t.Fatalf("review omitted from audit output: %s", &output)
+	}
+	if err := migrateArchivedSessions(ctx, db, fake, true, id, &output); err != nil {
+		t.Fatalf("retry after reviewed import: %v", err)
 	}
 }
 
@@ -207,7 +277,7 @@ func TestArchiveMigrationPreservesHistoricalThreadsAndRetries(t *testing.T) {
 	}
 	fake := &migrationDispatcher{sessions: map[string]*dispatcherpb.Session{live: migrationClosed(live)}, fail: historicalWithoutHistory}
 	var output bytes.Buffer
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil {
 		t.Fatal("expected partial historical import failure")
 	}
 	if !fake.sessions[live].GetStatus().GetArchived() || !fake.historical[historical].GetArchived() {
@@ -215,7 +285,7 @@ func TestArchiveMigrationPreservesHistoricalThreadsAndRetries(t *testing.T) {
 	}
 	fake.fail = ""
 	output.Reset()
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err != nil {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err != nil {
 		t.Fatalf("retry historical import: %v", err)
 	}
 	if !fake.historical[historicalWithoutHistory].GetArchived() || fake.sessions[historical] != nil || fake.sessions[historicalWithoutHistory] != nil {
@@ -242,7 +312,7 @@ func TestArchiveMigrationRejectsUnexpectedHistoricalArchives(t *testing.T) {
 		},
 	}
 	var output bytes.Buffer
-	if err := migrateArchivedSessions(ctx, db, fake, true, &output); err == nil || len(fake.calls) != 0 {
+	if err := migrateArchivedSessions(ctx, db, fake, true, "", &output); err == nil || len(fake.calls) != 0 {
 		t.Fatalf("unexpected Dispatcher archive allowed writes: %v %v", fake.calls, err)
 	}
 	if !bytes.Contains(output.Bytes(), []byte("Dispatcher archive has no matching App archive flag")) {
