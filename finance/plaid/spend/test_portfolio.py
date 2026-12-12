@@ -264,7 +264,7 @@ def _use_coinbase_mock_transport(
 
 
 async def test_plaid_values_use_latest_balances_signed_liabilities_and_coherent_exclusions(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(hours=1)
@@ -287,7 +287,7 @@ async def test_plaid_values_use_latest_balances_signed_liabilities_and_coherent_
         holdings=[_holding("security-fake-1", Decimal(125), captured_at, capture_id=1, currency="USD")],
     )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
     assert view.assets_minor_units == 125_000
@@ -299,7 +299,7 @@ async def test_plaid_values_use_latest_balances_signed_liabilities_and_coherent_
 
 
 async def test_holding_correction_uses_balance_from_the_same_capture(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     captured_at = datetime.now(UTC)
     policy = _policy(
@@ -324,7 +324,7 @@ async def test_holding_correction_uses_balance_from_the_same_capture(
             )
         )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=newer_balance_at + timedelta(minutes=1))
+    view = await read_portfolio(session_factory, policy, now=newer_balance_at + timedelta(minutes=1))
 
     assert view.status == "ready"
     assert view.assets_minor_units == 300_000
@@ -332,7 +332,7 @@ async def test_holding_correction_uses_balance_from_the_same_capture(
 
 
 async def test_correction_reconciles_with_independent_capture_times_across_accounts(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     policy = _policy(
@@ -351,7 +351,7 @@ async def test_correction_reconciles_with_independent_capture_times_across_accou
     ]
 
     _seed_plaid(postgres_engine, balances=balances, holdings=holdings)
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
     assert view.assets_minor_units == 300_000
@@ -446,7 +446,7 @@ def test_covered_empty_correction_capture_is_zero_and_still_reconciles(current: 
 
 
 async def test_corrected_holdings_that_do_not_reconcile_fail_closed(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     policy = _policy(
@@ -460,7 +460,7 @@ async def test_corrected_holdings_that_do_not_reconcile_fail_closed(
         holdings=[_holding("security-fake-1", Decimal(100), now, capture_id=1, currency="USD")],
     )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "unavailable"
     assert view.net_minor_units is None
@@ -468,7 +468,7 @@ async def test_corrected_holdings_that_do_not_reconcile_fail_closed(
 
 
 async def test_complete_capture_treats_missing_excluded_position_as_absent(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(minutes=5)
@@ -488,7 +488,7 @@ async def test_complete_capture_treats_missing_excluded_position_as_absent(
         holdings=[_holding("security-still-held", Decimal(2000), captured_at, capture_id=1, currency="USD")],
     )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
     assert view.assets_minor_units == 300_000
@@ -496,7 +496,7 @@ async def test_complete_capture_treats_missing_excluded_position_as_absent(
 
 
 async def test_complete_capture_treats_missing_corrected_position_as_absent(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(minutes=5)
@@ -511,14 +511,14 @@ async def test_complete_capture_treats_missing_corrected_position_as_absent(
         holdings=[_holding("security-still-held", Decimal(2000), captured_at, capture_id=1, currency="USD")],
     )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
     assert view.assets_minor_units == 300_000
 
 
 async def test_covered_empty_holding_capture_has_zero_current_holdings(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     policy = _policy(
@@ -535,14 +535,14 @@ async def test_covered_empty_holding_capture_has_zero_current_holdings(
         postgres_engine, balances=_portfolio_balances(now, checking=1000, investment=2000, credit=0, capture_id=1)
     )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=now)
+    view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
     assert view.excluded_minor_units == 0
 
 
 async def test_spend_does_not_fall_back_when_latest_item_capture_lacks_account_coverage(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     captured_at = datetime.now(UTC)
     policy = _policy(
@@ -573,14 +573,14 @@ async def test_spend_does_not_fall_back_when_latest_item_capture_lacks_account_c
             insert(HoldingCaptureRow).values(item_id="fake-item", captured_at=newest_at, api_event_id=api_event_id)
         )
 
-    view = await read_portfolio(postgres_session_factory, policy, now=newest_at + timedelta(minutes=1))
+    view = await read_portfolio(session_factory, policy, now=newest_at + timedelta(minutes=1))
 
     assert view.status == "unavailable"
     assert "latest Item holding capture does not cover" in view.sources[0].issues[0]
 
 
 async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     policy = _policy(
@@ -606,7 +606,7 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
             },
         )
 
-    stale = await read_portfolio(postgres_session_factory, policy, now=now + timedelta(minutes=2))
+    stale = await read_portfolio(session_factory, policy, now=now + timedelta(minutes=2))
 
     assert stale.status == "unavailable"
     assert "Unapplied holding observations" in stale.sources[0].issues[0]
@@ -654,21 +654,21 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
             },
         )
 
-    fresh = await read_portfolio(postgres_session_factory, policy, now=captured_at + timedelta(minutes=1))
+    fresh = await read_portfolio(session_factory, policy, now=captured_at + timedelta(minutes=1))
 
     assert fresh.status == "ready"
     assert fresh.assets_minor_units == 300_000
 
 
 async def test_negative_credit_balance_is_preserved_as_a_liability_credit(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     _seed_plaid(
         postgres_engine, balances=_portfolio_balances(now, checking=100, investment=0, credit=-50, capture_id=1)
     )
 
-    view = await read_portfolio(postgres_session_factory, _policy(), now=now)
+    view = await read_portfolio(session_factory, _policy(), now=now)
 
     assert view.status == "ready"
     assert view.assets_minor_units == 10_000
@@ -677,7 +677,7 @@ async def test_negative_credit_balance_is_preserved_as_a_liability_credit(
 
 
 async def test_stale_plaid_fails_closed(
-    postgres_engine: Engine, postgres_session_factory: async_sessionmaker[AsyncSession]
+    postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
     stale = now - timedelta(hours=73)
@@ -690,7 +690,7 @@ async def test_stale_plaid_fails_closed(
         ],
     )
 
-    view = await read_portfolio(postgres_session_factory, _policy(), now=now)
+    view = await read_portfolio(session_factory, _policy(), now=now)
 
     assert view.status == "unavailable"
     assert view.net_minor_units is None
@@ -699,10 +699,10 @@ async def test_stale_plaid_fails_closed(
 
 
 async def test_unavailable_plaid_does_not_hide_enabled_coinbase_status(
-    postgres_session_factory: async_sessionmaker[AsyncSession],
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     now = datetime.now(UTC)
-    view = await read_portfolio(postgres_session_factory, _policy(coinbase_enabled=True), now=now)
+    view = await read_portfolio(session_factory, _policy(coinbase_enabled=True), now=now)
 
     assert view.status == "unavailable"
     assert view.net_minor_units is None
@@ -711,7 +711,7 @@ async def test_unavailable_plaid_does_not_hide_enabled_coinbase_status(
 
 
 async def test_coinbase_paginates_and_values_held_balances_with_usd_quotes(
-    postgres_session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime.now(UTC)
     private_key = _coinbase_test_key()
@@ -780,7 +780,7 @@ async def test_coinbase_paginates_and_values_held_balances_with_usd_quotes(
     )
 
     view = await read_portfolio(
-        postgres_session_factory,
+        session_factory,
         policy,
         now=now,
         coinbase_client=_coinbase_client("organizations/test/apiKeys/key", private_key),
@@ -811,7 +811,7 @@ async def test_coinbase_paginates_and_values_held_balances_with_usd_quotes(
 
 
 async def test_coinbase_zero_balance_wallet_does_not_request_an_unsupported_asset_quote(
-    postgres_session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime.now(UTC)
     private_key = _coinbase_test_key()
@@ -843,7 +843,7 @@ async def test_coinbase_zero_balance_wallet_does_not_request_an_unsupported_asse
     )
 
     view = await read_portfolio(
-        postgres_session_factory,
+        session_factory,
         policy,
         now=now,
         coinbase_client=_coinbase_client("organizations/test/apiKeys/key", private_key),
@@ -856,7 +856,7 @@ async def test_coinbase_zero_balance_wallet_does_not_request_an_unsupported_asse
 
 
 async def test_coinbase_cursor_without_next_page_token_fails_closed(
-    postgres_session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime.now(UTC)
     private_key = _coinbase_test_key()
@@ -870,7 +870,7 @@ async def test_coinbase_cursor_without_next_page_token_fails_closed(
     )
 
     view = await read_portfolio(
-        postgres_session_factory, policy, now=now, coinbase_client=_coinbase_client("test-key", private_key)
+        session_factory, policy, now=now, coinbase_client=_coinbase_client("test-key", private_key)
     )
 
     assert view.status == "unavailable"

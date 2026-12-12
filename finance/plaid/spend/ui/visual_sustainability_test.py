@@ -428,7 +428,6 @@ async def test_sustainability_partial_window_has_no_startup_chart(
     view.errors.assert_none(context="Sustainability partial window")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844)])
 async def test_sustainability_account_history_coverage_render(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int

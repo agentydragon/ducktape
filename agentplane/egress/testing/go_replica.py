@@ -14,7 +14,7 @@ from python.runfiles import Runfiles
 from agentplane.egress.settings import Settings
 from agentplane.identity.auth.listener import SPIFFEAuth
 from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
-from util.db_url import render_postgresql_url
+from agentplane.testing.postgres_url import go_postgres_url
 from util.net import Listener, listen_tcp
 
 _PROXY = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/egress/cmd/egress-proxy_/egress-proxy"
@@ -38,7 +38,7 @@ async def go_replica(
     gains without the other is rejected here rather than ignored. The database URL stays out of the
     file and reaches the process through its explicit runtime environment input.
     """
-    database_url = render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
+    database_url = go_postgres_url(database_url)
     with ExitStack() as listeners:
         proxy_listener = listeners.enter_context(listen_tcp())
         admin_listener = listeners.enter_context(listen_tcp())

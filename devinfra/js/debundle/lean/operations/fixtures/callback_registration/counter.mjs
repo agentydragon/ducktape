@@ -1,6 +1,7 @@
 let value = 0;
 
-export function read() {
+export function read(replacement) {
+  if (replacement !== undefined) value = replacement;
   return value;
 }
 
