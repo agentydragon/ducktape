@@ -144,10 +144,7 @@ py_test(
     name = "test_e2e",
     size = "medium",
     srcs = ["test_e2e.py"],
-    data = [
-        ":image",
-        "//props/agents/grader:image",
-    ],
+    data = [":image"],
     exec_properties = CONTAINER_E2E_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
