@@ -255,6 +255,33 @@ for (const [name, source, rename, reason] of [
   });
 }
 
+test("a stale rename cannot retarget the next accepted request", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-stale-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const kept = path.join(tmp, "kept");
+  const strict = path.join(tmp, "strict");
+  writeFileSync(entry, "let count = 1;\nfunction bump() { return ++count; }\nexport { count, bump };\n");
+  const rename = (binding, to) => ({ op: "rename", module: "entry.mjs", binding, to });
+  const first = rename("count", "temp");
+  const last = rename("temp", "total");
+  writeFileSync(ops, JSON.stringify([first, rename("count", "lost"), last]));
+  const run = spawnSync(process.env.OPERATIONS, ["--keep-going", entry, ops, kept], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 2, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.deepEqual(verdict.accepted, [1, 3]);
+  assert.match(verdict.refused[0].reason, /count.*names no binding/);
+  writeFileSync(ops, JSON.stringify([first, last]));
+  const replay = operations(entry, ops, strict);
+  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+  const file = path.join(kept, "entry.mjs");
+  assert.deepEqual(readFileSync(file), readFileSync(path.join(strict, "entry.mjs")));
+  assert.match(readFileSync(file, "utf8"), /return \+\+total;/);
+  const api = await import(file);
+  assert.deepEqual([api.count, api.bump(), api.count], [1, 2, 2]);
+});
+
 test("restoration and reuse without moves preserve distinct live exports", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-live-"));
   const entry = path.join(tmp, "main.mjs");

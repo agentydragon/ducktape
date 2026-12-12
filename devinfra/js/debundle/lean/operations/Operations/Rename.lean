@@ -190,6 +190,17 @@ def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
     let exported := node.item matches .exportNamed { declaration := some _, .. }
     scan i exported false facts (Node.ofModuleItem node.item)
 
+/-- Once renamed, a binding no longer answers to its original name.
+No other identity may already own that spelling in the incoming table. -/
+theorem Renames.stale (r : Renames) (x shown : String) (changed : x ≠ shown)
+    (reserved : ∀ p ∈ r, p.2 ≠ x) : (r.set x shown).identity? x = none := by
+  have absent : (r.filter (·.1 != x)).find? (·.2 == x) = none := by
+    apply List.find?_eq_none.mpr
+    simp only [List.mem_filter, beq_iff_eq]
+    grind
+  simp [Renames.set, Renames.identity?, beq_eq_false_iff_ne.mpr changed,
+    beq_eq_false_iff_ne.mpr (Ne.symm changed), absent]
+
 /-- Why a rename was refused, for reports that count refusals by kind. -/
 inductive RenameRefusal.Category where
   /-- The named module is not a current module, or is an opaque stand-in. -/

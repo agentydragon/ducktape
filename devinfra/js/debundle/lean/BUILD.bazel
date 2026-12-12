@@ -2508,6 +2508,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Renames.display_set",
         "EsmSplit.Approaches.Operations.Renames.intermediate",
         "EsmSplit.Approaches.Operations.Renames.restore_reuse",
+        "EsmSplit.Approaches.Operations.Renames.stale",
         "EsmSplit.Approaches.Operations.RenameOperation.emits_target",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
