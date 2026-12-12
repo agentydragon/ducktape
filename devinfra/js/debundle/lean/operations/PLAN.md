@@ -189,11 +189,10 @@ Handling ideas below are untested sketches, not decisions.
     handles native construction, primitive fulfillment, rejection, and reaction
     registrations via `then` and `catch` in the Excalidraw page world.
     Thenable assimilation, reaction delivery, and `finally` remain open.
-  - Jobs: [`Turn.lean`](../x/corejs_research/CoreJSResearch/Turn.lean) has a FIFO `Job`
-    queue (promise, env, body), used only by
-    [`PrimitiveAwait`](../x/corejs_research/CoreJSResearch/PrimitiveAwait.lean) and not
-    wired into module evaluation. Async functions run their synchronous
-    prefix and return a pending Promise (`AsyncPrefix`).
+  - Jobs: [`AsyncPrefix`](../EsmSplit/CoreJS/AsyncPrefix.lean) handles
+    synchronous completion and rejection. Module evaluation has no job queue.
+    A continuation needs its live bindings and original Promise at resume time
+    ([earlier experiment](../docs/lessons_learned.md#retired-corejs-experiments)).
 
   Literal relative `import()` is a world request (`Prim.dynamicImport`)
   returning a pending Promise. Units whose only location use is such a request

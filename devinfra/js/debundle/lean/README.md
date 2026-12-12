@@ -27,8 +27,6 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 
-The shared split constructors and schedule proofs live in `EsmSplit/CoreJS/`. Independent proof experiments live in [CoreJS research](x/corejs_research/README.md).
-
 ### Modeling an ECMAScript algorithm
 
 Document a semantic shortcut beside the Lean definition that implements it.

@@ -105,3 +105,22 @@ Numbers are for one production bundle of 9,707 units and its reviewed tree of 2,
 - **Label an estimate as an estimate, and keep it out of the docs until it is checked.** Twice a sentence claimed more than was shown ("cannot have escaped") and had to be corrected.
 - **An independent attempt is cheap and worth repeating** after every change to the interpreter: about half an hour of an agent's time found dozens of wrong accepts each round.
 - **Private inputs, public results.** Reports that reach this repository print only names that are public already and count the rest; fixtures use neutral names.
+
+## Retired CoreJS experiments
+
+The [research sources and proof tests](https://github.com/agentydragon/ducktape/tree/9ee23cfb1611736936e9f13b68148e42e54c2ae2/devinfra/js/debundle/lean/x/corejs_research)
+compiled against evaluator internals, but no shipped checker used their rules.
+Recover a proof together with its assumptions and test it against the current
+model before using it for a move.
+
+- **Async calls.** Equal immediate results can hide different queues. The
+  `Turn` and `PrimitiveAwait` trials tracked FIFO order, the original Promise
+  and live captured cells through a checkpoint. `OpaqueCaller` also checked
+  reentry and the incoming queue. None supplied a scheduler for module evaluation.
+- **Linking.** The terminal export, static provider and wrapper experiments
+  needed the original binding cells, even for equal initial values. A getter
+  on a metadata record can see a moved initializer through an export.
+  [Receiver-cell counterexample](../integration/excalidraw/main.md#linking-the-receiver-before-hoisting)
+- **Stack readers.** A site map alone cannot justify a move. A reader can
+  branch on the rendered line, and distinct sites can produce identical keys.
+  [V8 control](../operations/stack_presentation_test.mjs)

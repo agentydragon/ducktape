@@ -68,5 +68,5 @@ lean/
   operations/                            # Lean CLI, docs, PLAN.md, plans/, JS tests, fixtures
     Operations/                          # Main OperationLog Move Schedule Rename ResolverPlacement
   model/  integration/  docs/  debug/
-  x/{corejs_research,translation_validation,effects,es_order,experiments}/
+  x/{translation_validation,effects,es_order,experiments}/
 ```
