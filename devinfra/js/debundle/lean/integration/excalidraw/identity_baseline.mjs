@@ -5,14 +5,13 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn } from "../../frontend/parser.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "identity-"));
 const report = { unchanged: {}, controls: {} };
 const sorted = (items) => [...items].sort();
 const read = (root, file) => readFileSync(path.join(root, file));
-const parse = (bytes) => acorn.parse(bytes.toString("utf8"), { ecmaVersion: "latest", sourceType: "module" });
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function write(root, file, bytes) {
@@ -46,7 +45,7 @@ function snapshot(name, entry, original) {
   compare(original, entry, copy, entry);
   const rows = files.map((file) => {
     const bytes = original.get(file);
-    const units = /\.m?js$/.test(file) ? topLevelStatements(parse(bytes)).length : null;
+    const units = /\.m?js$/.test(file) ? topLevelStatements(parseModule(path.join(copy, file))).length : null;
     return { file, bytes: bytes.length, units, sha256: sha256(bytes) };
   });
   report.unchanged[name] = {
@@ -84,7 +83,7 @@ assert.deepEqual(
 for (const file of variants) {
   snapshot(file, file, new Map([[file, read(libraries, file)]]));
 }
-assert(parse(read(libraries, "acorn.mjs")).body.some((node) => node.type === "ExportNamedDeclaration"));
+assert(parseModule(path.join(libraries, "acorn.mjs")).body.some((node) => node.type === "ExportNamedDeclaration"));
 const zod = process.env.ZOD_PACKAGE;
 assert.equal(JSON.parse(read(zod, "package.json")).version, "4.6.7");
 const zodEntry = "v3/index.js";
@@ -93,7 +92,7 @@ function collect(file) {
   if (zodGraph.has(file)) return;
   const bytes = read(zod, file);
   zodGraph.set(file, bytes);
-  for (const { source } of parse(bytes).body) {
+  for (const { source } of parseModule(path.join(zod, file)).body) {
     if (!source) continue;
     assert(source.value.startsWith("./") || source.value.startsWith("../"));
     const target = path.posix.join(path.posix.dirname(file), source.value);
