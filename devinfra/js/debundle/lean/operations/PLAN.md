@@ -6,7 +6,7 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 
 **Goal.** Excalidraw debundled by an authored spec, with every reordering proved to have the same outcome in every world, and no accepted verdict resting on a run the model could not finish. Owner decisions are in [SPEC](../SPEC.md) and under [Model stops](#model-stops).
 
-**Stack** (GitHub stack #23470, all draft, bottom first):
+**Stack** (GitHub stack #23473, all draft, bottom first):
 
 | PR     | Content                                                          | CI as last observed                                             |
 | ------ | ---------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -21,6 +21,8 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 | #23466 | A `World` field with no answer is a `world` stop                 | Exactly the 29 backlog targets fail                             |
 | #23468 | Safety net: an intrinsic that gives up goes to the world         | Lint green; Bazel **not observed** (BuildBuddy disconnected ×2) |
 | #23469 | This hand-off and the [design review](../plans/design_review.md) | Docs only                                                       |
+| #23471 | Replay design deleted                                            | Lake builds; Bazel not observed                                 |
+| #23472 | `x/corejs_research` deleted                                      | Lake builds; Bazel not observed                                 |
 
 "Backlog": 27 Operations tests plus `bounds_cache_write_test` and `roughjs_heritage_test` under `integration/excalidraw`. They ask for reorderings that are proved only up to a stop. They stay red until milestone 5 lands; do not skip or weaken them.
 
