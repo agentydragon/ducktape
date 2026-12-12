@@ -103,6 +103,7 @@ service EnvironmentService {
 }
 
 // The app resolves presets before sending this complete Environment request. The preset itself is only a label.
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message CreateEnvironmentRequest {
   string name = 1;
   string template = 2;
@@ -372,6 +373,7 @@ message RuntimeConfiguration {
   Provenance provenance = 5;
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message EnvironmentConfiguration {
   string template = 1;
   WorkspaceGuidance workspace = 2;
@@ -524,6 +526,7 @@ enum SandboxPhase {
 
 // What Sandboxes naming the template start from. Names are unique; the UID tells a template from a later one of the
 // same name.
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
@@ -539,6 +542,8 @@ message GetEnvironmentTemplateRequest {
 }
 message GetEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message CreateEnvironmentTemplateRequest {
   string name = 1;
   google.protobuf.Struct spec = 2;
@@ -549,6 +554,8 @@ message CreateEnvironmentTemplateRequest {
 message CreateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
 
 // Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message UpdateEnvironmentTemplateRequest {
   string name = 1;
   string uid = 2;

@@ -73,6 +73,10 @@ bundle add `//third_party/debian_slim:cacerts`. Environment Runtime uses the env
 The [system overview](docs/system_overview.md#system-overview) shows service boundaries, traffic,
 database ownership, and rollout routing, with focused diagrams for each path.
 
+## Design questions
+
+- [Service and Crossplane schema sources](docs/schema_sources.md): contract ownership, generation and validation.
+
 ## Implemented contracts
 
 - [Action Service spec](action_service/SPEC.md) and [README](action_service/README.md): catalog,

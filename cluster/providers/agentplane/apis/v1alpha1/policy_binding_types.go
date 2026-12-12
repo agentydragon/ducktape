@@ -8,6 +8,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 type PolicyBindingSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              policyapi.PolicyBindingSpec `json:"forProvider"`

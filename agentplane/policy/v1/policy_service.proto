@@ -193,6 +193,8 @@ message SyncIdentityClaimsResponse {
   repeated IdentityClaim gone = 1;
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message CreateIdentityRequest {
   string name = 1;
   // Who this agent is, for the operator. Required.
@@ -351,6 +353,7 @@ message PolicyResourceIdentity {
   string name = 2;
   string uid = 3;
 }
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message PolicyBinding {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -384,6 +387,7 @@ message EgressBindingDiagnostics {
   }
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message PolicySet {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -391,6 +395,8 @@ message PolicySet {
   string resource_version = 4;
 }
 // An Identity's labels carry its provenance, such as Flux's.
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message Identity {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -453,6 +459,7 @@ message WatchPolicySetsResponse {
   }
 }
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message ManagedServiceAccount {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 2;
@@ -485,6 +492,7 @@ message DeleteManagedServiceAccountRequest {
 }
 message DeleteManagedServiceAccountResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message ServiceAccountGrant {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 2;
@@ -517,6 +525,7 @@ message DeleteServiceAccountGrantRequest {
 }
 message DeleteServiceAccountGrantResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message KubernetesRoleSet {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.KubernetesRoleSetSpec spec = 2;
@@ -546,6 +555,7 @@ message DeleteKubernetesRoleSetRequest {
 }
 message DeleteKubernetesRoleSetResponse {}
 
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 message EgressCredentialSpec {
   message Source {
     message SecretKeyRef {
@@ -680,6 +690,8 @@ message StandingWorkloadRegistration {
   // UID of the desired resource that owns the registration, not the Identity it names.
   string declaration_uid = 3;
 }
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
+
 message EnsureStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
   string identity_name = 2;
@@ -692,6 +704,8 @@ message RevokeStandingWorkloadRegistrationRequest {
   string record_uid = 2;
 }
 message RevokeStandingWorkloadRegistrationResponse {}
+
+// TODO(schema-source): Reconcile this representation with agentplane/docs/schema_sources.md.
 
 message StandingWorkloadRegistrationView {
   PolicyResourceIdentity registration = 1;
