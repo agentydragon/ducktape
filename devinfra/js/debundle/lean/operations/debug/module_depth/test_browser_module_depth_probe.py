@@ -79,7 +79,7 @@ async def load(playwright_driver: Playwright, directory: Path) -> dict[str, obje
         return {"loaded": True, "ordered": result["ordered"], "browser": browser}
 
 
-async def test_browser_module_depth(playwright_driver: Playwright, tmp_path: Path) -> None:
+async def test_browser_module_depth_probe(playwright_driver: Playwright, tmp_path: Path) -> None:
     outcomes = {}
     for n in DEPTHS:
         write_chain(tmp_path / str(n), n)
