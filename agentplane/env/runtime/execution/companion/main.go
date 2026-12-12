@@ -92,17 +92,28 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}
-	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	// Bind under a staging name and rename into place: listen(2) creates the socket with the umask's
+	// mode, so binding the final path directly would expose it until the chmod.
+	staging := socket + ".binding"
+	for _, path := range []string{socket, staging} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	listener, err := net.Listen("unix", socket)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: staging, Net: "unix"})
 	if err != nil {
 		return err
 	}
+	// Close would unlink the staging name; the renamed socket is removed below instead.
+	listener.SetUnlinkOnClose(false)
 	defer listener.Close()
-	if err := os.Chmod(socket, 0o600); err != nil {
-		return err
+	if err := os.Chmod(staging, 0o600); err != nil {
+		return errors.Join(err, os.Remove(staging))
 	}
+	if err := os.Rename(staging, socket); err != nil {
+		return errors.Join(err, os.Remove(staging))
+	}
+	defer os.Remove(socket)
 	healthListener, err := net.Listen("tcp", config.HealthListen)
 	if err != nil {
 		return err
