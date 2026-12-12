@@ -91,10 +91,10 @@ private def parsePresence (json : Json) : Except String (List (String × Bool)) 
     let present ← value.getBool?.mapError fun error => s!"{name}: {error}"
     return (name, present)
 
-private def parseWindowPresence (json : Json) : Except String (List (String × Bool)) := do
+private def parseProfilePresence (owner : String) (json : Json) : Except String (List (String × Bool)) := do
   let members ← parsePresence json
   for (name, present) in members do
-    let known := (HostPremises.windowStartup.refs.lookup (.property "window" name)).isSome
+    let known := (HostPremises.windowStartup.refs.lookup (.property owner name)).isSome
     if known && !present then throw s!"{name}: present in the Window profile"
   return members
 
@@ -124,7 +124,7 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
   let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
   let outsideEvent ← optionalField "features" json "outsideEvent" Json.getBool?
-  let presence ← optionalField "features" json "windowPresence" parseWindowPresence
+  let presence ← optionalField "features" json "windowPresence" (parseProfilePresence "window")
   if topLevel.isSome && (presence.getD []).lookup "top" == some false then
     throw "features.windowPresence.top: present when features.topLevel is specified"
   if let (some picker, some present) := (openFilePicker, (presence.getD []).lookup "showOpenFilePicker") then
@@ -148,7 +148,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
       throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence"
     if HostPremises.windowStartup.typeofIdentities.lookup name == some .object then
       throw s!"dom.windowInterfaces: {name} is an object in the Window profile"
-  let document ← optionalField "dom" json "documentPresence" parsePresence
+  let document ← optionalField "dom" json "documentPresence" (parseProfilePresence "document")
   let inlineStyle ← optionalField "dom" json "inlineStylePresence" parsePresence
   let nativeReplaceChildren ← optionalField "dom" json "nativeReplaceChildren" Json.getBool?
   return {
