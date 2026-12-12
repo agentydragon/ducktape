@@ -439,14 +439,14 @@ class ActionPresentationCases:
         if example.key == "home_assistant.ha_get_entity":
             await expect(receipt.get_by_role("link", name="Greenhouse fan", exact=True)).to_be_visible()
             await expect(receipt.get_by_text("fan.greenhouse", exact=True)).to_have_count(0)
-        if example.key == "sessions.list_sessions" or example.key in {
-            "sessions.change_model",
-            "sessions.change_reasoning_effort",
-        }:
-            session_link = receipt.get_by_role(
-                "link", name=EXAMPLE_SESSION if example.key == "sessions.list_sessions" else "Open Session", exact=True
-            )
+        if example.key == "sessions.list_sessions":
+            session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
             await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
+        elif example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_links = receipt.get_by_role("link", name="Open Session", exact=True)
+            await expect(session_links).to_have_count(2)
+            for index in range(2):
+                await expect(session_links.nth(index)).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:
             await _expect_live_preview(receipt, example)
         if example.key == "google_calendar.list_events":
