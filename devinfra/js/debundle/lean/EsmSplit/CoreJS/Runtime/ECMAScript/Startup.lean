@@ -203,9 +203,10 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
   | some .object, target@(.handle _), _, true =>
     -- A different new target allocates from its prototype without coercing the first argument.
     return request s (.get target (.prim (.str "prototype"))) .objectNewTargetPrototype
-  | some .error, _, [.prim (.str message)], false =>
-    let (next, messages) := HostErrors.call s.errorMessages message
-    return ⟨next, {s with errorMessages := messages}, none⟩
+  | some .error, _, args, _ =>
+    match HostErrors.create s.errorMessages args with
+    | some (next, messages) => return ⟨next, {s with errorMessages := messages}, none⟩
+    | none => return ⟨.unknown "unsupported Error message coercion or options", s, none⟩
   | some .bind, target, args, false =>
     return bindStep s (BoundFunctions.start s.boundFunctions target args)
   | some .typedArrayBase, _, _, _ =>

@@ -51,19 +51,27 @@ function rethrow(value) {
     throw caught;
   }
 }
-const originalError = Error("same payload");
+const originalError = new Error("same payload");
+const calledError = Error("same payload");
 let escapedError;
 try {
   rethrow(originalError);
 } catch (caught) {
   escapedError = caught;
 }
-const samePayloadError = Error("same payload");
+const samePayloadError = new Error("same payload");
+const emptyError = new Error();
+const undefinedError = new Error(undefined);
 const rethrowIdentity = [
   escapedError === originalError,
   escapedError !== samePayloadError,
+  originalError !== calledError,
   escapedError.message === "same payload",
+  calledError.message === "same payload",
   samePayloadError.message === "same payload",
+  emptyError.message === "",
+  undefinedError.message === "",
+  emptyError !== undefinedError,
 ];
 const node = [
   Error !== Error.prototype,
@@ -96,6 +104,6 @@ const node = [
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
-assert(node.slice(0, -6).every((result) => result === "true"));
-assert.deepEqual(node.slice(-6, -4), ["TypeError", "TypeError"]);
-assert.deepEqual(node.slice(-4), ["true", "true", "true", "true"]);
+assert(node.slice(0, -11).every((result) => result === "true"));
+assert.deepEqual(node.slice(-11, -9), ["TypeError", "TypeError"]);
+assert.deepEqual(node.slice(-9), Array(9).fill("true"));
