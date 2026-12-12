@@ -339,6 +339,8 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
     split <;> rename_i h <;> simp only [h] <;> rfl
 
 private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
+    (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
+      (defaultProxyTarget a "ownKeys" : M W Addr))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (arrayRoot : A (.obj arrayProto))
     (kind : OwnKeyKind) (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (reflectedOwnKeys kind receiver : M W Val) := by
@@ -347,7 +349,9 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) values safeValues
   cases receiver <;> simp only [reflectedOwnKeys]
   case obj a =>
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
+    apply (forward (safeVal_obj.1 safe)).bind
+    intro _ target
+    apply (reachFrame_getNonProxyObj away target).bind
     intro o _
     apply array
     intro value mem
@@ -407,6 +411,8 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | cons v tail => exact safe v (by simp)
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
+    (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
+      (defaultProxyTarget a "ownKeys" : M W Addr))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (away : Away r R A) (safeThis : SafeVal A this)
@@ -449,7 +455,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
     split
-    · apply reachFrame_reflectedOwnKeys away outside arrayRoot
+    · apply reachFrame_reflectedOwnKeys away forward outside arrayRoot
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)

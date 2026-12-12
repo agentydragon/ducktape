@@ -98,8 +98,9 @@ prototype walk, including its target invariant check.
 The supported domain is modeled heap objects and their modeled prototypes,
 with property keys that convert without running JavaScript. Object keys that
 need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
-Proxy internal methods used by `Reflect.ownKeys` and the Object descriptor
-reflection methods remain separate unsupported operations.
+`Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
+forward through one Proxy with an absent or nullish `ownKeys` trap. Custom
+traps and effectful trap lookup still stop as unknown.
 
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
