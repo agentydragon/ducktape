@@ -88,6 +88,33 @@ test("the Window document is truthy through the global object", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("a negative document probe cannot hide a profile value", () => {
+  const source = `
+    const marker = 1;
+    if (!("nodeType" in document) || document.nodeType !== 9 || "nodeType" in window) throw 1;
+    export { marker };
+  `;
+  const check = (documentPresence) =>
+    split(
+      {
+        version: 1,
+        profile: "window",
+        features: { windowPresence: { nodeType: false } },
+        dom: { documentPresence },
+      },
+      [],
+      source
+    );
+  const consistent = check({ nodeType: true });
+  assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+  for (const key of ["nodeType", "getElementById", "addEventListener"]) {
+    const { status, verdict, out } = check({ [key]: false });
+    assert.equal(status, 1);
+    assert.match(verdict.reason, /dom\.documentPresence: .*: present in the Window profile/);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("declared DOM observations supply interfaces and presence probes", () => {
   const deployment = {
     version: 1,
