@@ -126,7 +126,11 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 }
 
 func TestTurnCheckpointAfterSettlement(t *testing.T) {
-	store, _, owner := claimedSession(t)
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
 	ctx := WithTurnCheckpoint(t.Context())
 	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
@@ -175,6 +179,39 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	}
 	if after.Transcript.RecordCount() != conversation.Transcript.RecordCount()+1 {
 		t.Fatal("cell settlement must extend the transcript without mutating earlier reads")
+	}
+	// Neither drain should force the next step to decode the retained history.
+	admitInput(t, store, session.ID, "steer", "continue")
+	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+		t.Fatalf("steering drain=%v err=%v", drained, err)
+	}
+	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("advance after steering: %v", err)
+	}
+	if err := store.QueueNotification(ctx, owner, call.CallID, "cell", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
+		t.Fatalf("notification drain=%v err=%v", drained, err)
+	}
+	after, err = store.Read(ctx, owner)
+	if err != nil || after.Transcript.RecordCount() != step.Conversation.Transcript.RecordCount()+1 {
+		t.Fatalf("read after notification: %v", err)
+	}
+	// Reject a later notification in the same drain after appending a valid
+	// one to the working copy. A rollback must leave the old checkpoint usable.
+	for _, callID := range []string{call.CallID, "missing-call"} {
+		if err := store.QueueNotification(ctx, owner, callID, "cell", "uncommitted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); drained || !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("failed notification drain=%v err=%v", drained, err)
+	}
+	rolledBack, err := store.Read(ctx, owner)
+	if err != nil || rolledBack.Transcript.RecordCount() != after.Transcript.RecordCount() {
+		t.Fatalf("read after rollback: %v", err)
 	}
 	setPayload(original)
 	if err := store.AppendInput(t.Context(), owner, "intervening input"); err != nil {

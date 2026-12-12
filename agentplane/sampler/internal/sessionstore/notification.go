@@ -61,7 +61,7 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 		owner.ConversationID).Scan(&queued); err != nil || !queued {
 		return false, err
 	}
-	drained := false
+	var updated *Conversation
 	err := s.transaction(ctx, "sampler.drain_notifications", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
@@ -74,12 +74,19 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 		if err != nil {
 			return err
 		}
-		if drained, err = s.settleNotifications(ctx, tx, conversation, session, true); err != nil {
+		drained, err := s.settleNotifications(ctx, tx, conversation, session, true)
+		if err != nil {
 			return err
+		}
+		if drained {
+			updated = conversation
 		}
 		return s.updateConversation(ctx, tx, conversation)
 	})
-	return drained, err
+	if err == nil && updated != nil {
+		s.publishTurnCheckpoint(ctx, updated)
+	}
+	return updated != nil, err
 }
 
 // settleNotifications appends queued outputs to conversation (record) or discards them. Either way

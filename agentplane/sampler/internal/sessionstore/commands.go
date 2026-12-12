@@ -240,7 +240,7 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 // pending input, recorded at the start of the next sampling step; pending input also keeps a turn
 // that would otherwise end sampling.
 func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
-	drained := false
+	var updated *Conversation
 	err := s.transaction(ctx, "sampler.drain_steering_input", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
@@ -272,13 +272,16 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 				return err
 			}
 		}
-		drained = true
+		updated = conversation
 		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return persistSession(ctx, tx, session)
 	})
-	return drained, err
+	if err == nil && updated != nil {
+		s.publishTurnCheckpoint(ctx, updated)
+	}
+	return updated != nil, err
 }
 
 const (

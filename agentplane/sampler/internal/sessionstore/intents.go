@@ -220,12 +220,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		}
 		return nil
 	})
-	// Without source writes, reloading from storage drops record origins.
-	// Keep that behavior during a rollback of the record format.
-	if err == nil && s.contextSourceWrites {
-		if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
-			checkpoint.Store(settled)
-		}
+	if err == nil {
+		s.publishTurnCheckpoint(ctx, settled)
 	}
 	return err
 }
