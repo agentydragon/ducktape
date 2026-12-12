@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,6 +125,35 @@ func testRulesAuthWithCA(t *testing.T, ca *environmentruntimetransporttesting.CA
 	return authentication, policy.NewIndex()
 }
 
+// serveAdmin exercises the production drain path, including when a test
+// stops the server with a watch still open. Cleanup also runs on early failure.
+func serveAdmin(t *testing.T, server *adminServer) (address string, shutdown func()) {
+	t.Helper()
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- serving("admin", server.Serve(bound)) }()
+	shutdown = sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			t.Errorf("admin shutdown: %v", err)
+		}
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Errorf("admin server exited with %v", err)
+			}
+		case <-ctx.Done():
+			t.Errorf("waiting for admin server to stop: %v", ctx.Err())
+		}
+	})
+	t.Cleanup(shutdown)
+	return bound.Addr().String(), shutdown
+}
+
 func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
 	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
@@ -154,16 +184,11 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+	address, _ := serveAdmin(t, server)
 
 	dial := func(t *testing.T, tlsConfig *tls.Config) *grpc.ClientConn {
 		t.Helper()
-		connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+		connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -247,14 +272,9 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := make(chan error, 1)
-	go func() { served <- serving("admin", server.Serve(listener)) }()
+	address, shutdown := serveAdmin(t, server)
 
-	connection := ca.Connect(t, listener.Addr().String(), peertls.AppURI, peertls.EgressProxyURI)
+	connection := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(connection).Check(context.Background(), &healthpb.HealthCheckRequest{})
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("health probe: %v, %v", probe, err)
@@ -292,14 +312,7 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		t.Fatalf("shutdown with a watch open: %v", err)
-	}
-	if err := <-served; err != nil {
-		t.Fatalf("a server shut down on purpose reported %v", err)
-	}
+	shutdown()
 	if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
 		t.Fatalf("the watch ended with %v, want a clean end", err)
 	}
@@ -326,23 +339,9 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := make(chan error, 1)
-	go func() { served <- serving("admin", server.Serve(adminListener)) }()
-	stopped := false
-	t.Cleanup(func() {
-		if stopped {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(ctx)
-	})
+	address, shutdown := serveAdmin(t, server)
 
-	backend := ca.Connect(t, adminListener.Addr().String(), peertls.AppURI, peertls.EgressProxyURI)
+	backend := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(backend).Check(context.Background(), &healthpb.HealthCheckRequest{})
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("TLS health probe: %v, %v", probe, err)
@@ -356,14 +355,14 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		t.Fatalf("Rules with a service certificate: %v, want PermissionDenied", err)
 	}
 
-	secured := ca.Connect(t, adminListener.Addr().String(), workloads.runnerURI, peertls.EgressProxyURI)
+	secured := ca.Connect(t, address, workloads.runnerURI, peertls.EgressProxyURI)
 	response, err := egressrulespb.NewEgressRulesClient(secured).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
 	if err != nil || response.GetIdentity().GetName() != workloads.agent.Name || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
 		t.Fatalf("SVID Rules response: %v, %v", response, err)
 	}
 	// An Identity caller is answered with the rules of the bindings naming that Identity.
-	agent := ca.Connect(t, adminListener.Addr().String(), workloads.agentURI, peertls.EgressProxyURI)
+	agent := ca.Connect(t, address, workloads.agentURI, peertls.EgressProxyURI)
 	response, err = egressrulespb.NewEgressRulesClient(agent).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
 	if err != nil || response.GetIdentity().GetName() != "test-agent" || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
@@ -376,7 +375,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("SVID plus admin bearer: %v, want Unauthenticated", err)
 	}
-	plain, err := grpc.NewClient(adminListener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	plain, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,15 +385,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if _, err := healthpb.NewHealthClient(plain).Check(plainContext, &healthpb.HealthCheckRequest{}); err == nil {
 		t.Fatal("TLS RPC listener accepted plaintext")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		t.Fatalf("shutdown: %v", err)
-	}
-	stopped = true
-	if err := <-served; err != nil {
-		t.Fatalf("server shut down on purpose reported %v", err)
-	}
+	shutdown()
 }
 
 const (
@@ -469,14 +460,9 @@ func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = server.Serve(listener) }()
-	defer func() { _ = server.Shutdown(context.Background()) }()
+	address, _ := serveAdmin(t, server)
 
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
