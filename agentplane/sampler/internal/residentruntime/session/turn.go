@@ -166,32 +166,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		if err != nil {
 			return "", err
 		}
-		content, err := live.code.Execute(ctx, *call)
-		result := sessionstore.ToolResult{Output: content}
-		if err != nil {
-			var preparation *execPreparationError
-			var hostError *codemode.ResponseError
-			switch {
-			case errors.As(err, &preparation):
-				result.Output = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
-			case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
-				result.Output = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
-				result.CodeModeHostResponse = hostError.Evidence()
-			default:
-				var known *protocol.KnownFailureError
-				if errors.As(err, &known) {
-					if rejectErr := r.store.Reject(ctx, owner, intentID, known); rejectErr != nil {
-						return "", rejectErr
-					}
-				}
-				return "", err
-			}
-			result.Success = new(false)
-		}
-		if err := r.store.FinishTool(ctx, owner, intentID, *call, result); err != nil {
-			return "", err
-		}
-		return sessionstore.TurnCell, nil
+		return r.executeCell(ctx, owner, live, intentID, *call)
 	}
 	if frontier == nil {
 		// TODO: Codex rust-v0.162.1 keeps notify() outputs and user input in one arrival-ordered pending
@@ -263,28 +238,40 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return "", err
 	}
-	validate := func(transcript protocol.Context) error {
+	// A persistence retry should still save the model reply if creating the
+	// next intent failed. Leave dispatch to the regular advance path then.
+	allowHandoff := snapshot != nil
+	validate := func(transcript protocol.Context) (*sessionstore.CellHandoff, error) {
 		pending, err := transcript.PendingCalls()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, call := range pending {
 			if !call.HasValidShape() || (call.IsConfiguredToolName(config.ExecEncoding) && !call.IsModelTool(config.ExecEncoding)) {
-				return &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool encoding", "call": call}}
+				return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool encoding", "call": call}}
 			}
 		}
-		return nil
+		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(config.ExecEncoding) &&
+			live != nil && live.code.Err() == nil && ctx.Err() == nil && !r.isDraining() {
+			return &sessionstore.CellHandoff{HostInstance: r.codeHost.InstanceID(), Call: pending[0]}, nil
+		}
+		return nil, nil
 	}
+	var dispatch *sessionstore.CellDispatch
+
 	err = r.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 		if snapshot != nil {
-			return r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
+			var finishErr error
+			dispatch, finishErr = r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
+			allowHandoff = false
+			return finishErr
 		}
 		// Recovery replays the durable request and has no prepared snapshot.
 		candidate := conversation.Transcript.Clone()
 		if err := candidate.AppendRecords(response.Records); err != nil {
 			return &sessionstore.InvalidSamplingContinuationError{Cause: err}
 		}
-		if err := validate(candidate); err != nil {
+		if _, err := validate(candidate); err != nil {
 			return &sessionstore.InvalidSamplingContinuationError{Cause: err}
 		}
 		return r.store.Finish(writeCtx, owner, intentID, response.Audit, response.Records, response.ContextTokens)
@@ -296,5 +283,37 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return "", err
 	}
+	if dispatch != nil {
+		return r.executeCell(ctx, owner, live, dispatch.IntentID, dispatch.Call)
+	}
 	return sessionstore.TurnSample, nil
+}
+
+func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, intentID string, call protocol.ToolInvocation) (sessionstore.TurnResult, error) {
+	content, err := live.code.Execute(ctx, call)
+	result := sessionstore.ToolResult{Output: content}
+	if err != nil {
+		var preparation *execPreparationError
+		var hostError *codemode.ResponseError
+		switch {
+		case errors.As(err, &preparation):
+			result.Output = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
+		case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
+			result.Output = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
+			result.CodeModeHostResponse = hostError.Evidence()
+		default:
+			var known *protocol.KnownFailureError
+			if errors.As(err, &known) {
+				if rejectErr := r.store.Reject(ctx, owner, intentID, known); rejectErr != nil {
+					return "", rejectErr
+				}
+			}
+			return "", err
+		}
+		result.Success = new(false)
+	}
+	if err := r.store.FinishTool(ctx, owner, intentID, call, result); err != nil {
+		return "", err
+	}
+	return sessionstore.TurnCell, nil
 }
