@@ -12,7 +12,7 @@ from ai_session_archive.ingest import ArchiveSource, SnapshotIngestor
 from ai_session_archive.models import Harness, SessionKind
 from ai_session_archive.record_interpretation import extract_session_metadata, remember_session_kind
 from ai_session_archive.record_json import ParsedRecordJson, parse_record_json
-from ai_session_archive.restic import ResticChange, ResticRepository, ResticSnapshot
+from ai_session_archive.restic import ResticChange, ResticFile, ResticOutputError, ResticRepository, ResticSnapshot
 from ai_session_archive.snapshot_inventory import assert_snapshot_identity
 from ai_session_archive.source_paths import HarnessRoot
 
@@ -50,6 +50,26 @@ def test_snapshot_identity_rejects_metadata_drift(changed_snapshot: ResticSnapsh
     assert_snapshot_identity(snapshot_row, SNAPSHOT)
     with pytest.raises(RuntimeError, match="Restic metadata changed"):
         assert_snapshot_identity(snapshot_row, changed_snapshot)
+
+
+def test_restic_listing_accepts_legacy_nodes_after_snapshot_header() -> None:
+    repository = ResticRepository(binary="unused", environment={})
+    listing = b'{"message_type":"snapshot"}\n\n{"struct_type":"node","path":"/a.jsonl","type":"file","size":12}\n'
+    with patch.object(repository, "_run", return_value=listing):
+        assert repository.list_files("snapshot") == [
+            ResticFile(path="/a.jsonl", file_type="file", byte_size=12, modified_at=None)
+        ]
+
+
+@pytest.mark.parametrize("invalid", [b"{", b"[]", b'{"message_type":"unknown"}'])
+def test_invalid_restic_output_rejects_the_whole_inventory(invalid: bytes) -> None:
+    repository = ResticRepository(binary="unused", environment={})
+    listing = b'{"message_type":"node","path":"/a.jsonl","type":"file"}\n'
+    diff = b'{"message_type":"change","path":"/a.jsonl","modifier":"+"}\n'
+    with patch.object(repository, "_run", return_value=listing + invalid), pytest.raises(ResticOutputError):
+        repository.list_files("snapshot")
+    with patch.object(repository, "_run", return_value=diff + invalid), pytest.raises(ResticOutputError):
+        repository.diff_snapshots("before", "after")
 
 
 def test_unit_restic_question_modifier_is_an_indexable_content_change() -> None:
