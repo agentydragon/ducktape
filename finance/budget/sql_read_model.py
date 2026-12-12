@@ -38,25 +38,11 @@ from finance.budget.wire import (
     LumpyView,
     TransactionView,
 )
-from finance.calendar_months import offset_calendar_month
+from finance.calendar_months import month_starts
 from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 # Mean Gregorian month in days; converts a window's per-day average into `window_monthly_avg`.
 DAYS_PER_MONTH = Decimal("365.2425") / 12
-
-
-def _month_start(d: date) -> date:
-    return date(d.year, d.month, 1)
-
-
-def _enumerate_months(start: date, end: date) -> tuple[date, ...]:
-    months: list[date] = []
-    cursor = _month_start(start)
-    last = _month_start(end)
-    while cursor <= last:
-        months.append(cursor)
-        cursor = offset_calendar_month(cursor, 1)
-    return tuple(months)
 
 
 def _condition_expression(cond: Condition, base_tx: CTE) -> ColumnElement[bool]:
@@ -255,7 +241,7 @@ async def read_budget_snapshot(
             for row in lumpy_rows
         )
 
-    months = _enumerate_months(window_start, window_end)
+    months = tuple(month_starts(window_start, window_end))
     amounts_by_bucket_month = {(row.bucket_id, row.month): row.amount for row in monthly}
     counts_by_bucket: dict[str, int] = {}
     for row in monthly:

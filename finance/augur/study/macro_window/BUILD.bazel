@@ -10,10 +10,10 @@ py_library(
     name = "compare",
     srcs = ["compare.py"],
     deps = [
-        "//finance/augur/study/trinity:evidence_snapshot",
         "//finance/augur/x/models:macro_var",
         "//finance/augur/x/models:structural_macro_fit",
         "//finance/evidence:sources",
+        "//finance/scraper:http_fetch",
         "@pypi//numpy",
     ],
 )
@@ -40,10 +40,10 @@ py_library(
     srcs = ["holdout.py"],
     deps = [
         "//finance/augur/fit:scoring",
-        "//finance/augur/study/trinity:evidence_snapshot",
         "//finance/augur/x/models:macro_var",
         "//finance/augur/x/models:structural_macro",
         "//finance/augur/x/models:structural_macro_fit",
+        "//finance/scraper:http_fetch",
         "@pypi//jax",
         "@pypi//more_itertools",
         "@pypi//numpy",
@@ -75,8 +75,8 @@ py_test(
         ":holdout",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur:synthetic_months",
         "//finance/augur/x/models:macro_var",
-        "//finance/augur/x/models:synthetic_rates",
         "@pypi//numpy",
         "@pypi//pytest_bazel",
     ],
