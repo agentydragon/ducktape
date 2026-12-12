@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -25,8 +24,8 @@ const liveJournalTailQuery = `
 		SELECT count(*) AS entry_count,min(sequence) AS first_sequence,max(sequence) AS last_sequence,
 			sum(stored_bytes+4) AS framed_bytes,
 			COALESCE(bool_and(CASE
-				WHEN stored_bytes >= 4096 THEN FALSE
-				ELSE substring(entry FROM 1 FOR 2) <> decode('1f8b','hex')
+				WHEN stored_bytes >= $8 THEN FALSE
+				ELSE substring(entry FROM 1 FOR octet_length($9::bytea)) <> $9
 			END),TRUE) AS known_small_raw
 		FROM tail
 	), guard AS (
@@ -48,10 +47,27 @@ const liveJournalTailQuery = `
 		AND (bounded.cumulative_bytes<=$7 OR bounded.ordinal=1 OR bounded.cumulative_bytes-bounded.stored_bytes<$7)
 	ORDER BY bounded.sequence`
 
-type pendingJournalFrame struct {
-	sequence uint64
-	wire     []byte
-	frame    []byte
+func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, through uint64, profile eventblock.Profile) ([]packingEntry, error) {
+	rows, err := q.QueryContext(ctx, liveJournalTailQuery,
+		sessionID, earliestJournalBlockStart(through), through, eventblock.MaxEntries,
+		profile.TargetBytes, profile.TargetEntries, eventblock.MaxStoredBytes, eventcodec.GzipThreshold, []byte(eventcodec.GzipHeader))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var frames []packingEntry
+	for rows.Next() {
+		var frame packingEntry
+		if err := rows.Scan(&frame.sequence, &frame.standaloneWire); err != nil {
+			return nil, err
+		}
+		frame.frame, err = eventcodec.UnpackPackableEntry(frame.standaloneWire)
+		if err != nil {
+			return nil, fmt.Errorf("unpack live event at cursor %d: %w", frame.sequence, err)
+		}
+		frames = append(frames, frame)
+	}
+	return frames, rows.Err()
 }
 
 // sealJournalTail evaluates only the bounded live tail. A tail remains in ordinary
@@ -60,108 +76,26 @@ func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through 
 	if err := profile.Validate(); err != nil {
 		return err
 	}
-	first := uint64(1)
-	if through >= eventblock.MaxEntries {
-		first = through - eventblock.MaxEntries + 1
-	}
-	rows, err := tx.QueryContext(ctx, liveJournalTailQuery,
-		sessionID, first, through, eventblock.MaxEntries,
-		profile.TargetBytes, profile.TargetEntries, eventblock.MaxBytes+(64<<10))
+	frames, err := readLiveTail(ctx, tx, sessionID, through, profile)
 	if err != nil {
-		return err
-	}
-	var frames []pendingJournalFrame
-	for rows.Next() {
-		var frame pendingJournalFrame
-		if err := rows.Scan(&frame.sequence, &frame.wire); err != nil {
-			rows.Close()
-			return err
-		}
-		frame.frame, err = eventcodec.UnpackPackableEntry(frame.wire)
-		if err != nil {
-			rows.Close()
-			return fmt.Errorf("unpack live event at cursor %d: %w", frame.sequence, err)
-		}
-		frames = append(frames, frame)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if len(frames) == 0 {
 		return nil
 	}
-	packer, err := eventblock.NewPacker(profile)
-	if err != nil {
-		return err
-	}
-	for start := 0; start < len(frames); {
-		if !packableJournalFrame(frames[start]) {
-			start++
-			continue
+	return packJournal(frames, profile, through, false, func(source []packingEntry, payload []byte) error {
+		stored, comparable := standaloneBytes(source)
+		if payload == nil || !comparable || len(payload) >= stored {
+			return nil
 		}
-		end := start + 1
-		for end < len(frames) && packableJournalFrame(frames[end]) && frames[end].sequence == frames[end-1].sequence+1 {
-			end++
-		}
-		flushTail := end < len(frames)
-		stream := frames[start:end]
-		for offset := 0; offset < len(stream); {
-			wireFrames := make([][]byte, len(stream)-offset)
-			for i := range wireFrames {
-				wireFrames[i] = stream[offset+i].frame
-			}
-			cut := packer.Next(wireFrames, flushTail)
-			switch cut.Decision {
-			case eventblock.NeedMore:
-				offset = len(stream)
-			case eventblock.Standalone:
-				offset += cut.N
-			case eventblock.Seal:
-				selected := stream[offset : offset+cut.N]
-				payload, err := packer.Encode(wireFrames[:cut.N])
-				if err != nil {
-					return err
-				}
-				storedBytes := 0
-				for _, frame := range selected {
-					storedBytes += len(frame.wire)
-				}
-				if len(payload) < storedBytes {
-					if err := insertLiveJournalBlock(ctx, tx, sessionID, selected, payload); err != nil {
-						return err
-					}
-				}
-				offset += cut.N
-			default:
-				return fmt.Errorf("unknown event block decision %d", cut.Decision)
-			}
-		}
-		start = end
-	}
-	return nil
+		return insertLiveJournalBlock(ctx, tx, sessionID, source, payload)
+	})
 }
 
-func packableJournalFrame(frame pendingJournalFrame) bool {
-	return len(frame.frame) > 0
-}
-
-func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, source []pendingJournalFrame, payload []byte) error {
+func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, source []packingEntry, payload []byte) error {
 	first, last := source[0].sequence, source[len(source)-1].sequence
-	if uint64(len(source)) != last-first+1 {
-		return fmt.Errorf("noncontiguous live journal block %d–%d", first, last)
-	}
-	decoded, err := decodeAPBJournalBlock(payload, first, last)
-	if err != nil {
-		return fmt.Errorf("verify live event block %d–%d: %w", first, last, err)
-	}
-	for i, original := range source {
-		if !bytes.Equal(decoded[i], original.frame) {
-			return fmt.Errorf("live event block frame at cursor %d changed during encoding", original.sequence)
-		}
+	if err := verifyJournalBlock(payload, first, last, source); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload); err != nil {
 		return err

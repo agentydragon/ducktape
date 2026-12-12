@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 from attendant.host import Session
 from attendant.runtime import Operation, Reply, SessionError, Tab
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
+from testing.threaded_http import serve_http_in_thread
 
 _LOGIN_FORM = b"""<!doctype html><title>Fixture sign-in</title><link rel="icon" href="data:,">
 <form method="post">
@@ -96,15 +96,10 @@ def _serve_site() -> Iterator[_FixtureSite]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        site = _FixtureSite(f"http://127.0.0.1:{server.server_port}")
-        worker = threading.Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            yield site
-        finally:
-            server.shutdown()
-            worker.join()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    site = _FixtureSite(f"http://127.0.0.1:{server.server_port}")
+    with serve_http_in_thread(server):
+        yield site
 
 
 @dataclass(frozen=True)

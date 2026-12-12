@@ -30,6 +30,12 @@ func (c policyChanges) pending() bool {
 // subscribes before reading policy. If a policy update races the read, retry against the new view.
 // A change after the last read still wakes the active check, even before its goroutine starts.
 func (p *Proxy) track(ctx context.Context, authorized func(known bool) bool, abort func()) (context.Context, func(), bool) {
+	active, stop, reason := p.trackWithReason(ctx, authorized, abort)
+	return active, stop, reason == ""
+}
+
+// trackWithReason classifies only the initial failure; the external refusal stays unchanged.
+func (p *Proxy) trackWithReason(ctx context.Context, authorized func(known bool) bool, abort func()) (context.Context, func(), string) {
 	check := func(ctx context.Context, known bool) (policyChanges, bool) {
 		for ctx.Err() == nil {
 			changes := p.policyChanges()
@@ -41,8 +47,17 @@ func (p *Proxy) track(ctx context.Context, authorized func(known bool) bool, abo
 		return policyChanges{}, false
 	}
 	changes, allowed := check(ctx, false)
-	if !allowed || !p.options.Policy.Health.Available() || ctx.Err() != nil {
-		return nil, nil, false
+	if ctx.Err() == context.DeadlineExceeded {
+		return nil, nil, "request_deadline"
+	}
+	if ctx.Err() != nil {
+		return nil, nil, "request_canceled"
+	}
+	if !p.options.Policy.Health.Available() {
+		return nil, nil, "policy_unavailable"
+	}
+	if !allowed {
+		return nil, nil, "identity_unknown"
 	}
 	active, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -72,7 +87,7 @@ func (p *Proxy) track(ctx context.Context, authorized func(known bool) bool, abo
 		// The response writer and client connection can only be interrupted while this
 		// handler owns them. Join before returning them to net/http.
 		<-done
-	}, true
+	}, ""
 }
 
 func abortRequest(w http.ResponseWriter, req *http.Request, client *connection) func() {

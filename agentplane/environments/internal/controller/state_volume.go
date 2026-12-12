@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 
 	corev1 "k8s.io/api/core/v1"
@@ -16,7 +17,7 @@ const StateVolumeRecordAnnotation = "agentplane.allegedly.works/state-volume-rec
 // The record is created with the PVC, so a restart before the status update recovers its layout.
 // +kubebuilder:object:generate=false
 type stateVolumeRecord struct {
-	Layout sandboxapi.VolumeLayout `json:"layout"`
+	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
@@ -49,7 +50,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	if conflict := claimConflict(pvc, sandbox, "StateVolumeConflict"); conflict != nil {
 		return conflict, nil
 	}
-	if sandboxapi.ClaimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
+	if templatespec.ClaimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
 		return layoutMismatch("the state PVC must remain a Filesystem claim"), nil
 	}
 	recordText, hasRecord := pvc.Annotations[StateVolumeRecordAnnotation]
@@ -58,8 +59,8 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	}
 	var recorded stateVolumeRecord
 	if err := json.Unmarshal([]byte(recordText), &recorded); err != nil ||
-		!((recorded.Layout.Type == sandboxapi.DirectoryTree && recorded.Layout.Filesystem == "") ||
-			(recorded.Layout.Type == sandboxapi.RawDiskImage && recorded.Layout.Filesystem == "ext4")) {
+		!((recorded.Layout.Type == templatespec.DirectoryTree && recorded.Layout.Filesystem == "") ||
+			(recorded.Layout.Type == templatespec.RawDiskImage && recorded.Layout.Filesystem == "ext4")) {
 		return layoutMismatch(fmt.Sprintf("PVC %s has no supported state layout record", pvc.Name)), nil
 	}
 	// Never reinterpret retained contents when a template changes backend.

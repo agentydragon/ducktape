@@ -18,7 +18,7 @@ from cluster.cdk8s.service_ref import HostNetworkServiceRef, Pods, Port
 NAME = "cilium-monitoring"
 # The agent DaemonSet's Pods, on the host network. The Cilium chart
 # (cluster/terraform/main/cilium-values.yaml) renders both metrics Services in front of them.
-_AGENT = Pods(namespace="kube-system", labels=(("app.kubernetes.io/name", "cilium-agent"),))
+_AGENT = Pods.for_app(namespace="kube-system", name="cilium-agent")
 _AGENT_METRICS = HostNetworkServiceRef(name="cilium-agent", port=Port(name="metrics", number=9962), pods=_AGENT)
 # Hubble flow metrics, enabled by `hubble.metrics` in cilium-values.yaml. The chart creates
 # this headless Service only when that list is non-empty.

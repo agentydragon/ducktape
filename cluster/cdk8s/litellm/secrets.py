@@ -125,8 +125,7 @@ def _chart(app: App) -> Chart:
     )
     # Mirrors the CLIProxyAPI client key (SSOT: cli-proxy-api/cli-proxy-api-client-key) into the
     # litellm namespace so the main LiteLLM proxy can authenticate the codex-* upstream models
-    # via CLIPROXY_CLIENT_KEY. ESO mirror -- we do not widen the declarative reflector
-    # annotations on the source Secret.
+    # via CLIPROXY_CLIENT_KEY.
     _external_secret(
         chart,
         "cliproxy",

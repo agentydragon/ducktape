@@ -5,20 +5,6 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
-// Retained for decoding persisted creation requests written before creation moved to HarnessHost.
-message CreateSessionRequest {
-  string session_id = 1;
-  agentplane.proto.SessionSpec spec = 2;
-  reserved 3, 4;
-  reserved "executor", "expected_incarnation_uid";
-  // Runs once in the bound executor's working directory before sampling starts.
-  optional string setup_script = 5;
-  reserved 6;
-  reserved "execution_principal";
-  // Supplied by the Dispatcher when the executor's Sandbox names an Identity.
-  agentplane.proto.Identity execution_identity = 7;
-}
-
 // Internal status shape used by persistence/export code; public diagnostics are on SamplerAdmin.
 message GetSessionResponse {
   agentplane.proto.Attached attached = 1;

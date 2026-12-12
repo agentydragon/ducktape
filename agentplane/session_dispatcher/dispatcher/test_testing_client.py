@@ -86,7 +86,8 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
         )
 
 
-async def test_native_submission_preserves_identity_on_retry() -> None:
+@pytest.fixture
+async def dispatcher() -> AsyncIterator[tuple[Dispatcher, SessionDispatcherClient]]:
     backend = Dispatcher()
     server = grpc.aio.server()
     session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(backend, server)
@@ -94,15 +95,22 @@ async def test_native_submission_preserves_identity_on_retry() -> None:
         serving(server, "127.0.0.1:0", grace_s=0) as port,
         SessionDispatcherClient.connect(f"127.0.0.1:{port}", request_timeout_s=5) as client,
     ):
-        session = await client.get_session("session")
-        assert (
-            session.session_id,
-            session.placement.environment_hosted.environment.name,
-            session.placement.environment_hosted.environment.uid,
-        ) == ("session", "original", "original-uid")
-        sandbox, uid = await client.session_target("session")
-        first = await client.submit_input("session", "same-command", sandbox, uid, "original input")
-        retry = await client.submit_input("session", "same-command", sandbox, uid, "original input")
+        yield backend, client
+
+
+async def test_native_submission_preserves_identity_on_retry(
+    dispatcher: tuple[Dispatcher, SessionDispatcherClient],
+) -> None:
+    backend, client = dispatcher
+    session = await client.get_session("session")
+    assert (
+        session.session_id,
+        session.placement.environment_hosted.environment.name,
+        session.placement.environment_hosted.environment.uid,
+    ) == ("session", "original", "original-uid")
+    uid = await client.session_sandbox_uid("session")
+    first = await client.submit_input("session", "same-command", uid, "original input")
+    retry = await client.submit_input("session", "same-command", uid, "original input")
     assert first == retry
     assert first.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
     assert (
@@ -119,33 +127,34 @@ async def test_native_submission_preserves_identity_on_retry() -> None:
     )
 
 
-async def test_native_submission_does_not_automatically_retry_an_unknown_outcome() -> None:
-    backend = Dispatcher()
+async def test_empty_uid_cannot_turn_a_pinned_submission_into_an_unconditional_one(
+    dispatcher: tuple[Dispatcher, SessionDispatcherClient],
+) -> None:
+    backend, client = dispatcher
+    with pytest.raises(ValueError, match="pinned Sandbox UID"):
+        await client.submit_input("session", "command", "", "input")
+    assert not backend.requests
+
+
+async def test_native_submission_does_not_automatically_retry_an_unknown_outcome(
+    dispatcher: tuple[Dispatcher, SessionDispatcherClient],
+) -> None:
+    backend, client = dispatcher
     backend.failure = grpc.StatusCode.UNAVAILABLE
-    server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(backend, server)
-    async with (
-        serving(server, "127.0.0.1:0", grace_s=0) as port,
-        SessionDispatcherClient.connect(f"127.0.0.1:{port}", request_timeout_s=5) as client,
-    ):
-        with pytest.raises(ServiceError, match="submission outcome unknown") as caught:
-            await client.submit_input("session", "same-command", "original", "original-uid", "original input")
+    with pytest.raises(ServiceError, match="submission outcome unknown") as caught:
+        await client.submit_input("session", "same-command", "original-uid", "original input")
     assert caught.value.code == grpc.StatusCode.UNAVAILABLE
     assert len(backend.requests) == 1
 
 
-async def test_admitted_returns_the_dispatch_once_its_runner_admitted_it() -> None:
-    backend = Dispatcher()
-    server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(backend, server)
-    async with (
-        serving(server, "127.0.0.1:0", grace_s=0) as port,
-        SessionDispatcherClient.connect(f"127.0.0.1:{port}", request_timeout_s=5) as client,
-    ):
-        dispatch = session_dispatcher_pb2.Dispatch(
-            command_id="command", session_id="session", sandbox="original", sandbox_uid="original-uid"
-        )
-        admitted_dispatch = await admitted(client, dispatch)
+async def test_admitted_returns_the_dispatch_once_its_runner_admitted_it(
+    dispatcher: tuple[Dispatcher, SessionDispatcherClient],
+) -> None:
+    _, client = dispatcher
+    dispatch = session_dispatcher_pb2.Dispatch(
+        command_id="command", session_id="session", sandbox="original", sandbox_uid="original-uid"
+    )
+    admitted_dispatch = await admitted(client, dispatch)
 
     assert admitted_dispatch.state == session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED
 

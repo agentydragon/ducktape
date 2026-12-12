@@ -91,14 +91,13 @@ func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	outcome, err := executor.Attempt(t.Context(), requestFor("submit_input", map[string]any{
-		"target":     map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 	if backend.GotSubmit == nil || backend.GotSubmit.GetSessionId() != serviceexectest.SessionID || backend.GotSubmit.GetCommandId() != serviceexectest.CommandID ||
-		backend.GotSubmit.GetExpectedSandboxUid() != "sandbox-uid-1" || backend.GotSubmit.GetText() != "Do the requested work." {
+		backend.GotSubmit.GetExpectedSandboxUid() != "" || backend.GotSubmit.GetText() != "Do the requested work." {
 		t.Fatalf("SubmitInput request = %v", backend.GotSubmit)
 	}
 	var result struct {
@@ -148,9 +147,7 @@ func TestRetainedServiceAccountActionDoesNotReattributeOrReachBackend(t *testing
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	uid := serviceexectest.CallerUID
-	request := requestFor("submit_input", map[string]any{
-		"target": map[string]string{"namespace": serviceexectest.CallerNamespace, "name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
-	})
+	request := requestFor("submit_input", map[string]any{})
 	request.Caller = store.ServiceAccountCaller{
 		Account: store.ServiceAccount{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName}, UID: &uid,
 	}
@@ -169,7 +166,6 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Identity: identity}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	request := requestFor("submit_input", map[string]any{
-		"target":     map[string]string{"namespace": "test-any-namespace", "name": "sandbox-one", "uid": "sandbox-uid-1"},
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	})
 	request.Caller = store.IdentityCaller{Identity: store.Identity{Name: identity.GetName(), UID: identity.GetUid()}}
@@ -189,16 +185,8 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 }
 
 type serviceProfileBackend struct {
-	environmentpb.UnimplementedEnvironmentServiceServer
 	dispatcherpb.UnimplementedSessionDispatcherServer
-	target    *identitypb.EnvironmentTarget
-	confirmed *identitypb.EnvironmentTarget
-	command   *dispatcherpb.ChangeModelRequest
-}
-
-func (b *serviceProfileBackend) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	b.target = request.GetTarget()
-	return &environmentpb.EnvironmentDescriptor{Target: b.confirmed}, nil
+	command *dispatcherpb.ChangeModelRequest
 }
 
 func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
@@ -206,42 +194,28 @@ func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatch
 	return &dispatcherpb.ChangeModelResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.CommandId}}, nil
 }
 
-func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
-	target := &identitypb.EnvironmentTarget{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, Uid: "original-uid"}
-	for _, confirmedUID := range []string{"original-uid", "replacement-uid"} {
-		t.Run(confirmedUID, func(t *testing.T) {
-			backend := &serviceProfileBackend{confirmed: proto.CloneOf(target)}
-			backend.confirmed.Uid = confirmedUID
-			server := grpc.NewServer()
-			environmentpb.RegisterEnvironmentServiceServer(server, backend)
-			dispatcherpb.RegisterSessionDispatcherServer(server, backend)
-			conn := grpcserver.ConnectInMemory(t, server)
-			executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-				Environment: environmentpb.NewEnvironmentServiceClient(conn), Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
-			}, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
-			request := requestFor(contract.ActionChangeModel, map[string]any{
-				"target":     envcontract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
-				"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
-			})
-			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
-			outcome, err := executor.Attempt(t.Context(), request)
-			if err != nil || !proto.Equal(backend.target, target) {
-				t.Fatalf("environment read = %v, outcome = %v, err = %v", backend.target, outcome, err)
-			}
-			if confirmedUID != target.Uid {
-				if backend.command != nil || outcome.State != store.ExecutionFailed {
-					t.Fatalf("replaced target: command %v, outcome %v", backend.command, outcome)
-				}
-				return
-			}
-			want := &dispatcherpb.ChangeModelRequest{ExpectedSandboxUid: target.Uid, SessionId: serviceexectest.SessionID, CommandId: serviceexectest.CommandID, Model: "test-model"}
-			if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
-				t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
-			}
-		})
+func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
+	backend := &serviceProfileBackend{}
+	server := grpc.NewServer()
+	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	conn := grpcserver.ConnectInMemory(t, server)
+	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
+		Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := requestFor(contract.ActionChangeModel, map[string]any{
+		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
+	})
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.Attempt(t.Context(), request)
+	want := &dispatcherpb.ChangeModelRequest{SessionId: serviceexectest.SessionID, CommandId: serviceexectest.CommandID, Model: "test-model"}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
+		t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
 	}
 }
 

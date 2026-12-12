@@ -258,7 +258,7 @@ prove that the launch change has rolled out.
 
 With the catalog switch on (`staging.environment(identity_catalog=True)`, which manifest and RBAC
 tests also render), every Flux `PolicyBinding` names an `Identity` (`claude-ai`, `haku-agent`,
-`public-coder-openclaw`; `haku-ui` and `haku-ci-egress` already do, catalog or not), and each
+`public-coder-openclaw`; `haku-ui` and `haku-gitlab-ci-egress` already do, catalog or not), and each
 assignable set's Kubernetes rules become a same-named `KubernetesRoleSet`. The chart renders a
 ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
 

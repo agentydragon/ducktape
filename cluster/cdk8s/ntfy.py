@@ -42,18 +42,14 @@ from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "ntfy"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ntfy"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"
 _IMAGE = "binwiederhier/ntfy:v2.38.3"
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=2586),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=2586))
 DATABASE = cluster.PostgresRef.generated(name="ntfy-db", namespace=NAMESPACE)
 _AUTH_SOURCE_SECRET = "ntfy-credentials"
 _AUTH = SecretRef(namespace=NAMESPACE, name="ntfy-auth")

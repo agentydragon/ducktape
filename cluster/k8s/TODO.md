@@ -163,12 +163,6 @@ on staying closed is closed. What's left is the gateway-layer belt-and-suspender
 The `cluster/generated/haku/workloads/` Flux pipe and the `haku-ui.allegedly.works`
 Authentik route work; these tighten them (operator-approved as follow-ups):
 
-- [ ] **Read-only deploy key for the `haku-state` GitRepository.** The pipe's
-      `GitRepository` reuses the r/w `haku-forgejo-git` Secret for basic auth
-      (Flux only pulls, but the cred is read/write — there's no separate read
-      principal on the repo). Mint a read-only Forgejo deploy key for `haku-state`
-      and point the GitRepository's `secretRef` at it instead.
-
 - [ ] **Bound tofu-state lock retries.** PostgreSQL keepalives
       (`cluster/cdk8s/tofu_state.py`) detect a dead runner's session in about
       two minutes. Consider a bounded Terraform `tfstate.lockTimeout` to reduce
@@ -251,9 +245,9 @@ would hand a hostile author only a credential they could already obtain.
 
 ## Haku egress: known gaps
 
-`haku-sandbox` and `haku-ci` reach the public internet only through Agentplane egress, as the
-standing accounts their sidecars or the haku-ci relay present; the force-proxy CCNPs
-(`haku/namespace.py`, `haku_ci/runner.py`) bound everything else to the cluster. Known wrong or
+`haku-sandbox` and `haku-gitlab-ci` reach the public internet only through Agentplane egress, as
+the standing accounts their sidecars or the haku-gitlab-ci relay present; the force-proxy CCNPs
+(`haku/namespace.py`, `haku_gitlab_ci/runner.py`) bound everything else to the cluster. Known wrong or
 unverified around it (operator-facing summary: `haku/docs/security.md`):
 
 - [ ] (Maybe later.) AnkiWeb sync has been off since the credentials moved to external-creds
@@ -269,8 +263,8 @@ unverified around it (operator-facing summary: `haku/docs/security.md`):
 - [ ] Enforce at two layers. Agentplane egress enforces each account's host rules at L7, but its
       Pods have open 80/443 (`cilium.open_internet_egress` in `cluster/cdk8s/agentplane/egress.py`), so a proxy
       bug is not backstopped at L3/L4.
-- [ ] Route cluster-internal traffic through the proxies too. The haku-ci runner
-      (`_PROXY_ENV` in `cluster/cdk8s/haku_ci/runner.py`) sets `NO_PROXY` to
+- [ ] Route cluster-internal traffic through the proxies too. The haku-gitlab-ci jobs
+      (`_ENVIRONMENT` in `cluster/cdk8s/haku_gitlab_ci/runner.py`) set `NO_PROXY` to
       `*.allegedly.works`, `.svc.cluster.local` and `10.0.0.0/8`, so anything
       under the operator's own domains or the cluster network is reached with no proxy
       in the path and no allowlist applied.

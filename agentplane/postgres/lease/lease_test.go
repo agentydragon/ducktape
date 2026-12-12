@@ -191,6 +191,41 @@ func TestConcurrentAcquisitionsChooseOneHolder(t *testing.T) {
 	}
 }
 
+type countingTx struct {
+	*sql.Tx
+	queries int
+}
+
+func (tx *countingTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	tx.queries++
+	return tx.Tx.QueryRowContext(ctx, query, args...)
+}
+
+func TestFenceRowReadsProjectionInOneQuery(t *testing.T) {
+	db := openDB(t, "")
+	s := subjects(t, db)["row"]
+	held := s.mustAcquire(t, db)
+	if err := inTx(db, func(tx *sql.Tx) error {
+		counted := &countingTx{Tx: tx}
+		var id uuid.UUID
+		var generation int64
+		if err := s.table.FenceRow(t.Context(), counted, held, "id", "generation").Scan(&id, &generation); err != nil {
+			return err
+		}
+		if counted.queries != 1 || id != s.key[0] || generation != held.Generation {
+			t.Errorf("queries=%d id=%v generation=%d, want 1, %v, %d", counted.queries, id, generation, s.key[0], held.Generation)
+		}
+		stale := held
+		stale.Generation++
+		if err := s.table.FenceRow(t.Context(), tx, stale, "id").Scan(&id); !errors.Is(err, ErrLost) {
+			t.Errorf("read with stale generation = %v, want ErrLost", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFenceRechecksExpiryAfterWaitingForTheRow(t *testing.T) {
 	db := openDB(t, "")
 	s := subjects(t, db)["row"]
@@ -246,8 +281,8 @@ func TestMissingRow(t *testing.T) {
 	if _, err := s.acquire(db); err == nil || errors.As(err, new(*HeldError)) {
 		t.Fatalf("acquiring a missing row = %v, want a failure other than *HeldError", err)
 	}
-	if err := s.fence(db, Lease{Key: s.key, Holder: uuid.New()}); !errors.Is(err, ErrLost) {
-		t.Fatalf("fence of a missing row = %v, want ErrLost", err)
+	if err := s.fence(db, Lease{Key: s.key, Holder: uuid.New()}); !errors.Is(err, ErrLost) || !errors.Is(err, ErrNoRow) {
+		t.Fatalf("fence of a missing row = %v, want ErrNoRow and ErrLost", err)
 	}
 }
 

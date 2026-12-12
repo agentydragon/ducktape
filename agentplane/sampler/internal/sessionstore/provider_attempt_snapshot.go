@@ -5,17 +5,33 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
 
+type turnCheckpointKey struct{}
+
+// WithTurnCheckpoint retains only the last committed result for this turn.
+// The interrupt watcher can read concurrently with the turn worker. Published
+// conversations are private to the store and readers clone their native contexts.
+func WithTurnCheckpoint(ctx context.Context) context.Context {
+	return context.WithValue(ctx, turnCheckpointKey{}, new(atomic.Pointer[Conversation]))
+}
+
+func turnCheckpoint(ctx context.Context) *atomic.Pointer[Conversation] {
+	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*atomic.Pointer[Conversation])
+	return checkpoint
+}
+
 // ProviderAttemptSnapshot retains the committed native contexts for one fresh sampling attempt.
 // It is only reusable with the matching owner, pending intent, native heads and native controls.
 type ProviderAttemptSnapshot struct {
 	owner        Owner
 	intentID     string
+	commandID    *string
 	conversation *Conversation
 }
 
@@ -54,11 +70,11 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 		if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 			return err
 		}
-		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, requestPreparationFor(preparation), &policy)
+		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, &policy)
 		if err != nil {
 			return err
 		}
-		snapshot = &ProviderAttemptSnapshot{owner: owner, intentID: id, conversation: conversation}
+		snapshot = &ProviderAttemptSnapshot{owner: owner, intentID: id, commandID: session.ActiveCommand, conversation: conversation}
 		return nil
 	})
 	if err != nil {
@@ -74,25 +90,73 @@ type InvalidSamplingContinuationError struct{ Cause error }
 func (e *InvalidSamplingContinuationError) Error() string { return e.Cause.Error() }
 func (e *InvalidSamplingContinuationError) Unwrap() error { return e.Cause }
 
-// FinishPreparedSampling applies and validates the provider's result on the current native contexts.
-// It reloads them when the committed context references differ from those in snapshot.
+// CellHandoff is the first validated model call for an already connected host.
+type CellHandoff struct {
+	HostInstance string
+	Call         protocol.ToolInvocation
+}
+
+// CellDispatch authorizes one execution only after its intent has committed.
+type CellDispatch struct {
+	IntentID string
+	Call     protocol.ToolInvocation
+}
+
+type samplingSettlement struct {
+	*ProviderAttemptSnapshot
+	next     *CellHandoff
+	dispatch *CellDispatch
+}
+
+// FinishPreparedSampling validates the new transcript under the owner lock. A ready
+// host may take the first call directly, without a second transaction or a second
+// scan of pending calls. An uncertain commit never grants permission to execute.
 func (s *Store) FinishPreparedSampling(ctx context.Context, owner Owner, intentID string, snapshot *ProviderAttemptSnapshot,
-	result any, records []json.RawMessage, contextTokens *int, validate func(protocol.Context) error,
-) error {
-	if snapshot == nil || snapshot.conversation == nil || snapshot.owner != owner || snapshot.intentID != intentID {
-		return protocol.ErrPrecondition
+	result any, records []json.RawMessage, contextTokens *int, validate func(protocol.Context) (*CellHandoff, error),
+) (*CellDispatch, error) {
+	if validate == nil || snapshot == nil || snapshot.conversation == nil || snapshot.owner != owner || snapshot.intentID != intentID {
+		return nil, protocol.ErrPrecondition
 	}
-	return s.finish(ctx, owner, intentID, result, contextTokens, snapshot, func(conversation *Conversation) error {
+	settlement := &samplingSettlement{ProviderAttemptSnapshot: snapshot}
+	err := s.finish(ctx, owner, intentID, result, contextTokens, settlement, func(conversation *Conversation) error {
 		if err := conversation.appendProviderRecords(records, intentID); err != nil {
 			return &InvalidSamplingContinuationError{Cause: err}
 		}
-		if validate != nil {
-			if err := validate(conversation.Transcript); err != nil {
-				return &InvalidSamplingContinuationError{Cause: err}
-			}
+		next, err := validate(conversation.Transcript)
+		if err != nil {
+			return &InvalidSamplingContinuationError{Cause: err}
 		}
+		settlement.next = next
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return settlement.dispatch, nil
+}
+
+// publishSettlement writes the updated conversation once, either directly or via
+// beginIntent. The sampling result has already passed the interrupt check under
+// the same row lock that serializes RequestInterrupt.
+func (s *Store) publishSettlement(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session, sampling *samplingSettlement) error {
+	if sampling == nil || sampling.next == nil || conversation.Stopped || session.Blocked ||
+		session.ActiveCommand == nil || sampling.commandID == nil || *session.ActiveCommand != *sampling.commandID {
+		return s.updateConversation(ctx, tx, conversation)
+	}
+	host, stale, err := codeHostState(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	if stale || !host.Valid || host.String != sampling.next.HostInstance {
+		return s.updateConversation(ctx, tx, conversation)
+	}
+	dispatch := &CellDispatch{IntentID: uuid.NewString(), Call: sampling.next.Call}
+	request := IntentPayload{Kind: PendingIntentCell, Call: &dispatch.Call}
+	if _, err := s.beginIntent(ctx, tx, owner, conversation, session, dispatch.IntentID, request, nil, nil); err != nil {
+		return err
+	}
+	sampling.dispatch = dispatch
+	return nil
 }
 
 func (conversation *Conversation) reuseNativeContexts(source *Conversation) bool {

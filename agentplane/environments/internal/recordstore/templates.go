@@ -9,8 +9,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 )
 
@@ -30,7 +30,7 @@ var (
 type Template struct {
 	Name string
 	UID  uuid.UUID
-	Spec sandboxapi.SandboxTemplateSpec
+	Spec templatespec.SandboxTemplateSpec
 }
 
 // TemplateCreateKey is one caller's idempotency key for a create.
@@ -113,7 +113,7 @@ func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key Template
 
 // CreateTemplate stores a new template under a fresh UID. With a key, a retry of the same create returns the
 // template it made; a different spec under the key, or a key whose template is gone, is ErrTemplateExists.
-func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxapi.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
+func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
 	encoded, err := json.Marshal(spec)
 	if err != nil {
 		return created, err
@@ -187,7 +187,7 @@ func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCrea
 }
 
 // UpdateTemplate replaces the spec of the template of this name and UID.
-func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *sandboxapi.SandboxTemplateSpec) (Template, error) {
+func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (Template, error) {
 	encoded, err := json.Marshal(spec)
 	if err != nil {
 		return Template{}, err

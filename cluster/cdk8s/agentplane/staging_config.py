@@ -136,15 +136,20 @@ def config(
             langfuse_search=LangfuseSearchSettings(
                 base_url=AnyHttpUrl("https://langfuse.allegedly.works"),
                 project_id="langfuse-litellm-project",
+                # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
                 sandbox_namespace_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace",
                 sandbox_service_account_metadata_key=(
                     "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+                ),
+                sandbox_identity_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+                sandbox_identity_uid_metadata_key=(
+                    "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
                 ),
             ),
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-gitlab, haku-state-gitlab-agentplane, haku-mailbox; finance-agent:
+    # haku-gitlab, haku-mailbox; finance-agent:
     # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
     # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
@@ -180,8 +185,8 @@ def config(
             "your run procedure at memory/procedures/run.md. Read those, then "
             "execute the run procedure end to end."
         ),
-        # The haku-state-gitlab-agentplane egress policy substitutes the inert
-        # password placeholder in the setup script with the GitLab project token.
+        # The haku-gitlab egress policy substitutes the inert password placeholder in the
+        # setup script with haku-agent's GitLab token.
         setup_script=_HAKU_THREAD_SETUP,
     )
     cfg.sandbox_presets["haku"] = SandboxPreset(

@@ -94,6 +94,31 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
   assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
 });
 
+test("a Window startup property cannot be both a string and undefined", () => {
+  const deployment = path.join(tmp, "deployment.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, startup, expected) => {
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    writeFileSync(entry, declarations + `if (window.mode !== ${expected}) throw 1;`);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const windowStrings = { mode: "demo" };
+  const windowUndefined = ["mode"];
+  for (const { status, verdict } of [
+    check("string", { windowStrings, windowUndefined: ["other"] }, '"demo"'),
+    check("undefined", { windowUndefined }, "undefined"),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "normal");
+  }
+  const { status, verdict, out } = check("conflict", { windowStrings, windowUndefined }, "undefined");
+  assert.equal(status, 1);
+  assert.match(verdict.reason, /startup\.windowUndefined: mode also has a value in startup\.windowStrings/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(existsSync(out), false);
+});
+
 test("a model stop blocks certified publication after a rename collision", () => {
   const entry = path.join(tmp, "main.js");
   // Keep the moved declarations in order and stop in the retained entry.

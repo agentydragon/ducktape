@@ -30,6 +30,7 @@ lean_library(
         ":mutated_translate",
         ":translate_entry",
     ],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         "//devinfra/js/debundle/lean:cli",

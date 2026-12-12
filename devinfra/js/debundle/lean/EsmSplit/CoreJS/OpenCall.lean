@@ -10,14 +10,14 @@ open LinkedBehavior DirectCallSchedule
 
 variable {w : World} {source candidate : Program} {display : Display}
 
-/-- A direct initializer has evaluated the callee and arguments, but has not
+/-- A direct call has evaluated the callee and arguments, but has not
 called it. The receiver of a direct expression call is always undefined. -/
 structure OpenCall (w : World) where
   callee : Val
   args : List Val
   resume : Val → M w Unit
 
-/-- Only a normal reply initializes the binding and runs the suffix. Both
+/-- Only a normal reply runs the continuation. Both
 paths keep the effects of the handler, including any calls back into JS. -/
 def OpenCall.invoke (c : OpenCall w) (handler : Call w) : M w Unit :=
   handler c.callee .undef c.args >>= c.resume
@@ -35,7 +35,7 @@ def suspend (dispatch : Nat → Call w) (n : Nat) (pre : List LinkedUnit) (id : 
     modifyState fun s => { s with region := 0 }
     run dispatch (n + 2) rest⟩
 
-private theorem run_append (dispatch : Nat → Call w) (fuel : Nat) (pre rest : List LinkedUnit) :
+theorem run_append (dispatch : Nat → Call w) (fuel : Nat) (pre rest : List LinkedUnit) :
     run dispatch fuel (pre ++ rest) =
       (run dispatch fuel pre >>= fun _ => run dispatch fuel rest) := by
   induction pre with
@@ -50,7 +50,7 @@ theorem suspend_invoke (dispatch : Nat → Call w) (n : Nat) (pre : List LinkedU
   simp only [step, LinkedUnit.id, LinkedUnit.env, inRegion, directExprCall,
     suspend, OpenCall.invoke, bind_assoc, pure_bind]
 
-private theorem captured (us : List LinkedUnit) : SameUnits (captureUnits us) us := by
+theorem captured (us : List LinkedUnit) : SameUnits (captureUnits us) us := by
   induction us with
   | nil => exact .nil
   | cons u us ih =>
@@ -147,7 +147,7 @@ def terminalCall? (linked : CheckedLink source World.probe []) : Option Terminal
 private theorem pure_apply {α : Type} (v : α) (s : State w) :
     (pure v : M w α) s = .ok v s := rfl
 
-private theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
+theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
     (ready : linkedValue s env x = some v) : readVar env x s = .ok v s := by
   unfold linkedValue at ready
   cases found : env.vars.lookup x with

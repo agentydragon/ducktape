@@ -151,6 +151,9 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := first.GetBinding().GetIdentity().GetUid()
+	if got := first.GetBinding().GetSubjectIdentityUid(); got != subject.GetIdentity().GetIdentity().GetUid() {
+		t.Fatalf("binding subject Identity UID = %q, want %q", got, subject.GetIdentity().GetIdentity().GetUid())
+	}
 	if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetUid() != uid {
 		t.Fatalf("new binding event = %v, %v", frame, err)
 	}
@@ -453,7 +456,8 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
-	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
+	subject, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	createSet := func(name string, spec *resourcepb.PolicySetSpec) *policypb.PolicySet {
@@ -498,7 +502,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("proxy still receives the undecorated binding: %v, %v", frame, err)
 	}
 	operator, err := f.operator.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
-		Selector:                 &policypb.WatchPolicyBindingsRequest_Identity{Identity: "agent"},
+		Selector:                 &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: subject.GetIdentity().GetIdentity().GetUid()},
 		IncludeEgressDiagnostics: true,
 	})
 	if err != nil {
@@ -544,6 +548,35 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		before.GetResourceVersion() != after.GetResourceVersion() ||
 		details == nil || !slices.Equal(details.GetMissingSets(), []string{"absent"}) || len(details.GetInvalidSets()) != 0 || len(details.GetResolvedSets()) != 3 {
 		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
+	}
+}
+
+func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
+	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
+	f := openPolicyFixture(t, sandbox)
+	ctx := testContext(t)
+	create := func(name string) string {
+		result, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: name, Description: "launch"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.GetIdentity().GetIdentity().GetUid()
+	}
+	req := &policypb.PutSandboxLauncherGrantRequest{SandboxName: sandbox.name, SandboxUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: create("parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	child := create("child")
+	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
+	wantCode(t, "wrong execution Identity", err, codes.NotFound)
+	req.ExecutionIdentityUid = child
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := current.GetPolicySet().GetSpec().GetRules()
+	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != sandbox.uid {
+		t.Fatalf("launcher grants: %v", rules)
 	}
 }
 

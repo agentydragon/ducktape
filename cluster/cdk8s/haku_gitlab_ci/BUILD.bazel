@@ -1,6 +1,31 @@
 load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
+    name = "egress_gateway",
+    srcs = ["egress_gateway.py"],
+    visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
+    deps = [
+        "//agentplane/egress:sidecar_config",
+        "//cluster/cdk8s:config_format",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s:settings_file",
+        "//cluster/cdk8s/agentplane:egress",
+        "//cluster/cdk8s/agentplane:environment",
+        "//cluster/cdk8s/cert_manager:cluster_ca",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/agentplane:identity",
+        "//cluster/cdk8s/providers/agentplane:standing_workload_registration",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/vpa:policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_library(
     name = "runner",
     srcs = ["runner.py"],
     visibility = [
@@ -8,6 +33,7 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [
+        ":egress_gateway",
         ":runner_config",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:flux",
@@ -18,8 +44,6 @@ py_library(
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/forgejo:secret_copy",
         "//cluster/cdk8s/gitlab:app",
-        "//cluster/cdk8s/haku_ci:egress_gateway",
-        "//cluster/cdk8s/haku_ci:runner",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/public_coder:egress",
         "@pypi//cdk8s",

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fromJson } from "@bufbuild/protobuf";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -72,7 +72,7 @@ it("distinguishes an empty policy, an unsynced policy, and an unavailable watch"
   const { container, rerender } = await mountWithMantine(
     <ActionPolicySection policy={fromJson(CallerActionPolicySchema, { synced: true })} />
   );
-  expect(container.textContent).toContain("every Action from this ServiceAccount waits for the operator");
+  expect(container.textContent).toContain("No auto-approval rules for this ServiceAccount.");
   await rerender(<ActionPolicySection policy={fromJson(CallerActionPolicySchema, {})} />);
   expect(container.textContent).toContain("watch has not synced");
   await rerender(<ActionPolicySection policy={null} error="unavailable" />);
@@ -89,10 +89,10 @@ it("uses the generated watch and drops the old subject when the target changes",
   await act(async () =>
     first.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "old" }, synced: true } })
   );
-  expect(container.textContent).toContain("every Action from this ServiceAccount waits for the operator");
+  expect(container.textContent).toContain("No auto-approval rules for this ServiceAccount.");
   await rerender(<ActionPolicyWatch subject={{ namespace: "team", name: "new" }} fence="uid-2" />);
   expect(first.stopped).toBe(true);
-  expect(container.textContent).not.toContain("every Action from this ServiceAccount waits for the operator");
+  expect(container.textContent).not.toContain("No auto-approval rules for this ServiceAccount.");
   const second = watch.calls[1]!;
   expect(() => second.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "old" } } })).toThrow(
     "different subject"
@@ -104,6 +104,40 @@ it("uses the generated watch and drops the old subject when the target changes",
   await act(async () =>
     second.handlers.onConnection({ phase: "reconnecting", since: 0, attempt: 1, lastError: "offline" })
   );
-  expect(container.textContent).toContain("offline");
+  expect(container.textContent).toContain("Last seen Action policy");
+  expect(container.textContent).toContain("watch has not synced");
+  await act(async () => second.handlers.onOpen());
+  expect(container.textContent).toContain("Last seen Action policy");
+  await act(async () => {
+    second.handlers.onConnection({ phase: "live", since: 1 });
+    second.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "new" }, synced: true } });
+  });
+  expect(container.textContent).not.toContain("Last seen");
   expect(container.textContent).not.toContain("watch has not synced");
+});
+
+it("requires the exact Identity on every frame and clears the previous incarnation", async () => {
+  const original = { name: "builder", uid: "first" };
+  const replacement = { ...original, uid: "second" };
+  const { container, rerender } = await mountWithMantine(<ActionPolicyWatch subject={original} />);
+  const first = watch.calls[0]!;
+  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identity.name=builder&identity.uid=first");
+  await act(async () => first.handlers.onFrame({ actionPolicy: { identity: original, synced: true } }));
+  expect(container.textContent).toContain("No auto-approval rules for this Identity.");
+  await rerender(<ActionPolicyWatch subject={replacement} />);
+  expect(first.stopped).toBe(true);
+  expect(container.textContent).not.toContain("No auto-approval rules");
+  const next = watch.calls[1]!;
+  expect(next.url).toContain("identity.uid=second");
+  const invalidFrames: JsonValue[] = [
+    { identity: original },
+    { identity: { ...replacement, name: "foreign" } },
+    { subject: { namespace: "test", name: "builder" }, identity: replacement },
+  ];
+  for (const invalid of invalidFrames) {
+    expect(() => next.handlers.onFrame({ actionPolicy: invalid })).toThrow("different subject");
+  }
+  await rerender(<ActionPolicyWatch subject={{ name: "builder", uid: "" }} />);
+  expect(next.stopped).toBe(true);
+  expect(watch.calls).toHaveLength(2);
 });

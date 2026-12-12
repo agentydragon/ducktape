@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
@@ -116,11 +117,11 @@ func TestARuntimeIdleForIdleSuspendAfterSuspendsItsSandbox(t *testing.T) {
 		t.Fatalf("quiesce calls = %d, ifIdleSince = %v; want one request carrying the Environment Runtime's idle-since", quiescer.calls, quiescer.ifIdleSince)
 	}
 	suspended := getSandbox(t, r)
-	if suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByIdle ||
+	if suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle ||
 		suspended.Status.SuspendedAtWakeGeneration == nil || *suspended.Status.SuspendedAtWakeGeneration != suspended.Spec.WakeGeneration {
 		t.Fatalf("suspendedBy = %v at generation %v, want Idle at generation %d", suspended.Status.SuspendedBy, suspended.Status.SuspendedAtWakeGeneration, suspended.Spec.WakeGeneration)
 	}
-	if suspended.Status.OperatingMode != sandboxapi.OperatingModeSuspended || getSandbox(t, r).Status.StopStage != sandboxapi.StopStageQuiescing || getPod(t, c) == nil {
+	if suspended.Status.OperatingMode != sandboxapi.OperatingModeSuspended || getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing || getPod(t, c) == nil {
 		t.Fatalf("mode = %s, stopStage = %q, Pod present = %v; want Suspended while the Pod waits for the seal", suspended.Status.OperatingMode, getSandbox(t, r).Status.StopStage, getPod(t, c) != nil)
 	}
 	if suspended.Status.IdleSuspendAt != nil {
@@ -401,7 +402,7 @@ func TestAWakeDuringTheIdleQuiesceReplacesTheIncarnation(t *testing.T) {
 
 	publishQuiesceStage(t, r, QuiesceDraining)
 	reconcileOnce(t, r)
-	if getSandbox(t, r).Status.StopStage != sandboxapi.StopStageQuiescing || getPod(t, c) == nil {
+	if getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing || getPod(t, c) == nil {
 		t.Fatalf("an Environment Runtime in lameduck was not sealed before it was replaced: stopStage = %q", getSandbox(t, r).Status.StopStage)
 	}
 	quiesceSessions(t, r)
@@ -420,7 +421,7 @@ func TestSuspendedBySaysWhoStoppedTheSandbox(t *testing.T) {
 	*now = now.Add(idleSuspendAfter)
 	publishIdleSince(t, r, &runtimeIdleSince)
 	reconcileOnce(t, r)
-	if by := getSandbox(t, r).Status.SuspendedBy; by == nil || *by != sandboxapi.SuspendedByIdle {
+	if by := getSandbox(t, r).Status.SuspendedBy; by == nil || *by != observedstate.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", by)
 	}
 
@@ -428,7 +429,7 @@ func TestSuspendedBySaysWhoStoppedTheSandbox(t *testing.T) {
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	stopped := getSandbox(t, r)
-	if stopped.Status.SuspendedBy == nil || *stopped.Status.SuspendedBy != sandboxapi.SuspendedByRequested || stopped.Status.SuspendedAtWakeGeneration != nil {
+	if stopped.Status.SuspendedBy == nil || *stopped.Status.SuspendedBy != observedstate.SuspendedByRequested || stopped.Status.SuspendedAtWakeGeneration != nil {
 		t.Fatalf("suspendedBy = %v at generation %v, want Requested and no generation", stopped.Status.SuspendedBy, stopped.Status.SuspendedAtWakeGeneration)
 	}
 

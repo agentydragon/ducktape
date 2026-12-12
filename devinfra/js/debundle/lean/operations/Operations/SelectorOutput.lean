@@ -1,8 +1,13 @@
-import Operations.SelectorCandidates
-import Operations.SelectorPlacement
-import Lean.Data.Json
-import Selector.Export
-import Selector.Resolution
+module
+
+public import Operations.SelectorCandidates
+public import Operations.SelectorPlacement
+public import Lean.Data.Json
+public import Selector.Export
+public import Selector.Resolution
+
+public section
+
 
 open Lean (Json)
 
@@ -381,3 +386,5 @@ def resolveChunk (input : ChunkProgram) :
   (resolveChunkWithDiagnostics input).mapError (·.reason)
 
 end EsmSplit.Approaches.Operations.SelectorOutput
+
+end

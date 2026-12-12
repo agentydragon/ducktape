@@ -1,10 +1,15 @@
-import EditorInit.RegistrationProbe
-import EditorInit.Page
-import EsmSplit.CoreJS.Run
-import Operations.Deployment
-import Operations.Discover
-import Operations.GraphTrace
-import Operations.Reference
+module
+
+public import EditorInit.RegistrationProbe
+public import EditorInit.Page
+public import EsmSplit.CoreJS.Run
+public import Operations.Deployment
+public import Operations.Discover
+public import Operations.GraphTrace
+public import Operations.Reference
+
+public section
+
 
 /-! Trace small page fixtures for input consumption and registration tests.
 Operations checks publication independently. -/
@@ -77,3 +82,5 @@ def main (args : List String) : IO UInt32 := do
     | none => pure {}
   IO.println (← EditorInit.run origin replay path).compress
   return 0
+
+end

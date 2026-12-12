@@ -25,7 +25,7 @@ func dispatchPageDigest(sessionID string, caller store.Caller, frontier int64) [
 }
 
 func (s *Service) ListSessionDispatches(ctx context.Context, request *dispatcherpb.ListSessionDispatchesRequest) (*dispatcherpb.ListSessionDispatchesResponse, error) {
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (s *Service) ListSessionDispatches(ctx context.Context, request *dispatcher
 }
 
 func (s *Service) BatchGetDispatches(ctx context.Context, request *dispatcherpb.BatchGetDispatchesRequest) (*dispatcherpb.BatchGetDispatchesResponse, error) {
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return nil, err
 	}

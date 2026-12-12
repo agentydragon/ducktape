@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"k8s.io/client-go/util/workqueue"
@@ -261,7 +261,7 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Sandbox
 		return dispatcherpb.SessionActivity_EnvironmentDown_DELETED, snapshot, nil
 	}
 	if state := object.GetObservedState(); state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED &&
-		state.GetStopStage() == string(sandboxapi.StopStageStopped) {
+		state.GetStopStage() == string(observedstate.StopStageStopped) {
 		return dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED, snapshot, nil
 	}
 	// Use the same Ready projection as delivery after the uncached lifecycle check.

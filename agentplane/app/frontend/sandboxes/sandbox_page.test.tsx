@@ -167,6 +167,7 @@ const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
+const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
 const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
 let watches: ServedWatch[] = [];
 type SessionDefaultsInit = MessageInitShape<typeof SessionDefaultsSchema>;
@@ -261,7 +262,7 @@ async function render(
       if (stream.url.pathname === EGRESS_WATCH) stream.send({ snapshot: { decisions: [] } });
     },
     fetchMock,
-    new Set([EGRESS_WATCH])
+    new Set([EGRESS_WATCH, ACTION_POLICY_WATCH])
   );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestFromFetchInput(input, init);
@@ -460,7 +461,10 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   await render(async () => Response.json([]));
   await act(async () => tab("Identity").click());
 
-  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("identity.name")).toBe("test-identity");
+  expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
+  expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
   expect(container.querySelector('a[href="/identities/test-identity?tab=bindings"]')?.textContent).toBe(
@@ -522,6 +526,17 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
+it("does not show a same-name replacement's bindings or Action rules", async () => {
+  policyWatch.identities = [
+    create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: "successor" } }),
+  ];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Identity").click());
+  expect(policyWatch.selector).toBeUndefined();
+  expect(watches.some((stream) => stream.url.pathname === ACTION_POLICY_WATCH)).toBe(false);
+  expect(container.textContent).not.toContain("Manage Identity bindings");
+});
+
 it("uses the Sandbox's exact Identity UID for egress, even if its name has been reused", async () => {
   const replacedUid = "replacement-uid";
   policyWatch.identities = [
@@ -559,6 +574,8 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
     value: { namespace: "agentplane", name: "legacy-sandbox" },
   });
   expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("subject.name")).toBe("legacy-sandbox");
   expect(container.textContent).toContain("No binding names this ServiceAccount.");
 });
 
@@ -1481,11 +1498,11 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   const sandboxLink = menuItem("Find Sandbox traces in Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
-  const langfuseLink = menuItem("Find Sandbox LLM traces in Langfuse");
+  const langfuseLink = menuItem("Find Identity LLM traces in Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((langfuseLink as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
-    "metadata;stringObject;attributes.agentplane.namespace;=;agentplane-test," +
-      "metadata;stringObject;attributes.agentplane.service_account;=;startup-test"
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;test-identity," +
+      "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid;=;test-identity-uid"
   );
   await act(async () => sandboxMenuButton.click());
 
@@ -1494,6 +1511,17 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
+});
+
+it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
+  readySandbox.identityUid = undefined;
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
+      node.textContent?.includes("Find Identity LLM traces in Langfuse")
+    )
+  ).toBe(false);
+  await act(async () => sandboxMenuButton.click());
 });
 
 it("hides trace links when the app leaves trace search unconfigured", async () => {
@@ -1519,7 +1547,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Sandbox LLM traces in Langfuse")
+      node.textContent?.includes("LLM traces in Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());

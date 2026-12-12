@@ -1,12 +1,17 @@
-import Operations.Graph
-import Operations.Rename
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkedInitializer
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.ESTreeUnits
-import NativeJs.Resolve
+module
+
+public import Operations.Graph
+public import Operations.Rename
+public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.CoreJS.LinkedInitializer
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.ESTreeUnits
+public import NativeJs.Resolve
+
+public section
+
 
 /-! Authenticate the two reread modules of each terminal initializer extraction
 against the preceding checked layout. The caller authenticates the two changed
@@ -197,3 +202,5 @@ def check (prior : ReadbackContext) (caller provider : String) (site : FileUnitO
   return { next, helperId, beforeLink := linked.before, namesStable := rfl, proof }
 
 end EsmSplit.Approaches.Operations.InitializerOutput
+
+end

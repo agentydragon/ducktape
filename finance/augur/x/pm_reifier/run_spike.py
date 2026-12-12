@@ -139,6 +139,25 @@ def _post(endpoint: str, body: dict, tag: str) -> dict:
     return resp
 
 
+def post_with_backoff(endpoint: str, body: dict, tag: str, *, max_tries: int) -> dict:
+    """_post with exponential backoff on 429 + any 5xx + socket timeouts/connection errors."""
+    delay = 2.0
+    last: Exception = RuntimeError("unreachable")
+    for _ in range(max_tries):
+        try:
+            return _post(endpoint, body, tag)
+        except RuntimeError as e:
+            s = str(e)
+            if "HTTP 429" not in s and "HTTP 5" not in s:
+                raise
+            last = e
+        except (TimeoutError, urllib.error.URLError) as e:
+            last = e
+        time.sleep(delay)
+        delay = min(delay * 2, 30)
+    raise last
+
+
 def pick_model() -> tuple[str, str]:
     """Probe CANDIDATES cheapest-first with a 1-token smoke call; return the first (endpoint, model) that answers."""
     for endpoint, model in CANDIDATES:

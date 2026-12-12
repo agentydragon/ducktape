@@ -186,7 +186,6 @@ func TestRestoreRecordChecksReferencedContent(t *testing.T) {
 	if _, err := RestoreRecord(store, messageID); err == nil {
 		t.Fatal("RestoreRecord accepted a missing block")
 	}
-	store[blockID] = block
 	block.Payload = json.RawMessage(`{"type":"text","text":"tampered"}`)
 	store[blockID] = block
 	if _, err := RestoreRecord(store, messageID); err == nil {

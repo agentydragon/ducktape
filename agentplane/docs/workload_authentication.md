@@ -120,10 +120,10 @@ ensures it through PolicyService, which takes standing writes from the provider 
 namespace; Haku cannot author one, since the `haku-state` Kustomization impersonates
 `haku-state-reconciler`, which holds no right on them. The issuer keeps its one credential ID and
 names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
-sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-ci's egress relay
-(`haku-ci-egress`, a Deployment in `haku-ci`; `cluster/cdk8s/haku_ci/egress_gateway.py`) is one
-too, acting as the `haku-ci-egress` `Identity`; only the relay mounts `svid-haku-ci-egress`, so
-builds in the privileged runner Pods never hold it. The Pods keep running as their ServiceAccounts,
+sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-gitlab-ci's egress relay
+(`haku-gitlab-ci-egress`, a Deployment in `haku-gitlab-ci`;
+`cluster/cdk8s/haku_gitlab_ci/egress_gateway.py`) is one too, acting as the `haku-gitlab-ci-egress`
+`Identity`; only the relay mounts `svid-haku-gitlab-ci-egress`, so the CI job Pods never hold it. The Pods keep running as their ServiceAccounts,
 which the proxy's network policies select; those accounts are no policy subject. A standing
 registration names its Identity by name alone, since git cannot know its UID; it acts as whatever
 Identity of that name is live, so a same-name replacement of the Identity keeps the credential valid

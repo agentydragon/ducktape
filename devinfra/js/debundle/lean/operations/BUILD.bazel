@@ -117,6 +117,8 @@ js_test(
 js_test(
     name = "move_bundle_test",
     data = [
+        "fixtures/ordered_calls/entry.mjs",
+        "fixtures/ordered_calls/operations.json",
         "fixtures/simple_move/entry.mjs",
         "fixtures/simple_move/operation.json",
         "fixtures/two_moves/entry.mjs",
@@ -1057,6 +1059,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "operations_reply_branch_test",
+    src = "Operations/ReplyBranchTest.lean",
+    module_system = True,
+    deps = [":operations_schedule"],
+)
+
 lean_library(
     name = "operations_schedule_report",
     testonly = False,
@@ -1069,6 +1078,7 @@ lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
+    module_system = True,
     deps = [
         ":operations_schedule_evidence",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
@@ -1087,6 +1097,7 @@ lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
+    module_system = True,
     deps = [
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_authenticated_source",
@@ -1120,6 +1131,7 @@ lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
+    module_system = True,
     deps = [
         ":operations_move",
         ":operations_rename",
@@ -1140,6 +1152,7 @@ lean_library(
     name = "operations_initializer_output",
     testonly = False,
     srcs = ["Operations/InitializerOutput.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
         ":operations_rename",
@@ -1156,6 +1169,7 @@ lean_library(
 executable_test(
     name = "operations_initializer_output_test",
     src = "Operations/InitializerOutputTest.lean",
+    module_system = True,
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
@@ -1177,6 +1191,7 @@ lean_library(
     name = "operations_graph_trace",
     testonly = False,
     srcs = ["Operations/GraphTrace.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
         ":operations_unit_trace",
@@ -1189,6 +1204,7 @@ lean_library(
     name = "operations_deployment_startup",
     testonly = False,
     srcs = ["Operations/DeploymentStartup.lean"],
+    module_system = True,
     deps = [
         ":operations_deployment",
         ":operations_graph_trace",
@@ -1215,11 +1231,21 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_placement",
+    testonly = False,
+    srcs = ["Operations/Placement.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:resolver_export"],
+)
+
+lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
     ],
@@ -1243,6 +1269,8 @@ lean_library(
     name = "operations_resolved_test",
     testonly = True,
     srcs = ["Operations/ResolvedTest.lean"],
+    meta_deps = [":operations_resolved"],
+    module_system = True,
     deps = [":operations_resolved"],
 )
 
@@ -1250,6 +1278,7 @@ lean_library(
     name = "operations_discover",
     testonly = False,
     srcs = ["Operations/Discover.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
         "//devinfra/js/debundle/lean:module_files",
@@ -1296,6 +1325,7 @@ lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
+    module_system = True,
     deps = [
         ":operations_deployment",
         ":operations_deployment_startup",
@@ -1309,6 +1339,7 @@ lean_library(
         ":operations_selector_candidates",
         ":operations_selector_output",
         ":operations_selector_spec_tree",
+        ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -1318,13 +1349,6 @@ lean_library(
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
-)
-
-lean_library(
-    name = "operations_cli_main",
-    testonly = False,
-    srcs = ["Operations/Cli.lean"],
-    deps = [":operations_main"],
 )
 
 lean_library(
@@ -1343,6 +1367,7 @@ lean_library(
 executable_test(
     name = "operations_graph_trace_test",
     src = "Operations/GraphTraceTest.lean",
+    module_system = True,
     deps = [
         ":operations_deployment",
         ":operations_deployment_startup",
@@ -1350,6 +1375,7 @@ executable_test(
         ":operations_graph_trace",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -1357,6 +1383,33 @@ executable_test(
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+lean_library(
+    name = "operations_retained_witness",
+    srcs = ["Operations/RetainedWitness.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+    ],
+)
+
+lean_proof_test(
+    name = "retained_witness_axioms_test",
+    modules = ["Operations.RetainedWitness"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedWitness.reached",
+        "EsmSplit.Approaches.Operations.RetainedWitness.runs",
+    ],
+    deps = [":operations_retained_witness"],
+)
+
+executable_test(
+    name = "operations_retained_witness_test",
+    src = "Operations/RetainedWitnessTest.lean",
+    module_system = True,
+    deps = [":operations_retained_witness"],
 )
 
 lean_library(
@@ -1379,6 +1432,7 @@ lean_proof_test(
 executable_test(
     name = "operations_move_test",
     src = "Operations/MoveTest.lean",
+    module_system = True,
     deps = [
         ":operations_graph_trace",
         ":operations_host_branch",
@@ -1387,6 +1441,8 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_private_call",
+        "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -1396,6 +1452,7 @@ lean_library(
     name = "operations_selector_spec_tree",
     testonly = False,
     srcs = ["Operations/SelectorSpecTree.lean"],
+    module_system = True,
     deps = [":operations_selector_spec"],
 )
 
@@ -1403,6 +1460,7 @@ lean_library(
     name = "operations_selector_candidates",
     testonly = False,
     srcs = ["Operations/SelectorCandidates.lean"],
+    module_system = True,
     deps = [
         ":operations_selector_spec",
         "//devinfra/js/debundle/lean:lower_module",
@@ -1421,12 +1479,18 @@ lean_library(
 executable_test(
     name = "operations_selector_candidates_test",
     src = "Operations/SelectorCandidatesTest.lean",
-    deps = [":operations_selector_candidates"],
+    module_system = True,
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_spec",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
 )
 
 executable_test(
     name = "operations_selector_resolution_e2e_test",
     src = "Operations/SelectorResolutionE2ETest.lean",
+    module_system = True,
     deps = [
         ":operations_selector_output",
         ":operations_selector_spec_tree",
@@ -1436,6 +1500,7 @@ executable_test(
 executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
+    module_system = True,
     deps = [":operations_selector_spec_tree"],
 )
 
@@ -1443,6 +1508,7 @@ lean_library(
     name = "operations_selector_corpus_oracle_test_lib",
     testonly = True,
     srcs = ["Operations/SelectorCorpusOracleTest.lean"],
+    module_system = True,
     deps = [
         ":operations_selector_candidates",
         ":operations_selector_output",
@@ -1465,8 +1531,9 @@ lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/SelectorPlacement.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
+        ":operations_placement",
         "//devinfra/js/debundle/lean/selectors:export",
     ],
 )
@@ -1475,8 +1542,8 @@ lean_library(
     name = "operations_selector_output",
     testonly = False,
     srcs = ["Operations/SelectorOutput.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
         ":operations_selector_candidates",
         ":operations_selector_placement",
         "//devinfra/js/debundle/lean/selectors:export",
@@ -1487,6 +1554,7 @@ lean_library(
 executable_test(
     name = "operations_selector_output_test",
     src = "Operations/SelectorOutputTest.lean",
+    module_system = True,
     deps = [
         ":operations_selector_output",
         "//devinfra/js/debundle/lean/native_js:parser",

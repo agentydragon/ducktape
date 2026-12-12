@@ -16,7 +16,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -116,7 +116,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 				Store:  openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, Placement: kind}},
 			}
 			setup := "printf test-setup"
-			ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "untrusted-caller", sandboxapi.RuntimeProxySandboxUIDMetadataKey, "untrusted-sandbox"))
+			ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "untrusted-caller", environmentruntimeclient.SandboxUIDMetadataKey, "untrusted-sandbox"))
 			if err := router.CreateSession(ctx, sandbox, "test-session", spec, &setup, execution); err != nil {
 				t.Fatal(err)
 			}
@@ -135,11 +135,11 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 				t.Fatalf("caller credential forwarded: %q", selected.token)
 			}
 			for key, want := range map[string]string{
-				sandboxapi.RuntimeProxySandboxMetadataKey:               sandbox.Name,
-				sandboxapi.RuntimeProxySandboxNamespaceMetadataKey:      sandbox.Namespace,
-				sandboxapi.RuntimeProxySandboxUIDMetadataKey:            sandbox.UID,
-				sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey: sandbox.Namespace,
-				sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey:      sandbox.Name,
+				environmentruntimeclient.SandboxMetadataKey:               sandbox.Name,
+				environmentruntimeclient.SandboxNamespaceMetadataKey:      sandbox.Namespace,
+				environmentruntimeclient.SandboxUIDMetadataKey:            sandbox.UID,
+				environmentruntimeclient.SandboxOwnerNamespaceMetadataKey: sandbox.Namespace,
+				environmentruntimeclient.SandboxOwnerNameMetadataKey:      sandbox.Name,
 			} {
 				if kind == placement.CentralSampler {
 					want = ""
@@ -246,9 +246,9 @@ func (s *proxyRuntimeFixture) ListSessions(ctx context.Context, _ *harnesshostpb
 	if authorization := md.Get("authorization"); len(authorization) != 0 {
 		s.token = authorization[0]
 	}
-	s.sandboxName = firstMetadataValue(md, sandboxapi.RuntimeProxySandboxMetadataKey)
-	s.sandboxUID = firstMetadataValue(md, sandboxapi.RuntimeProxySandboxUIDMetadataKey)
-	s.sandboxScope = firstMetadataValue(md, sandboxapi.RuntimeProxySandboxNamespaceMetadataKey)
+	s.sandboxName = firstMetadataValue(md, environmentruntimeclient.SandboxMetadataKey)
+	s.sandboxUID = firstMetadataValue(md, environmentruntimeclient.SandboxUIDMetadataKey)
+	s.sandboxScope = firstMetadataValue(md, environmentruntimeclient.SandboxNamespaceMetadataKey)
 	if remote, ok := peer.FromContext(ctx); ok {
 		if tlsInfo, ok := remote.AuthInfo.(credentials.TLSInfo); ok && len(tlsInfo.State.PeerCertificates) != 0 {
 			if uris := tlsInfo.State.PeerCertificates[0].URIs; len(uris) != 0 {

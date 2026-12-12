@@ -486,6 +486,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			turnCtx, cancel = context.WithCancel(ctx)
 		}
 		turnCtx = samplermetrics.WithTurn(turnCtx)
+		turnCtx = sessionstore.WithTurnCheckpoint(turnCtx)
 		var result sessionstore.TurnResult
 		if payload.GetCompact() != nil {
 			conversation, readErr := r.store.Read(turnCtx, owner)
@@ -514,39 +515,44 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					continue
 				}
 				if release, releaseErr := r.drainReleases(turnCtx, sessionID, owner, activeCommand, &drainContinued); releaseErr != nil || release {
+					samplermetrics.EndTurn(turnCtx, true)
 					cancel()
 					return activeCommand, releaseErr
 				}
-				conversation, readErr := r.store.Read(turnCtx, owner)
-				if readErr != nil {
-					err = readErr
-					break
-				}
-				if live == nil && conversation.Pending == nil {
-					state, stateErr := r.store.ExecutionState(turnCtx, owner)
-					if stateErr != nil {
-						err = stateErr
+				// advance reads the conversation after checking interrupts. Only a
+				// disconnected executor needs an earlier read to decide whether to connect.
+				if live == nil {
+					conversation, readErr := r.store.Read(turnCtx, owner)
+					if readErr != nil {
+						err = readErr
 						break
 					}
-					calls, callErr := conversation.Transcript.PendingCalls()
-					if callErr != nil {
-						err = callErr
-						break
-					}
-					needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(r.settings.Models[session.Model].ExecEncoding)
-					if needsHost {
-						interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
-						if interruptErr != nil {
-							err = interruptErr
+					if conversation.Pending == nil {
+						state, stateErr := r.store.ExecutionState(turnCtx, owner)
+						if stateErr != nil {
+							err = stateErr
 							break
 						}
-						if len(interrupts) == 0 || len(state.Cells) > 0 {
-							live, err = r.connectHost(ctx, sessionID, owner)
-							if errors.Is(err, codemode.ErrHostInstanceChanged) {
-								continue
-							}
-							if err != nil {
+						calls, callErr := conversation.Transcript.PendingCalls()
+						if callErr != nil {
+							err = callErr
+							break
+						}
+						needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(r.settings.Models[session.Model].ExecEncoding)
+						if needsHost {
+							interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
+							if interruptErr != nil {
+								err = interruptErr
 								break
+							}
+							if len(interrupts) == 0 || len(state.Cells) > 0 {
+								live, err = r.connectHost(ctx, sessionID, owner)
+								if errors.Is(err, codemode.ErrHostInstanceChanged) {
+									continue
+								}
+								if err != nil {
+									break
+								}
 							}
 						}
 					}
@@ -557,6 +563,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 			}
 		}
+		samplermetrics.EndTurn(turnCtx, result == sessionstore.TurnInterrupted)
 		if errors.Is(err, errProviderCommandFailed) {
 			cancel()
 			activeCommand = nil

@@ -1,7 +1,6 @@
 package anthropic
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -20,7 +19,9 @@ import (
 
 func messageFields(record json.RawMessage) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(record, &fields)
+	if err := json.Unmarshal(record, &fields); err != nil {
+		return nil
+	}
 	return fields
 }
 
@@ -187,8 +188,6 @@ type Response struct {
 	ProviderRequestID string
 }
 
-var errProviderComplete = errors.New("provider response complete")
-
 func (r Response) Audit() *Audit {
 	return &Audit{Response: r.Message, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}
 }
@@ -202,37 +201,29 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 		request.Header.Set(name, value)
 	}
 	request.Header.Set("x-api-key", credential)
-	response, err := client.Do(request)
+	const requestIDHeader = "request-id"
+	response, err := providerio.Do(client, request, requestIDHeader, evidence, hooks)
 	if err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
+		return nil, err
 	}
 	defer response.Body.Close()
-	reader := protocol.CaptureReader{Reader: response.Body, Context: ctx, Evidence: evidence}
-	head := protocol.HTTPResponseHead{HTTPStatus: response.StatusCode, ProviderRequestID: response.Header.Get("request-id"), ContentType: response.Header.Get("content-type")}
-	if evidence != nil {
-		if err := protocol.RecordProviderEvidence(ctx, evidence, head, false); err != nil {
-			return nil, err
-		}
-		if hooks.ResponseHeadRecorded != nil {
-			hooks.ResponseHeadRecorded()
-		}
-	}
+	requestID := response.Header.Get(requestIDHeader)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, err := io.ReadAll(io.LimitReader(reader, protocol.MaxProviderStreamBytes))
+		body, err := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
 		if err != nil {
 			return nil, providerio.ProviderTransportError(ctx, err)
 		}
 		return nil, providerio.ProviderStatusError(response, "Anthropic", map[string]any{
-			"http_status": head.HTTPStatus, "provider_request_id": head.ProviderRequestID, "content_type": head.ContentType, "body": string(body),
+			"http_status": response.StatusCode, "provider_request_id": requestID, "content_type": response.Header.Get("Content-Type"), "body": string(body),
 		})
 	}
-	result, err := ReadStream(ctx, io.LimitReader(reader, protocol.MaxProviderStreamBytes), evidence, compaction, hooks)
+	result, err := ReadStream(ctx, response.Body, evidence, compaction, hooks)
 	if err != nil {
 		err = providerio.ProviderContextError(ctx, err)
 	}
 	if result != nil {
 		result.HTTPStatus = response.StatusCode
-		result.ProviderRequestID = response.Header.Get("request-id")
+		result.ProviderRequestID = requestID
 	}
 	return result, err
 }
@@ -298,7 +289,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	fail := func(reason string) error {
 		return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "events": result.Events}}
 	}
-	dispatch := func(data string) (eventErr error) {
+	dispatch := func(data string, batch *providerio.Batch) (eventErr error) {
 		var observations []*eventpb.Event
 		semanticProgress := false
 		var event struct {
@@ -314,16 +305,8 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			if evidence == nil {
 				return
 			}
-			semanticProgress = semanticProgress && (eventErr == nil || errors.Is(eventErr, errProviderComplete))
-			if err := protocol.RecordProviderEvidence(ctx, evidence, streamEvent{WireEvent: data}, semanticProgress, observations...); err != nil {
-				eventErr = err
-				return
-			}
-			if semanticProgress && hooks.Progress != nil {
-				if err := hooks.Progress(); err != nil {
-					eventErr = err
-				}
-			}
+			semanticProgress = semanticProgress && (eventErr == nil || errors.Is(eventErr, providerio.ErrComplete))
+			batch.Add(protocol.EvidenceRecord{Payload: streamEvent{WireEvent: data}, SemanticProgress: semanticProgress, Observations: observations}, nil)
 		}()
 		result.Events = append(result.Events, json.RawMessage(data))
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
@@ -526,37 +509,19 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			}
 			result.ContextTokens = &total
 			semanticProgress = true
-			return errProviderComplete
+			return providerio.ErrComplete
 		default:
 			return fail("unsupported Anthropic stream event " + event.Type)
 		}
 
 		return nil
 	}
-	lineReader := bufio.NewReader(reader)
-	var lines []string
-	for {
-		line, readErr := lineReader.ReadString('\n')
-		if len(line) > 0 {
-			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-			if strings.HasPrefix(line, "data:") {
-				lines = append(lines, strings.TrimLeft(line[5:], " \t"))
-			} else if line == "" && len(lines) > 0 {
-				eventErr := dispatch(strings.Join(lines, "\n"))
-				lines = nil
-				if errors.Is(eventErr, errProviderComplete) {
-					return result, nil
-				}
-				if eventErr != nil {
-					return nil, eventErr
-				}
-			}
-		}
-		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				return nil, providerio.ProviderTransportError(ctx, readErr)
-			}
-			return nil, &protocol.ProviderTransientError{Cause: errors.New("Anthropic stream ended before message_stop")}
-		}
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleAnthropicMessages, dispatch)
+	if err == io.EOF {
+		return nil, &protocol.ProviderTransientError{Cause: errors.New("Anthropic stream ended before message_stop")}
 	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }

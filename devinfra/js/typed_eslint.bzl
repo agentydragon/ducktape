@@ -13,6 +13,25 @@ _TYPED_ESLINT_DATA = [
     "//:node_modules/vitest",
 ]
 
+def typed_lint_sources(name, extra_srcs = [], **kwargs):
+    """Collect the TypeScript that ESLint reads from one Bazel package.
+
+    ts_library exposes compiled JavaScript and declarations. ESLint needs the
+    authored files, including tests and files nested below the BUILD directory.
+    Globs stop at package boundaries, so the program root also lists each
+    nested package's source group.
+
+    Args:
+        name: Source filegroup name.
+        extra_srcs: Nested source groups or generated TypeScript files.
+        **kwargs: Other filegroup attributes such as visibility and testonly.
+    """
+    native.filegroup(
+        name = name,
+        srcs = native.glob(["**/*.ts", "**/*.tsx"], allow_empty = True) + extra_srcs,
+        **kwargs
+    )
+
 def typed_eslint_test(name, srcs, tsconfig, extra_data = [], source_data = [], config = None):
     """Run type-aware ESLint over a whole frontend TypeScript program.
 

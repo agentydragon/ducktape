@@ -1,5 +1,3 @@
-// Keep Tabler's untyped per-icon imports behind one shared frontend target; their ambient types
-// are declared in tabler_icons.d.ts.
 // Import individual subpaths here; importing the package barrel OOMs esbuild on RBE.
 import IconAlertTriangle from "@tabler/icons-react/dist/esm/icons/IconAlertTriangle.mjs";
 import IconArchive from "@tabler/icons-react/dist/esm/icons/IconArchive.mjs";

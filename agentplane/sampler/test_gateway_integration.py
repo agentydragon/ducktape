@@ -71,8 +71,7 @@ from agentplane.sampler.testing import (
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.settings import CentralSamplerTarget
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
@@ -372,18 +371,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
             await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
-        await dispatcher.unary(
-            dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=session_id,
-                spec=request.spec,
-                identity=sandbox.execution_identity,
-                setup_script=request.setup_script,
-            ),
+        await create_and_wait(
+            dispatcher,
+            request.spec,
+            sandbox.execution_identity,
+            session_id=session_id,
+            setup_script=request.setup_script,
         )
-        await accepted_session(dispatcher, UUID(session_id))
         shell = await dispatcher.submit_input(
-            session_id, "shell-and-patch", sandbox.name, sandbox.uid, "Write, patch and read the file."
+            session_id, "shell-and-patch", sandbox.uid, "Write, patch and read the file."
         )
         await admitted(dispatcher, shell)
         code = (
@@ -439,9 +435,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         outage_command_id = str(uuid4())
         outage_prompt = "Complete this input while History is unavailable."
-        dispatch = await dispatcher.submit_input(
-            session_id, outage_command_id, sandbox.name, sandbox.uid, outage_prompt
-        )
+        dispatch = await dispatcher.submit_input(session_id, outage_command_id, sandbox.uid, outage_prompt)
         assert dispatch.command_id == outage_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         outage_request = await endpoint.next()
@@ -493,7 +487,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         next_command_id = str(uuid4())
         next_prompt = "Complete a fresh input after History recovery."
-        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.name, sandbox.uid, next_prompt)
+        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.uid, next_prompt)
         assert dispatch.command_id == next_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         async with await endpoint.next() as exchange:
@@ -655,25 +649,22 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
 
         async def open_native(session_id: str, *, instructions: str = "") -> None:
-            await stack.dispatcher.unary(
-                stack.dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=session_id,
-                    identity=sandbox.execution_identity,
-                    spec=session_pb2.SessionSpec(
-                        placement=session_pb2.SessionPlacement(
-                            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                                harness=session_pb2.HARNESS_CODEX,
-                            )
-                        ),
-                        cwd=str(tmp_path),
-                        model="test-model",
-                        instructions=instructions,
+            await create_and_wait(
+                stack.dispatcher,
+                session_pb2.SessionSpec(
+                    placement=session_pb2.SessionPlacement(
+                        environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                            environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
+                            harness=session_pb2.HARNESS_CODEX,
+                        )
                     ),
+                    cwd=str(tmp_path),
+                    model="test-model",
+                    instructions=instructions,
                 ),
+                sandbox.execution_identity,
+                session_id=session_id,
             )
-            await accepted_session(stack.dispatcher, UUID(session_id))
 
         parent, native, central = (str(uuid4()) for _ in range(3))
         await open_native(parent)
@@ -703,7 +694,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             command = shlex.join(["env", f"AGENTPLANE_ACTIONS_URL={actions.origin}", str(actions.cli), *arguments])
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
-            await stack.dispatcher.submit_input(parent, command_id, sandbox.name, sandbox.uid, prompt)
+            await stack.dispatcher.submit_input(parent, command_id, sandbox.uid, prompt)
             while True:
                 async with await stack.endpoint.next() as exchange:
                     if prompt not in json.dumps(exchange.request.body["input"]):
@@ -786,12 +777,17 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             {
                 "rules": [
                     {
+                        "type": "session_access",
+                        "operations": ["create"],
+                        "targetIdentity": MessageToDict(sandbox.execution_identity),
+                    },
+                    {
                         "type": "environment",
                         "operations": ["bind_session"],
                         "environments": [
                             {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
                         ],
-                    }
+                    },
                 ]
             },
         )
@@ -824,7 +820,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
                 expected_child = (child_input, answer, child == central)
                 child_submission = await succeeded(
-                    "sessions", "submit_input", target=target, session_id=child, command_id=command_id, text=child_input
+                    "sessions", "submit_input", session_id=child, command_id=command_id, text=child_input
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(

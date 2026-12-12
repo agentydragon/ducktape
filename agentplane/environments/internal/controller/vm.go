@@ -7,6 +7,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -50,7 +52,7 @@ func (r *Reconciler) launcher(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		return nil, nil
 	}
 	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(sandbox.Namespace), client.MatchingLabels{sandboxapi.SandboxLabel: sandbox.Name}); err != nil {
+	if err := r.List(ctx, &pods, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxLabel: sandbox.Name}); err != nil {
 		return nil, err
 	}
 	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {
@@ -202,7 +204,7 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 	instance.Volumes = append(instance.Volumes, pvcVolume(volume, StateVolumeName(sandbox.Name)))
 	if workspace != nil {
 		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, WorkspaceVolumeName(sandbox.Name)))
-		if workspace.Layout.Type == sandboxapi.DirectoryTree {
+		if workspace.Layout.Type == templatespec.DirectoryTree {
 			instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{
 				Name: workspace.Name, Virtiofs: &kubevirtv1.FilesystemVirtiofs{},
 			})

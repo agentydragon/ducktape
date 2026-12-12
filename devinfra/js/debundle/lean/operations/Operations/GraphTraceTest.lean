@@ -1,13 +1,17 @@
+module
+
 import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
+
 
 open CoreJS CoreJS.LinkedBehavior ESTree
 
@@ -100,7 +104,17 @@ private def scheduleTest : IO Unit := do
   let exchanged := split [second, first]
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
-  unless proof.strength == .runs do throw (IO.userError "the exchange lost equal runs")
+  if exactRun : proof.strength = .runs then
+    match normal : runProgram World.probe [] 16 source with
+    | .ok () final =>
+      have _matched : StartupMatch source exchanged World.probe [] 16 final := by
+        have runs := proof.holds
+        rw [exactRun] at runs
+        have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+        exact certifiedStartup runs admitted normal
+      pure ()
+    | _ => throw (IO.userError "the exchange source did not complete")
+  else throw (IO.userError "the exchange lost equal runs")
   let refuse (candidate : CoreJS.Program) (expected : LinkedScheduleDifference) : IO Unit := do
     let .error refusal := checkMoveSchedule [] source candidate
       | throw (IO.userError "accepted a changed executable schedule without exchanges")
@@ -119,6 +133,39 @@ private def scheduleTest : IO Unit := do
   refuse retargeted (.scopeBinding 2 3 "a")
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
+
+private def throwTest : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
+  let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
+  let tail : List (Nat × CoreJS.Stmt) :=
+    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj [])),
+     (4, write 1), (5, .throw (.var "token")), (6, write 2)]
+  let names := [("progress", "progress"), ("token", "token")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let candidate : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
+    | throw (IO.userError "expected an exchange before the throw")
+  let original ← IO.ofExcept (checkLink source)
+  let split ← IO.ofExcept (checkLink candidate)
+  match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+  | .stopped _ _ _ (.threw value) =>
+    if exactRun : proof.strength = .runs then
+      have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+      have _transfer := certifiedThrow runs admitted original split trace
+      pure ()
+    else throw (IO.userError "the throwing exchange lost equal runs")
+    let .obj token := value | throw (IO.userError "expected a thrown object")
+    for p in [source, candidate] do
+      let .throw (.obj thrown) s := runProgram World.probe [] 32 p
+        | throw (IO.userError "expected an uncaught object")
+      let some cells := exports World.probe p | throw (IO.userError "missing exports")
+      let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
+      unless thrown == token && read "token" == some (.obj thrown) && read "progress" == some (.num 1) do
+        throw (IO.userError "throw changed identity or ran the wrong writes")
+  | _ => throw (IO.userError "expected a throwing source trace")
 
 private def publicationTest : IO Unit := do
   let name := "main.js"
@@ -197,6 +244,59 @@ private def orderedGraphTest : IO Unit := do
       else throw (IO.userError "the graph move lost its ordered links")
 
 open CoreJS.HoistedFunctionLink in
+/-- The second argument is unavailable at link time. Use the first reply
+to reach the call on the source, then transfer it through the checked move. -/
+private def reachedCallTest : IO Unit := do
+  let graph ← parseGraph
+    ("function save(fn) { return fn; } function read() { return 7; } function invoke(fn) { return fn(); } " ++
+      "const saved = save(read); export const result = invoke(saved);")
+  let original ← IO.ofExcept graph.originalLink
+  let op := Operation.move ⟨graph.entry, "provider.mjs", [0, 1, 2], .exact []⟩
+  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let output := moved.layout.installed
+  let checked ← IO.ofExcept ((checkMoveSchedule [] graph.installed output).mapError (·.reason))
+  let links := checked.orderedLinks
+  match units : executableUnits original.link with
+  | [first, second] =>
+    if (directInitializer? original.link.ready second).isSome then
+      throw (IO.userError "reached invoke before initializing saved")
+    if root : original.link.ready.region = 0 then
+      have start : AfterPrefix graph.installed [] callFn 96 [first, second] original.link.ready := by
+        rw [← units]
+        exact .start original.link root
+      match initial : directInitializer? original.link.ready first with
+      | none => throw (IO.userError "missing save call")
+      | some save =>
+        match reply : save.pending.invoke (callFn 98) { original.link.ready with region := save.id + 1 } with
+        | .ok () after =>
+          match found : directInitializer? after second with
+          | none => throw (IO.userError "missing invoke after saving callback")
+          | some site =>
+            have hit := (start.resume initial reply).reaches found
+            have transferred := links.openCall hit
+            have _run : runProgram World.probe [] 100 output =
+                (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
+              transferred.runProgram
+            unless site.argument == save.argument do throw (IO.userError "lost saved callback")
+            let .ok () final := runProgram World.probe [] 100 output
+              | throw (IO.userError "moved callback did not finish")
+            let .ok (.num 7) _ := readCell site.result final
+              | throw (IO.userError "missing callback result")
+        | _ => throw (IO.userError "saving callback did not return")
+    else throw (IO.userError "link did not finish at the root")
+  | _ => throw (IO.userError "expected two executable calls")
+  -- Import save as invoke: both calls still return, but the second now
+  -- returns the callback itself instead of calling it.
+  let wrong := { output with modules := output.modules.map fun m =>
+    if m.name != graph.entry then m else
+      { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
+  let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
+  let .ok () final := runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
+  if (checkMoveSchedule [] graph.installed wrong).isOk then
+    throw (IO.userError "accepted a retargeted second callee")
+
+open CoreJS.HoistedFunctionLink in
 /-- The first phase supplies the functions, the second owns the call.
 The entry re-exports two different cells holding the very same function. -/
 private def terminalExportTest : IO Unit := do
@@ -268,13 +368,73 @@ private def keepGoingTest : IO Unit := do
       let .ok () final := runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
       let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
 
+/-- A dependency moves its tag, then its site. The middle request omits
+the new dependency. The template registry exists only in the installed
+program, and the entry observes just one of the library's two sevens. -/
+private def checkedLayoutTest : IO Unit := do
+  let add (input : GraphInput) (name text : String) : Except String GraphInput := do
+    let parsed ← NativeJs.resolveSource text
+    input.push (← GraphModule.fromAST name parsed.program)
+  let entry := "entry.mjs"
+  let library := "library.mjs"
+  let input ← IO.ofExcept (add {} entry "import { answer } from './library.mjs'; export const result = answer;")
+  let input ← IO.ofExcept (add input library
+    "export function tag(strings) { return 7; } export const answer = tag`x`; export const twin = 7;")
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let tag : MoveOperation := ⟨library, "tag.mjs", [0], .exact []⟩
+    let site : MoveOperation := ⟨library, "site.mjs", [1], .exact [tag.target]⟩
+    let bad := { site with target := "missing-import.mjs", importOrder := .exact [] }
+    let ops := [Operation.move tag, .move bad, .move site]
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match run : applyKeepGoing step (graph, #[]) ops with
+    | ((next, levels), refused) =>
+      let [failure] := refused | throw (IO.userError "expected just the middle refusal")
+      unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
+          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+        throw (IO.userError failure.refusal.reason)
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the retained steps lost their ordered schedule")
+      have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
+      let raw := next.checked.program
+      let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
+          (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
+          (SyntaxMatch.programEq output next.layout.installed).isSome do
+        throw (IO.userError "the accepted layout did not reconstruct the installed program")
+      let cells (p : CoreJS.Program) : IO EntryExports.Bindings := do
+        let link ← IO.ofExcept (checkLink p)
+        IO.ofExcept (EntryExports.resolve library link.linked)
+      let original ← cells graph.installed
+      let some answer := original.lookup "answer" | throw (IO.userError "missing answer")
+      let some twin := original.lookup "twin" | throw (IO.userError "missing twin")
+      let actual ← cells output
+      unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
+        throw (IO.userError "the library lost a public cell")
+      let .ok () final := runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      for addr in [answer, twin] do
+        let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
+      -- Redirect only the unused export. Even ordered links for the entry
+      -- do not suffice to establish the graph-wide public cell property.
+      let wrong := { output with modules := output.modules.map fun m =>
+        if m.name != library then m else
+          { m with exports := m.exports.map fun (name, localName) =>
+            (name, if name == "twin" then "answer" else localName) } }
+      unless (← cells wrong).lookup "twin" == some answer &&
+          (checkMoveSchedule [] graph.installed wrong matches .ok (.ordered _)) do
+        throw (IO.userError "the control did not isolate the non-entry export")
+
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit := do
+public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
+  EsmSplit.Approaches.Operations.throwTest
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest
+  EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
   EsmSplit.Approaches.Operations.keepGoingTest
+  EsmSplit.Approaches.Operations.checkedLayoutTest

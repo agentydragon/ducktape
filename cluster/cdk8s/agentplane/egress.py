@@ -93,7 +93,6 @@ _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
 POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
-_LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
@@ -109,16 +108,6 @@ _LIVENESS_HEALTH_SERVICE = "livez"
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
-# The in-cluster Forgejo, plain HTTP, so the proxy reads the request without bumping TLS.
-# It is the name to prefer: the public name below would hairpin out through the Gateway and back
-# for a Service one hop away.
-FORGEJO_HOST = forgejo.HTTP.fqdn
-# The same Service under the shorter names its search path resolves (haku-ci's runners spell it
-# `forgejo-http.forgejo`). The proxy matches a request's host on the exact string,
-# so a spelling left out is refused `no-rule` although it dials the same address.
-FORGEJO_HOST_ALIASES = (forgejo.HTTP.host, f"{forgejo.HTTP.name}.{forgejo.HTTP.pods.namespace}")
-# Forgejo by its public name: HTTPS through the Gateway, resolving to public addresses.
-FORGEJO_PUBLIC_HOST = "git.allegedly.works"
 # Home Assistant's in-cluster Service, plain HTTP. The proxy matches requests on this exact string.
 HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 # The trust bundles' ConfigMap key.
@@ -159,7 +148,7 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 
 def _pods(namespace: str) -> Pods:
-    return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
+    return Pods.for_app(namespace=namespace, name=NAME)
 
 
 def proxy(namespace: str) -> ServiceRef:
@@ -826,6 +815,8 @@ class Egress(Construct):
             env_variables={
                 Settings.database_url_env: self.database_url,
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+                "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+                "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
                 **self.container_env,
             },
             extra_ports=extra_ports,
@@ -853,7 +844,9 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
+            node_scheduling.set_topology_spread(
+                workload.deployment, node_scheduling.zone_spread(zones, self.proxy.pods.selector)
+            )
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
         public_web_pki.mount(self, workload.container)
@@ -873,13 +866,15 @@ class Egress(Construct):
                 # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
                 # module, so its Pods are named here.
                 IngressRule.from_endpoints(
-                    runners.cilium, cilium.endpoint_labels(namespace, "sandbox"), ports=[self.proxy.pod_port]
+                    runners.cilium,
+                    Pods.for_app(namespace=namespace, name="sandbox").cilium,
+                    ports=[self.proxy.pod_port],
                 ),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.admin.pod_port]),
-                IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
+                Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
+                self.proxy.pods.admit(self.admin.pod_port),
             ],
             egress=[
-                database.egress(namespace),
+                database.egress(self.env),
                 self.admin.egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),

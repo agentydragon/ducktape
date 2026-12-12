@@ -176,8 +176,8 @@ func TestProfileAndPolicyViewsExposeOnlyTheCurrentContract(t *testing.T) {
 			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
 		}},
 	}))
-	if decoder.err != nil || rule["execution_profile_id"] != "service" {
-		t.Fatalf("profile-specific policy view = %v, decode error %v", rule, decoder.err)
+	if decoder.Err() != nil || rule["execution_profile_id"] != "service" {
+		t.Fatalf("profile-specific policy view = %v, decode error %v", rule, decoder.Err())
 	}
 	unprofiled := decoded(t, (&viewDecoder{}).ruleView(&pb.Policy{
 		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{

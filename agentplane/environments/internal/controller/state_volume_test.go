@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,7 +22,7 @@ func TestStateVolumeCreationRecordsLayoutAndBindsIdentity(t *testing.T) {
 	if err := json.Unmarshal([]byte(pvc.Annotations[StateVolumeRecordAnnotation]), &record); err != nil {
 		t.Fatal(err)
 	}
-	want := sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}
+	want := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
 	if !equality.Semantic.DeepEqual(record.Layout, want) {
 		t.Fatalf("recorded layout = %#v, want %#v", record.Layout, want)
 	}
@@ -76,7 +76,7 @@ func TestStateVolumeRestartRecoversCreationRecordBeforeStarting(t *testing.T) {
 	}
 	allow()
 	reconcileOnce(t, r)
-	if got := getSandbox(t, r).Status.Volumes.State; got.UID != string(pvc.UID) || got.Layout.Type != sandboxapi.DirectoryTree {
+	if got := getSandbox(t, r).Status.Volumes.State; got.UID != string(pvc.UID) || got.Layout.Type != templatespec.DirectoryTree {
 		t.Fatalf("recovered state binding = %#v", got)
 	}
 	if getPod(t, c) == nil {
@@ -93,7 +93,7 @@ func TestStateVolumeMismatchRetainsPVCAndRefusesResume(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r) // Persisted quiescence is observed before the old Pod is removed.
 
-	template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
+	template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
 	replaceTemplate(t, r, template)
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
@@ -151,13 +151,13 @@ func TestStateVolumeRejectsUnsupportedLayoutDeclarations(t *testing.T) {
 			template := testTemplate("test-image:v1")
 			switch change {
 			case "omitted layout":
-				template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{}
+				template.Spec.StateVolume.Layout = templatespec.VolumeLayout{}
 			case "raw disk image":
-				template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
+				template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
 			case "block filesystem":
-				template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.BlockFilesystem, Filesystem: "ext4"}
+				template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
 			case "filesystem on DirectoryTree":
-				template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree, Filesystem: "ext4"}
+				template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.DirectoryTree, Filesystem: "ext4"}
 			case "Block claim":
 				mode := corev1.PersistentVolumeBlock
 				template.Spec.StateVolume.Claim.VolumeMode = &mode

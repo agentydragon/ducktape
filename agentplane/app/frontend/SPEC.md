@@ -176,6 +176,13 @@ not yet present on Identities.
 The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
 Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
 
+## Langfuse trace links
+
+Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox's bound Identity name and UID. The
+Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
+when the descriptor does not include both Identity fields.
+
 ## Thread names
 
 An operator can set, rename, or clear a Thread name from the thread view. An unnamed Thread displays
@@ -271,7 +278,11 @@ generation keeps the binding "Not yet judged" until readers catch up. A current 
 missing selected PolicySet still shows "Refused".
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
-Action rule details come from the Action Service's current effective-policy view.
+The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
+Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
+name and UID. A missing or replaced binding never selects a successor's policy. Only a Sandbox
+without a bound Identity uses its execution ServiceAccount. A disconnected watch labels the
+last complete result until a new frame arrives.
 Egress catalog details come from PolicyService diagnostics.
 Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name
 opens that set's full details inline; activating it again or pressing Escape closes the details.

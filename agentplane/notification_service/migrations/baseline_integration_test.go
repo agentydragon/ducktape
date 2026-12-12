@@ -3,6 +3,7 @@ package migrations
 import (
 	"database/sql"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -58,9 +58,9 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 		subscription.ID, subscription.SessionID, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
-	assertApplied(t, db, 15)
-	if err := migratetest.Through(t, schema, 13).Up(t.Context(), db); err != nil {
-		t.Fatal("previous binary baseline provider on expanded schema:", err)
+	assertApplied(t, db, 36)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("second startup:", err)
 	}
 }
 
@@ -96,7 +96,7 @@ func TestConcurrentUpSerializesFreshBaseline(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertApplied(t, db, 13)
+	assertApplied(t, db, 36)
 }
 
 type gooseRow struct {
@@ -135,4 +135,51 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 		}
 	}
 	t.Fatalf("Goose version %d is not applied", version)
+}
+
+func version35Database(t *testing.T) *sql.DB {
+	t.Helper()
+	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `DROP TABLE github_branch_subscription_checkpoint, github_branch_observation;
+		DROP SEQUENCE github_branch_observation_version;
+		UPDATE notification_service_goose_version SET version_id=35 WHERE version_id=36`)
+	return db
+}
+
+func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
+	db := version35Database(t)
+	_, subscription := seedSubscription(t, db, "existing-session")
+	postgres.Exec(t, db, `DROP INDEX ix_github_delivery_match_event_fanout`)
+	before := readHistory(t, db)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "Incomplete Notifications v35 schema") {
+		t.Fatalf("Up error = %v", err)
+	}
+	if after := readHistory(t, db); !slices.Equal(before, after) {
+		t.Fatalf("Goose history changed from %v to %v", before, after)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id = $1`, subscription.ID) != 1 {
+		t.Fatal("lost existing subscription")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE relnamespace = current_schema()::regnamespace
+		AND relname IN ('github_branch_subscription_checkpoint', 'github_branch_observation', 'github_branch_observation_version')`) != 0 {
+		t.Fatal("branch observation objects created on incomplete schema")
+	}
+}
+
+func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
+	db := version35Database(t)
+	_, subscription := seedSubscription(t, db, "existing-session")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	assertApplied(t, db, 35)
+	assertApplied(t, db, 36)
+	postgres.Exec(t, db, `INSERT INTO github_branch_subscription_checkpoint(subscription_id,version)
+		VALUES ($1,nextval('github_branch_observation_version'))`, subscription.ID)
+	if postgres.Count(t, db, `SELECT count(*) FROM github_branch_observation`) != 0 {
+		t.Fatal("unexpected observation after upgrade")
+	}
 }

@@ -1,8 +1,11 @@
+module
+
 import Operations.SelectorOutput
 import Operations.SelectorPlacement
 import Operations.SelectorSpecTree
 import NativeJs.Parser
 import Lean.Data.Json
+
 
 open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -13,7 +16,7 @@ open EsmSplit.Approaches.Operations.SelectorOutput
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let source := String.intercalate "\n" [
     "import { helper } from \"vendor/math\";",
     "const first = 1;",

@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -69,12 +70,8 @@ py_library(
     deps = ["@pypi//playwright"],
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -266,6 +263,7 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -353,6 +351,7 @@ ts_library(
     deps = [
         ":clock",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

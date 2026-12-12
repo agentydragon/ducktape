@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -55,7 +56,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[sandboxapi.SandboxLabel] != sandbox.Name {
+		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.SandboxLabel] != sandbox.Name {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "Sandbox workload VM incarnation changed")
 		}
 		vmOwner := metav1.GetControllerOf(&vmi)
@@ -66,7 +67,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vm.UID != vmOwner.UID || vm.Labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
+		if vm.UID != vmOwner.UID || vm.Labels[reference.SandboxUIDLabel] != string(sandbox.UID) {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
 		}
 		credentialID = vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]

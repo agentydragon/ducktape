@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.GlobalResolution
 
 public section
 
@@ -32,8 +33,8 @@ private def outcome (m : M World.probe Val) : M World.probe String := do
   | .error e =>
     pure (showVal e)
 
-private def read (name : Name) : M World.probe Val := do
-  readGlobal call name (← resolveGlobal env global name)
+private def read (name : Name) : M World.probe Val :=
+  GlobalResolution.readBinding call env name (some global)
 
 private def write (name : Name) (v : Val) : M World.probe Val := do
   let ref ← resolveGlobal env global name
@@ -62,6 +63,7 @@ private def scenario : M World.probe (List String) := do
   let g ← outcome (typeofGlobal call "tdz" (← resolveGlobal env global "tdz"))
   let h ← outcome (write "constant" (.str "new"))
   let i ← outcome (read "missing")
+  let present ← outcome (read "presentUndefined")
   let j ←
     outcome (typeofGlobal call "presentUndefined" (← resolveGlobal env global "presentUndefined"))
   let del ← deleteGlobal "mutable" (← resolveGlobal env global "mutable")
@@ -69,10 +71,21 @@ private def scenario : M World.probe (List String) := do
   let stale ← resolveGlobal env global "accessor"
   let _ ← deleteGlobal "accessor" stale
   let l ← outcome (writeGlobal call "accessor" stale (.str "late") *> pure .undef)
-  pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l]
+  let original ← evalExpr 10 env (.obj [])
+  createData globalObject (.str "service") original
+  let saved ← read "service"
+  let replace ← makeFunc env (.mk (.fixed "replace") .normal false []
+    [.ret (.assign (.member .this (.str "service")) (.obj []))])
+  let replacement ← call replace (.obj globalObject) []
+  let fresh ← read "service"
+  pure [a, b, c, d, e, f, g, h, i, present, j, toString del, k, l,
+    toString (saved == original), toString (saved == fresh), toString (fresh == replacement)]
 
 def main : IO Unit := do
   let s := { initialState World.probe 1 [] with region := 1 }
+  let .unknown (.unansweredHostRef (.binding "missing")) _ :=
+      GlobalResolution.readBinding call env "missing" none s
+    | throw (IO.userError "a missing host answer must not become a ReferenceError")
   match scenario s with
   | .ok values _ =>
     IO.println (String.intercalate "\n" values)

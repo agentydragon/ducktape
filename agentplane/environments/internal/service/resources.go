@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -139,10 +140,10 @@ func (s *Service) environmentResources(ctx context.Context, target *identitypb.E
 		}
 	}
 	if volumes := observed.Volumes; volumes != nil {
-		if v := volumes.State; v != nil && v.Layout.Type != sandboxapi.BlockFilesystem {
+		if v := volumes.State; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
 			result.Readings = append(result.Readings, s.backingReading(ctx, target.Namespace, "State", v.Name, v.UID, series))
 		}
-		if v := volumes.Workspace; v != nil && v.Layout.Type != sandboxapi.BlockFilesystem {
+		if v := volumes.Workspace; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
 			result.Readings = append(result.Readings, s.backingReading(ctx, target.Namespace, "Workspace", v.Name, v.UID, series))
 		}
 	}

@@ -7,6 +7,7 @@ import (
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -122,7 +123,7 @@ func TestCreateFailsClosedAndDeletesTheSandboxWhenTheClaimIsRefused(t *testing.T
 func rebindable(t *testing.T, rows sandboxRows, identity string) *sandboxapi.Sandbox {
 	t.Helper()
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
-	resource.Status.StopStage = sandboxapi.StopStageStopped
+	resource.Status.StopStage = observedstate.StopStageStopped
 	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: identity}
 	rows.record(t, resource)
 	return resource

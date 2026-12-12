@@ -54,7 +54,7 @@ from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_servi
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -63,7 +63,6 @@ from cluster.cdk8s.settings_file import SettingsFile
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "actions"
 _ACTIONS_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-action-service"
-_LABELS = {"app.kubernetes.io/name": NAME}
 
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
@@ -81,9 +80,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The Action Service in one environment's namespace."""
-    return ServiceRef(
-        name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
 def orchestration_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
@@ -627,11 +624,9 @@ class Actions(Construct):
             ingress=[
                 notifications.service(namespace).pods.admit(self.service.pod_port),
                 # egress.py and app.py import this module, so their Pods are named here.
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "egress"), ports=[self.service.pod_port]),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.service.pod_port]),
-                IngressRule.from_endpoints(
-                    cilium.endpoint_labels(namespace, "mcp-edge"), ports=[self.service.pod_port]
-                ),
+                Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
+                Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),
+                Pods.for_app(namespace=namespace, name="mcp-edge").admit(self.service.pod_port),
                 *(
                     [central_sampler.service(namespace).pods.admit(self.service.pod_port)]
                     if self.env.actions.central_sampler_session_delegation
@@ -641,7 +636,7 @@ class Actions(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
-                database.egress(namespace),
+                database.egress(self.env),
                 policy_controller.tls_service(namespace).egress(),
                 *([self.dispatcher.egress()] if dispatcher_egress else []),
                 *([self.history.egress()] if history_egress else []),

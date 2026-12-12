@@ -1,26 +1,22 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:data_uri.bzl", "data_uri_module")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
     testonly = True,
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
 )
 
-# Shared Tabler imports and their ambient subpath types. Feature targets depend on this
-# facade rather than importing the untyped package subpaths themselves.
+# Feature targets import icons from this facade.
 ts_library(
     name = "icons",
     srcs = [
         "icons.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [

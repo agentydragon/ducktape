@@ -28,7 +28,6 @@ go_library(
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/providerio",
-        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/protocol",
     ],
 )

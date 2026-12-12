@@ -92,7 +92,7 @@ func instructions(maxWaitSeconds float64) string {
 		"Discover Action identifiers, fetch details only when needed, then submit each request once under a fresh " +
 		"idempotency key. A pending receipt is not execution success. A repeated key is refused; recover a lost " +
 		"response with get_action_request(idempotency_key=...), never with a replacement key. This instance allows " +
-		"wait.wait_seconds up to " + seconds(maxWaitSeconds) + " seconds."
+		fmt.Sprintf("wait.wait_seconds up to %g seconds.", maxWaitSeconds)
 }
 
 func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog *pb.ListActionGroupsResponse) (*mcp.Server, error) {

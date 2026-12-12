@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 )
 
@@ -62,9 +62,9 @@ type config struct {
 
 func defaultConfig() config {
 	return config{
-		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
+		RunnerControlTargetTemplate: environmentruntimeclient.TargetTemplate(),
 		// Omitted, the Environments Service in the Sandbox namespace, which also serves the Runtime proxy.
-		EnvironmentServiceTarget: sandboxapi.RuntimeProxyTargetTemplate(),
+		EnvironmentServiceTarget: environmentruntimeclient.TargetTemplate(),
 		QueueCap:                 1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
 		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
 		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,

@@ -162,7 +162,11 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.readerServices.Has(peertls.EgressProxyURI) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Credential, nil, every, credentialMessage, "invalid stored credential definition",
+	return servePolicyWatch(stream, s.policies, identitystore.Credential, nil,
+		func(_ identitystore.PolicyRecord, _ *egressapi.EgressCredential) bool { return true },
+		func(_ identitystore.PolicyRecord, credential *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
+			return credentialMessage(credential)
+		}, "invalid stored credential definition",
 		watchFrames[*policypb.EgressCredential, policypb.WatchEgressCredentialsResponse]{
 			snapshot: func(items []*policypb.EgressCredential) *policypb.WatchEgressCredentialsResponse {
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Snapshot{Snapshot: &policypb.EgressCredentialChunk{Credentials: items}}}

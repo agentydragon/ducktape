@@ -40,8 +40,8 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: haku-ci-egress
-            k8s:io.kubernetes.pod.namespace: haku-ci
+            app.kubernetes.io/name: haku-gitlab-ci-egress
+            k8s:io.kubernetes.pod.namespace: haku-gitlab-ci
       toPorts:
         - ports:
             - port: "3128"
@@ -206,11 +206,12 @@ spec:
         [[runners]]
         executor = "kubernetes"
         clone_url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+        request_concurrency = 4
         environment = [
             "HOME=/home/ci",
             "USER=ci",
-            "HTTP_PROXY=http://haku-ci-egress.haku-ci.svc.cluster.local:3128",
-            "HTTPS_PROXY=http://haku-ci-egress.haku-ci.svc.cluster.local:3128",
+            "HTTP_PROXY=http://haku-gitlab-ci-egress.haku-gitlab-ci.svc.cluster.local:3128",
+            "HTTPS_PROXY=http://haku-gitlab-ci-egress.haku-gitlab-ci.svc.cluster.local:3128",
             "NO_PROXY=127.0.0.1,localhost,*.allegedly.works,.allegedly.works,.svc.cluster.local,10.0.0.0/8",
             "SSL_CERT_FILE=/egress-proxy-ca/ca-certificates.crt",
             "CURL_CA_BUNDLE=/egress-proxy-ca/ca-certificates.crt",

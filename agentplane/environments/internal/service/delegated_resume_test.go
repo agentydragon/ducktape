@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -51,9 +52,9 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			sandbox.Spec.WakeGeneration = 3
 			sandbox.Spec.WakeOnSend = true
 			sandbox.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn
-			idle := sandboxapi.SuspendedByIdle
+			idle := observedstate.SuspendedByIdle
 			sandbox.Status = sandboxapi.SandboxStatus{
-				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: sandboxapi.StopStageStopped,
+				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
 			objects := readerWithObjects(t, sandbox)

@@ -1,6 +1,6 @@
 import { ResourceWarningsProvider } from "./resources";
 import { fromJson } from "@bufbuild/protobuf";
-import { createContext, type JSX, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
 import { type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   WatchEnvironmentsResponseSchema,
@@ -41,30 +41,16 @@ const environmentItems = (chunk: EnvironmentChunk): readonly EnvironmentDescript
 
 const SandboxesLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
 
+function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): () => void {
+  return followWatch(liveSandboxesUrl(), {
+    ...handlers,
+    onFrame: (result) => handlers.onFrame(fromJson(WatchEnvironmentsResponseSchema, result).frame),
+  });
+}
+
 /** One caller-scoped EnvironmentService stream shared by all inventory consumers. */
 export function SandboxesLiveProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [ready, setReady] = useState(false);
-  const follow = useMemo(
-    () => (handlers: CollectionWatchHandlers<EnvironmentFrame>) =>
-      followWatch(liveSandboxesUrl(), {
-        ...handlers,
-        onOpen: () => {
-          setReady(false);
-          handlers.onOpen();
-        },
-        onFrame: (result) => {
-          const { frame } = fromJson(WatchEnvironmentsResponseSchema, result);
-          handlers.onFrame(frame);
-          if (frame.case === "snapshotComplete") setReady(true);
-        },
-        onConnection: (next) => {
-          if (next.phase !== "live") setReady(false);
-          handlers.onConnection(next);
-        },
-      }),
-    []
-  );
-  const { items, connection } = useWatchCollection(ENVIRONMENTS, follow, environmentItems);
+  const { items, connection, current: ready } = useWatchCollection(ENVIRONMENTS, followInventory, environmentItems);
   const snapshot = useMemo(
     () =>
       items === null

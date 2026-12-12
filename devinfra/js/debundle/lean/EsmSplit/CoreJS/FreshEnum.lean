@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.LinkedCells
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.LinkedCells
+
+public section
 
 namespace CoreJS.FreshEnum
 

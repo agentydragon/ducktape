@@ -10,7 +10,7 @@ load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_binary")
 load(":vitest.bzl", "augur_vitest_test")
@@ -656,17 +656,9 @@ typed_eslint_test(
     tsconfig = "tsconfig.json",
 )
 
-# The sources eslint_typed_test builds its program from. A ts_library propagates the `.js` and
-# `.d.ts` it emits, not the `.ts` eslint reads, so the library graph cannot feed this. A glob,
-# deliberately: this lint runs over the whole directory, so "every TypeScript file here" is the
-# honest input — and unlike a hand-written list it cannot fall behind a new file, which is the
-# drift that motivated ts_library in the first place.
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]) + ["//finance/augur/frontend/lib:typed_lint_srcs"],
+    extra_srcs = ["//finance/augur/frontend/lib:typed_lint_srcs"],
 )
 
 # One ts_library per spec, so each declares what it imports and is type-checked as it compiles;

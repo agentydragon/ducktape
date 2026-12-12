@@ -154,15 +154,22 @@ export function SandboxPage({
   const identityName = sandbox?.identityName ?? "";
   const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
-  const identity = identityName
-    ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
-    : null;
+  const identity =
+    identityName && identityUid
+      ? (identities.identities?.find(
+          (item) => item.identity?.name === identityName && item.identity.uid === identityUid
+        ) ?? null)
+      : null;
+  const langfuseSandboxUrl =
+    langfuseSearch && identityName && identityUid
+      ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
+      : null;
   // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
   // as the delete preflight does, and fence the watch by both resource incarnations. Older
   // ServiceAccount-backed Sandboxes keep their existing selector.
   const policySelector = identityName
-    ? identity?.identity
-      ? { case: "identity" as const, value: identityName }
+    ? identity?.identity?.uid
+      ? { case: "identityUid" as const, value: identity.identity.uid }
       : undefined
     : account
       ? { case: "subject" as const, value: account }
@@ -403,17 +410,9 @@ export function SandboxPage({
                   Find Sandbox traces in Grafana
                 </Menu.Item>
               )}
-              {langfuseSearch && (
-                <Menu.Item
-                  component="a"
-                  href={langfuseSandboxTraceUrl(langfuseSearch, {
-                    namespace: sandbox.executionAccount?.account?.namespace ?? sandbox.target!.namespace,
-                    serviceAccount: sandbox.executionAccount?.account?.name ?? sandbox.target!.name,
-                  })}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Find Sandbox LLM traces in Langfuse
+              {langfuseSandboxUrl && (
+                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
+                  Find Identity LLM traces in Langfuse
                 </Menu.Item>
               )}
               <Menu.Item
@@ -528,7 +527,7 @@ export function SandboxPage({
         </Tabs.Panel>
         <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {identityName && (
+            {identity && (
               <Text size="sm">
                 Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
                 it.{" "}
@@ -567,7 +566,14 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {!identityName && <ActionPolicyWatch subject={account} fence={target?.uid} />}
+            {tab === "identity" && target && (
+              <ActionPolicyWatch
+                subject={
+                  identityName ? (identity && identityUid ? { name: identityName, uid: identityUid } : null) : account
+                }
+                fence={target.uid}
+              />
+            )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
@@ -611,6 +617,7 @@ export function SandboxPage({
               <NewThreadForm
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
+                identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
                 showIdentity={launching}
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}

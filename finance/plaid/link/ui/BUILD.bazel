@@ -43,7 +43,7 @@ ts_library(
     name = "inventory",
     srcs = [
         "inventory.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = ":tsconfig",
     deps = [

@@ -355,3 +355,30 @@ func TestRevocationCheckObservesConcurrentChangeAndStopsWithHandler(t *testing.T
 	}
 	index.Rules.DeleteBinding("revoked")
 }
+
+func TestIdentityTrackingFailureReasons(t *testing.T) {
+	index := policy.NewIndex()
+	index.Health.MarkSynced()
+	proxy := &Proxy{options: Options{Policy: index}}
+	_, _, reason := proxy.trackWithReason(t.Context(), func(bool) bool { return false }, func() {})
+	if reason != "identity_unknown" {
+		t.Fatalf("unknown identity: %q", reason)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, reason = proxy.trackWithReason(ctx, func(bool) bool { return false }, func() {})
+	if reason != "request_canceled" {
+		t.Fatalf("canceled: %q", reason)
+	}
+	deadline, cancelDeadline := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelDeadline()
+	_, _, reason = proxy.trackWithReason(deadline, func(bool) bool { return false }, func() {})
+	if reason != "request_deadline" {
+		t.Fatalf("deadline: %q", reason)
+	}
+	unavailable := &Proxy{options: Options{Policy: policy.NewIndex()}}
+	_, _, reason = unavailable.trackWithReason(t.Context(), func(bool) bool { return true }, func() {})
+	if reason != "policy_unavailable" {
+		t.Fatalf("unavailable policy: %q", reason)
+	}
+}

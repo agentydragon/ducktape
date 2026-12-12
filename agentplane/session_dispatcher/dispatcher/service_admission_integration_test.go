@@ -66,7 +66,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: owner.Name, UID: owner.Uid})
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
+		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
 	}, peertls.AppURI, peertls.ActionsURI, peertls.SessionDispatcherURI)
 	client := func(serviceID string) dispatcherpb.SessionDispatcherClient {
 		t.Helper()

@@ -60,6 +60,35 @@ test("move a then b by original ordinal and execute the resulting dependency cha
   assert.deepEqual({ ...entry }, { result: 7 });
 });
 
+test("standalone moves keep two calls to a shared counter in order", async () => {
+  const { entry, imports } = await runSplit("ordered_calls", "operations.json");
+  assert.deepEqual({ ...entry }, { first: 1, result: 2 });
+  assert.deepEqual(imports["call.mjs"], ["./counter.mjs"]);
+
+  // Moving just the other call instead would give the first increment to result.
+  const fixture = path.join(fixtures, "ordered_calls");
+  const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
+  moves[1].units = [4];
+  const log = path.join(tmp, "second-first.json");
+  const out = path.join(tmp, "second-first");
+  writeFileSync(log, JSON.stringify(moves));
+  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), log, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.status, "rejected");
+  const { movedUnits, crossedUnits } = verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    movedUnits.map(({ id }) => id),
+    [4]
+  );
+  assert.deepEqual(
+    crossedUnits.map(({ id }) => id),
+    [3]
+  );
+  assert.equal(existsSync(out), false);
+});
+
 test("refuse a stale second move before publishing any modules", () => {
   const fixture = path.join(fixtures, "two_moves");
   const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));

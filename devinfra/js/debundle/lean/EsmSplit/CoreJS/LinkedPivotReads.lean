@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.KeptPivot
+module
+
+public import EsmSplit.CoreJS.KeptPivot
+
+public section
 
 /-! Move an allocating declaration that reads bindings of other units ahead of
 crossed code. Its own region gets the usual frame. Each region holding a read
@@ -83,14 +87,14 @@ theorem isolated_rows {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
 
 /-- Bindings the initializer reads outside its own region, with the names
 as resolved in the pivot's scope. -/
-def foreignReadBindings : LinkedUnit → List RegionBinding
+@[expose] def foreignReadBindings : LinkedUnit → List RegionBinding
   | (id, .decl _ _ e, env) =>
     e.readsNow.filterMap fun name => do
       let addr ← env.vars.lookup name
       if addr.region = id + 1 then none else some ⟨name, addr⟩
   | _ => []
 
-def foreignReads (pivot : LinkedUnit) : List Addr :=
+@[expose] def foreignReads (pivot : LinkedUnit) : List Addr :=
   (foreignReadBindings pivot).map (·.addr)
 
 theorem mem_foreignReads {id kind name e env z addr}
@@ -127,7 +131,7 @@ def ownsRegion? (u : LinkedUnit) : Option (PLift (OwnsRegion u)) :=
     (readingLocal? u).map fun ⟨l⟩ => ⟨fun w n => ⟨_, l w n⟩⟩
 
 /-- A unit that runs before the pivot leaves the read region `q` alone, or owns it. -/
-def PrefixUnit (q : Nat) (u : LinkedUnit) : Prop :=
+@[expose] def PrefixUnit (q : Nat) (u : LinkedUnit) : Prop :=
   IsolatedUnit q u ∨ (u.id + 1 = q ∧ OwnsRegion u)
 
 /-- The frame checks for one region holding a binding the pivot reads. -/
@@ -173,7 +177,7 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
 
 /-- The invariant the reading-pivot proof carries: the window's envelope is
 closed, and no pointer leads into any read region. -/
-def ReadsAccess {W : World} (reads : List Addr) (A : HeapNode → Prop) (s : State W) : Prop :=
+@[expose] def ReadsAccess {W : World} (reads : List Addr) (A : HeapNode → Prop) (s : State W) : Prop :=
   Access [] A s ∧ ∀ a ∈ reads, Access [] (Outside a.region) s
 
 theorem CheckedReads.keep {W : World} {ready : State W} {pre crossed : List LinkedUnit}

@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -124,7 +125,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatalf("authorized HarnessHost watch reached Runtime %d times, want 1", host.watchCalls.Load())
 	}
 	matchingIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.AppURI), sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, string(f.pod.UID),
+		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, string(f.pod.UID),
 	)
 	if _, err := client.GetStatus(matchingIncarnationContext, &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("proxy rejected the expected current incarnation: %v", err)
@@ -134,7 +135,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 
 	wrongHostIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.SessionsURI), sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, "replaced-runner-uid",
+		f.callerContext(peertls.SessionsURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
 	if _, err := hostClient.ListSessions(wrongHostIncarnationContext, &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost accepted a different expected incarnation: %v", err)
@@ -144,13 +145,13 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 
 	wrongIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.AppURI), sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, "replaced-runner-uid",
+		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
 	if _, err := client.GetStatus(wrongIncarnationContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("proxy accepted a different expected incarnation: %v", err)
 	}
 	wrongSealContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.SandboxControllerURI), sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, "replaced-runner-uid",
+		f.callerContext(peertls.SandboxControllerURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
 	if _, err := client.Quiesce(wrongSealContext, &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("controller Quiesce accepted a different incarnation: %v", err)
@@ -168,7 +169,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Run(test.name+" incarnation header", func(t *testing.T) {
 			pairs := make([]string, 0, 2*len(test.values))
 			for _, value := range test.values {
-				pairs = append(pairs, sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, value)
+				pairs = append(pairs, environmentruntimeclient.IncarnationUIDMetadataKey, value)
 			}
 			ctx := metadata.AppendToOutgoingContext(f.callerContext(peertls.AppURI), pairs...)
 			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
@@ -184,11 +185,11 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 
 	staleContext := metadata.NewOutgoingContext(context.WithValue(t.Context(), serviceConnectionKey{}, peertls.AppURI), metadata.Pairs(
-		sandboxapi.RuntimeProxySandboxMetadataKey, testSandbox,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey, "replaced-sandbox-uid",
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey, testSandbox,
+		environmentruntimeclient.SandboxMetadataKey, testSandbox,
+		environmentruntimeclient.SandboxNamespaceMetadataKey, f.namespace,
+		environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid",
+		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, f.namespace,
+		environmentruntimeclient.SandboxOwnerNameMetadataKey, testSandbox,
 	))
 	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
 		t.Fatalf("proxy accepted a stale Sandbox UID: %v", err)

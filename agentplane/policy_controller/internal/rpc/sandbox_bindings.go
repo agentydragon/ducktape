@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -136,13 +136,13 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
 	ownedBySandbox := false
 	for _, owner := range binding.OwnerReferences {
-		if owner.Kind != sandboxapi.SandboxKind {
+		if owner.Kind != reference.SandboxKind {
 			continue
 		}
 		if owner.Controller != nil && *owner.Controller {
 			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
 		}
-		if owner.APIVersion != sandboxapi.GroupVersion.String() || owner.Name != target.Name || string(owner.UID) != target.Uid {
+		if owner.APIVersion != reference.SandboxAPIVersion || owner.Name != target.Name || string(owner.UID) != target.Uid {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
 		ownedBySandbox = true
@@ -173,7 +173,7 @@ func (s *Service) requestTarget(namespace, name, uid string) (*identitypb.Enviro
 }
 
 func validSandboxName(name string) error {
-	if !sandboxapi.IsValidSandboxName(name) {
+	if !reference.IsValidSandboxName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	return nil

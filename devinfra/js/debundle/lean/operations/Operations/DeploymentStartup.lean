@@ -1,9 +1,14 @@
-import Operations.Deployment
-import Operations.GraphTrace
-import Operations.Reference
-import EsmSplit.CoreJS.IntrinsicInitializer
-import EsmSplit.CoreJS.Run
-import EsmSplit.CoreJS.SyntaxMatch
+module
+
+public import Operations.Deployment
+public import Operations.GraphTrace
+public import Operations.Reference
+public import EsmSplit.CoreJS.IntrinsicInitializer
+public import EsmSplit.CoreJS.Run
+public import EsmSplit.CoreJS.SyntaxMatch
+
+public section
+
 
 namespace EsmSplit.Approaches.Operations
 
@@ -134,3 +139,5 @@ def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) 
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")
 
 end EsmSplit.Approaches.Operations
+
+end

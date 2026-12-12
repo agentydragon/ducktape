@@ -533,7 +533,7 @@ enum SandboxPhase {
 message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
-  // A `SandboxTemplateSpec` (agentplane/sandboxes/api) as JSON: exactly one of `pod`, `vm` and `firecracker`, its
+  // A `SandboxTemplateSpec` (agentplane/environments/templatespec) as JSON: exactly one of `pod`, `vm` and `firecracker`, its
   // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
   google.protobuf.Struct spec = 3;
 }

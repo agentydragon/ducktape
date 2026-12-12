@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -9,22 +8,17 @@ import pytest_bazel
 from devinfra.x.branch_inventory.cleanup import GitHubRemote
 from devinfra.x.branch_inventory.github import fetched_refs
 from devinfra.x.branch_inventory.inventory import classify
-
-
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+from testing.git_repo import git, init_git_repo, ref_oid
 
 
 def test_snapshot_isolated_from_local_and_other_runs_and_cleaned_on_error(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
+    init_git_repo(source, branch="devel")
     (source / "file").write_text("content")
     git(source, "add", "file")
     git(source, "commit", "-m", "initial")
-    sha = git(source, "rev-parse", "HEAD")
+    sha = ref_oid(source)
     git(source, "branch", "feature/nested")
     bare = tmp_path / "remote.git"
     git(source, "init", "--bare", str(bare))
@@ -51,23 +45,16 @@ def test_snapshot_isolated_from_local_and_other_runs_and_cleaned_on_error(tmp_pa
         assert remote.is_ancestor(sha)
         with fetched_refs(source, str(bare)) as other:
             assert namespace != other
-            assert git(source, "rev-parse", f"{namespace}/heads/devel") == sha
-            assert git(source, "rev-parse", f"{other}/heads/devel") == sha
+            assert ref_oid(source, f"{namespace}/heads/devel") == sha
+            assert ref_oid(source, f"{other}/heads/devel") == sha
         assert not git(source, "for-each-ref", "--format=%(refname)", f"{other}/")
-        assert git(source, "rev-parse", f"{namespace}/heads/devel") == sha
+        assert ref_oid(source, f"{namespace}/heads/devel") == sha
     assert not git(source, "for-each-ref", "--format=%(refname)", f"{namespace}/")
 
-    aborted = ""
-
-    def abort() -> None:
-        nonlocal aborted
-        with fetched_refs(source, str(bare)) as aborted:
-            raise RuntimeError("cancelled")
-
-    with pytest.raises(RuntimeError, match="cancelled"):
-        abort()
+    with pytest.raises(RuntimeError, match="cancelled"), fetched_refs(source, str(bare)) as aborted:
+        raise RuntimeError("cancelled")
     assert not git(source, "for-each-ref", "--format=%(refname)", f"{aborted}/")
-    assert git(source, "rev-parse", "refs/branch-inventory/unrelated/heads/keep") == sha
+    assert ref_oid(source, "refs/branch-inventory/unrelated/heads/keep") == sha
     assert (
         git(source, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/remotes/") == normal_refs
     )

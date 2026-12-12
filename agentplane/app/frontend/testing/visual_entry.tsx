@@ -185,7 +185,7 @@ import {
   mcpLinkagesSnapshotProtoJson,
   mcpLinkageUpsertProtoJson,
 } from "../actions/testing/proto_fixtures";
-import { sampleConnection } from "../connections/testing/fixture";
+import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
 import { ThreadMetadataSchema } from "../../app_service_pb";
@@ -1538,8 +1538,8 @@ routes.push(
           baseUrl: "https://langfuse.test.invalid",
           projectId: "langfuse-visual-test",
           sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-          sandboxNamespaceMetadataKey: "attributes.agentplane.namespace",
-          sandboxServiceAccountMetadataKey: "attributes.agentplane.service_account",
+          sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+          sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
         },
       },
     }),
@@ -1743,7 +1743,7 @@ routes.push(
         ListConnectionIdentitiesResponseSchema,
         create(ListConnectionIdentitiesResponseSchema, {
           identities: [
-            create(PrincipalIdentitySchema, { name: "personal", uid: "30000000-0000-4000-8000-000000000001" }),
+            create(PrincipalIdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID }),
             create(PrincipalIdentitySchema, {
               name: "operator-assistant",
               uid: "30000000-0000-4000-8000-000000000003",
@@ -2826,8 +2826,8 @@ routes.unshift(
     /^\/upstream\/policy\/v1\/policy-bindings:watch$/,
     (_match, query, signal) => {
       const subject = { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" };
-      const identity = query.get("identity");
-      if (identity !== null && flags.has("identityBindingsUnavailable")) {
+      const identityUid = query.get("identityUid");
+      if (identityUid !== null && flags.has("identityBindingsUnavailable")) {
         return Response.json(
           { code: 14, message: "the Policy Service identity bindings watch is unavailable" },
           { status: 503 }
@@ -2836,9 +2836,10 @@ routes.unshift(
       const bindings =
         query.get("everyIdentity") === "true"
           ? identityBindings
-          : identity !== null
-            ? identityBindings.filter((item) => item.spec?.subject?.identity?.name === identity)
+          : identityUid !== null
+            ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
             : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
+                item.subjectIdentityUid = "";
                 item.spec!.subject = create(SubjectSchema, subject);
                 return item;
               });
@@ -2918,7 +2919,11 @@ routes.unshift(
         [
           toJson(
             GetActionPolicyResponseSchema,
-            actionPolicy(query.get("subject.namespace") ?? "", query.get("subject.name") ?? "")
+            actionPolicy(
+              query.has("identity.uid")
+                ? { name: query.get("identity.name") ?? "", uid: query.get("identity.uid") ?? "" }
+                : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
+            )
           ),
         ],
         signal
@@ -3216,10 +3221,13 @@ const visualHarness = {
     );
   },
   mountEnvironmentIdentity(identityName: string | null, width: number): void {
+    const identityUid = identityName
+      ? (identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`)
+      : null;
     mount(
       <HashRouter>
         <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity identityName={identityName} />
+          <EnvironmentIdentity identityName={identityName} identityUid={identityUid} />
         </Paper>
       </HashRouter>
     );

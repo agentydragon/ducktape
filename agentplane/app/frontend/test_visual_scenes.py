@@ -380,7 +380,7 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.capture(target=page.locator("#app"))
     await page.get_by_role("button", name="More Sandbox actions").click()
     await expect(page.get_by_role("menuitem", name="Find Sandbox traces in Grafana")).to_be_visible()
-    await expect(page.get_by_role("menuitem", name="Find Sandbox LLM traces in Langfuse")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Find Identity LLM traces in Langfuse")).to_be_visible()
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Sandbox actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()

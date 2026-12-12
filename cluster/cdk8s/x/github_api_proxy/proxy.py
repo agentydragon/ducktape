@@ -63,7 +63,7 @@ from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateK
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 _IDENTITY_DIR = f"{HAND_WRITTEN_ROOT}/github-api-proxy/identity"
 _APP_DIR = f"{HAND_WRITTEN_ROOT}/github-api-proxy/app"
@@ -78,11 +78,8 @@ _PROXY = Port(name="proxy", number=8080)
 # Scraped from the Pods by the PodMonitor; the Service does not carry it.
 _METRICS = Port(name="metrics", number=9090)
 # The TLS passthrough route's backend; the proxy terminates the clients' TLS on `_PROXY`.
-_SERVICE = ServiceRef(
-    name=_NAME,
-    port=Port(name="proxy-tls", number=443),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-    target_port=_PROXY.number,
+_SERVICE = ServiceRef.for_app(
+    namespace=_NAMESPACE, name=_NAME, port=Port(name="proxy-tls", number=443), target_port=_PROXY.number
 )
 _RUN_DIR = "/run/github-api-proxy"
 _CLIENTS = ("wyrm2", "rugged")

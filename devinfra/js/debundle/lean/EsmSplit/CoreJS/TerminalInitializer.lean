@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedInitializer
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.LinkedInitializer
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
 
 /-! Compose a terminal same-site initializer extraction with an already
 checked graph layout. Successful states agree after clearing the private

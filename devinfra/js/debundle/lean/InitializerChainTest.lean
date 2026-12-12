@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.InitializerChain
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.StateMatch
@@ -17,7 +19,7 @@ private def entry (first second : Expr) (imports : List Import) : Module :=
       (9, .expr (.prim .log [.str "after"]))],
     [("first", "first"), ("second", "second")]⟩
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let first := effect "first" 1
   let second := effect "second" 2
   let firstModule := provider 3 "first.mjs" "initFirst" first

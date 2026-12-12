@@ -29,6 +29,12 @@ theorem Holds.lookup (held : Holds s k a o) : s.world.handed[k]? = some a := by
   obtain ⟨lt, eq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp held.1
   rw [Array.getElem?_eq_getElem lt, eq_of_beq eq]
 
+/-- A successful host lookup resolves exactly a handed slot. Allocating a
+heap object alone cannot make its address available to the host. -/
+theorem resolve_iff {v : Val} :
+    fromW (.handle k) s = .ok v t ↔ s.world.handed[k]?.map Val.obj = some v ∧ s = t := by
+  cases found : s.world.handed[k]? <;> simp [fromW, found]
+
 theorem Holds.resolve (held : Holds s k a o) :
     fromW (.handle k) s = .ok (.obj a) s := by
   simp [fromW, held.lookup]
@@ -52,11 +58,18 @@ theorem Holds.after_talk (held : Holds s k a o) {msg : Told} {req : Request}
   cases step
   exact ⟨held.1, held.2⟩
 
+/-- Canonical slots track address identity even when two objects have
+identical contents. Repeated handoffs of one address reuse its first slot. -/
+theorem Holds.sameSlot_iff (first : Holds s k a o) (second : Holds s j b p) :
+    k = j ↔ a = b := by
+  constructor
+  · rintro rfl
+    exact Option.some.inj (first.lookup.symm.trans second.lookup)
+  · rintro rfl
+    exact Option.some.inj (first.1.symm.trans second.1)
+
 theorem Holds.distinct (first : Holds s k a o) (second : Holds s j b p) (different : a ≠ b) :
-    k ≠ j := by
-  rintro rfl
-  have eq := first.resolve.symm.trans second.resolve
-  exact different (Val.obj.inj (Res.ok.inj eq).1)
+    k ≠ j := mt (first.sameSlot_iff second).mp different
 
 end CoreJS.CallbackHandle
 

@@ -27,6 +27,7 @@ from finance.augur.study.trinity.replay import (
 from finance.augur.x.bounded_spending.python_policy import BatchPolicy, Parameters, SpendingPolicy, consumption, run
 from finance.augur.x.bounded_spending.situation import compose
 from finance.augur.x.bounded_spending.stress_paths import sample
+from finance.augur.x.payments import ANNUAL_CONSUMPTION
 
 CURRENCY_CODE = "USD"
 
@@ -56,7 +57,7 @@ def compare(
             {
                 "implementation": "python_policy.py:BatchPolicy + SpendingPolicy",
                 "rate_bps": rate_bps,
-                "consumption_component": "annual_consumption",
+                "consumption_component": ANNUAL_CONSUMPTION,
                 "trace_rollouts": trace_rollouts,
                 "review": "after scheduled cashflows and due-claim assembly",
                 "funding": "overweight-first sales, then ordered due claims, then consumption; no purchases",
@@ -126,7 +127,7 @@ def _write_consumption_distribution(
     output_path.write_text(
         json.dumps(
             {
-                "component": "annual_consumption",
+                "component": ANNUAL_CONSUMPTION,
                 "currency_code": currency_code,
                 "currency_quantum": currency_quantum,
                 "amount_basis": "nominal currency quanta",

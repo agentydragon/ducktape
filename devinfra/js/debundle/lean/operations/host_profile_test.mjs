@@ -60,6 +60,29 @@ for (const [kind, unit, target] of [
   }
 }
 
+test("a fresh Math lookup cannot move ahead of a call that replaces the global", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-refresh-"));
+  const source = path.join(dir, "entry.mjs");
+  const lookup = "const fresh = Math;";
+  const program = `
+    const saved = Math;
+    function replace() { globalThis.Math = { PI: 7 }; }
+    replace();
+    ${lookup}
+    export const result = [saved.PI, fresh.PI, saved === fresh];
+  `;
+  writeFileSync(source, program);
+  assert.deepEqual(observeModule(source).exports.result, [Math.PI, 7, false]);
+  const early = path.join(dir, "early.mjs");
+  writeFileSync(early, lookup + program.replace(lookup, ""));
+  assert.deepEqual(observeModule(early).exports.result, [Math.PI, Math.PI, true]);
+  const flags = ["--host-promise", "ecmascript"];
+  const { verdict, out } = run(flags, operationsFile(3, "fresh.mjs"), 1, source);
+  assert.match(verdict.reason, /unit 3 may throw ahead/);
+  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+  assert.equal(existsSync(out), false);
+});
+
 test("ecmascript offers no Math.E read", () => {
   const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
@@ -77,12 +100,14 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   const unknown = run([], move, 1, source);
   assert.equal(unknown.verdict.reference.end, "stopped");
   assert.equal(unknown.verdict.reference.cause, "reference-world");
+  assert.equal(unknown.verdict.reference.unansweredHostRef, undefined);
   assert.match(unknown.verdict.reference.reason, /typeof deploymentFlag/);
   assert.equal(existsSync(unknown.out), false);
 
   // The fallback needs no answer for loaderHook.
   const { verdict, out } = run(premise, move, 0, source);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.reference.unansweredHostRef, undefined);
   const defined = path.join(dir, "defined.mjs");
   writeFileSync(defined, "globalThis.deploymentFlag = undefined;");
   for (const file of [source, path.join(out, "entry.mjs")]) {
@@ -96,8 +121,36 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   assert.equal(observeModule(source, defined).exports.result, true);
   const read = run(premise, move, 1, source);
   assert.equal(read.verdict.reference.end, "stopped");
+  assert.equal(read.verdict.reference.cause, "reference-world");
+  assert.deepEqual(read.verdict.reference.unansweredHostRef, { kind: "binding", name: "deploymentFlag" });
   assert.match(read.verdict.reference.reason, /unsupported host reference deploymentFlag/);
   assert.equal(existsSync(read.out), false);
+});
+
+test("moving a typeof initializer preserves the distinction between a name and a member read", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-member-"));
+  const source = path.join(dir, "entry.mjs");
+  const move = operationsFile(0, "probe.mjs");
+  const premise = ["--host-promise", "typeof-undefined:optionalService"];
+  const program = (operand) =>
+    `const result = typeof ${operand} === "undefined" ? 7 : optionalService.value; export { result };`;
+  writeFileSync(source, program("optionalService"));
+  const { verdict, out } = run(premise, move, 0, source);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "probe.mjs"]);
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.equal(observeModule(file).exports.result, 7);
+  }
+
+  // Moving the property access inside typeof forces the global read before the test.
+  writeFileSync(source, program("optionalService.value"));
+  assert.equal(observeModule(source).error, "ReferenceError");
+  const denied = run(premise, move, 1, source);
+  assert.equal(denied.verdict.reference.end, "stopped");
+  assert.equal(denied.verdict.reference.cause, "reference-world");
+  assert.equal(denied.verdict.reference.ordinal, 0);
+  assert.match(denied.verdict.reference.reason, /unsupported host reference optionalService/);
+  assert.equal(existsSync(denied.out), false);
 });
 
 // Native counterpart of MoveTest.testHostBranch. Give each reply fresh module URLs.

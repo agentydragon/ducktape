@@ -1,10 +1,4 @@
-"""Types modelling Grocy's API surface.
-
-Entity type enums. These correspond to Grocy's schema —
-not to the MCP tool I/O types (see mcp_types.py for those).
-"""
-
-from __future__ import annotations
+"""Grocy API entity names. MCP request and response models live in mcp_types.py."""
 
 from enum import StrEnum
 from typing import Literal
@@ -24,15 +18,7 @@ class EntityType(StrEnum):
 
 
 class WriteableEntityType(StrEnum):
-    """Grocy entity types that accept create / edit / delete via ``/objects/{entity}``.
-
-    Used by ``entities_create``. Strict subset of ``ReadableEntityType``:
-    excludes the view-only ``_view`` / ``_resolved`` variants and the computed
-    aggregates Grocy itself marks ``ExposedEntityNoEdit``, and excludes
-    ``shopping_list`` — the typed shopping-list tools cover items end-to-end
-    (``shopping_list_items_add``, ``shopping_list_item_edit``,
-    ``shopping_list_items_remove``, ``shopping_list_clear``).
-    """
+    """Entities accepted by ``entities_create`` via Grocy's ``/objects/{entity}`` endpoint."""
 
     PRODUCTS = "products"
     PRODUCT_BARCODES = "product_barcodes"
@@ -58,39 +44,9 @@ class WriteableEntityType(StrEnum):
     API_KEYS = "api_keys"
 
 
-class ReadableEntityType(StrEnum):
-    """Grocy entity types exposed for read via ``entities_list`` / ``entities_get``.
+class ReadOnlyEntityType(StrEnum):
+    """Grocy's ExposedEntityNoEdit views, audit logs and computed aggregates."""
 
-    Superset of ``WriteableEntityType`` plus the entities Grocy publishes as
-    ``ExposedEntityNoEdit``: SQL views (``_view`` / ``_resolved``), append-only
-    audit tables (``stock_log``, ``chores_log``, ``battery_charge_cycles``), and
-    computed aggregates (``stock``, ``stock_current_locations``,
-    ``products_last_purchased``, ``products_average_price``,
-    ``permission_hierarchy``).
-    """
-
-    PRODUCTS = "products"
-    PRODUCT_BARCODES = "product_barcodes"
-    PRODUCT_GROUPS = "product_groups"
-    LOCATIONS = "locations"
-    SHOPPING_LOCATIONS = "shopping_locations"
-    SHOPPING_LISTS = "shopping_lists"
-    QUANTITY_UNITS = "quantity_units"
-    QUANTITY_UNIT_CONVERSIONS = "quantity_unit_conversions"
-    RECIPES = "recipes"
-    RECIPES_POS = "recipes_pos"
-    RECIPES_NESTINGS = "recipes_nestings"
-    MEAL_PLAN = "meal_plan"
-    MEAL_PLAN_SECTIONS = "meal_plan_sections"
-    TASKS = "tasks"
-    TASK_CATEGORIES = "task_categories"
-    CHORES = "chores"
-    BATTERIES = "batteries"
-    EQUIPMENT = "equipment"
-    USERFIELDS = "userfields"
-    USERENTITIES = "userentities"
-    USEROBJECTS = "userobjects"
-    API_KEYS = "api_keys"
     STOCK = "stock"
     STOCK_LOG = "stock_log"
     STOCK_CURRENT_LOCATIONS = "stock_current_locations"
@@ -104,9 +60,6 @@ class ReadableEntityType(StrEnum):
     PERMISSION_HIERARCHY = "permission_hierarchy"
 
 
-# Shopping-list items support exact lookups. Keep them out of generic collection reads.
+type ReadableEntityType = WriteableEntityType | ReadOnlyEntityType
+# Shopping-list items support exact lookups. Keep them out of generic collection reads and writes.
 type GettableEntityType = ReadableEntityType | Literal["shopping_list"]
-
-
-# Sanity check: every WriteableEntityType must be a valid ReadableEntityType.
-assert {t.value for t in WriteableEntityType} <= {t.value for t in ReadableEntityType}

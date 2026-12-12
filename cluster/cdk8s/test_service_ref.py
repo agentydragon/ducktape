@@ -6,9 +6,10 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecEnd
 
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
-_PODS = Pods(namespace="test-namespace", labels=(("app.kubernetes.io/name", "test-app"),))
 # A Helm chart's shape: Service port 80 in front of Pods listening on 8080.
-_SERVICE = ServiceRef(name="test-app", port=Port(name="http", number=80), pods=_PODS, target_port=8080)
+_SERVICE = ServiceRef.for_app(
+    namespace="test-namespace", name="test-app", port=Port(name="http", number=80), target_port=8080
+)
 
 
 def test_client_addresses_dial_the_service_port() -> None:
@@ -28,6 +29,18 @@ def test_cilium_rules_name_the_pods_port() -> None:
         "app.kubernetes.io/name": "test-app",
     }
     assert one(one(egress.to_ports or []).ports or []).port == "8080"
+
+
+def test_kubernetes_label_source_and_namespace_scope_are_independent() -> None:
+    cross_namespace = _SERVICE.k8s_egress()
+    local = _SERVICE.k8s_egress(same_namespace=True)
+    assert one(cross_namespace.to_endpoints or []).match_labels == {
+        "k8s:io.kubernetes.pod.namespace": "test-namespace",
+        "k8s:app.kubernetes.io/name": "test-app",
+    }
+    assert one(local.to_endpoints or []).match_labels == {"k8s:app.kubernetes.io/name": "test-app"}
+    for rule in (cross_namespace, local):
+        assert one(one(rule.to_ports or []).ports or []).port == "8080"
 
 
 def test_service_port_targets_the_pods_port() -> None:

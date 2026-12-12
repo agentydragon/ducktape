@@ -688,13 +688,19 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
 def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
   { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
 
-/-- Allocate a proxy for two modeled ordinary objects. The handler is not
-consulted until a proxy operation needs one of its methods. -/
+/-- A handler can itself be a Proxy. Check the address without reading any
+properties: GetMethod runs only when a trap is needed. -/
+def checkProxyHandler (handler : Addr) : M W Unit := fun s =>
+  match s.objAt handler with
+  | some _ => .ok () s
+  | none => .unknown (.model "model: no object at the address") s
+
+/-- The target must still support the model's own-descriptor checks. -/
 def constructProxy (args : List Val) : M W Val := do
   match args.headD .undef, args[1]?.getD .undef with
   | .obj target, .obj handler =>
     let object ← getNonProxyObj target
-    let _ ← getNonProxyObj handler
+    checkProxyHandler handler
     .obj <$> alloc (proxyObject target handler object.code.isSome)
   | .host _, _ | _, .host _ | .error .., _ | _, .error .. =>
     unknown "Proxy requires modeled target and handler objects"

@@ -44,8 +44,12 @@ def haku_state_chart(app: App) -> Chart:
                 ("forgejo-admin-password",),
                 (
                     "haku-forgejo-git",
+                    # CLEANUP(added 2026-12-12): drop once the haku-state Workspace apply has
+                    #   destroyed forgejo-token-mint-haku (gone from its state).
                     "forgejo-token-mint-haku",
                     "haku-forgejo-registry-pull",
+                    # CLEANUP(added 2026-12-12): Remove once an apply of tf/gitops/haku-state has
+                    #   deleted this retired Forgejo runner Secret.
                     "haku-ci-runner-token",
                     "forgejo-webhook-token",
                 ),

@@ -26,3 +26,14 @@ py_binary(
     main_module = "finance.augur.x.replay_vs_fitted",
     deps = [":replay_vs_fitted"],
 )
+
+py_library(
+    name = "payments",
+    srcs = ["payments.py"],
+    deps = [
+        "//finance/augur/sim:actions",
+        "//finance/augur/sim:books",
+        "//finance/augur/sim:ids",
+        "//finance/augur/sim:observations",
+    ],
+)

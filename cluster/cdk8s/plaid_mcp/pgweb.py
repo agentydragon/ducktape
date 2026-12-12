@@ -21,22 +21,16 @@ from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.plaid_mcp import db
 from cluster.cdk8s.plaid_mcp.db import NAMESPACE
 from cluster.cdk8s.pod_policy import harden
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 _NAME = "plaid-pgweb"
 _CPU_REQUEST = "25m"
 _MEMORY_LIMIT = "256Mi"
-_LABELS = {"app.kubernetes.io/name": _NAME}
 # Clients use the default HTTP port; pgweb's unprivileged container still listens on 8081.
-SERVICE = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=80),
-    pods=Pods(namespace=NAMESPACE, labels=tuple(_LABELS.items())),
-    target_port=8081,
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=_NAME, port=Port(name="http", number=80), target_port=8081)
 # What pgweb asks its callers for, as HTTP Basic. The user is not secret; the password is minted
 # below and read by the egress proxy, which is the only holder besides pgweb.
 AUTH_USER = "plaid"
@@ -54,7 +48,7 @@ def _deployment(chart: Chart) -> None:
         metadata=k8s.ObjectMeta(
             name=_NAME,
             namespace=NAMESPACE,
-            labels=_LABELS,
+            labels=SERVICE.pods.selector,
             annotations={
                 **namespaces.initial_request_annotations(ContainerPolicy.cpu_and_memory_requests_only("pgweb")),
                 "description": (
@@ -65,9 +59,9 @@ def _deployment(chart: Chart) -> None:
         ),
         spec=k8s.DeploymentSpec(
             replicas=1,
-            selector=k8s.LabelSelector(match_labels=_LABELS),
+            selector=k8s.LabelSelector(match_labels=SERVICE.pods.selector),
             template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=_LABELS),
+                metadata=k8s.ObjectMeta(labels=SERVICE.pods.selector),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
                     containers=[
@@ -118,8 +112,8 @@ def chart(app: App) -> Chart:
     k8s.KubeService(
         chart,
         "service",
-        metadata=k8s.ObjectMeta(name=_NAME, namespace=NAMESPACE, labels=_LABELS),
-        spec=k8s.ServiceSpec(selector=_LABELS, ports=[SERVICE.k8s_service_port()], type="ClusterIP"),
+        metadata=k8s.ObjectMeta(name=_NAME, namespace=NAMESPACE, labels=SERVICE.pods.selector),
+        spec=k8s.ServiceSpec(selector=SERVICE.pods.selector, ports=[SERVICE.k8s_service_port()], type="ClusterIP"),
     )
     NetworkPolicy(
         chart,
@@ -134,9 +128,9 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        endpoint_selector=_LABELS,
+        endpoint_selector=SERVICE.pods.selector,
         ingress=[cilium.AGENTPLANE_STAGING_PROXY.admit(SERVICE.pod_port)],
         # Cilium exposes Kubernetes pod labels with the k8s: prefix.
-        egress=[cilium.dns_egress(), EgressRule.to_endpoints({"k8s:cnpg.io/cluster": db.POSTGRES.name}, 5432)],
+        egress=[cilium.dns_egress(), db.POSTGRES.rw.k8s_egress(same_namespace=True)],
     )
     return chart

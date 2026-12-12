@@ -1,3 +1,5 @@
+module
+
 import Operations.Move
 import Operations.HostBranch
 import Operations.GraphTrace
@@ -5,8 +7,11 @@ import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
+import EsmSplit.CoreJS.PrivateCall
+import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
+
 
 namespace EsmSplit.Approaches.Operations
 
@@ -366,6 +371,88 @@ private def testDirectCallContinuation : IO Unit := do
   let .throw .null _ := run (fun _ _ _ _ => throwVal .null) kept
     | throw (IO.userError "the suffix ran after an abrupt dispatch")
 
+section
+
+open CoreJS.HoistedFunctionLink
+
+private structure ReachedLast (p : Program) where
+  site : TerminalCall
+  state : State World.probe
+  hidden : Addr
+  hit : Reaches p [] callFn 98 site.id site.pending state
+
+private def reachLast (p : Program) : IO (ReachedLast p) := do
+  let linked ← IO.ofExcept (checkLink p)
+  if root : linked.ready.region = 0 then
+    match units : executableUnits linked with
+    | [first, last] =>
+      have start : AfterPrefix p [] callFn 96 [first, last] linked.ready := by
+        rw [← units]
+        exact .start linked root
+      match init : directInitializer? linked.ready first with
+      | none => throw (IO.userError "missing private initializer")
+      | some setup =>
+        match reply : setup.pending.invoke (callFn 98) { linked.ready with region := setup.id + 1 } with
+        | .ok () next =>
+          match found : directInitializer? next last with
+          | none => throw (IO.userError "missing registration")
+          | some site =>
+            have hit := (start.resume init reply).reaches found
+            have empty : site.withRest (w := World.probe) callFn 96 [] = site.pending := by
+              simp [TerminalCall.withRest, DirectCallSchedule.run, TerminalCall.pending]
+            return ⟨site, { next with region := site.id + 1 }, setup.result, empty ▸ hit⟩
+        | _ => throw (IO.userError "private initializer stopped")
+    | _ => throw (IO.userError "expected two initializers")
+  else throw (IO.userError "link did not finish at root")
+
+private def privateProgram (choose : String) (expose abrupt : Bool) : IO ProvenCoreJS := do
+  let text := "function off() { return false; } function on() { return true; } " ++
+    "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
+    "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
+    "const hidden = " ++ choose ++ "(read); export const result = register(read);"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
+  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
+  IO.ofExcept (initialDecoded [] decoded)
+
+private def testPrivateCall (expose abrupt : Bool) : IO Unit := do
+  let p := (← privateProgram "off" expose abrupt).baseline
+  let input ← privateProgram "on" expose abrupt
+  let q := input.baseline
+  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
+  let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.program)))).orderedLinks
+  let l ← reachLast p
+  let r ← reachLast q
+  let some ⟨changed⟩ := StateMatch.probe r.state (l.state.assign l.hidden (.bool true))
+    | throw (IO.userError "expected exactly one private cell difference")
+  let .ok (.bool false) _ := readCell l.hidden l.state | throw (IO.userError "missing private value")
+  let roots := [some l.site.result]
+  if ok : PrivateCall.isolated l.state l.hidden roots l.site.pending then
+    if expose then throw (IO.userError "accepted a callback capturing the private cell")
+    if same : r.site.id = l.site.id ∧ r.site.callee = l.site.callee ∧
+        r.site.argument = l.site.argument ∧ r.site.result = l.site.result then
+      have right : Reaches moved.program [] callFn 98 l.site.id l.site.pending
+          (l.state.assign l.hidden (.bool true)) := by
+        have movedHit := links.openCall r.hit
+        simp only [TerminalCall.pending, same.1, same.2.1, same.2.2.1, same.2.2.2, changed] at movedHit
+        exact movedHit
+      have _both := PrivateCall.terminal l.hit right ok
+    else throw (IO.userError "changed dispatch")
+  else unless expose do throw (IO.userError "rejected an inaccessible cell")
+  for (program, flag) in [(p, false), (moved.program, true)] do
+    let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
+    unless cell == l.site.result do throw (IO.userError "changed public root")
+    let expected := if expose then Val.bool flag else .num 7
+    match abrupt, runProgram World.probe [] 100 program with
+    | false, .ok () s =>
+      unless (s.cellAt cell).bind Binding.value == some expected do throw (IO.userError "wrong result")
+    | true, .throw v s =>
+      unless v == expected && s.cellAt cell == some ⟨none, false⟩ do
+        throw (IO.userError "wrong thrown value or result initialized")
+    | _, _ => throw (IO.userError "unexpected registration outcome")
+
+end
+
 open CoreJS.HoistedFunctionLink in
 private def testMovedOpenCall : IO Unit := do
   let text := "function make(x) { return x; } const arg = 7; export const result = make(arg); throw result;"
@@ -403,10 +490,69 @@ private def testMovedOpenCall : IO Unit := do
     | _ => throw (IO.userError "expected a direct initializer between two executable units")
   else throw (IO.userError "link did not finish in the root region")
 
+open CoreJS.HoistedFunctionLink in
+/-- Move the functions, then the first of two identical calls. A handler
+that observes the first result cell distinguishes the opposite order. -/
+private def testMovedPrefix : IO Unit := do
+  let text := "function pass(x) { return x; } function seed() { return 7; } " ++
+    "const first = pass(seed); const result = pass(seed); export { first, result };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
+  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
+  let input ← IO.ofExcept (initialDecoded [] decoded)
+  let state ← IO.ofExcept (applyChecked input (extract "functions.mjs" [0, 1]))
+  let move (id : Nat) := extract "call.mjs" [id] ["functions.mjs"]
+  let .error refusal := applyCheckedNaming state (move 3)
+    | throw (IO.userError "accepted the second call ahead of the first")
+  let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
+  unless failure.movedUnits.map (·.id) == [3] && failure.crossedUnits.map (·.id) == [2] do
+    throw (IO.userError s!"wrong call order witness: {repr failure}")
+  match accepted : applyCheckedNaming state (move 2) with
+  | .error why => throw (IO.userError why.reason)
+  | .ok moved =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.proof matches .ordered _) = true))
+      | throw (IO.userError "the first call lost ordered links")
+    unless (moved.program.find "call.mjs").map (fun m => m.body.map Prod.fst) == some [2] do
+      throw (IO.userError "the first call did not move")
+    let linked ← IO.ofExcept (checkLink state.baseline)
+    let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0))
+      | throw (IO.userError "link did not finish in the root region")
+    match cut : executableUnits linked with
+    | [a, b] =>
+      match found : directInitializer? linked.ready a with
+      | none => throw (IO.userError "missing first initializer")
+      | some first =>
+        let dispatch : Nat → Call World.probe := fun _ _ _ _ s =>
+          if ((s.cellAt first.result).bind Binding.value).isSome then .ok (.num 22) s else .ok (.num 11) s
+        have start : AfterPrefix state.baseline [] dispatch 20 [a, b] linked.ready := by
+          rw [← cut]
+          exact .start linked root
+        match reply : first.pending.invoke (dispatch 22) { linked.ready with region := first.id + 1 } with
+        | .ok () after =>
+          have cursor := applyCheckedNaming_afterPrefix accepted ordered (start.resume found reply)
+          match second : directInitializer? after b with
+          | some site =>
+            have _next := cursor.reaches second
+            let output ← IO.ofExcept (checkLink moved.program)
+            let .ok () final := DirectCallSchedule.run dispatch 24 (unitsOf output.linked) output.ready
+              | throw (IO.userError "the moved calls did not complete")
+            let some cells := exports World.probe moved.program | throw (IO.userError "missing exports")
+            unless cells.lookup "first" == some first.result && cells.lookup "result" == some site.result &&
+                (final.cellAt first.result).bind Binding.value == some (.num 11) &&
+                (final.cellAt site.result).bind Binding.value == some (.num 22) do
+              throw (IO.userError "dispatch observed the wrong live cells")
+          | none => throw (IO.userError "missing second initializer after the reply")
+        | _ => throw (IO.userError "the first reply failed")
+    | _ => throw (IO.userError "expected two executable calls")
+
 def test : IO Unit := do
+  testMovedPrefix
   testMovedOpenCall
   testHostBranch
   testDirectCallContinuation
+  testPrivateCall false false
+  testPrivateCall false true
+  testPrivateCall true false
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead
@@ -420,5 +566,5 @@ def test : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit :=
+public def main : IO Unit :=
   EsmSplit.Approaches.Operations.test

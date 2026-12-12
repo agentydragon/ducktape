@@ -1,0 +1,18 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "reference",
+    srcs = [
+        "sandbox.go",
+        "sandbox_name.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/reference",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = ["@io_k8s_apimachinery//pkg/util/validation"],
+)
+
+go_test(
+    name = "reference_test",
+    srcs = ["sandbox_name_test.go"],
+    embed = [":reference"],
+)

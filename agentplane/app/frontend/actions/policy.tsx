@@ -9,6 +9,7 @@ import {
 } from "../../../action_service/api/contracts/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import { useOptionalStreamStatus } from "../transport/stream_status";
 import { followWatch } from "../transport/watch_stream";
 
 /** The Action Service's own auto-approval policy, in evaluation order. */
@@ -26,18 +27,18 @@ export function ActionPolicySection({
       </Alert>
     );
   if (!policy) return <></>;
+  const kind = policy.identity ? "Identity" : "ServiceAccount";
   return (
     <Stack gap="md">
       {!policy.synced && (
         <Alert color="orange" role="alert" title="The Action Service's watch has not synced">
-          Nothing auto-decides until it has: every Action from this ServiceAccount waits for the operator, whatever the
-          objects say.
+          Auto-approval is unavailable until the watch syncs.
         </Alert>
       )}
-      <Title order={5}>Auto-approve if</Title>
-      {policy.autoApproveIf.length === 0 ? (
+      <Title order={5}>Action auto-approval</Title>
+      {!policy.synced ? null : policy.autoApproveIf.length === 0 ? (
         <Text size="sm" c="dimmed">
-          Nothing: every Action from this ServiceAccount waits for the operator.
+          No auto-approval rules for this {kind}.
         </Text>
       ) : (
         <Table>
@@ -114,32 +115,49 @@ export function ActionPolicyWatch({
   subject,
   fence = "",
 }: {
-  subject: { namespace: string; name: string } | null | undefined;
+  subject: { namespace: string; name: string } | { name: string; uid: string } | null | undefined;
   fence?: string;
-}): JSX.Element {
-  const namespace = subject?.namespace ?? "";
+}): JSX.Element | null {
   const name = subject?.name ?? "";
-  const identity = namespace && name ? `${fence}\0${namespace}\0${name}` : "";
+  const uid = subject && "uid" in subject ? subject.uid : "";
+  const namespace = subject && "namespace" in subject ? subject.namespace : "";
+  const key = name && (uid || namespace) ? JSON.stringify([fence, name, uid, namespace]) : null;
   const follow = useMemo(() => {
-    if (!identity) return null;
-    const params = new URLSearchParams({ "subject.namespace": namespace, "subject.name": name });
+    if (!key) return null;
+    const params = new URLSearchParams(
+      uid ? { "identity.name": name, "identity.uid": uid } : { "subject.namespace": namespace, "subject.name": name }
+    );
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
       followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
         onOpen: handlers.onOpen,
         onFrame: (result) => {
           const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
-          if (!policy || policy.subject?.namespace !== namespace || policy.subject.name !== name)
+          if (
+            !policy ||
+            (uid
+              ? policy.subject || policy.identity?.uid !== uid || policy.identity.name !== name
+              : policy.identity || policy.subject?.namespace !== namespace || policy.subject.name !== name)
+          )
             throw new Error("Action Service returned a different subject");
           handlers.onValue(policy);
         },
         onConnection: handlers.onConnection,
       });
-  }, [identity, name, namespace]);
-  const { value: policy, connection } = useWatchValue(follow, true, identity || null);
+  }, [key, name, namespace, uid]);
+  const { value: policy, connection } = useWatchValue(follow, false, key);
+  useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);
+  if (!key) return null;
+  if (!policy)
+    return connection.phase === "reconnecting" ? (
+      <ActionPolicySection policy={null} error={connection.lastError ?? "Action policy watch disconnected"} />
+    ) : (
+      <Text role="status">Waiting for Action policy…</Text>
+    );
+  if (connection.phase === "live") return <ActionPolicySection policy={policy} />;
   return (
-    <ActionPolicySection
-      policy={policy}
-      error={connection.phase === "reconnecting" ? (connection.lastError ?? "Action policy watch disconnected") : null}
-    />
+    <Box opacity={0.65}>
+      <Text role="status">Last seen Action policy. Waiting for an update…</Text>
+      <ActionPolicySection policy={policy} />
+    </Box>
   );
 }

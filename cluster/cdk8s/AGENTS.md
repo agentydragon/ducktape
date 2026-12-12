@@ -52,8 +52,8 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   `*_chart(app)` is the same shape. The entry point holds no environment data.
 - **References, not names**: `Service(selector=deployment)`,
   `Volume.from_config_map(config_map)`, `RoleBinding(..., role=role)`; network rules target a
-  workload via the owning module's exported constant
-  (`cilium.endpoint_labels(namespace, egress.NAME)`). Helpers return the object they build.
+  workload via its owner's reference (`egress.proxy(namespace).pods.admit(port)`).
+  Helpers return the object they build.
 - **A name carries only what its namespace does not**: in namespace `atuin`, `server`,
   `quota`, `data`. The namespace's main workload and its Service/HTTPRoute/monitors may use
   the namespace name or `app`. Accepted stutter we don't author: Helm/operator-derived
@@ -326,8 +326,7 @@ dict fails only at apply, if at all. Tiers, in order:
    that CRD's generic wrappers. `providers/<name>/` holds only what the CRD schema defines
    — never a ducktape namespace, secret name, hostname, topology fact, or one caller's use
    of a field the schema leaves untyped (a freeform `metadata: map[string]string`); those
-   stay in the ducktape module, passed as parameters (`haku_ci/runner.py` owns its KEDA
-   `forgejo-runner` scaler `metadata`, agentydragon/ducktape#7952). Use the generated resource
+   stay in the ducktape module, passed as parameters (agentydragon/ducktape#7952). Use the generated resource
    and spec directly unless a helper adds validation, policy defaults, references, typed
    variants, or coordinated construction; forwarding spec fields alone adds no value.
    Wrapper design: the `cdk8s_builders` skill.

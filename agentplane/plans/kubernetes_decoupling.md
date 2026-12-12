@@ -45,11 +45,11 @@ what an API-server-free configuration must replace or scope out.
   Sandbox-backed executor, and for the services' own Deployments. The central creation contract in
   review ([#15436](https://github.com/agentydragon/ducktape/pull/15436), open)
   proposes zero-environment central Sessions, which need no executor at all.
-- **Commands already run in an environment that is not a Pod in tests.**
-  [`sampler/test_gateway_integration.py`](../sampler/test_gateway_integration.py) and
-  [`env/e2e`](../env/e2e/README.md) run the Runtime as a process or container and the Gateway as a
-  process, with a bare kube-apiserver and no kubelet; [`sandboxes/testing/kubernetes.py`](../sandboxes/testing/kubernetes.py)
-  writes the Pod record with a loopback IP. Kubernetes there is bookkeeping only.
+- **Runtime tests already run without a kubelet.** The
+  [central sampler integration test](../sampler/test_gateway_integration.py) starts the Dispatcher and
+  Environments as processes. The [Runner driver](../env/e2e/README.md#test-infrastructure) connects directly
+  to Runtime. Both use a bare API server. The [Sandbox fixture](../sandboxes/testing/kubernetes.py) records
+  a Ready Pod with a loopback IP and binds the workload registration to that Pod.
 - **Go test files** start a real API server (`testing/envtest`, `testing/kubeapiserver`)
   across the Action Service, egress, environments (the Sandbox Controller), History, Notifications,
   the Dispatcher, LLM ingress, PolicyService, the Policy Controller and identity. They are not

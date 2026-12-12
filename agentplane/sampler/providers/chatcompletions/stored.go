@@ -2,7 +2,6 @@ package chatcompletions
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -61,12 +60,8 @@ func PrepareRequest(store content.ContentWriter, model, effort string, instructi
 // PrepareNextProfile updates the retained profile for new requests. Already
 // committed attempts still render their original profile on retry or inspection.
 func PrepareNextProfile(store content.ReadWriter, id content.ContentID, model, effort string) (content.ContentID, error) {
-	raw, err := load(store, id, profileKind)
+	profile, err := content.GetJSON[requestProfile](store, id, profileKind)
 	if err != nil {
-		return "", err
-	}
-	var profile requestProfile
-	if err := json.Unmarshal(raw, &profile); err != nil {
 		return "", err
 	}
 	if profile.StreamOptions != nil && profile.StreamOptions.IncludeUsage && profile.ReasoningEffort == effort && profile.Model == model {
@@ -81,12 +76,8 @@ func PrepareNextProfile(store content.ReadWriter, id content.ContentID, model, e
 // PrepareCompactionRequest keeps the sampling tool definitions in the prompt and
 // disables their selection for the appended summary request.
 func PrepareCompactionRequest(store content.ReadWriter, profileID content.ContentID, config CompactionConfig) (content.ContentID, content.ContentID, error) {
-	raw, err := load(store, profileID, profileKind)
+	profile, err := content.GetJSON[requestProfile](store, profileID, profileKind)
 	if err != nil {
-		return "", "", err
-	}
-	var profile requestProfile
-	if err := json.Unmarshal(raw, &profile); err != nil {
 		return "", "", err
 	}
 	profile.ToolChoice = "none"
@@ -108,31 +99,16 @@ func StoreRecord(store content.ContentWriter, raw json.RawMessage) (content.Cont
 }
 
 func RestoreRecord(store content.ContentReader, id content.ContentID) (json.RawMessage, error) {
-	return load(store, id, messageKind)
+	return content.GetPayload(store, id, messageKind)
 }
 
 func RestoreRequest(store content.ContentReader, id content.ContentID, records []json.RawMessage) ([]byte, error) {
-	raw, err := load(store, id, profileKind)
+	profile, err := content.GetJSON[requestProfile](store, id, profileKind)
 	if err != nil {
-		return nil, err
-	}
-	var profile requestProfile
-	if err := json.Unmarshal(raw, &profile); err != nil {
 		return nil, err
 	}
 	return json.Marshal(struct {
 		requestProfile
 		Messages []json.RawMessage `json:"messages"`
 	}{profile, records})
-}
-
-func load(store content.ContentReader, id content.ContentID, kind content.ContentKind) (json.RawMessage, error) {
-	row, err := store.GetContent(id)
-	if err != nil {
-		return nil, err
-	}
-	if row.Kind != kind {
-		return nil, fmt.Errorf("stored content %s has kind %q, expected %q", id, row.Kind, kind)
-	}
-	return row.Payload, nil
 }

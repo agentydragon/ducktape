@@ -1,5 +1,6 @@
 /** Public-safe representative policy inventory: the shape and volume of a real coder identity. */
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";
 import { HOUR, ago } from "./clock";
 import {
   IdentitySchema,
@@ -285,6 +286,7 @@ export function realisticPolicyGrants(): {
   const binding = (name: string, subject: string, owned = false) =>
     fromJson(PolicyBindingSchema, {
       identity: { namespace, name, uid: `binding-${name}` },
+      subjectIdentityUid: subject === "personal" ? PERSONAL_IDENTITY_UID : identity.identity!.uid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
       spec: { subject: { identity: { name: subject } }, policySets: references },
@@ -303,6 +305,7 @@ export function realisticPolicyGrants(): {
     identityBinding: binding("coder-identity-owned", "coder-identity", true),
     operatorBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "coder-identity-extra", uid: "binding-coder-extra" },
+      subjectIdentityUid: "identity-coder",
       generation: "1",
       spec: {
         subject: { identity: { name: "coder-identity" } },
@@ -318,6 +321,7 @@ export function realisticPolicyGrants(): {
     }),
     sandboxBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
+      subjectIdentityUid: "identity-coder",
       generation: "1",
       ownerReferences: [
         {
@@ -328,7 +332,10 @@ export function realisticPolicyGrants(): {
           controller: false,
         },
       ],
-      spec: { subject: { identity: { name: "coder-identity" } }, policySets: ["github-agent", "rerun-failed-jobs"] },
+      spec: {
+        subject: { identity: { name: "coder-identity" } },
+        policySets: ["github-agent", "rerun-failed-jobs"],
+      },
       egressDiagnostics: {
         resolvedSets: [
           { identity: { namespace, name: "github-agent", uid: "set-github-agent" }, generation: "1", ruleIndices: [0] },

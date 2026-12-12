@@ -8,14 +8,17 @@ namespace CoreJS.DirectCallSchedule
 
 variable {W : World}
 
-/-- Open the dispatch of the outer call in `const x = f(...args)`. CoreJS
-still evaluates the actual callee and arguments and initializes the linked
-cell in the state returned by the call. Nested calls use CoreJS dispatch. -/
+/-- Open the outer call in `const x = f(...args)` and `f(...args);`. CoreJS
+evaluates the callee and arguments, including any nested calls. Only a
+declaration binds the return value. -/
 def step (dispatch : Nat → Call W) (fuel id : Nat) (stmt : Stmt) (env : Env) : M W Flow :=
   inRegion id <| match fuel, stmt with
   | n + 2, .decl .const x (.call f args) => do
       let v ← directExprCall (dispatch n) (evalExpr n env f) (evalArgs n env args)
       initVar env x v
+      pure .normal
+  | n + 2, .expr (.call f args) => do
+      let _ ← directExprCall (dispatch n) (evalExpr n env f) (evalArgs n env args)
       pure .normal
   | _, _ => execStmt fuel env stmt
 
@@ -39,6 +42,10 @@ private theorem step_same (dispatch : Nat → Call W) (fuel id : Nat) (stmt : St
       (same n).args env env' args (agree.mono fun a h => by simp [h])]
     exact congrArg (inRegion id) (M.bind_congr rfl fun v => by
       rw [initVar_agree (agree.vars x (by simp)) v])
+  next n f args =>
+    simp only [Stmt.free, Expr.free] at agree
+    rw [(same n).expr env env' f (agree.mono fun a h => by simp [h]),
+      (same n).args env env' args (agree.mono fun a h => by simp [h])]
   next => exact runUnit_agree agree _ _
 
 /-- Order, code and the lexical bindings of each unit suffice for the whole

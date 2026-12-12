@@ -18,19 +18,14 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import loki_endpoints
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "loki-read-proxy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/loki-read-proxy"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/loki-read-proxy-image-pins"
 _IMAGE = "git.allegedly.works/ducktape-ci/loki-read-proxy:unset"
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=80),
-    pods=Pods(namespace=NAME, labels=(("app.kubernetes.io/name", NAME),)),
-    target_port=8080,
-)
+SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=80), target_port=8080)
 
 # Namespaces an *anonymous* request may query. A request carrying a Kubernetes bearer token
 # ignores this list: its namespaces are authorized by the token's RBAC instead.
@@ -58,7 +53,6 @@ NAMESPACE_ALLOWLIST = (
     "grocy-sf",
     "grocy-vallejo",
     "ha-mcp",
-    "haku-ci",
     "haku-gitlab-ci",
     "kube-system",
     "kyverno",

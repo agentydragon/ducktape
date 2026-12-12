@@ -38,7 +38,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/ollama"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/ollama/image-pins"
 _SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
 _NAME = "ollama"
-_PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
+_PODS = Pods.for_app(namespace=NAMESPACE, name=_NAME)
 # Ollama's own API, without auth, for in-cluster clients.
 SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=11434), pods=_PODS)
 # The bearer-checking nginx in front of it, which the public route targets.

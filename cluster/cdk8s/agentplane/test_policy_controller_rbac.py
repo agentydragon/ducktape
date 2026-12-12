@@ -100,7 +100,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert settings.workload_reader_namespaces == {
         ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
-        EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
+        EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
         GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},

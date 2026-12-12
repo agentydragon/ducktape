@@ -51,6 +51,7 @@ test("the reference world runs the modeled property definition", () => {
 
 test("a model stop: a move after it is not covered", () => {
   const verdict = split(truncating, [3]);
+  assert.equal(verdict.reference.unansweredHostRef, undefined);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
     { end: "stopped", cause: "model", ordinal: 2 }
@@ -395,6 +396,37 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
 
+test("reentrant Proxy reads see a trap deleted during lookup", () => {
+  const source = `const marker = 1;
+    let trace = "";
+    const handler = {
+      get get() {
+        trace += "lookup ";
+        delete this.get;
+        const nested = wrapper.answer;
+        trace += "resume ";
+        return function (target, key, receiver) {
+          if (this !== handler || key !== "answer" || receiver !== wrapper) throw 1;
+          trace += "trap ";
+          return nested + 1;
+        };
+      }
+    };
+    const wrapper = new Proxy({
+      get answer() {
+        if (this !== wrapper) throw 2;
+        trace += "forward ";
+        return 41;
+      }
+    }, handler);
+    if (wrapper.answer !== 42 || trace !== "lookup forward resume trap ") throw 3;
+    if (wrapper.answer !== 41 || trace !== "lookup forward resume trap forward ") throw 4;`;
+  vm.runInNewContext(`"use strict";\n${source}`);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world runs shared primitive calls", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -410,6 +442,32 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
+
+test("string searches use UTF-16 positions through primitive method dispatch", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const text = "a😀a";
+      if (!text.startsWith("😀", 1.5) || !text.endsWith("😀", 3)) throw 1;
+      if (text.includes("😀", 2) || text.indexOf("a", 1) !== 3) throw 2;
+      if (!text.endsWith("a") || text.endsWith("a", 0)) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], []);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+for (const [label, body] of [
+  ["a RegExp query", '"abc".endsWith(/c/);'],
+  ["an object position", '"abc".indexOf("a", { valueOf() { return 1; } });'],
+  ["a prototype replacement", 'String.prototype.endsWith = () => false; "abc".endsWith("c");'],
+]) {
+  test(`string search cannot assume intrinsic behavior with ${label}`, () => {
+    const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
+    const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
 
 test("the reference world recognizes Array.prototype.at in a feature probe", () => {
   const files = {
@@ -538,11 +596,12 @@ test("the ecmascript promise supplies only selected Math members", () => {
   for (const key of ["imul", "trunc"]) {
     const reference = run(`Math.${key}(2.5, 3);`, 1);
     assert.equal(reference.end, "stopped");
+    assert.deepEqual(reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key });
     assert.equal(reference.reason, `unsupported host reference %Math%.${key}`);
   }
 });
 
-test("Proxy construction stops at a direct Proxy handler before any trap lookup", () => {
+test("Proxy construction leaves ordinary and proxied handlers untouched", () => {
   const construct = (handler) => `const marker = 1;
     const handler = ${handler};
     void new Proxy({}, handler);`;
@@ -553,11 +612,7 @@ test("Proxy construction stops at a direct Proxy handler before any trap lookup"
   const run = (source) =>
     split({ "entry.mjs": source }, [0], ["--placement-only", "--host-promise", "ecmascript"]).reference;
   assert.equal(run(ordinary).end, "normal");
-  const stopped = run(proxied);
-  assert.equal(stopped.end, "stopped");
-  assert.equal(stopped.ordinal, 2);
-  assert.equal(stopped.cause, "model");
-  assert.equal(stopped.reason, "unsupported Proxy internal method");
+  assert.equal(run(proxied).end, "normal");
 });
 
 test("the stock CLI uses only the selected startup type observations", () => {

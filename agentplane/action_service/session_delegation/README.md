@@ -35,11 +35,13 @@ Actions inventory grant can expose a bounded page of the deployment's Environmen
 return opaque continuation tokens that must be used with the same authority. Exact reads can answer
 not found for an absent resource or one outside the selected authority's visibility.
 
-For `sessions/create`, caller Identity must own the target Environment and hold `bind_session`.
+For `sessions/create`, caller Identity needs `session_access.create` on the execution Identity
+and `bind_session` on the Environment. Supply `execution_identity` with its exact name and UID
+for cross-Identity creation. Omit it to create as the caller.
 Service authority confirms the exact Environment and reads its named, live execution Identity from
 PolicyService. Dispatcher rechecks the Environment and Identity at Session admission in both cases.
-Under service authority, input, interrupt, model and reasoning-effort commands also confirm the
-exact Environment with Environment Service before sending its UID to Dispatcher. Cancellation
+Input, interrupt, model and reasoning-effort commands go directly to Dispatcher by Session ID.
+Caller Identity requires control of the Session's execution Identity. Cancellation
 checks the command's Session and kind with Dispatcher before requesting cancellation.
 
 Environment discovery lists native runtime choices. Obtain a central model name from the operator

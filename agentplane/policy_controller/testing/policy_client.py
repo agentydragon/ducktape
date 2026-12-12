@@ -140,9 +140,9 @@ class PolicyClient:
             policy_service_pb2.DeletePolicyBindingRequest(name=name, record_uid=record_uid),
         )
 
-    async def bindings_for_identity(self, name: str) -> list[policy_service_pb2.PolicyBinding]:
+    async def bindings_for_identity(self, identity_uid: str) -> list[policy_service_pb2.PolicyBinding]:
         frames = self._service.WatchPolicyBindings(
-            policy_service_pb2.WatchPolicyBindingsRequest(identity=name), timeout=self._timeout_s
+            policy_service_pb2.WatchPolicyBindingsRequest(identity_uid=identity_uid), timeout=self._timeout_s
         )
         result: list[policy_service_pb2.PolicyBinding] = []
         try:
@@ -152,7 +152,7 @@ class PolicyClient:
                 result.extend(frame.snapshot.bindings)
         finally:
             frames.cancel()
-        raise RuntimeError(f"PolicyBinding watch for {name!r} ended before its snapshot completed")
+        raise RuntimeError(f"PolicyBinding watch for Identity UID {identity_uid!r} ended before its snapshot completed")
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """The Identity as PostgreSQL assigned it, with its stable UID."""

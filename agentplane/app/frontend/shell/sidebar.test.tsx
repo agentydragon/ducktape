@@ -376,6 +376,43 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(location()).toBe("/threads/t-1");
 });
 
+it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
+  vi.useFakeTimers();
+  const {
+    sandboxStream: { served, pathname },
+  } = await render([], { original: sandbox("original") });
+  const mark = () => container.querySelector("button.agentplane-thread-list-state-icon")?.getAttribute("aria-label");
+  const first = latestOn(served, pathname);
+  const label = mark();
+  expect(label).toMatch(/^Sandbox status: /);
+  await act(async () => first.drop());
+  const stale = label?.replace("Sandbox status: ", "Sandbox status: Last seen: ");
+  expect(mark()).toBe(stale);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  const partial = latestOn(served, pathname);
+  const snapshot = { snapshot: { environments: [toJson(EnvironmentDescriptorSchema, sandbox("replacement"))] } };
+  await act(async () => partial.send(snapshot));
+  expect(mark()).toBe(stale);
+  expect(container.textContent).not.toContain("replacement");
+  await act(async () =>
+    partial.send({ removed: { namespace: "agentplane-test", name: "original", uid: sandbox("original").target!.uid } })
+  );
+  expect(mark()).toBe(stale);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  const complete = latestOn(served, pathname);
+  await act(async () => {
+    complete.send(snapshot);
+    complete.send({ snapshotComplete: {} });
+  });
+  expect(mark()).toBe(label);
+  expect(container.textContent).toContain("replacement");
+  expect(container.textContent).not.toContain("original");
+});
+
 it("shows chevrons in the shared status indicator when a fresh sidebar thread has an active turn", async () => {
   const active = thread({
     metadata: {

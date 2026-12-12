@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -33,7 +34,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 		return err == nil && f.objects.Get(ctx, key, &pod) == nil && row.Status.RunnerCredential != nil &&
 			row.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
-	if pod.Labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) || len(pod.OwnerReferences) != 0 {
+	if pod.Labels[reference.SandboxUIDLabel] != string(sandbox.UID) || len(pod.OwnerReferences) != 0 {
 		t.Fatalf("Pod labels %v and owners %v, want the row's UID label and no owner", pod.Labels, pod.OwnerReferences)
 	}
 	if err := f.policy.WorkloadRecords().Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {

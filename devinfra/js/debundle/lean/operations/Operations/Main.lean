@@ -1,22 +1,27 @@
-import Operations.ScheduleReport
-import Operations.Deployment
-import Operations.DeploymentStartup
-import Operations.Discover
-import Operations.Graph
-import Operations.FrameMap
-import Operations.Move
-import Operations.Reference
-import Operations.Resolved
-import Operations.SelectorCandidates
-import Operations.SelectorOutput
-import Operations.SelectorSpecTree
-import Hash.Sha256.Fast
-import Hash.Sha256.Hex
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.ESTreeEmit
-import EsmSplit.ESTreeUnits
-import EsmSplit.ModuleFiles
+module
+
+public import Operations.ScheduleReport
+public import Operations.Deployment
+public import Operations.DeploymentStartup
+public import Operations.Discover
+public import Operations.Graph
+public import Operations.FrameMap
+public import Operations.Move
+public import Operations.Reference
+public import Operations.Resolved
+public import Operations.SelectorCandidates
+public import Operations.SelectorOutput
+public import Operations.SelectorSpecTree
+public import Operations.UnitTrace
+public import Hash.Sha256.Fast
+public import Hash.Sha256.Hex
+public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeEmit
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.ModuleFiles
+
+public section
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
@@ -170,14 +175,9 @@ private structure ReportSink where
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
 
-/-- A normal source execution transfers to the final program in the very same
-world and at the same fuel, including its complete final state. -/
-private theorem certifiedStartup {ps before after} (runs : Strength.Holds .runs (CoreJS.HostPromise.Worlds ps) before after)
-    (completed : StartupCompletes ps before) : StartupCompletes ps after := by
-  obtain ⟨w, n, s, hw, normal⟩ := completed
-  exact ⟨w, n, s, hw, (runs w hw [] n).symm.trans normal⟩
-
-private def normalEvidence {ps after} (_ : StartupCompletes ps after) (world : String) : Json :=
+private def normalEvidence {ps before after}
+    (_ : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s)
+    (world : String) : Json :=
   Json.mkObj [("world", .str world), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
@@ -196,7 +196,11 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
-  sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
+  have matched : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s := by
+    obtain ⟨w, n, s, hw, normal⟩ := completed
+    rw [exactProof] at holds
+    exact ⟨w, n, s, hw, certifiedStartup holds hw normal⟩
+  sink.startup.set (some (normalEvidence matched world))
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
@@ -316,7 +320,7 @@ private def graphOutput (graph : CheckedGraph)
   for part in graph.parts do
     let file := part.file
     let verbatim := match part.modules with
-      | [m] => m.imports == part.original.imports
+      | [m] => part.renames.isEmpty && m.imports == part.original.imports
       | _ => false
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
@@ -853,3 +857,10 @@ def main (args : List String) : IO UInt32 := do
     pure 1
 
 end EsmSplit.Approaches.Operations
+
+/-- Exit explicitly: a reference run given up after its budget may still be running. -/
+def main (args : List String) : IO UInt32 := do
+  let code ← EsmSplit.Approaches.Operations.main args
+  (← IO.getStdout).flush
+  IO.Process.exit code.toUInt8
+end

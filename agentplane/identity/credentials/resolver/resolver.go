@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -138,7 +138,7 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 	peer := Peer{Workload: workload}
 	if name, uid, ok := record.Sandbox(); ok {
 		peer.Owner = &metav1.OwnerReference{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: name, UID: uid, Controller: new(true),
+			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: name, UID: uid, Controller: new(true),
 		}
 	}
 	// An owned incarnation is proven only through its accepted binding, and clearing or replacing

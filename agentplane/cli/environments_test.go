@@ -22,28 +22,38 @@ import (
 type environmentFixture struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	unaryLog
-	resumeErr error
+	actingIdentity *identitypb.Identity
+	getErr         error
+	resumeErr      error
 }
 
 func (f *environmentFixture) GetEnvironmentByName(
-	_ context.Context,
+	ctx context.Context,
 	request *environmentpb.GetEnvironmentByNameRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{
+	return f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
 		Target: &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: request.GetName(), Uid: "sandbox-uid-1"},
-	}, nil
+	})
 }
 
 func (f *environmentFixture) GetEnvironment(
 	_ context.Context,
 	request *environmentpb.GetEnvironmentRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target: request.GetTarget(),
 		ObservedState: &environmentpb.EnvironmentObservedState{
 			Readiness: &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY},
 		},
-	}, nil
+	}
+	if f.actingIdentity != nil {
+		descriptor.IdentityName = &f.actingIdentity.Name
+		descriptor.IdentityUid = &f.actingIdentity.Uid
+	}
+	return descriptor, nil
 }
 
 func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {

@@ -77,12 +77,12 @@ func (i Identity) valid() bool { return i.Name != "" && i.UID != "" }
 // UID may be absent, and a central Session may have no Sandbox attribution.
 type Sandbox struct{ Namespace, Name, UID string }
 
-// ReadScope limits retained reads to one immutable execution Identity, or
+// ReadScope limits retained reads to exact execution Identities, or
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
 // Session.
 type ReadScope struct {
-	identity *Identity
-	all      bool
+	identities []Identity
+	all        bool
 }
 
 // OwnedByIdentity returns a scope for the Sessions recorded as executing as exactly one Identity
@@ -91,8 +91,17 @@ func OwnedByIdentity(identity Identity) ReadScope {
 	if !identity.valid() {
 		return ReadScope{}
 	}
-	copy := identity
-	return ReadScope{identity: &copy}
+	return ReadScope{identities: []Identity{identity}}
+}
+
+// OwnedByIdentities matches exact pairs, never the cross product of names and UIDs.
+func OwnedByIdentities(owners []Identity) ReadScope {
+	for _, owner := range owners {
+		if !owner.valid() {
+			return ReadScope{}
+		}
+	}
+	return ReadScope{identities: owners}
 }
 
 // AllSessions returns the explicit unfiltered scope used only by configured Pod-bound backend readers.
@@ -104,12 +113,19 @@ func (scope ReadScope) Predicate(alias string, firstArgument int) (string, []any
 	if scope.all {
 		return "TRUE", nil
 	}
-	if firstArgument >= 1 && scope.identity != nil && scope.identity.valid() {
-		return fmt.Sprintf("%s.execution_identity_name = $%d AND %s.execution_identity_uid = $%d",
-				alias, firstArgument, alias, firstArgument+1),
-			[]any{scope.identity.Name, scope.identity.UID}
+	if firstArgument < 1 || len(scope.identities) == 0 {
+		return "FALSE", nil
 	}
-	return "FALSE", nil
+	if len(scope.identities) == 1 {
+		owner := scope.identities[0]
+		return fmt.Sprintf("%s.execution_identity_name = $%d AND %s.execution_identity_uid = $%d", alias, firstArgument, alias, firstArgument+1), []any{owner.Name, owner.UID}
+	}
+	names, uids := make([]string, 0, len(scope.identities)), make([]string, 0, len(scope.identities))
+	for _, owner := range scope.identities {
+		names = append(names, owner.Name)
+		uids = append(uids, owner.UID)
+	}
+	return fmt.Sprintf("(%s.execution_identity_name, %s.execution_identity_uid::text) IN (SELECT * FROM unnest($%d::text[], $%d::text[]))", alias, alias, firstArgument, firstArgument+1), []any{pq.Array(names), pq.Array(uids)}
 }
 
 type Checkpoint struct {

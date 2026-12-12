@@ -31,7 +31,7 @@ const (
 )
 
 func waitTooLong(maxWaitSeconds float64) toolError {
-	return toolError(fmt.Sprintf("wait.wait_seconds must be at most %s seconds for this instance.", seconds(maxWaitSeconds)))
+	return toolError(fmt.Sprintf("wait.wait_seconds must be at most %g seconds for this instance.", maxWaitSeconds))
 }
 
 func unknownAction(group, name string) toolError {

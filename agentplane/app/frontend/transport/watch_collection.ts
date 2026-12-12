@@ -190,6 +190,8 @@ export type CollectionWatchHandlers<F> = {
 export type CollectionWatch<T> = {
   /** The last complete collection, kept through a reconnect until the next snapshot completes; null before the first. */
   items: T[] | null;
+  /** The active stream has published its snapshot checkpoint; retained items alone are not current. */
+  current: boolean;
   connection: StreamConnection;
   /** Show a held item's copy read outside the watch, e.g. a mutation's answer. */
   replace: (item: T) => void;
@@ -217,8 +219,10 @@ export function useWatchCollection<T, S, R = never>(
 ): CollectionWatch<T> {
   const [items, setItems] = useState<T[] | null>(null);
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
+  const [checkpoint, setCheckpoint] = useState(false);
   const collection = useRef<WatchCollection<T, R> | null>(null);
   useEffect(() => {
+    setCheckpoint(false);
     if (follow === null) {
       setItems(null);
       return;
@@ -232,16 +236,25 @@ export function useWatchCollection<T, S, R = never>(
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();
+        setCheckpoint(false);
         if (clearOnReconnect) {
           setItems(null);
           setConnection({ phase: "connecting", since: Date.now() });
         }
       },
       onFrame: (frame) => {
-        if (watched.apply(frame, snapshotItems)) setItems(watched.snapshotValues());
+        if (watched.apply(frame, snapshotItems)) {
+          setItems(watched.snapshotValues());
+          if (frame.case === "snapshotComplete") setCheckpoint(true);
+        } else if (frame.case === "reconnectRequired") {
+          setCheckpoint(false);
+        }
       },
       onConnection: (next) => {
-        if (clearOnReconnect && next.phase !== "live") setItems(null);
+        if (next.phase !== "live") {
+          setCheckpoint(false);
+          if (clearOnReconnect) setItems(null);
+        }
         setConnection(next);
       },
     });
@@ -271,7 +284,7 @@ export function useWatchCollection<T, S, R = never>(
     const watched = collection.current;
     setItems(watched?.reset(next) ? watched.snapshotValues() : [...next]);
   }, []);
-  return { items, connection, replace, reset };
+  return { items, current: follow !== null && checkpoint && connection.phase === "live", connection, replace, reset };
 }
 
 export type DeltaCollectionWatch<T> = {

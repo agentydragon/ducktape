@@ -164,6 +164,14 @@ jobs:
             .#checks.x86_64-linux.codex-execpolicy-evaluation \
             .#checks.x86_64-linux.gemini-cli-integration
 
+          # The PR checkout is already on the runner. Identify its exact path while
+          # bootstrap runs so the final upload can skip it without skipping other sources.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            nix flake metadata --json --no-write-lock-file . |
+              jq -er '"checkout_source=" + (.path // empty)' >> "$GITHUB_OUTPUT" ||
+              echo "::warning::Could not identify checkout source, keeping all Attic upload roots"
+          fi
+
       - name: Build public bootstrap closures
         run: |
           nix run .#nix-fast-build -- --no-nom --option pure-eval false --skip-cached --fail-fast \
@@ -202,3 +210,5 @@ jobs:
       - name: Finish Attic upload
         if: always() && github.event_name != 'pull_request_target'
         uses: ./.github/actions/finish-attic-upload
+        with:
+          checkout_source: ${{ steps.policy_checks.outputs.checkout_source }}

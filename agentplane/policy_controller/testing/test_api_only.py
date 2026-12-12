@@ -91,7 +91,9 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             await reader.GrantIdentityPolicyBinding(grant, timeout=_TIMEOUT)
         assert refused.value.code() == grpc.StatusCode.PERMISSION_DENIED
 
-        stream = reader.WatchPolicyBindings(pb.WatchPolicyBindingsRequest(identity=identity.identity.name), timeout=30)
+        stream = reader.WatchPolicyBindings(
+            pb.WatchPolicyBindingsRequest(identity_uid=identity.identity.uid), timeout=30
+        )
         frames = aiter(stream)
         try:
             assert (await anext(frames)).HasField("snapshot_complete")
@@ -108,6 +110,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             assert upsert.upsert.identity == binding.identity
             assert upsert.upsert.spec.policy_sets == [policy.identity.name]
             assert upsert.upsert.spec.subject.identity.name == identity.identity.name
+            assert upsert.upsert.subject_identity_uid == identity.identity.uid
 
             revoke = pb.DeletePolicyBindingRequest(name=binding.identity.name, record_uid=str(uuid4()))
             with pytest.raises(grpc.aio.AioRpcError) as stale:

@@ -27,6 +27,27 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
+test("a graph rename without a move rewrites the binding and keeps the importer verbatim", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-only-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  const importer = '// Keep this formatting.\nimport { total } from "./lib.mjs";\nexport {total};\n';
+  writeFileSync(entry, importer);
+  writeFileSync(path.join(tmp, "lib.mjs"), "const base = 40;\nconst total = base + 2;\nexport { total };\n");
+  writeFileSync(ops, JSON.stringify([{ op: "rename", module: "lib.mjs", binding: "base", to: "offset" }]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
+  const lib = readFileSync(path.join(out, "lib.mjs"), "utf8");
+  assert.match(lib, /const offset = 40;/);
+  assert.match(lib, /const total = offset \+ 2;/);
+  assert.doesNotMatch(lib, /\bbase\b/);
+  assert.equal(readFileSync(path.join(out, "main.mjs"), "utf8"), importer);
+  const { total } = await import(path.join(out, "main.mjs"));
+  assert.equal(total, 42);
+});
+
 test("renamed functions and classes show the new name", () => {
   const named = path.join(import.meta.dirname, "fixtures", "rename_named");
   const out = path.join(process.env.TEST_TMPDIR, "rename-named");
@@ -72,6 +93,37 @@ export { handler as run, enabled };
   assert.deepEqual(await observe(entry), ["handler", true]);
   assert.deepEqual(await split("moved", [move]), ["handler", true]);
   assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
+});
+
+test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-class-default-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(entry, "const Item = class {};\nconst Other = class Fixed {};\nexport { Item as default, Other };\n");
+  const names = async (file) => {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["Other", "default"]);
+    return [api.default.name, api.Other.name];
+  };
+  const split = async (dir, renames) => {
+    const out = path.join(tmp, dir);
+    const move = { source: "entry.mjs", target: "types.mjs", units: [0, 1] };
+    writeFileSync(ops, JSON.stringify([move, ...renames]));
+    const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(JSON.parse(run.stdout).certificateStartup, undefined);
+    if (renames.length) {
+      const types = readFileSync(path.join(out, "types.mjs"), "utf8");
+      assert.match(types, /const Box = class /);
+      assert.match(types, /const Alias = class Fixed /);
+    }
+    return names(path.join(out, "entry.mjs"));
+  };
+  const rename = (binding, to) => ({ op: "rename", module: "types.mjs", binding, to });
+  assert.deepEqual(await names(entry), ["Item", "Fixed"]);
+  assert.deepEqual(await split("moved", []), ["Item", "Fixed"]);
+  assert.deepEqual(await split("renamed", [rename("Item", "Box"), rename("Other", "Alias")]), ["Box", "Fixed"]);
 });
 
 test("a renamed class respells the references its body makes to itself", async () => {
@@ -148,6 +200,48 @@ for (const [name, source, rename, reason] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+test("restoration and reuse without moves preserve distinct live exports", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-live-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, 'import { step, count, advance } from "./lib.mjs"; export { step, count, advance };');
+  writeFileSync(
+    path.join(tmp, "lib.mjs"),
+    "const step = 3;\nlet count = 1;\nfunction advance() { count += step; }\nexport { step, count, advance };\n"
+  );
+  const rename = (binding, to) => ({ op: "rename", module: "lib.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([rename("step", "value"), rename("value", "step"), rename("count", "value")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const lib = readFileSync(path.join(out, "lib.mjs"), "utf8");
+  assert.match(lib, /const step = 3;/);
+  assert.match(lib, /let value = 1;/);
+  assert.match(lib, /value \+= step;/);
+  assert.match(lib, /value as count/);
+  const api = await import(path.join(out, "main.mjs"));
+  assert.deepEqual([api.step, api.count], [3, 1]);
+  api.advance();
+  assert.deepEqual([api.step, api.count], [3, 4]);
+});
+
+test("a second binding can reuse a released intermediate spelling", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-reuse-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, 'import { left, right } from "./lib.mjs"; export { left, right };');
+  writeFileSync(path.join(tmp, "lib.mjs"), "const left = 2; const right = left + 5; export { left, right };");
+  const move = { source: "lib.mjs", target: "values.mjs", units: [0, 1] };
+  const rename = (binding, to) => ({ op: "rename", module: "values.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([move, rename("left", "tmp"), rename("tmp", "first"), rename("right", "tmp")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(out, "values.mjs"), "utf8"), /const tmp = first \+ 5/);
+  const { left, right } = await import(path.join(out, "main.mjs"));
+  assert.deepEqual([left, right], [2, 7]);
+});
 
 test("a graph module's binding renames inside an opaque body and a moved unit", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-graph-"));

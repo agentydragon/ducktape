@@ -19,6 +19,7 @@ import { EnvironmentIdentity } from "./environment_identity";
 export function NewThreadForm({
   target,
   identityName,
+  identityUid,
   showIdentity,
   presetName,
   unavailableReason,
@@ -29,6 +30,7 @@ export function NewThreadForm({
 }: {
   target: EnvironmentTarget | null;
   identityName: string | null | undefined;
+  identityUid: string | null | undefined;
   showIdentity: boolean;
   /** Undefined while the Sandbox observation is unavailable; null for a Sandbox with no preset. */
   presetName: string | null | undefined;
@@ -190,7 +192,7 @@ export function NewThreadForm({
         {showIdentity && (
           <>
             <Divider />
-            <EnvironmentIdentity identityName={identityName} />
+            <EnvironmentIdentity identityName={identityName} identityUid={identityUid} />
           </>
         )}
         {disabledReason && (

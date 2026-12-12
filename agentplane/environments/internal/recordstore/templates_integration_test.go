@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
 )
 
 const testTemplate = "test-template"
 
-func templateSpec(stateVolume string) *sandboxapi.SandboxTemplateSpec {
-	return &sandboxapi.SandboxTemplateSpec{
-		StateVolume: sandboxapi.StateVolume{Name: stateVolume, Layout: sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}},
+func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
+	return &templatespec.SandboxTemplateSpec{
+		StateVolume: templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 }
 

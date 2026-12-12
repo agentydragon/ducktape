@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.CoreJS.Eval
 
 public section
@@ -43,6 +44,9 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
       | _, _, _ => none }
 
 private def realm : World := errorWorld (.some .chromium) (.identity "%Error%") (.identity "%DOMException%")
+
+private abbrev errorInstanceWorld : World :=
+  HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
 
 private def binding (name : String) : Expr := .prim (.globalRef name) []
 
@@ -189,6 +193,38 @@ private def checkECMAScriptPrototype : IO Unit := do
   | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
+private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
+  let env : Env := ⟨[], .undef, none⟩
+  let eval := evalExpr 100 env
+  let call := callFn 100
+  let original ← eval (.call (binding "Error") [.str "same payload"])
+  let samePayload ← eval (.call (binding "Error") [.str "same payload"])
+  let rethrow : Expr := .func (.mk (.fixed "rethrow") .normal false ["value"] [
+    .tryCatch (.throw (.var "value")) (some "caught") (.throw (.var "caught"))])
+  let rethrowFn ← eval rethrow
+  let escaped ← attempt (call rethrowFn .undef [original])
+  let .error escaped := escaped | unknown "rethrow helper returned instead of throwing"
+  let sameIdentity ← lift (strictEq escaped original errorInstanceWorld.hostObject)
+  let distinctIdentity ← lift (strictEq escaped samePayload errorInstanceWorld.hostObject)
+  let escapedMessage ← getProp call escaped (.str "message")
+  let otherMessage ← getProp call samePayload (.str "message")
+  pure [sameIdentity, !distinctIdentity,
+    escapedMessage == .str "same payload", otherMessage == .str "same payload"]
+
+private def checkEngineErrorBoundary : IO Unit := do
+  let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
+  let engineError := Val.error .type "same payload"
+  match strictEq engineError engineError errorInstanceWorld.hostObject with
+  | .error (.unknown detail) =>
+    unless detail == "two engine errors are compared" do
+      throw (IO.userError "engine error equality stopped for the wrong reason")
+  | _ => throw (IO.userError "engine error equality inferred identity from its payload")
+  match getProp (callFn 100) engineError (.str "message") state with
+  | .unknown (.model detail) _ =>
+    unless detail == "a property of an engine error" do
+      throw (IO.userError "engine error inspection stopped for the wrong reason")
+  | _ => throw (IO.userError "engine error property inspection crossed its boundary")
+
 def main : IO Unit := do
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
@@ -217,5 +253,11 @@ def main : IO Unit := do
   | _ => throw (IO.userError "error heritage failed")
   checkBoundaries
   checkECMAScriptPrototype
+  checkEngineErrorBoundary
+  match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
+  | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))
+  | .unknown why _ => throw (IO.userError s!"Error identity scenario stopped: {why.message}")
+  | .throw _ _ => throw (IO.userError "Error identity scenario threw")
+  | _ => throw (IO.userError "Error identity scenario did not complete")
 
 end

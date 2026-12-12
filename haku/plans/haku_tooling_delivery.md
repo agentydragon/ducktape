@@ -31,7 +31,7 @@ wrapper for its interpreter + `site-packages`). That worked, but left the "which
      environment before relying on that setting. Mechanism at the time:
      `network.allowedDomains` + the `anthropic-egress-control` proxy (see
      `devinfra/claude/web_env/docs/environment_discovery.md`).
-   - **(b) Agentplane egress policies** on `haku-sandbox` **and `haku-ci`** (the
+   - **(b) Agentplane egress policies** on `haku-sandbox` **and `haku-gitlab-ci`** (the
      agent-authored build compute) — see [`../docs/security.md`](../docs/security.md) enforcement
      inventory for the namespace fences and identities. The policy remains a constraint on
      delivery; do not assume new public destinations are reachable.
@@ -167,9 +167,9 @@ state; …) — treat this as scaffolding to extend.
 - **Publish `cli/` as a public artifact from haku-state CI**, built into the closure by ducktape's
   github job. **Discarded** — it's exactly the new laundered-exfil channel of constraint 4 (Haku
   writes `cli/` freely in haku-state; a public publish would carry whatever it injects).
-- **Build the closure in-cluster** (haku-ci builds + pushes to Attic) so haku-state source never
+- **Build the closure in-cluster** (haku-gitlab-ci builds + pushes to Attic) so haku-state source never
   reaches a github runner. Keeps source self-managed; re-architects the Attic pipeline (currently
-  github-only) and needs Nix in haku-ci — heavier.
+  github-only) and needs Nix in haku-gitlab-ci — heavier.
 - **`bazel build` the CLI in CI → ship the prebuilt `py_binary` runfiles via the cache** (see
   constraint 2). Same deliver-a-prebuilt-artifact family as the closure, but built by bazel
   in-cluster, so source stays self-managed in haku-state. Still needs an in-cluster build+push

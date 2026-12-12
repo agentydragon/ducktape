@@ -787,6 +787,12 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
+**Decision: [Identity-scoped Session access](../policy/sessionaccess/README.md).** Migrate
+Dispatcher and History reads together, then control, creation and launcher grants. Use the
+Session's recorded Identity for authorization regardless of placement. Keep the creator and
+controller attributable. Retire Sandbox-scoped broker checks only when the caller's replacement
+grant is enforced by the receiving service.
+
 **Ready in slices.** Use the [service facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services)
 to review these first changes. Each can be tried with a handwritten unary adapter.
 
@@ -807,8 +813,8 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    against the compact turn projection in `history/read_turns`. [History RPCs](../history_service/api/history/history_service.proto)
    · [Session Action contracts](../action_service/session_delegation/README.md)
 4. **Review the Dispatcher command adapters.** `sessions/create` resolves the target Identity and
-   translates placement. Service-authority input, interrupt and model or effort changes check
-   Environment Service first. `sessions/cancel_input` reads the receipt before cancelling. Decide
+   translates placement. Input, interrupt and model or effort changes go directly to
+   Dispatcher by Session ID. `sessions/cancel_input` reads the receipt before cancelling. Decide
    which preconditions belong in Dispatcher and which workflows need a separate Action. Preserve
    authorization, exact-incarnation checks and retry semantics. [Executor](../action_service/session_dispatcher/executor.go)
 
@@ -3877,7 +3883,7 @@ observed revocations and known expiries on open traffic.
 ### `STANDING_WORKLOAD_IDENTITY` — standing workloads run as Identities
 
 **Source complete; one deployment-specific observation remains.** Standing Haku workloads and the
-`haku-ci` relay now use Identity-subject `WorkloadCredential`s and PolicyBindings. Their Pods still
+`haku-gitlab-ci` relay now use Identity-subject `WorkloadCredential`s and PolicyBindings. Their Pods still
 run as their component ServiceAccounts for Kubernetes and network-policy purposes; those accounts
 and their attribution are retained. The staging proxy decision-log observation that the relay's
 Identity is the subject of the expected egress decision remains open. This is an observation gate,
@@ -3908,7 +3914,7 @@ Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/duc
 
 - Verify that the `claude-ai` Connection is bound to the post-cutover UID.
 - Check that `claude-ai` and `haku-agent` Sandboxes receive working credentials for their new
-  Identity UIDs, and that the standing `haku-ui` and `haku-ci-egress` callers still authenticate.
+  Identity UIDs, and that the standing `haku-ui` and `haku-gitlab-ci-egress` callers still authenticate.
   `STANDING_WORKLOAD_IDENTITY` owns the relay decision-log observation.
 - Check the launcher's Identity-create, grant and Environment-create flow and the intended
   same-principal Session creation path under its required grant.
@@ -4037,7 +4043,7 @@ that the per-target nodes cite.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
-**In progress.** Since 2026-12-04, `orchestration_v1` (#22025) and the Session Dispatcher
+**Implemented in source.** Since 2026-12-04, `orchestration_v1` (#22025) and the Session Dispatcher
 (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService. The durable record
 moved to Postgres on 2026-12-05 (`SANDBOX_RECORD_DB`). As of 2026-12-12 the staging chart grants
 no Deployment, including Egress, access to the retired Sandbox CR. Only Environments receives
@@ -4047,17 +4053,11 @@ History ingress and the Dispatcher mailbox still check a credential's Kubernetes
 (`ENVIRONMENT_ATTACHMENT_AUTH`). KubeVirt launcher admission reads labels on the VirtualMachine.
 Neither operation reads a Sandbox record.
 
-**Remaining exit criterion:** Bazel visibility keeps `sandboxes/api` and `environments/lifecycle`
-inside Environments. `environments/internal/sandboxreader` is already Go-internal.
-
-Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
-`sandboxes/api` for the Policy Controller's Sandbox owner references, the two owner checks under
-`ENVIRONMENT_ATTACHMENT_AUTH`, the App's `IsValidSandboxName`, the Runtime proxy metadata keys and
-target template (Dispatcher, `environmentruntimeclient`), and `SuspendedByRequested` and
-`StopStageStopped`, which the Dispatcher compares with the EnvironmentDescriptor's `suspended_by`
-and `stop_stage` strings. Identity auth's SVID test support still builds Sandbox objects as
-credential owners. Constant moves alone do not change who reads the record, so they wait for the
-visibility PR.
+Bazel limits `sandboxes/api` and `environments/lifecycle` to Environments packages.
+`environments/internal/sandboxreader` is Go-internal. Other components use the shared owner
+references, observed state constants and Runtime client metadata. Crossplane compiles the
+template schema from `environments/templatespec` without the Sandbox record. Test callers seed
+records through Environments fixtures.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 
@@ -4197,7 +4197,7 @@ become constraints or stay RPC checks before the commit. Amends the one-database
 
 **Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
 Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
-it. Standing workloads such as `haku-ci-egress` use Identity-subject registrations. Issuance and proxy
+it. Standing workloads such as `haku-gitlab-ci-egress` use Identity-subject registrations. Issuance and proxy
 authentication must work without a Session or Environment record. A live workload registration currently
 blocks Identity deletion through a reference check. Decide whether to retain that rule or revoke the
 registration on Identity deletion.
@@ -4496,7 +4496,7 @@ Grouped by the node, PR or merge each waits for.
 - **`STANDING_WORKLOAD_IDENTITY` (source complete; one observation pending):** the standing records
   and bindings name Identities. Preserve the standing Pods' ServiceAccounts as their Kubernetes and
   network-policy identities. The remaining check is the staging proxy decision log naming the
-  `haku-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
+  `haku-gitlab-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
   blocked today.
 - **`DELIVERY_DESTINATION_CONTRACT` (in progress):** current browser command records are Session-addressed;
   unsupported legacy records are rejected rather than replayed. The remaining work is the broader sender,
@@ -4538,8 +4538,8 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
   agrees it is not a deliberate distinction. Source: [frontend TODO](../app/frontend/TODO.md#thread-view-ux).
-- **One result shape for executors:** the MCP edge's per-executor result rendering
-  (`mcp_edge/internal/mcpserver/results.go`) goes if the Sandbox executor answers as an MCP tool. Source:
+- **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/actionresult/results.go).
+  Remove its per-executor dispatch once all executors return MCP tool results. Source:
   [Action Service TODO](../action_service/TODO.md#executors-that-answer-as-mcp-tools).
 
 #### Authentication: waiting on a decision

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -9,10 +8,7 @@ import pytest_bazel
 
 from devinfra.x.branch_inventory.github import pr_history
 from devinfra.x.branch_inventory.inventory import classify, parse_args, patch_equivalent
-
-
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+from testing.git_repo import git, init_git_repo, ref_oid
 
 
 def test_default_is_interactive_and_preview_is_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -36,13 +32,11 @@ def commit(repo: Path, file: str, contents: str, message: str) -> str:
     (repo / file).write_text(contents)
     git(repo, "add", file)
     git(repo, "commit", "-m", message)
-    return git(repo, "rev-parse", "HEAD")
+    return ref_oid(repo)
 
 
 def test_inventory_classifies_actual_history_and_open_pr_heads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    git(tmp_path, "init", "-b", "devel")
-    git(tmp_path, "config", "user.email", "test@example.com")
-    git(tmp_path, "config", "user.name", "Test")
+    init_git_repo(tmp_path, branch="devel")
     initial = commit(tmp_path, "base", "base", "base")
     git(tmp_path, "branch", "already-landed")
     git(tmp_path, "switch", "-c", "cherry-original")
@@ -57,7 +51,7 @@ def test_inventory_classifies_actual_history_and_open_pr_heads(tmp_path: Path, m
     git(tmp_path, "branch", "protected")
     git(tmp_path, "branch", "merged-pr")
     git(tmp_path, "branch", "closed-pr")
-    sha = git(tmp_path, "rev-parse", "HEAD")
+    sha = ref_oid(tmp_path)
     monkeypatch.setattr(
         "devinfra.x.branch_inventory.inventory.pr_history",
         lambda slug, names: {
@@ -99,9 +93,7 @@ def test_inventory_classifies_actual_history_and_open_pr_heads(tmp_path: Path, m
 
 
 def test_patch_equivalence_does_not_ignore_unique_merges(tmp_path: Path) -> None:
-    git(tmp_path, "init", "-b", "devel")
-    git(tmp_path, "config", "user.email", "test@example.com")
-    git(tmp_path, "config", "user.name", "Test")
+    init_git_repo(tmp_path, branch="devel")
     commit(tmp_path, "base", "base", "base")
     git(tmp_path, "switch", "-c", "side")
     commit(tmp_path, "side", "side", "side")

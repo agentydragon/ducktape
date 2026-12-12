@@ -1,19 +1,17 @@
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+load("//util/frontend:vitest.bzl", "util_vitest_test")
 
 # gazelle:exclude test_virtualized_history_scroll.py
 
 package(default_visibility = ["//visibility:private"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
     visibility = ["//util/frontend:__pkg__"],
 )
 
@@ -27,11 +25,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "history_sizes_test",
     srcs = ["history_sizes.test.ts"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":history_sizes",
         "//:node_modules/vitest",
@@ -45,11 +41,9 @@ ts_library(
     deps = [":history_sizes"],
 )
 
-vitest_test(
+util_vitest_test(
     name = "history_geometry_test",
     srcs = ["history_geometry.test.ts"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":history_geometry",
         "//:node_modules/vitest",
@@ -73,11 +67,9 @@ ts_library(
     deps = [":history_diagnostics"],
 )
 
-vitest_test(
+util_vitest_test(
     name = "history_recorder_test",
     srcs = ["history_recorder.test.ts"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":history_diagnostics",
         ":history_recorder",
@@ -89,7 +81,7 @@ ts_library(
     name = "history_recorder_tools",
     srcs = [
         "history_recorder_tools.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
@@ -115,11 +107,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "history_viewport_test",
     srcs = ["history_viewport.test.ts"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":history_geometry",
         ":history_sizes",
@@ -131,8 +121,8 @@ vitest_test(
 ts_library(
     name = "virtualized_history",
     srcs = [
-        "tabler_icons.d.ts",
         "virtualized_history.tsx",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
@@ -250,11 +240,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "step_line_test",
     srcs = ["step_line.test.tsx"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":step_line",
         "//:node_modules/@types/react",
@@ -283,11 +271,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "retained_disclosures_test",
     srcs = ["retained_disclosures.test.tsx"],
-    config = "//util/frontend:vitest_config",
-    tsconfig = "//util/frontend:tsconfig",
     deps = [
         ":retained_disclosures",
         "//:node_modules/@types/react",
@@ -306,7 +292,7 @@ ts_library(
     name = "inspection",
     srcs = [
         "inspection.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [

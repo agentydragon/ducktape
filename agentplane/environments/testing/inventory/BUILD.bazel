@@ -12,6 +12,7 @@ go_library(
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",
         "//agentplane/environments/lifecycle",
+        "//agentplane/environments/observedstate",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",

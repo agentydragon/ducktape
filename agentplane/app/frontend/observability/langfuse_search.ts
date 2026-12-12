@@ -1,6 +1,6 @@
 import type { LangfuseSearchSettings } from "../../app_service_pb";
 
-export type LangfuseSandbox = { namespace: string; serviceAccount: string };
+export type LangfuseSandboxIdentity = { name: string; uid: string };
 
 function metadataFilter(key: string, value: string): string {
   // Langfuse's filter grammar separates fields with semicolons and filters with commas. Encode both
@@ -8,8 +8,19 @@ function metadataFilter(key: string, value: string): string {
   return `metadata;stringObject;${encodeURIComponent(key)};=;${encodeURIComponent(value)}`;
 }
 
-/** Build a Langfuse v4 trace-list URL filtered to the Sandbox's attributed namespace and account. */
-export function langfuseSandboxTraceUrl(settings: LangfuseSearchSettings, sandbox: LangfuseSandbox): string {
+/** Build a Langfuse v4 trace-list URL filtered to the Sandbox's bound Identity incarnation. */
+export function langfuseSandboxTraceUrl(
+  settings: LangfuseSearchSettings,
+  identity: LangfuseSandboxIdentity
+): string | null {
+  if (
+    !settings.sandboxIdentityMetadataKey ||
+    !settings.sandboxIdentityUidMetadataKey ||
+    !identity.name ||
+    !identity.uid
+  ) {
+    return null;
+  }
   const base = settings.baseUrl.endsWith("/") ? settings.baseUrl : `${settings.baseUrl}/`;
   const url = new URL(`project/${encodeURIComponent(settings.projectId)}/traces`, base);
   // Langfuse v4.67.0's TIME_RANGES.last1Day abbreviation is `1d`.
@@ -17,8 +28,8 @@ export function langfuseSandboxTraceUrl(settings: LangfuseSearchSettings, sandbo
   url.searchParams.set(
     "filter",
     [
-      metadataFilter(settings.sandboxNamespaceMetadataKey, sandbox.namespace),
-      metadataFilter(settings.sandboxServiceAccountMetadataKey, sandbox.serviceAccount),
+      metadataFilter(settings.sandboxIdentityMetadataKey, identity.name),
+      metadataFilter(settings.sandboxIdentityUidMetadataKey, identity.uid),
     ].join(",")
   );
   return url.toString();

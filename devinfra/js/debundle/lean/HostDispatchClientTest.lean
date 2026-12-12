@@ -64,8 +64,83 @@ private def check (name : String) : IO Unit := do
       unless t.world.handed.isEmpty && t.cellAt result == some ⟨some (.bool false), false⟩ do
         throw (IO.userError "Array.isArray handed off the reader or returned the wrong result")
 
+private inductive Delivery where
+  | normal
+  | caught
+  | propagated
+  | suffixThrow
+  deriving BEq
+
+/-- Forward the actual callback value, catch its exception as a value, or
+propagate the exception. Recall has access only to the saved slot. -/
+private def reentrant (mode : Delivery) : World where
+  σ := Option Nat
+  init := none
+  step := fun _ _ _ st => (.unknown "unexpected primitive call", st)
+  talk := fun
+    | .host "register" _ [.handle k] false, _ =>
+      (.call (.handle k) (.prim .undef) [.prim (.bool true)], some k)
+    | .host "recall" _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
+    | .value (.prim (.bool v)), st => (.done (.prim (.bool v)), st)
+    | .value v, st =>
+      if mode == .normal || mode == .suffixThrow then (.done v, st)
+      else (.unknown "expected callback throw", st)
+    | .threw e, st =>
+      match mode with
+      | .caught => (.done e, st)
+      | .propagated => (.throw e, st)
+      | _ => (.unknown "unexpected callback throw", st)
+    | _, st => (.unknown "unexpected conversation", st)
+
+/-- The mutant writes the parameter instead of the live binding. In both
+versions the callback returns or throws 7. Only the suffix and later recall
+can reveal the lost write. -/
+private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
+  let target := if mutant then "replace" else "value"
+  let exit := if mode == .caught || mode == .propagated then Stmt.throw (.num 7) else .ret (.num 7)
+  let callback := Func.mk (.binding ⟨1, "read"⟩) .normal false ["replace"]
+    [.ite (.var "replace") (.block [.expr (.assign (.var target) (.var "replace")), exit]) (.ret (.var "value"))]
+  let suffix := if mode == .suffixThrow then Stmt.throw (.var "value") else .decl .const "seen" (.var "value")
+  let body : List Stmt := [.decl .let_ "value" (.bool false), .funDecl callback,
+    .decl .const "result" (.call (.host "register") [.var "read"]), suffix]
+  let defs := if mode == .suffixThrow then [] else ["seen"]
+  let rows := bundle ++ [{ src := "", defs, eager := ["value"], effect := true }]
+  let layout := { spec with modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2, .stmt 3])] }
+  let plan := EsmSplit.mkPlan rows layout
+  unless decide (EsmSplit.Valid rows layout plan ∧ FootprintsOfSyntax body rows ∧ OrderKept body plan) do
+    throw (IO.userError "invalid reentrant split")
+  for p in [Program.single body, splitProgram body rows plan] do
+    let linked ← IO.ofExcept (checkLink p)
+    let some (_, env) := linked.linked.find? (fun (m, _) => m.name == p.entry)
+      | throw (IO.userError "missing entry environment")
+    let some result := env.vars.lookup "result" | throw (IO.userError "missing result")
+    let world := reentrant mode
+    let t : State world ← match runProgram world [] 24 p with
+      | .throw (.num 7) t =>
+        let some seen := env.vars.lookup "seen" | throw (IO.userError "missing suffix cell")
+        unless mode == .propagated && t.cellAt seen == some ⟨none, false⟩ do
+          throw (IO.userError "expected propagation before the suffix")
+        pure t
+      | .throw (.bool v) t =>
+        unless mode == .suffixThrow && v == !mutant do throw (IO.userError "throwing suffix lost the write")
+        pure t
+      | .ok () t =>
+        unless (mode == .normal || mode == .caught) && linkedValue t env "seen" == some (.bool (!mutant)) do
+          throw (IO.userError "normal suffix lost the write")
+        pure t
+      | _ => throw (IO.userError "unexpected initializer outcome")
+    let expected := if mode == .propagated then none else some (Val.num 7)
+    unless t.cellAt result == some ⟨expected, false⟩ do
+      throw (IO.userError "wrong initializer reply or assignment after throw")
+    let .ok (.bool v) _ := converse 22 hostCode [] (.host "recall" (.prim .undef) [] false) t
+      | throw (IO.userError "could not recall retained callback")
+    unless v == !mutant do throw (IO.userError "saved callback missed the mutation")
+
 def main : IO Unit := do
   check "register"
   check Array.isArrayHandle
+  for mode in [Delivery.normal, .caught, .propagated, .suffixThrow] do
+    checkMutation mode false
+    checkMutation mode true
 
 end

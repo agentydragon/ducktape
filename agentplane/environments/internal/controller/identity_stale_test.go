@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -127,7 +127,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if registered(t, r, sandboxKey) {
 						t.Error("a WorkloadCredential was requested for a start that is refused")
 					}
-					if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+					if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 						t.Errorf("stopStage = %q, want Stopped: nothing runs", stage)
 					}
 					if change.name == "same-name successor" {
@@ -192,7 +192,7 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	if quiescer.calls != 1 {
 		t.Fatalf("quiesce calls = %d, want the idle Sandbox suspended through a stale view", quiescer.calls)
 	}
-	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByIdle {
+	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", suspended.Status.SuspendedBy)
 	}
 	if getPod(t, c) == nil {

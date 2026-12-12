@@ -38,11 +38,11 @@ _DEPS = [
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
     "//agentplane/policy/resolution",
+    "//agentplane/policy/sessionaccess/sessionrule",
     "//agentplane/policy/v1:policy_service_go_proto",
     "//agentplane/policy_controller/internal/identitystore",
     "//agentplane/proto:identity_go_proto",
     "//agentplane/proto:kubernetes_go_proto",
-    "//agentplane/sandboxes/api",
     "@com_github_google_uuid//:uuid",
     "@io_k8s_apimachinery//pkg/api/equality",
     "@io_k8s_apimachinery//pkg/api/errors",
@@ -62,6 +62,7 @@ _DEPS = [
     "@org_golang_google_protobuf//proto",
     "@org_golang_google_protobuf//types/known/emptypb",
     "@org_golang_google_protobuf//types/known/timestamppb",
+    "//agentplane/environments/reference",
 ]
 
 go_library(
@@ -91,6 +92,7 @@ go_test(
     embed = [":rpc"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/reference",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",
@@ -103,7 +105,6 @@ go_test(
         "//agentplane/policy_controller/internal/identitystore",
         "//agentplane/policy_controller/internal/workloadprovisioner",
         "//agentplane/proto:identity_go_proto",
-        "//agentplane/sandboxes/api",
         "//agentplane/testing/grpcmethods",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",

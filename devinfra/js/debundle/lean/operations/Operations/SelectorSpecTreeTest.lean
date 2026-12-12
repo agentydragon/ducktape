@@ -1,3 +1,5 @@
+module
+
 import Operations.SelectorSpecTree
 
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -9,7 +11,7 @@ private def failed {ε α : Type} : Except ε α → Bool
   | .error _ => true
   | .ok _ => false
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing TEST_TMPDIR")
   let root : System.FilePath := tmp
   IO.FS.createDirAll (root / "modules" / "left" / "nested")

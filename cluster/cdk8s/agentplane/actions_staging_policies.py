@@ -42,13 +42,11 @@ from cluster.cdk8s.agentplane.egress import (
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     ACTIVITYWATCH_READ_POLICY,
     AIQUOTA_READ_POLICY,
-    FORGEJO_HAKU_POLICY,
     GOOGLE_READONLY_POLICY,
     GROCY_SF_READONLY_CREDENTIAL,
     HAKU_FINANCE_POLICY,
     HAKU_GITLAB_POLICY,
     HAKU_MAILBOX_POLICY,
-    HAKU_STATE_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
     PLAID_PGWEB_CREDENTIAL,
     QUEST_SCHEDULER_READ_POLICY,
@@ -83,7 +81,7 @@ _GITHUB_DOWNLOADS_POLICY = "github-downloads"
 MIMIR_READS_POLICY = "mimir-reads"
 # AnkiWeb sync for haku-anki, which runs as the haku-ui account (see the binding below).
 ANKIWEB_SYNC_POLICY = "ankiweb-sync"
-HAKU_CI_BUILD_FETCH_POLICY = "haku-ci-build-fetch"
+HAKU_GITLAB_CI_BUILD_FETCH_POLICY = "haku-gitlab-ci-build-fetch"
 # Package and code hosts for haku-jupyter, which runs as the haku-ui account (see the binding below).
 HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 
@@ -142,10 +140,8 @@ HAKU_SHARED_ACTION_SETS = (
 )
 
 HAKU_SHARED_CORE_POLICIES = (
-    FORGEJO_HAKU_POLICY,
     HAKU_FINANCE_POLICY,
     HAKU_GITLAB_POLICY,
-    HAKU_STATE_POLICY,
     PACKAGES_POLICY,
     GOOGLE_READONLY_POLICY,
     ACTIVITYWATCH_READ_POLICY,
@@ -431,7 +427,7 @@ _KUBERNETES_INSPECTION_READS_ACTIONS = ["nodes_stats_summary", "nodes_top", "pod
 
 
 def add_staging_action_policies(
-    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_ci: Identity
+    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_gitlab_ci: Identity
 ) -> None:
     """Render Haku's standing workload Identities and caller grants independently of the optional catalog."""
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
@@ -453,7 +449,7 @@ def add_staging_action_policies(
     # A dedicated identity for the "haku" sandbox preset (staging_config.py), which clones
     # haku-state and works from there the way Haku itself does. Separate from claude-ai
     # rather than reusing it: claude-ai is the Claude.ai MCP connector's principal, and
-    # Haku's own credentials (forgejo-haku, haku-mailbox) are bound to claude-ai today only
+    # Haku's own credentials (haku-gitlab, haku-mailbox) are bound to claude-ai today only
     # because claude-ai happens to be "the connection Haku runs through" (see the
     # egress PolicyBinding comment below) -- a historical accident, not a reason to keep growing
     # that account's authority. haku-agent is a static caller identity, not the per-Sandbox
@@ -759,18 +755,18 @@ def add_staging_action_policies(
     # What a box of this Identity may reach. Egress and Action grants bind to the Identity;
     # Kubernetes API rights stay behind its named account use set and exact ServiceAccountGrant.
     #
-    # `forgejo-haku` is the widest of these by some distance: it substitutes the `haku` account's
-    # own Forgejo password, so a sandbox of this caller's acts as haku across every repository that
-    # account owns. It is here because the operator asked for it; it is not a default any caller
-    # should inherit. `packages` is the opposite end: public mirrors, no credential, GET and HEAD.
+    # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so a sandbox of
+    # this caller's acts as haku-agent across every project that account belongs to. It is here
+    # because the operator asked for it; it is not a default any caller should inherit. `packages`
+    # is the opposite end: public mirrors, no credential, GET and HEAD.
     # `github-clone` is a strict subset of `github-agentydragon-agent`; kept bound so clone still
     # works if that credential is ever unbound again. `github-agentydragon-agent` (egress.py)
     # substitutes a write-capable PAT with no path limit, so a sandbox of this caller's can act as
     # that bot across the whole GitHub REST API and git protocol -- not just clone/push, and not
     # just create: it can edit and close what it opened -- by the operator's explicit choice, the
-    # same shape of tradeoff `forgejo-haku` above already accepts for Forgejo.
+    # same shape of tradeoff `haku-gitlab` above already accepts for GitLab.
     #
-    # TODO: `forgejo-haku` and `haku-mailbox` stay bound here for now even though haku-agent
+    # TODO: `haku-gitlab` and `haku-mailbox` stay bound here for now even though haku-agent
     # (below) exists specifically to run in-cluster Haku-like sandboxes: claude-ai is still the
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
@@ -851,14 +847,14 @@ def add_staging_action_policies(
         ),
     )
 
-    # haku-ci's builds, through its egress relay (haku_ci/egress_gateway.py): exactly the hosts haku-ci
-    # reached through its former mitmproxy (haku-egress-proxy) over 2026-11-08/09 (about 60 CI jobs), each with the methods it
-    # used. Add a host when its `no-rule` decision for the haku-ci-egress Identity appears. Docker Hub
-    # stays out: dind pulls it through oci-cache, in-cluster.
+    # haku-gitlab-ci's jobs, through its egress relay (haku_gitlab_ci/egress_gateway.py): the hosts
+    # Haku's CI reached through its former mitmproxy (haku-egress-proxy) over 2026-11-08/09 (about 60
+    # CI jobs), each with the methods it used. Add a host when its `no-rule` decision for the
+    # haku-gitlab-ci-egress Identity appears.
     PolicySet(
         scope,
-        "egresspolicy-haku-ci-build-fetch",
-        metadata=ApiObjectMetadata(name=HAKU_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
+        "egresspolicy-haku-gitlab-ci-build-fetch",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
                 rules=[
@@ -867,8 +863,6 @@ def add_staging_action_policies(
                             # keep-sorted start
                             # Bazel's registry and its own releases.
                             "bcr.bazel.build",
-                            # Forgejo Actions job images (dind pulls).
-                            "code.forgejo.org",
                             "codeload.github.com",
                             "files.pythonhosted.org",
                             "github.com",
@@ -882,27 +876,22 @@ def add_staging_action_policies(
                             # keep-sorted end
                         ],
                         methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
-                    ),
-                    # `uses:` actions, which forgejo-runner clones over smart HTTP (`git-upload-pack` is a POST).
-                    Rule.egress(
-                        hosts=["data.forgejo.org"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
-                    ),
+                    )
                 ]
             )
         ),
     )
     PolicyBinding(
         scope,
-        "policybinding-haku-ci-egress",
+        "policybinding-haku-gitlab-ci-egress",
         metadata=ApiObjectMetadata(
-            name=haku_ci.name,
+            name=haku_gitlab_ci.name,
             namespace=_NAMESPACE,
-            annotations={
-                "description": "What haku-ci's builds (haku-ci namespace), acting as this Identity, may reach."
-            },
+            annotations={"description": "What haku-gitlab-ci's CI jobs, acting as this Identity, may reach."},
         ),
-        spec=git_owned_policy_binding_spec(subject=haku_ci.binding_subject(), policy_sets=[HAKU_CI_BUILD_FETCH_POLICY]),
+        spec=git_owned_policy_binding_spec(
+            subject=haku_gitlab_ci.binding_subject(), policy_sets=[HAKU_GITLAB_CI_BUILD_FETCH_POLICY]
+        ),
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.

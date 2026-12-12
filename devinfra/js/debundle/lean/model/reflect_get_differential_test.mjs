@@ -37,6 +37,10 @@ const source = `"use strict";
 function evaluate(source) {
   const node = [];
   vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
+  return { node, model: evaluateModel(source) };
+}
+
+function evaluateModel(source) {
   const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_get_"));
   try {
     const astFile = path.join(work, "source.jsonl");
@@ -48,8 +52,7 @@ function evaluate(source) {
         hostMembers: [["Reflect", "get"]],
       }) + "\n"
     );
-    const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
-    return { node, model };
+    return JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -67,6 +70,34 @@ function checkReads(source, expected) {
 }
 
 checkReads(source, ["true true true true true true true true"]);
+
+// Lock the property inside the trap: the invariant must use the new descriptor.
+function lockedRead(fixed, returned) {
+  return `"use strict";
+     const target = { answer: ${fixed} };
+     const wrapper = new Proxy(target, {
+       get(object) {
+         Object.defineProperty(object, "answer", { configurable: false, writable: false });
+         return ${returned};
+       }
+     });
+     console.log(wrapper.answer);`;
+}
+
+checkReads(lockedRead("0 / 0", "0 / 0"), ["NaN"]);
+for (const [fixed, returned] of [
+  ["-0", "0"],
+  ["0", "-0"],
+  ["Reflect", "0"],
+  ["0", "Reflect"],
+]) {
+  const program = lockedRead(fixed, returned);
+  assert.throws(() => vm.runInNewContext(program), { name: "TypeError" });
+  const model = evaluateModel(program);
+  assert.equal(model.end, "throw", JSON.stringify(model));
+  assert.equal(model.detail, "TypeError");
+  assert.equal(model.world, "");
+}
 
 // A missing or null trap forwards the original receiver. GetMethod instead
 // reads "get" with the handler as receiver, then invokes the trap on it.
@@ -91,3 +122,62 @@ for (const body of [
 ]) {
   checkReads(`"use strict"; const receiver = {}; ${body}`, ["true"]);
 }
+
+checkReads(
+  `"use strict";
+   const outer = {};
+   const inner = {};
+   const sentinel = {};
+   const target = Object.create({
+     get answer() {
+       console.log("enter", this === outer);
+       try { Reflect.get(wrapper, "fail", inner); }
+       catch (error) { console.log("resume", error === sentinel, this === outer); }
+       return this;
+     },
+     get fail() {
+       console.log("nested", this === inner);
+       throw sentinel;
+     }
+   });
+   const wrapper = new Proxy(target, {});
+   console.log("return", Reflect.get(wrapper, "answer", outer) === outer);`,
+  ["enter true", "nested true", "resume true true", "return true"]
+);
+
+checkReads(
+  `"use strict";
+   const target = {};
+   const receiver = {};
+   const handler = new Proxy({}, {
+     get(inner, key, owner) {
+       console.log("lookup", key, owner === handler);
+       return function (object, name, actual) {
+         console.log("trap", this === handler, object === target, name, actual === receiver);
+         return 42;
+       };
+     },
+   });
+   const wrapper = new Proxy(target, handler);
+   console.log("constructed");
+   console.log(Reflect.get(wrapper, "answer", receiver));`,
+  ["constructed", "lookup get true", "trap true true answer true", "42"]
+);
+
+for (const trap of ['throw "lookup";', 'return function () { throw "call"; };']) {
+  checkReads(
+    `"use strict";
+     const handler = new Proxy({}, { get() { ${trap} } });
+     const wrapper = new Proxy({ answer: 42 }, handler);
+     try { console.log(wrapper.answer); } catch (error) { console.log(error); }`,
+    [trap.startsWith("throw") ? "lookup" : "call"]
+  );
+}
+
+// Target descriptor checks still require a non-Proxy target.
+const nestedTarget = evaluate(`"use strict";
+  const target = new Proxy({ answer: 42 }, {});
+  console.log(new Proxy(target, {}).answer);`);
+assert.deepEqual(nestedTarget.node, ["42"]);
+assert.equal(nestedTarget.model.end, "unknown");
+assert.equal(nestedTarget.model.detail, "unsupported Proxy internal method");

@@ -142,14 +142,6 @@ py_library(
 )
 
 py_library(
-    name = "forgejo_tea",
-    srcs = ["forgejo_tea.py"],
-    deps = [
-        "//cluster/cdk8s:manifest_roots",
-    ],
-)
-
-py_library(
     name = "ui_image_webhook",
     srcs = ["ui_image_webhook.py"],
     deps = [

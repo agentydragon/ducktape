@@ -66,8 +66,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, release := make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	releaseFence := func() { releaseOnce.Do(func() { close(release) }) }
+	releaseFence := sync.OnceFunc(func() { close(release) })
 	defer releaseFence()
 	var mu sync.Mutex
 	var events []string
@@ -128,8 +127,8 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	defer once.Do(func() { close(release) })
+	releaseFence := sync.OnceFunc(func() { close(release) })
+	defer releaseFence()
 	var mu sync.Mutex
 	var fenceCount int
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
@@ -163,7 +162,7 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	previousGeneration := r.desired.Generation
 	r.mu.Unlock()
 	cancelEpoch()
-	once.Do(func() { close(release) })
+	releaseFence()
 	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
@@ -199,8 +198,8 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, canceled, releaseFence := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	defer releaseOnce.Do(func() { close(releaseFence) })
+	finishFence := sync.OnceFunc(func() { close(releaseFence) })
+	defer finishFence()
 	var mu sync.Mutex
 	incarnationStarts := 0
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
@@ -268,7 +267,7 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 		t.Errorf("initial started before fence: %d", incarnationStarts)
 	}
 	mu.Unlock()
-	releaseOnce.Do(func() { close(releaseFence) })
+	finishFence()
 	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}

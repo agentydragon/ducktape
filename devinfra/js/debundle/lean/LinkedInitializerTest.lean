@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.LinkedInitializer
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.StateMatch
@@ -113,7 +115,7 @@ private def stopsAtSite : IO Unit := do
     "the candidate changed the host stop, argument identity or visible state"
   require ((sc.cellAt ⟨8, 0⟩).bind (·.value)).isNone "stopping initialized the result cell"
 
-def main : IO Unit := do
+public def main : IO Unit := do
   normal
   earlyThrow
   throwsAtSite

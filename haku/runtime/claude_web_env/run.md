@@ -17,9 +17,6 @@ at `memory/procedures/run.md`.
   (Forgejo), so you can `git -C ~/haku-state pull/commit/push`
   with no credentials to manage. (If `~/haku-state` is somehow missing, re-run
   `haku/runtime/claude_web_env/bootstrap.sh`.)
-- `tea` is installed and should be logged in as the `haku` Forgejo account via
-  `~/.config/tea/config.yml` from `haku-sandbox/haku-forgejo-tea`. Check with
-  `tea whoami`; if missing, re-run `haku/runtime/claude_web_env/bootstrap.sh`.
 - Your GitLab account (`haku-agent`, from `haku-sandbox/haku-gitlab`) is in `~/.netrc`
   for `gitlab.allegedly.works`, in glab's config, and in `HAKU_GITLAB_USERNAME` /
   `HAKU_GITLAB_TOKEN` (written to `~/.config/haku/gitlab.env`).
@@ -100,10 +97,10 @@ develop` (per the repo's `AGENTS.md` guidance for a missing devshell):
    ```bash
    export PATH="/nix/var/nix/profiles/default/bin:$PATH"
    ```
-   Only `sops`/`kubectl`/`bazelisk`/etc. from `nix develop` matter for bootstrap; `tea` /
-   `himalaya` / `fastmcp` come from the separate `.#agent-haku` closure (`nix shell
+   Only `sops`/`kubectl`/`bazelisk`/etc. from `nix develop` matter for bootstrap; `himalaya` /
+   `fastmcp` come from the separate `.#agent-haku` closure (`nix shell
 .#agent-haku`, slow — minutes — the first time), which the env setup script also normally installs.
-   If you skip it, `tea whoami` fails; fall back to raw REST per your state's `sources/` and
+   If you skip it, `himalaya`/`fastmcp` are missing; fall back to raw REST per your state's `sources/` and
    **surface the gap** as an env-breakage finding rather than silently skipping a source.
 2. **Run `bootstrap.sh` directly** — it's self-sufficient in this harness (defaults
    `CLAUDE_PROJECT_DIR` from its own path, and `K8S_JWT_SOPS_PATH`/`K8S_USER`/`K8S_NAMESPACE`

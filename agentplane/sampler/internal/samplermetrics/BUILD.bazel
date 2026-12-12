@@ -2,7 +2,10 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "samplermetrics",
-    srcs = ["metrics.go"],
+    srcs = [
+        "metrics.go",
+        "request.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
@@ -17,6 +20,7 @@ go_test(
     srcs = ["metrics_test.go"],
     embed = [":samplermetrics"],
     deps = [
+        "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],

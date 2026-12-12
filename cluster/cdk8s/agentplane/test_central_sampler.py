@@ -162,12 +162,34 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
+    search = app_config["frontend_config"]["langfuse_search"]
+    assert search["sandbox_namespace_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace"
+    )
+    assert search["sandbox_service_account_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+    )
+    assert (
+        search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
+    )
+    assert search["sandbox_identity_uid_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
+    )
 
     history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
+    header = one(
+        header for header in llm["attribution"]["json_headers"] if header["name"] == "x-litellm-spend-logs-metadata"
+    )
+    header_fields = {field["key"]: field["source"] for field in header["fields"]}
+    assert header_fields["agentplane.identity"] == "identity"
+    assert header_fields["agentplane.identity_uid"] == "identity_uid"
+    baggage = {field["key"]: field["source"] for field in llm["attribution"]["baggage"]}
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity"] == "identity"
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity_uid"] == "identity_uid"
 
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
     assert _admits(environments, source=central_sampler.NAME, port=8082)
@@ -218,10 +240,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert anthropic_egress["toPorts"] == [{"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]
 
 
-def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart) -> None:
+def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
-    env = replace(staging.ENV, central_sampler=replace(sampler, turn_timeout_seconds=123))
+    configured = replace(sampler, turn_timeout_seconds=123, provider_batch_events=17, provider_read_buffer_bytes=8192)
+    env = replace(staging.ENV, central_sampler=configured)
     central_sampler_workload.CentralSampler(
         scratch_chart, "sampler", env, database_url=EnvValue.from_value("postgresql://test.invalid/sampler")
     )
@@ -232,6 +255,8 @@ def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart)
     )
     config = json.loads(settings_map.data["settings.json"])
     assert config["turn_timeout_seconds"] == 123
+    assert config["provider_batch_events"] == 17
+    assert config["provider_read_buffer_bytes"] == 8192
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:

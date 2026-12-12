@@ -4,10 +4,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import path from "node:path";
 import { createRequire } from "node:module";
 import { gunzipSync, gzipSync } from "node:zlib";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
 import ts from "typescript";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
 import { smoke } from "./smoke.mjs";
 
@@ -90,13 +89,20 @@ function sourceFilePlacement(rows) {
   return { entry, modules, order: Object.keys(modules).filter((key) => key !== entry), sequential: true };
 }
 
+// Lean marks module declarations even when a var is hoisted out of a nested block.
+function moduleBindings({ node }) {
+  const names = new Set();
+  function visit(value) {
+    if (!value || typeof value !== "object") return;
+    if (value.type === "Identifier" && value.d === 1) names.add(value.name);
+    for (const child of Object.values(value)) visit(child);
+  }
+  visit(node);
+  return [...names];
+}
+
 function flatSpec(parsed, units, placement, owners, work) {
-  const variables = parsed.scopes.acquire(parsed.ast, true).variables;
-  const names = units.map(({ start, end }) =>
-    variables
-      .filter(({ defs }) => defs.some(({ name }) => name.start >= start && name.start < end))
-      .map(({ name }) => name)
-  );
+  const names = units.map(moduleBindings);
   const logical = {};
   const order = placement.order.map((owner, i) => {
     // Use stable logical paths, with no case folding or extension ambiguity.
@@ -110,7 +116,7 @@ function flatSpec(parsed, units, placement, owners, work) {
       source_matches: indexes
         .filter((j) => !names[j].length)
         .map((j) => ({
-          match: parsed.code.slice(units[j].start, units[j].end),
+          match: parsed.sourceText.slice(units[j].start, units[j].end),
           claim_statement: true,
           exact: true,
         })),
@@ -147,9 +153,10 @@ function files(root) {
 // do not supply evidence for the location of an original unit.
 function fingerprint(node) {
   if (node.type.startsWith("Import") || node.type.startsWith("Export")) return null;
+  // A split can renumber local binders and turn module references into imports.
   return JSON.stringify(node, (key, value) => {
-    if (["start", "end", "loc", "range", "raw"].includes(key)) return undefined;
-    return typeof value === "bigint" ? { bigint: String(value) } : value;
+    if (["start", "end", "loc", "range", "raw", "k", "b", "d", "opaqueCaptures"].includes(key)) return undefined;
+    return value;
   });
 }
 
@@ -163,9 +170,9 @@ function resultFiles(out, paths, originals, rows) {
   originals.forEach(({ node }, ordinal) => insert(index, fingerprint(node), ordinal));
   const emitted = [];
   for (const owner of paths) {
-    const code = readFileSync(path.join(out, owner), "utf8");
-    const units = topLevelStatements(acorn.parse(code, { ecmaVersion: "latest", sourceType: "module" }));
-    emitted.push({ owner, emittedBytes: Buffer.byteLength(code), emittedUnits: units.length });
+    const program = parseModule(path.join(out, owner));
+    const units = topLevelStatements(program);
+    emitted.push({ owner, emittedBytes: Buffer.byteLength(program.sourceText), emittedUnits: units.length });
     for (const { node } of units) insert(existing, fingerprint(node), owner);
   }
   const matched = new Map();
@@ -282,9 +289,9 @@ for (const sourceArg of process.argv.slice(2)) {
   const source = path.resolve(sourceArg);
   const library = path.basename(source, ".mjs");
   const prefix = source.slice(0, -4);
-  const code = readFileSync(source, "utf8");
-  const parsed = parseModule(code, acorn.parse, eslintScope);
-  const units = topLevelStatements(parsed.ast);
+  const parsed = parseModule(source);
+  const code = parsed.sourceText;
+  const units = topLevelStatements(parsed);
   const { bytes, units: n, sha256: pin } = pins[library];
   assert.equal(sha256(code), pin);
   assert.equal(Buffer.byteLength(code), bytes);

@@ -10,18 +10,14 @@ from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy, deny_all_egress
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "frontend"
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-frontend"
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME,
-        port=Port(name="http", number=8080),
-        pods=Pods(namespace=namespace, labels=(("app.kubernetes.io/name", NAME),)),
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
 
 
 class Frontend(Construct):

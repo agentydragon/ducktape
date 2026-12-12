@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
@@ -149,7 +150,7 @@ func sandboxPodView(pod *corev1.Pod) (*environmentpb.SandboxPod, error) {
 
 func sandboxPhase(resource *sandboxapi.Sandbox) environmentpb.SandboxPhase {
 	if resource.DeletionTimestamp != nil {
-		sealed := resource.Status.StopStage == sandboxapi.StopStageDeleting
+		sealed := resource.Status.StopStage == observedstate.StopStageDeleting
 		for _, condition := range resource.Status.Conditions {
 			if condition.Type == sandboxapi.ConditionQuiesced && condition.Status == metav1.ConditionTrue {
 				sealed = true
@@ -168,10 +169,10 @@ func sandboxPhase(resource *sandboxapi.Sandbox) environmentpb.SandboxPhase {
 		}
 		return environmentpb.SandboxPhase_SANDBOX_PHASE_CREATING
 	case sandboxapi.OperatingModeSuspended:
-		if !incarnated || resource.Status.StopStage == sandboxapi.StopStageStopped {
+		if !incarnated || resource.Status.StopStage == observedstate.StopStageStopped {
 			return environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDED
 		}
-		if resource.Status.StopStage == sandboxapi.StopStageQuiescing {
+		if resource.Status.StopStage == observedstate.StopStageQuiescing {
 			return environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING
 		}
 		return environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDING

@@ -52,6 +52,7 @@ private def Stop.report : Stop → String × String
 
 /-- The actual linked original completes startup in a modeled world that
 satisfies the promises used by the layout checker. -/
+@[expose]
 def StartupCompletes (promises : List HostPromise) (original : Program) : Prop :=
   ∃ (world : World) (fuel : Nat) (final : State world),
     HostPromise.Worlds promises world ∧ runProgram world [] fuel original = .ok () final
@@ -63,6 +64,7 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) where
   units : Nat
   certificate : Except String (PLift (StartupCompletes promises original))
 
+@[expose]
 def referenceFuel : Nat :=
   100000
 
@@ -140,6 +142,12 @@ def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat
   | .budget => .unknown
   | _ => .covered
 
+private def unansweredRefJson : HostRef → Lean.Json
+  | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
+  | .property receiver key =>
+    .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
+  | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
+
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
 def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
     (world : String := "reference") : Lean.Json :=
@@ -156,7 +164,10 @@ def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat →
     | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
       let (cause, reason) := stop.report
-      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ place unit position
+      let detail := match stop with
+        | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
+        | _ => []
+      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail ++ place unit position
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations

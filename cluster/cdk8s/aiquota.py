@@ -96,9 +96,7 @@ _IMAGE_NAME = "git.allegedly.works/ducktape-ci/aiquota-api"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _HOSTNAME = "aiquota.allegedly.works"
 SERVICE = ServiceRef(
-    name=_API_NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
+    name=_API_NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name=NAME)
 )
 _BEARER_KEY = "bearer-token"
 _BEARER = SecretRef(namespace=NAMESPACE, name=BEARER_SECRET_NAME).key(_BEARER_KEY)

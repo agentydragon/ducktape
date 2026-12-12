@@ -61,7 +61,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
     async with history_service.policy_controller.client() as policy:
         predecessor = await policy.create_identity("reader", "First reader Identity")
         await policy.grant_identity_policy_binding(predecessor, ["reader"])
-        (binding,) = await policy.bindings_for_identity(predecessor.identity.name)
+        (binding,) = await policy.bindings_for_identity(predecessor.identity.uid)
         old_session = await retain(predecessor.identity)
         await history_service.revoke_writer(
             WRITER, identity_name=predecessor.identity.name, identity_uid=predecessor.identity.uid

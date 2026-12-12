@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -173,7 +174,7 @@ func (s *Policy) applyResume(
 			return stopping
 		}
 
-		idleSuspended := view.Status.StopStage == sandboxapi.StopStageStopped && idleSuspensionAtCurrentGeneration(view)
+		idleSuspended := view.Status.StopStage == observedstate.StopStageStopped && idleSuspensionAtCurrentGeneration(view)
 		if !idleSuspended {
 			if view.Spec.Running {
 				return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, view.Spec.WakeGeneration)
@@ -231,13 +232,13 @@ func (s *Policy) automaticWakeAssessment(ctx context.Context, view *sandboxapi.S
 
 func stoppingAssessment(view *sandboxapi.Sandbox) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
-	if view.Status.StopStage == sandboxapi.StopStageDeleting || view.DeletionTimestamp != nil {
+	if view.Status.StopStage == observedstate.StopStageDeleting || view.DeletionTimestamp != nil {
 		return failureAssessment(codes.NotFound, "Sandbox is deleting", environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
 	}
-	if view.Status.StopStage == sandboxapi.StopStageQuiescing {
+	if view.Status.StopStage == observedstate.StopStageQuiescing {
 		return failureAssessment(codes.FailedPrecondition, "Sandbox is quiescing", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
 	}
-	if idleSuspensionAtCurrentGeneration(view) && view.Status.StopStage != sandboxapi.StopStageStopped {
+	if idleSuspensionAtCurrentGeneration(view) && view.Status.StopStage != observedstate.StopStageStopped {
 		return failureAssessment(codes.FailedPrecondition, "Sandbox has not completed its idle suspension", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
 	}
 	return nil
@@ -245,7 +246,7 @@ func stoppingAssessment(view *sandboxapi.Sandbox) *environmentlifecyclepb.WakeAs
 
 func idleSuspensionAtCurrentGeneration(view *sandboxapi.Sandbox) bool {
 	return view.Spec.Running && view.Status.OperatingMode == sandboxapi.OperatingModeSuspended &&
-		view.Status.SuspendedBy != nil && *view.Status.SuspendedBy == sandboxapi.SuspendedByIdle &&
+		view.Status.SuspendedBy != nil && *view.Status.SuspendedBy == observedstate.SuspendedByIdle &&
 		view.Status.SuspendedAtWakeGeneration != nil && *view.Status.SuspendedAtWakeGeneration == view.Spec.WakeGeneration
 }
 

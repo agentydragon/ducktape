@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -28,9 +28,9 @@ type Workload struct {
 	Objects client.WithWatch
 	// Policy holds the Sandbox's registration.
 	Policy *policyservice.Fixture
-	// Sandbox is the Sandbox the workload runs in, acting as Identity. Nothing records it: a test whose
-	// EnvironmentService reads it records it there.
-	Sandbox  *sandboxapi.Sandbox
+	// Sandbox identifies the Environment hosting the workload. An EnvironmentService fixture can seed
+	// its own record with this identity.
+	Sandbox  metav1.ObjectMeta
 	Identity auth.Identity
 	// Record is the Sandbox's registration as last written, issued and accepted for the Pod.
 	Record    *workloadapi.WorkloadCredential
@@ -86,20 +86,11 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 		created := policy.CreateIdentityAndWait(t, name)
 		identity = &auth.Identity{Name: created.Name, UID: created.UID}
 	}
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())},
-		Spec: sandboxapi.SandboxSpec{
-			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
-		},
-		Status: sandboxapi.SandboxStatus{
-			RunnerCredential: &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: string(pod.UID)},
-			Incarnation:      &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)},
-		},
-	}
+	sandbox := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: name,
-			Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
+			Labels: map[string]string{reference.SandboxLabel: sandbox.Name, reference.SandboxUIDLabel: string(sandbox.UID)},
 		},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},
@@ -196,8 +187,6 @@ func RunAs(t *testing.T, workload Workload, identity auth.Identity) IdentityWork
 	workload.Record.Spec.Subject = workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}
 	workload.Reregister(t)
 	workload.Identity = identity
-	workload.Sandbox = workload.Sandbox.DeepCopy()
-	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
 	workload.Subject = identitySubject(workload, identity)
 	return IdentityWorkload{Workload: workload}
@@ -207,7 +196,7 @@ func identitySubject(workload Workload, identity auth.Identity) auth.IdentityPri
 	return auth.IdentityPrincipal{
 		Identity: identity,
 		Workload: auth.Workload{Namespace: workload.Record.Namespace, Name: workload.Record.Name, Owner: auth.ControllerOwner{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind,
+			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
 			Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID),
 		}},
 		PodName: workload.Principal.PodName, PodUID: workload.Principal.PodUID,

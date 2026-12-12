@@ -158,8 +158,7 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as REGIS
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
-from cluster.cdk8s.haku_ci import egress_gateway, runner
-from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci
+from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
@@ -945,10 +944,9 @@ def environment(*, identity_catalog: bool) -> Environment:
             external_workload_namespaces=(
                 public_coder_egress.NAMESPACE,
                 haku_namespace.NAMESPACE,
-                runner.NAMESPACE,
                 haku_gitlab_ci.NAMESPACE,
             ),
-            standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
+            standing_workload_namespaces=(haku_namespace.NAMESPACE, haku_gitlab_ci.NAMESPACE),
         ),
         app=AppProps(
             config=config,
@@ -1127,8 +1125,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
     haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
-    haku_ci = egress_gateway.add_gateway(
-        chart, env, namespace=runner.NAMESPACE, clients=(runner.RUNNER_PODS, haku_gitlab_ci.JOB_PODS)
+    haku_gitlab_ci_egress = egress_gateway.add_gateway(
+        chart, env, namespace=haku_gitlab_ci.NAMESPACE, clients=(haku_gitlab_ci.JOB_PODS,)
     )
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
     # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
@@ -1372,7 +1370,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
     _add_session_secret(chart)
-    add_staging_action_policies(chart, identity_catalog=env.identity_catalog, haku_ui=haku_ui, haku_ci=haku_ci)
+    add_staging_action_policies(
+        chart, identity_catalog=env.identity_catalog, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress
+    )
     EgressCredentials(
         chart, "egress-credentials", namespace=env.egress.credentials_namespace, proxy_namespace=env.namespace
     )
