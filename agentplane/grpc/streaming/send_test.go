@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -19,84 +19,58 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
-func TestSendWithinTimesOutWithoutWaitingForSend(t *testing.T) {
-	ctx := t.Context()
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseSend := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseSend)
-	started := make(chan struct{})
-	returned := make(chan struct{})
-	err := streaming.SendWithin(ctx, 10*time.Millisecond, func(*int) error {
-		close(started)
-		<-release
-		close(returned)
-		return nil
-	}, new(int))
-	if !errors.Is(err, streaming.ErrSendTimeout) {
-		t.Fatalf("SendWithin() = %v, want ErrSendTimeout", err)
-	}
-	select {
-	case <-started:
-	default:
-		t.Fatal("the underlying Send did not start")
-	}
-	select {
-	case <-returned:
-		t.Fatal("SendWithin waited for the blocked Send")
-	default:
-	}
+func TestSendWithinReturnsWhileSendIsBlocked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"write timeout", streaming.ErrSendTimeout},
+		{"context cancellation", context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const timeout = time.Second
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				release := make(chan struct{})
+				defer close(release)
+				started := false
+				result := make(chan error, 1)
+				go func() {
+					result <- streaming.SendWithin(ctx, timeout, func(*int) error {
+						started = true
+						<-release
+						return nil
+					}, new(int))
+				}()
+				synctest.Wait()
+				if !started {
+					t.Fatal("the underlying Send did not start")
+				}
+				time.Sleep(timeout - time.Nanosecond)
+				synctest.Wait()
+				select {
+				case err := <-result:
+					t.Fatalf("SendWithin returned early: %v", err)
+				default:
+				}
 
-	releaseSend()
-	select {
-	case <-returned:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the fake Send did not return after release")
-	}
-}
-
-func TestSendWithinReturnsOnContextCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseSend := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseSend)
-	started := make(chan struct{})
-	returned := make(chan struct{})
-	result := make(chan error, 1)
-	go func() {
-		result <- streaming.SendWithin(ctx, time.Minute, func(*int) error {
-			close(started)
-			<-release
-			close(returned)
-			return nil
-		}, new(int))
-	}()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the underlying Send did not start")
-	}
-	cancel()
-	select {
-	case err := <-result:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("SendWithin() = %v, want context.Canceled", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("context cancellation did not end SendWithin")
-	}
-	select {
-	case <-returned:
-		t.Fatal("SendWithin waited for the blocked Send")
-	default:
-	}
-
-	releaseSend()
-	select {
-	case <-returned:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the fake Send did not return after release")
+				if tc.want == context.Canceled {
+					cancel()
+				} else {
+					time.Sleep(time.Nanosecond)
+				}
+				synctest.Wait()
+				select {
+				case err := <-result:
+					if !errors.Is(err, tc.want) {
+						t.Fatalf("SendWithin() = %v, want %v", err, tc.want)
+					}
+				default:
+					t.Fatal("SendWithin waited for the blocked Send")
+				}
+			})
+		})
 	}
 }
 
