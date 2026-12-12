@@ -107,10 +107,41 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 type stream struct {
 	compaction    bool
 	audit         Audit
-	text          strings.Builder
-	reasoning     strings.Builder
+	text          streamedText
+	reasoning     streamedText
 	calls         []*streamedCall
 	contextTokens *int
+}
+
+type streamedText struct {
+	id      string
+	content strings.Builder
+}
+
+func (item *streamedText) appendDelta(events []*eventpb.Event, responseID string, kind eventpb.ItemKind, delta string) []*eventpb.Event {
+	if delta == "" {
+		return events
+	}
+	if item.content.Len() == 0 {
+		item.id = responseID
+		if kind == eventpb.ItemKind_ITEM_KIND_REASONING {
+			item.id += "#reasoning"
+		}
+		events = append(events, startItem(item.id, kind, ""))
+	}
+	item.content.WriteString(delta)
+	return append(events, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
+		TextDelta: &eventpb.TextDelta{ItemId: item.id, Text: protocol.DisplayText(delta)},
+	}})
+}
+
+func (item *streamedText) complete(events []*eventpb.Event) []*eventpb.Event {
+	if item.content.Len() == 0 {
+		return events
+	}
+	return append(events, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
+		ItemCompleted: &eventpb.ItemCompleted{ItemId: item.id, Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(item.content.String())}},
+	}})
 }
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Result, error) {
@@ -147,11 +178,8 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		s.record(batch, frame{Data: raw}, false, nil)
 		return &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
 	}
-	if c.ID != "" {
-		if s.audit.ID != "" && s.audit.ID != c.ID {
-			return malformed("response ID changed mid-stream")
-		}
-		s.audit.ID = c.ID
+	if !mergeStable(&s.audit.ID, c.ID) {
+		return malformed("response ID changed mid-stream")
 	}
 	if len(c.Usage) > 0 && string(c.Usage) != "null" {
 		var usage struct {
@@ -182,25 +210,8 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		if s.audit.ID == "" || (d.Role != "" && d.Role != "assistant") {
 			return malformed("missing response ID or invalid role")
 		}
-		if d.Reasoning != "" {
-			id := s.audit.ID + "#reasoning"
-			if s.reasoning.Len() == 0 {
-				observations = append(observations, startItem(id, eventpb.ItemKind_ITEM_KIND_REASONING, ""))
-			}
-			observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
-				TextDelta: &eventpb.TextDelta{ItemId: id, Text: protocol.DisplayText(d.Reasoning)},
-			}})
-			s.reasoning.WriteString(d.Reasoning)
-		}
-		if d.Content != "" {
-			if s.text.Len() == 0 {
-				observations = append(observations, startItem(s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, ""))
-			}
-			observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
-				TextDelta: &eventpb.TextDelta{ItemId: s.audit.ID, Text: protocol.DisplayText(d.Content)},
-			}})
-			s.text.WriteString(d.Content)
-		}
+		observations = s.reasoning.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_REASONING, d.Reasoning)
+		observations = s.text.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, d.Content)
 		for _, fragment := range d.ToolCalls {
 			if err := s.appendToolDelta(fragment); err != nil {
 				return err
@@ -294,7 +305,7 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 			Evidence: map[string]any{"finish_reason": s.audit.FinishReason},
 		}
 	}
-	m := message{Role: "assistant", Content: s.text.String(), Reasoning: s.reasoning.String()}
+	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
 	m.ToolCalls = make([]toolCall, len(s.calls))
 	for i, call := range s.calls {
 		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
@@ -311,17 +322,8 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	if err != nil {
 		return nil, err
 	}
-	var observations []*eventpb.Event
-	if m.Reasoning != "" {
-		observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
-			ItemCompleted: &eventpb.ItemCompleted{ItemId: s.audit.ID + "#reasoning", Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(m.Reasoning)}},
-		}})
-	}
-	if m.Content != "" {
-		observations = append(observations, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
-			ItemCompleted: &eventpb.ItemCompleted{ItemId: s.audit.ID, Outcome: &eventpb.ItemCompleted_Text{Text: protocol.DisplayText(m.Content)}},
-		}})
-	}
+	observations := s.reasoning.complete(nil)
+	observations = s.text.complete(observations)
 	for _, call := range m.ToolCalls {
 		args := call.Function.Arguments
 		if len(args) > protocol.DisplayBytes {

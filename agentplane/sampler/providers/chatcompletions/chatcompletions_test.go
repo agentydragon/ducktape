@@ -39,7 +39,8 @@ func TestStreamingReasoningObservations(t *testing.T) {
 	frames := []string{
 		`{"id":"chat","choices":[{"delta":{"role":"assistant"}}]}`,
 		`{"id":"chat","choices":[{"delta":{"reasoning_content":"First "}}]}`,
-		`{"id":"chat","choices":[{"delta":{"reasoning_content":"thought","content":"Answer"}}]}`,
+		`{"id":"chat","choices":[{"delta":{"reasoning_content":"thought","content":"An"}}]}`,
+		`{"choices":[{"delta":{"content":"swer"}}]}`,
 		`{"id":"chat","choices":[{"delta":{},"finish_reason":"stop"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
@@ -61,7 +62,7 @@ func TestStreamingReasoningObservations(t *testing.T) {
 		if !strings.Contains(string(result.Record), `"reasoning_content":"First thought"`) {
 			t.Fatalf("reasoning missing from conversation record: %s", result.Record)
 		}
-		if want := []bool{false, true, true, true, false, false}; !slices.Equal(sink.progress, want) || callbacks != 3 {
+		if want := []bool{false, true, true, true, true, false, false}; !slices.Equal(sink.progress, want) || callbacks != 4 {
 			t.Fatalf("semantic progress by frame=%v, want %v, idle callbacks=%d", sink.progress, want, callbacks)
 		}
 		if compact {
@@ -70,26 +71,30 @@ func TestStreamingReasoningObservations(t *testing.T) {
 			}
 			continue
 		}
-		if len(sink.events) != 7 {
+		if len(sink.events) != 8 {
 			t.Fatalf("unexpected observations: %v", sink.events)
 		}
-		if start := sink.events[0].GetItemStarted(); start.GetItemId() != "chat#reasoning" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_REASONING {
-			t.Fatalf("reasoning start: %v", start)
-		}
-		for i, want := range []string{"First ", "thought"} {
-			delta := sink.events[i+1].GetTextDelta()
-			if delta.GetItemId() != "chat#reasoning" || delta.GetText() != want {
-				t.Fatalf("reasoning delta: %v", delta)
+		for i, want := range []struct {
+			id    string
+			kind  eventpb.ItemKind
+			parts []string
+		}{
+			{"chat#reasoning", eventpb.ItemKind_ITEM_KIND_REASONING, []string{"First ", "thought"}},
+			{"chat", eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, []string{"An", "swer"}},
+		} {
+			events := sink.events[3*i : 3*i+3]
+			if start := events[0].GetItemStarted(); start.GetItemId() != want.id || start.GetKind() != want.kind {
+				t.Fatalf("start for %s: %v", want.id, start)
 			}
-		}
-		if start := sink.events[3].GetItemStarted(); start.GetItemId() != "chat" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT {
-			t.Fatalf("answer start: %v", start)
-		}
-		if completed := sink.events[5].GetItemCompleted(); completed.GetItemId() != "chat#reasoning" || completed.GetText() != "First thought" {
-			t.Fatalf("reasoning completion: %v", completed)
-		}
-		if completed := sink.events[6].GetItemCompleted(); completed.GetItemId() != "chat" || completed.GetText() != "Answer" {
-			t.Fatalf("answer completion: %v", completed)
+			for j, part := range want.parts {
+				delta := events[j+1].GetTextDelta()
+				if delta.GetItemId() != want.id || delta.GetText() != part {
+					t.Fatalf("delta for %s: %v", want.id, delta)
+				}
+			}
+			if completed := sink.events[6+i].GetItemCompleted(); completed.GetItemId() != want.id || completed.GetText() != strings.Join(want.parts, "") {
+				t.Fatalf("completion for %s: %v", want.id, completed)
+			}
 		}
 	}
 }
@@ -175,6 +180,7 @@ func TestStreamCompletion(t *testing.T) {
 		fails     bool
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
+		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, fails: true},
 		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, fails: true},
 		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, fails: true},
 		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
