@@ -147,26 +147,9 @@ Pass `PROPS_CONFIG_FILE=/tmp/props-ollama-config.toml` and
 
 ## Running a Critic
 
-```bash
-ADMIN_TOKEN="$(printf '%s:%s' "$PGUSER" "$PGPASSWORD" | base64 -w0)"
-MODEL_NAME="local-llm"  # or "gpt-oss-20b" for the remote cluster config
-
-curl -s -X POST "http://localhost:8000/api/runs/critic" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "definition_id": "latest",
-    "example": {"kind": "whole_snapshot", "snapshot_slug": "wt/2025-01-03-00"},
-    "critic_model": "'"$MODEL_NAME"'",
-    "timeout_seconds": 1800,
-    "budget_usd": 0.0
-  }'
-```
-
-`budget_usd=0.0` — local models have zero cost.
-
-Monitor and wait for grading as described in
-<../openai_evaluation/evaluation.md> ("Running Critics" section).
+Use [Run and grade one Props critic](../evaluation.md) with `MODEL_NAME=local-llm`
+or `MODEL_NAME=gpt-oss-20b`. Use `BUDGET_USD=0` only for an unbilled upstream with
+zero prices in Props.
 
 ## Exporting Results
 

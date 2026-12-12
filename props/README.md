@@ -20,6 +20,7 @@ Evaluation system for LLM code critics: critic agents report issues in frozen co
 
 ## More docs
 
+- [Run and grade one critic](docs/evaluation.md) and [transfer results](docs/evaluation_results.md)
 - <docs/agent_infrastructure.md>: Kubernetes agent runtime, agent images, registry proxy ACLs
 - <docs/budget_enforcement.md>: how the LLM proxy enforces `budget_usd`; child budgets, overspend
 - <docs/agent_credential_passthrough.md>: backend DB connections that use agent credentials, so RLS filters results

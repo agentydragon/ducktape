@@ -180,76 +180,10 @@ containers automatically when the grader image is pushed.
 
 ## Running Critics
 
-Get the admin token and run a critic via the API. The call blocks until the
-critic container exits.
-
-```bash
-PG_PASSWORD=$(cat props/.devenv/state/pg_password)
-AUTH_TOKEN=$(echo -n "postgres:$PG_PASSWORD" | base64)
-
-# File-set example: rank-1 example (33 TPs, 39 occurrences, fastest to run)
-curl -s -X POST http://127.0.0.1:8000/api/runs/critic \
-  -H "Authorization: Bearer $AUTH_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "definition_id": "latest",
-    "example": {
-      "kind": "file_set",
-      "snapshot_slug": "ducktape/2025-09-03-00",
-      "files_hash": "8e2209f20bd1df0c5bc4073dfff739fe"
-    },
-    "critic_model": "gpt-oss-20b",
-    "timeout_seconds": 1800,
-    "budget_usd": 0.0
-  }'
-```
-
-Top file-set examples (file-set runs are faster than whole-snapshot):
-
-| Rank | Snapshot                       | `files_hash`                       | TPs | Occurrences |
-| ---- | ------------------------------ | ---------------------------------- | --- | ----------- |
-| 1    | `ducktape/2025-09-03-00`       | `8e2209f20bd1df0c5bc4073dfff739fe` | 33  | 39          |
-| 2    | `ducktape/2025-11-20-00`       | `bb8aff17944a6348a8089790457e3094` | 15  | 31          |
-| 3    | `ducktape/2025-11-26-00`       | `6e416fb1d095abc7fdc79131434c7dac` | 20  | 21          |
-| 4    | `ducktape/2025-11-21-00`       | `15702f4d16234db852e973e31323fbdd` | 21  | 21          |
-| 5    | `gmail-archiver/2025-12-17-00` | `9e218584782810e5a65195da8f63931a` | 14  | 21          |
-
-`budget_usd = 0.0` for Ollama (local cluster inference is free).
-
-## Monitoring Runs
-
-```bash
-# All runs with status
-psql -c "SELECT agent_run_id, type_config->>'agent_type' AS type, model, status,
-         container_exit_code FROM agent_runs ORDER BY created_at"
-
-# Reported issues for a specific critic run
-psql -c "SELECT COUNT(*) FROM reported_issues WHERE agent_run_id = '<run_id>'"
-
-# Grading edges (populated by grader after critic finishes)
-psql -c "SELECT ge.critique_run_id, ge.critique_issue_id,
-         ge.tp_id, ge.fp_id, ge.grade
-         FROM grading_edges ge
-         WHERE ge.critique_run_id = '<critic_run_id>'"
-
-# Grading pending (count should reach 0 when grading is complete)
-psql -c "SELECT COUNT(*) FROM grading_pending WHERE critique_run_id = '<critic_run_id>'"
-```
-
-## Grader Supervisor
-
-The `GraderSupervisor` is enabled by `grader_model` in the config file. It starts
-automatically when the backend starts and listens for `grader_definition_changed`
-pg_notify events. When a grader image is pushed, it (re)starts grader containers
-for all active snapshots.
-
-Graders run continuously, watching for new critic runs to grade. After a critic
-completes, the grader picks up the new reported issues and creates `grading_edges`.
-
-If graders don't appear after pushing the image, check:
-
-1. Was the image pushed to the proxy (port 8000), not directly to the registry (port 5050)?
-2. Backend logs: `grep -i grader /tmp/backend.log`
+Follow [Run and grade one Props critic](../../../props/docs/evaluation.md).
+Record the returned `critic_run_id`, check the critic exit code and wait for
+that run's missing edge count to reach zero. Report the model, image digest,
+scope, issue count and recall with its denominator.
 
 ## Exporting Results
 

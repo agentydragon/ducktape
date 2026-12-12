@@ -36,60 +36,8 @@ The upstream URL must include `/v1`: the LLM proxy appends `/responses`.
 
 ## Running Critics
 
-Start with file-set examples — they are faster and cheaper than whole-snapshot
-runs. These examples have the most TP occurrences directly in scope (counted
-via `critic_scopes_expected_to_recall` subset join):
-
-| Rank | Snapshot                       | Files                                                        | `files_hash`                       | TPs | Occurrences |
-| ---- | ------------------------------ | ------------------------------------------------------------ | ---------------------------------- | --- | ----------- |
-| 1    | `ducktape/2025-09-03-00`       | `llm/.../git_commit_ai/cli.py`                               | `8e2209f20bd1df0c5bc4073dfff739fe` | 33  | 39          |
-| 2    | `ducktape/2025-11-20-00`       | `adgn/.../persist/models.py`, `adgn/.../persist/sqlite.py`   | `bb8aff17944a6348a8089790457e3094` | 15  | 31          |
-| 3    | `ducktape/2025-11-26-00`       | `adgn/.../git_commit_ai/cli.py`                              | `6e416fb1d095abc7fdc79131434c7dac` | 20  | 21          |
-| 4    | `ducktape/2025-11-21-00`       | `adgn/.../mcp_bridge/servers/agents.py`                      | `15702f4d16234db852e973e31323fbdd` | 21  | 21          |
-| 5    | `gmail-archiver/2025-12-17-00` | `gmail_archiver/cli/common.py`, `gmail_archiver/__main__.py` | `9e218584782810e5a65195da8f63931a` | 14  | 21          |
-
-```bash
-ADMIN_TOKEN="$(printf '%s:%s' "$PGUSER" "$PGPASSWORD" | base64 -w0)"
-
-# File-set example (fast, cheap)
-curl -s -X POST 'http://localhost:8000/api/runs/critic' \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "definition_id": "latest",
-    "example": {
-      "kind": "file_set",
-      "snapshot_slug": "ducktape/2025-09-03-00",
-      "files_hash": "8e2209f20bd1df0c5bc4073dfff739fe"
-    },
-    "critic_model": "gpt-5-mini",
-    "timeout_seconds": 1800,
-    "budget_usd": 5.0
-  }'
-
-# Whole-snapshot run (264 TPs, slower)
-curl -s -X POST 'http://localhost:8000/api/runs/critic' \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "definition_id": "latest",
-    "example": {"kind": "whole_snapshot", "snapshot_slug": "ducktape/2025-12-04-00"},
-    "critic_model": "gpt-5-mini",
-    "timeout_seconds": 1800,
-    "budget_usd": 5.0
-  }'
-```
-
-The `GraderSupervisor` (enabled by `grader_model` in the config) automatically
-grades each critic's output after it finishes. Monitor with:
-
-```bash
-psql -c "SELECT agent_run_id, type_config->>'agent_type' AS type, model, status,
-         container_exit_code FROM agent_runs ORDER BY created_at"
-```
-
-Wait until both critic and grader runs show `status = 'exited'` with
-`container_exit_code = 0`.
+Use [Run and grade one Props critic](../evaluation.md) with `MODEL_NAME=gpt-5-mini`
+and an approved budget (for example, `BUDGET_USD=5`).
 
 ## Exporting Results
 
