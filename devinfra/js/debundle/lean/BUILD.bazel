@@ -739,6 +739,9 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OpenCall.invoke_isArray",
         "CoreJS.HoistedFunctionLink.OrderedLinks.registerReader",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.retainedReplies",
+        "CoreJS.HoistedFunctionLink.RetainedReply.converse",
+        "CoreJS.HoistedFunctionLink.RetainedReply.sameReturn",
     ],
     deps = [":corejs_host_dispatch_client"],
 )
