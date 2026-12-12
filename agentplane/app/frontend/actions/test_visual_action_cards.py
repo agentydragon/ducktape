@@ -122,7 +122,7 @@ async def test_action_detail_ssh_raw_view(view: VisualPage, viewport: Viewport) 
 async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str) -> None:
     # Exceed the preview clamp, but fit the expanded editor in both viewports.
     # CodeMirror only paints lines near the visible portion of the editor.
-    line_count = 32 if kind == "json" else 48
+    line_count = 32 if kind in {"json", "manifest"} else 48
     text = "\n".join(f"Long action content line {index + 1}" for index in range(line_count))
     group, name = "example_docs", "long_text"
     arguments: dict[str, object] = {"lines": text.splitlines()}
@@ -174,9 +174,17 @@ async def test_long_action_text(view: VisualPage, viewport: Viewport, kind: str)
         if kind == "manifest"
         else f"Long action content line {line_count}"
     )
-    await expect(block.locator(".cm-line").filter(has_text=last_line)).to_be_in_viewport()
+    lines = block.locator(".cm-line")
+    await expect(lines.filter(has_text=last_line)).to_be_in_viewport()
+    # A sticky heading can cover the first line even when the entire block fits.
+    collapse = block.get_by_role("button", name=collapse_label, exact=isinstance(collapse_label, str))
+    heading = await collapse.bounding_box()
+    first = await lines.first.bounding_box()
+    assert heading is not None
+    assert first is not None
+    assert first["y"] >= heading["y"] + heading["height"] - 1
     await view.capture("expanded", target=block)
-    await block.get_by_role("button", name=collapse_label, exact=isinstance(collapse_label, str)).click()
+    await collapse.click()
     await expect(block).to_have_attribute("data-expanded", "false")
     if kind == "email":
         await _open_raw_switches(page)
