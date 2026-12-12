@@ -212,16 +212,18 @@ func TestWatchInvocationWritesEarlyTestFailureResult(t *testing.T) {
 	}
 }
 
-func TestWatchInvocationWritesTerminalResult(t *testing.T) {
-	tests := []struct {
-		name         string
-		status       invocationstatuspb.InvocationStatus
-		success      bool
-		wantState    string
-		wantReason   string
-		wantComplete bool
-		wantError    bool
-	}{
+type watchCase struct {
+	name         string
+	status       invocationstatuspb.InvocationStatus
+	success      bool
+	wantState    string
+	wantReason   string
+	wantComplete bool
+	wantError    bool
+}
+
+func terminalWatchCases() []watchCase {
+	return []watchCase{
 		{
 			name:         "success",
 			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
@@ -245,59 +247,35 @@ func TestWatchInvocationWritesTerminalResult(t *testing.T) {
 			wantError:  true,
 		},
 	}
+}
 
-	for _, test := range tests {
+func (test watchCase) checkResult(t *testing.T, result invocationWatchResult) {
+	t.Helper()
+	if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
+		t.Errorf("result = %+v, want state %q, reason %q, complete %t", result, test.wantState, test.wantReason, test.wantComplete)
+	}
+}
+
+func TestWatchInvocationWritesTerminalResult(t *testing.T) {
+	for _, test := range terminalWatchCases() {
 		t.Run(test.name, func(t *testing.T) {
 			client, _ := newInvocationWatchTestClient(t, test.status, test.success, "")
 			result, _, err := runInvocationWatch(t, client, false)
 			if (err != nil) != test.wantError {
 				t.Fatalf("watchInvocation error = %v, wantError %v", err, test.wantError)
 			}
-			if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
-				t.Errorf("terminal result = %+v", result)
-			}
+			test.checkResult(t, result)
 		})
 	}
 }
 
 func TestWatchInvocationResultWhenProtocolLogReadFails(t *testing.T) {
-	tests := []struct {
-		name         string
-		status       invocationstatuspb.InvocationStatus
-		success      bool
-		wantState    string
-		wantReason   string
-		wantComplete bool
-	}{
-		{
-			name:         "success",
-			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
-			success:      true,
-			wantState:    "success",
-			wantReason:   "completed",
-			wantComplete: true,
-		},
-		{
-			name:         "failure",
-			status:       invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS,
-			wantState:    "failure",
-			wantReason:   "completed",
-			wantComplete: true,
-		},
-		{
-			name:       "disconnected",
-			status:     invocationstatuspb.InvocationStatus_DISCONNECTED_INVOCATION_STATUS,
-			wantState:  "error",
-			wantReason: "disconnected",
-		},
-		{
-			name:       "still-running",
-			status:     invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS,
-			wantState:  "pending",
-			wantReason: "watching",
-		},
-	}
-
+	tests := append(terminalWatchCases(), watchCase{
+		name:       "still-running",
+		status:     invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS,
+		wantState:  "pending",
+		wantReason: "watching",
+	})
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newChunkedInvocationWatchTestClient(
@@ -312,9 +290,7 @@ func TestWatchInvocationResultWhenProtocolLogReadFails(t *testing.T) {
 			if err == nil || grpcstatus.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "event-log access denied") {
 				t.Fatalf("watchInvocation error = %v, want event-log permission failure", err)
 			}
-			if result.State != test.wantState || result.Reason != test.wantReason || result.InvocationComplete != test.wantComplete {
-				t.Errorf("result after event-log read failure = %+v", result)
-			}
+			test.checkResult(t, result)
 		})
 	}
 }
