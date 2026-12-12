@@ -229,7 +229,8 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
     expandos := ⟨owner, key, kind⟩ :: expandos
   return expandos.reverse
 
-private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Startup.Config × StartupReplay) := do
+private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json : Json) :
+    Except String (Startup.Config × StartupReplay) := do
   let path := "startup"
   checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
     "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
@@ -241,6 +242,12 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
   let windowStrings ← optionalField path json "windowStrings" fun value => do
     (← value.getObj?).toList.mapM fun (key, value) => do
       return (("window", key), Primitive.str (← value.getStr?))
+  -- A negative 'in' rules out inherited values too. An undefined read
+  -- alone is consistent with either presence or absence.
+  let features := window.specialize World.probe
+  for ((owner, key), _) in windowStrings.getD [] do
+    if let some (false, _) := features.hostIn owner key features.init then
+      throw s!"startup.windowStrings: {key} is absent from Window"
   let windowUndefined ← optionalField path json "windowUndefined" stringList
   -- The direct host reference would otherwise mask the string value.
   for key in windowUndefined.getD [] do
@@ -278,7 +285,7 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
-  let startup ← optionalField "deployment" json "startup" (parseStartup dom)
+  let startup ← optionalField "deployment" json "startup" (parseStartup window dom)
   let (config, replay) := startup.getD ({dom}, {})
   let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
   -- A typeof-only observation need not supply a direct read. But it cannot

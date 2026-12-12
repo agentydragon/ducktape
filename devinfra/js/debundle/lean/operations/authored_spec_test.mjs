@@ -94,6 +94,32 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
   assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
 });
 
+test("a string read implies Window presence, but an undefined read does not", () => {
+  const deployment = path.join(tmp, "presence.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, mode, startup, expected) => {
+    const features = { windowPresence: { mode } };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
+    writeFileSync(entry, declarations + `if (("mode" in self) !== ${mode} || window.mode !== ${expected}) throw 1;`);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const string = { windowStrings: { mode: "demo" } };
+  const undef = { windowUndefined: ["mode"] };
+  for (const { status, verdict } of [
+    check("present-string", true, string, '"demo"'),
+    check("absent-undefined", false, undef, "undefined"),
+    check("present-undefined", true, undef, "undefined"),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+  }
+  const { status, verdict, out } = check("absent-string", false, string, '"demo"');
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, /startup\.windowStrings: mode is absent from Window/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(existsSync(out), false);
+});
+
 test("a Window startup property cannot be both a string and undefined", () => {
   const deployment = path.join(tmp, "deployment.json");
   const entry = path.join(tmp, "main.js");
