@@ -2,7 +2,6 @@ import Operations.CallableReadback
 import Operations.PhysicalContext
 import Operations.Discover
 import Operations.Graph
-import Operations.GraphTrace
 import Operations.FrameMap
 import Operations.Move
 import Operations.Resolved

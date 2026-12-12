@@ -78,7 +78,6 @@ Owner direction 2026-12-11: progress is measured on a sequence of small specs of
   differs from the alias input's region. The [literal exchange tests](literal_exchange_test.mjs)
   exercise both orders and the refusal to exchange an alias with its source initializer.
 - [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
-- Extend [constructor-site replay](../integration/excalidraw/README.md#empty-collection-constructors) to other writable startup reads. A browser observation at one placement cannot supply an all-states host promise.
 - Implement [proven function facts](plans/proven_function_facts.md) over app and vendor code together, without adding a trusted promise.
 - Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
@@ -86,7 +85,6 @@ Owner direction 2026-12-11: progress is measured on a sequence of small specs of
 **Open owner decisions.**
 
 - `WorkerPool.create` (Excalidraw editor units 871–880, unclaimed): `if (!import.meta.url || t.toString() === import.meta.url) throw …`, `t` from the lazily loaded `subset-worker.chunk.js`. A moved reader reads another module's URL, so `create(<old or new URL>)` changes behavior. **2c:** keep `workers.ts` and its readers in the chunk; no new trust. **2a:** emit a moved `import.meta.url` as `new URL("<source path from target>", import.meta.url).href`, like rewritten `import()` specifiers; needs promises `URL` (global `URL` is the intrinsic, no effects) and `module-url-plain` (source module URL has no query or fragment); output keeps a bundling artifact instead of the source's own-URL check. Rejected: a per-site promise about `create`'s argument, which the checker cannot validate.
-- Reference-run budget (audit B): wall-clock `--reference-budget-ms` (today) vs a deterministic bound.
 - Dev-loop proposals P1–P5 ([dev-loop speed](../../../../debug/2026_12_05_dev_loop_speed/README.md)).
 - The Rust deletion gate.
 - Selector language: adopt [§ 2](../../plans/selector_language.md#2-one-template-language-for-owner-review) (holes, labels, `@Name`, migration) as proposed.
@@ -170,10 +168,7 @@ continuation that cannot reach `x`.
 Before the switch, 214 of the 316 accepted CLI runs in these tests exited 0
 after the reference run stopped, threw or timed out.
 
-Dead after the switch and due for removal:
-the stand-in path in `discover` (always called with `false`), the `stops` and
-`endings` strengths once nothing consumes them, `ScheduleReport`, and
-`Reference.lean` once `GraphTrace` stops using it.
+Removed after the switch: the reference run, the deployment startup replay and the Excalidraw startup runner ([lesson](../docs/lessons_learned.md#replaying-one-recorded-run-is-not-a-proof)). Still due for removal: the stand-in path in `discover` (always called with `false`), `ScheduleReport` if nothing reads its output, and the `stops` and `endings` strengths once nothing consumes them.
 
 ### Milestones toward the replay-free Excalidraw certificate
 

@@ -51,7 +51,7 @@ Keep realm premises beside the APIs they describe. [`ECMAScript/Premises.lean`](
 
 [Web/DOM.lean](EsmSplit/CoreJS/Runtime/Web/DOM.lean) implements the allocations a modeled document makes: the div from `createElement`, its inline style object, detached canvases and images, text nodes, and AbortController construction. A deployment supplies `DOM.Features` for the Window, Document and inline-style members it observed. A member seen only through `in` supplies a presence result, while resolving both the ambient binding and the Window property to an interface object needs the interface observation. An unobserved member stays unanswered.
 
-Keep captured values, feature observations, and startup world composition in the owning integration, such as [Excalidraw’s startup runner](integration/excalidraw/EditorInit/). Put abstract call-effect summaries and generated member inventories with the effects analysis.
+Keep captured values and feature observations in the owning integration. Put abstract call-effect summaries and generated member inventories with the effects analysis.
 
 ## Checks
 

@@ -123,7 +123,7 @@ predicates in Node.
 
 The smoke loads the pinned original bundle in Chromium and records its startup inputs and effects. It then serves the files that the production build published at the original routes, replays the recorded clock and random inputs, and requires the same namespace, probe results, worker subsets and startup effects. The test checks editor startup, drawing, namespace, and geometry. It also checks the production verdict: `agreement: "ordered-links"`, both loader premises, and renames equal to those the moved members request.
 
-The [EditorInit runner](EditorInit/Runner.lean) then runs the original and the published entry in its [page world](EditorInit/Page.lean) with the recorded inputs. Both must complete 3,531 CoreJS initialization units with equal output and imports, and each moved unit must declare its requested names in its published module. This is test evidence for one recorded page load. The certificate does not use it.
+The CoreJS replay of the same page load (the EditorInit runner) was deleted on 2026-12-11; see [lessons](../../docs/lessons_learned.md#replaying-one-recorded-run-is-not-a-proof).
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
@@ -131,41 +131,13 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operation
 
 ### Empty collection constructors
 
-`certificateStartup.collectionSites` records the original source location,
-constructor and schedule position of each direct zero-argument collection
-declaration on both replays. At that point in the run, the host lookup must
-return the intrinsic constructor and leave the host state unchanged. Lean then
-executes an allocation in the declaration's own region and proves it has the
-same result and state as the linked statement. The replay rejects a recognized
-site for which it cannot establish that lookup. Other placement obligations,
-including visibility of the initialized binding, still apply.
-
 For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
 `bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
 It instruments the original and emitted initializer in fresh Chromium contexts.
 At each site it checks the global's own data property, the actual lexical
 constructor, and the native map size. A getter returning native Map and a
 replacement constructor exercise the two ways that check can fail. The browser
-observations cover those two executions; the page model supplies its binding
-data independently.
-
-### Synchronous editor page
-
-`EditorInit.page` combines the recorded deployment inputs, DOM, React root,
-message channels and listener state into a CoreJS world. Its stable property
-reads satisfy the two host promises used for editor placement. The page test
-runs a React-style listener through bind, apply and registration.
-[Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
-
-The [EditorInit runner](EditorInit/Runner.lean) applies that page world to the
-actual Operations CLI and reports the completed source prefix and first failed
-unit through [Operations GraphTrace](../../operations/Operations/GraphTrace.lean).
-
-The pinned startup calls `Error(message)` five times before returning. The page
-gives each call a distinct identity and retains its message. Other properties,
-including `.stack`, require additional host semantics. Errors remain reachable
-after startup, so this replay covers observations through synchronous return.
-[Error observations](https://app.buildbuddy.io/invocation/8f49d5e7-ce54-4ccd-a947-3cb3fce20262)
+observations cover those two executions.
 
 ### Direct AST lowering for negated initializers
 
@@ -465,20 +437,3 @@ establish the receiver and its descriptors in the state at the proposed swap.
 The editor still has 70,439 inverted pairs without move proofs and fails
 `OrderOk`.
 [Authored replay and move report](https://app.buildbuddy.io/invocation/6d74c931-dd6b-4b00-b02f-39a97300c68d)
-
-### Replay an initial debug-ID registration
-
-`editor_init_runner --probe-registration BASE_URL WINDOW_PROPERTY ENTRY.js`
-checks the first executed source unit under a one-frame Chromium stack policy.
-The deployment base ends in `/`; the named window property starts absent.
-The supported initializer is an anonymous module IIFE with one constructor
-site and no nested callable or other explicit call. The probe parses the
-physical module for the frame's one-based UTF-16 column. It checks the actual
-intrinsic receiver and the single own registry entry before continuing the
-same state to the next stop. The result includes the stack key, string ID,
-number of completed source units and the next stopping unit, if any.
-
-For example, a caught exception that skips registration, a second constructor
-site, or a replaced stack key fails this checkpoint. The probe is diagnostic:
-its stack policy and host slot are explicit inputs. Neither its prefix nor
-its registry check certifies completion of an authored split.

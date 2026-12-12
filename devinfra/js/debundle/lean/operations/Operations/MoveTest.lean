@@ -1,5 +1,4 @@
 import Operations.Move
-import Operations.GraphTrace
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
 
@@ -96,42 +95,6 @@ private def opaqueWorld (shouldThrow : Bool) : World where
     | .value (.prim (.bool true)), 1 =>
       (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
     | _, _ => (.unknown "unexpected opaque conversation", state)
-
-private def mapRead (getter : Bool) (ref : HostRef) (s : Nat) : Option (HostValue × Nat) :=
-    if ref == .binding "Map" then
-      if s == 0 then some (.identity "%Map%", s)
-      else if getter then some (.identity "%Map%", s + 1)
-      else some (.identity "replacement", s)
-    else none
-
-/-- The crossed statement either replaces Map or installs an effectful getter
-which still returns Map. The binding is native on entry in both cases. -/
-private def mutableMap (getter : Bool) : World where
-  σ := Nat
-  init := 0
-  step := fun _ _ _ s => (.unknown "unexpected host call", s)
-  talk := fun
-    | .run .., _ => (.done (.prim .undef), 1)
-    | _, s => (.unknown "unexpected conversation", s)
-  hostRef := mapRead getter
-
-private def testCollectionSites : IO Unit := do
-  let p := source [.decl .const "result" CollectionKind.map.newExpr, .opaque 1 [] [] [] .world]
-  for getter in [false, true] do
-    let w := mutableMap getter
-    let native? := fun (k : CollectionKind) (s : Nat) =>
-      if h : mapRead getter (.binding k.global) s = some (.identity k.identity, s) then
-        some (PLift.up h) else none
-    let .ok linked ready := CoreJS.link p (initialState w p.regions [])
-      | throw (IO.userError "link failed")
-    let units := unitsOf linked
-    let replay := fun us => replayUnits 32 (CollectionKind.replayStep 28 native?) 0 us ready #[]
-    match replay units with
-    | .ok ⟨.normal 2 _, #[(0, 0, "Map")], _⟩ => pure ()
-    | _ => throw (IO.userError "native Map at the first site should pass")
-    match replay units.reverse with
-    | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
-    | _ => throw (IO.userError "moving the lookup after the mutation should fail")
 
 private def testRetainedOpaque : IO Unit := do
   let items : List LinkedInput.SourceItem :=
@@ -280,7 +243,6 @@ private def testDirectCallContinuation : IO Unit := do
 
 def test : IO Unit := do
   testDirectCallContinuation
-  testCollectionSites
   testChangedCachedBindings
   testRegistryAhead
   testReversedStartupImports

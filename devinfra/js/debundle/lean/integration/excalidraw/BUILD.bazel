@@ -1,45 +1,11 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
 # Browser targets select different cases from the shared test source.
 # gazelle:exclude browser_smoke_test.py
-
-lean_library(
-    name = "editor_init_deployment",
-    srcs = ["EditorInit/Deployment.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
-        "//devinfra/js/debundle/lean/operations:operations_deployment",
-    ],
-)
-
-executable_test(
-    name = "editor_init_deployment_test",
-    src = "EditorInit/DeploymentTest.lean",
-    module_system = True,
-    deps = [":editor_init_deployment"],
-)
-
-lean_library(
-    name = "editor_init_react_root",
-    srcs = ["EditorInit/ReactRoot.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        "//devinfra/js/debundle/lean:corejs_runtime",
-    ],
-)
-
-executable_test(
-    name = "editor_init_react_root_test",
-    src = "EditorInit/ReactRootTest.lean",
-    module_system = True,
-    deps = [":editor_init_page"],
-)
 
 test_runner(
     name = "editor_init_text_test_runner",
@@ -437,7 +403,6 @@ py_test(
         "test_operations_split_editor",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
-        ":editor_init_runner",
         "//devinfra/js/debundle/excalidraw:operations_report.json",
         "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
@@ -445,7 +410,6 @@ py_test(
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
-        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
         EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
         EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
@@ -564,150 +528,3 @@ js_test(
     env = _FONT_SUBSET_ENV,
 )
 
-lean_library(
-    name = "editor_init_page",
-    srcs = ["EditorInit/Page.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_page_reads",
-        ":editor_init_react_root",
-    ],
-)
-
-executable_test(
-    name = "editor_init_object_heritage_test",
-    src = "ObjectHeritageTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_promise_setup_test",
-    src = "PromiseSetupTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_array_registration_test",
-    src = "ArrayRegistrationTest.lean",
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_run",
-    ],
-)
-
-executable_test(
-    name = "editor_init_text_nodes_test",
-    src = "TextNodesTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_function_bind_test",
-    src = "FunctionBindTest.lean",
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_run",
-    ],
-)
-
-executable_test(
-    name = "editor_init_finalization_registry_test",
-    src = "EditorInit/FinalizationRegistryTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_mutation_observer_test",
-    src = "EditorInit/MutationObserverTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-lean_library(
-    name = "editor_init_page_reads",
-    srcs = ["EditorInit/PageReads.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
-    ],
-)
-
-executable_test(
-    name = "editor_init_page_reads_test",
-    src = "EditorInit/PageReadsTest.lean",
-    module_system = True,
-    deps = [":editor_init_page_reads"],
-)
-
-lean_library(
-    name = "registration_world",
-    srcs = ["EditorInit/RegistrationWorld.lean"],
-    deps = [":editor_init_page"],
-)
-
-lean_library(
-    name = "registration_probe",
-    srcs = ["EditorInit/RegistrationProbe.lean"],
-    deps = [
-        ":registration_world",
-        "//devinfra/js/debundle/lean/native_js:constructor_sites",
-        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_reference",
-    ],
-)
-
-lean_library(
-    name = "editor_init_modules",
-    srcs = ["EditorInit/Runner.lean"],
-    deps = [
-        ":editor_init_page",
-        ":registration_probe",
-        "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
-        "//devinfra/js/debundle/lean/operations:operations_deployment",
-        "//devinfra/js/debundle/lean/operations:operations_discover",
-        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_reference",
-    ],
-)
-
-lean_binary(
-    name = "editor_init_runner",
-    deps = [":editor_init_modules"],
-)
-
-js_test(
-    name = "deployment_consumption_test",
-    data = [":editor_init_runner"],
-    entry_point = "deployment_consumption_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
-)
-
-js_test(
-    name = "registration_probe_test",
-    data = [":editor_init_runner"],
-    entry_point = "registration_probe_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
-)

@@ -100,7 +100,8 @@ A conventional engine or mechanisation has: a realm with an intrinsics table; ev
 
 Reachability from `Operations.Main` is evidence, not proof, of deadness: tests and other binaries import some of these. Check consumers (Ducktape and `gaffer-private`) before deleting.
 
-- [ ] **Reference run and replay tape**: `operations/Operations/Reference.lean`, `Deployment.lean` (`StartupReplay`: recorded `Math.random` draws and clock values), `PhysicalExecution.lean`, `ScheduleReport.lean`, `ECMAScriptStartup.Services.{entropy,clock,sortPlan}`, the `Prim` sort-replay variants, `integration/excalidraw/EditorInit/`. This is the design the owner rejected: certify by replaying one recorded run. Lesson to keep: _a certificate that pins observed host answers proves one run, not the program._ `Graph.lean` and `GraphTrace.lean` still import `Reference`.
+- [ ] **Rest of the replay design.** The certificate, tape and Excalidraw runner are deleted ([lesson](../docs/lessons_learned.md#replaying-one-recorded-run-is-not-a-proof)). Still present inside CoreJS: `Prim.replayArraySort`, `sortNumericTuples`, `sortDistinctStringRecords` with their frame lemmas in `Request/Property.lean`, `ECMAScriptStartup.SortPlan` and `Services.{entropy,clock,sortPlan}`. Remove them when `Array.prototype.sort` goes to the world. `Operations/GraphTraceTest.lean` now holds only readback probes and needs a new name.
+- [ ] **Concrete worlds have no product consumer.** After the deletion, `Runtime/ECMAScript/Startup.lean` and `Runtime/Web/` are reached only by tests (`model/`, `GraphTraceTest`). Decide whether they stay as test worlds or go.
 - [ ] **`Strength.runs` and `endings`**, the stand-in path in `discover`, once the gate uses one theorem.
 - [ ] **`EsmSplit/CoreJS/OpenExchange.lean`** (#23456): unreached, off the agreed path. Close the PR or delete the file.
 - [ ] **Closed-prefix and replay foundation** (#23461, #23462, closed): not in the tree. Lesson recorded in [SPEC](../SPEC.md): no proof may require the code before a reordering to avoid the host.
@@ -111,7 +112,7 @@ Reachability from `Operations.Main` is evidence, not proof, of deadness: tests a
 
 ## Suggested order
 
-1. Delete the replay design (E, first item). It removes code that every later refactor would otherwise have to carry.
+1. Finish deleting the replay design (E, first item).
 2. Finish milestone 5 (no model stop) on the ladder of small specs in the operations plan.
 3. One trace-equivalence statement (D, first item); rename `Strength` away.
 4. Intrinsics as heap objects (B, first item), which removes most "host value … is inspected" stops by construction.
