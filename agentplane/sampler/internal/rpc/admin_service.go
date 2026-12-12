@@ -21,7 +21,7 @@ func (s *SamplerAdmin) admitted(ctx context.Context) (context.Context, context.C
 }
 
 func (s *SamplerAdmin) Compact(ctx context.Context, r *sampleradminpb.CompactRequest) (*sampleradminpb.CompactResponse, error) {
-	entry, err := s.Sampler.commandUsing(ctx, r.GetSessionId(), &commandpb.Command{
+	entry, err := s.commandUsing(ctx, r.GetSessionId(), &commandpb.Command{
 		CommandId: r.GetCommandId(), Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}},
 	}, s.admitted)
 	return &sampleradminpb.CompactResponse{Admission: entry}, err
