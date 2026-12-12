@@ -15,7 +15,13 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
-from study_casino.action_mutations import blackjack_hand_id, debit_wager, mutate_blackjack_step, session_millis
+from study_casino.action_mutations import (
+    blackjack_hand_id,
+    debit_wager,
+    mutate_blackjack_step,
+    record_blackjack_hand,
+    session_millis,
+)
 from study_casino.actions import (
     ActionRequest,
     ActionResponse,
@@ -53,7 +59,6 @@ from study_casino.auth import login_config, make_current_user_dep
 from study_casino.changelog import LATEST_CHANGELOG_ID, get_or_create_ack
 from study_casino.config import Settings
 from study_casino.credit_award import (
-    MILLIS_PER_CREDIT,
     award_live_session,
     base_session_credits,
     get_or_create_credit_state,
@@ -62,20 +67,9 @@ from study_casino.credit_award import (
     streak_multiplier,
 )
 from study_casino.deployment import build_deployment_info
-from study_casino.events import BlackjackOutcome, BlackjackSettlementOutcome, GameEventMutation
-from study_casino.games import (
-    RNG_VERSION,
-    GameSettlement,
-    draw_cards,
-    dump_cards,
-    is_blackjack,
-    make_shoe,
-    public_blackjack_state,
-    settle_blackjack,
-    spin_roulette,
-    spin_slots,
-)
-from study_casino.models import BalanceRow, BlackjackHandRow, HandStatus, PrizeLogRow, PrizeRow, SessionRow
+from study_casino.events import GameEventMutation
+from study_casino.games import RNG_VERSION, is_blackjack, make_shoe, spin_roulette, spin_slots
+from study_casino.models import BalanceRow, BlackjackHandRow, PrizeLogRow, PrizeRow, SessionRow
 from study_casino.rng import ActionRngFactory, AuditedRandom
 from study_casino.state import AdminUsersResponse, DeploymentInfo, HealthResponse, MeResponse, StateDump
 from study_casino.stats import CasinoStats
@@ -489,7 +483,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                     payout_tokens=settlement.payout_tokens,
                     outcome=settlement.outcome,
                 ),
-                rng_version=RNG_VERSION,
                 rng_audit=rng.audit(),
             )
 
@@ -518,7 +511,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                     payout_tokens=settlement.payout_tokens,
                     outcome=settlement.outcome,
                 ),
-                rng_version=RNG_VERSION,
                 rng_audit=rng.audit(),
             )
 
@@ -531,66 +523,32 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         action_type = "blackjack.deal"
 
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
+            row = BlackjackHandRow(
+                id=blackjack_hand_id(balance.user_id, body.client_action_id),
+                user_id=balance.user_id,
+                created_at_ms=now_ms,
+                wager_credits=body.wager_credits,
+                current_wager_credits=body.wager_credits,
+                credits_before=balance.credits,
+                tokens_before=balance.tokens,
+            )
             debit_wager(balance, body.wager_credits)
             rng = action_rng(username=balance.user_id, body=body, action_type=action_type)
             shoe = make_shoe(rng)
-            p1, shoe = draw_cards(shoe, 1)
-            d1, shoe = draw_cards(shoe, 1)
-            p2, shoe = draw_cards(shoe, 1)
-            d2, shoe = draw_cards(shoe, 1)
-            player = [*p1, *p2]
-            dealer = [*d1, *d2]
-            credits_after_wager = balance.credits
-            tokens_before_settle = balance.tokens
-            hand_id = blackjack_hand_id(balance.user_id, body.client_action_id)
-            status: HandStatus = "playing"
-            settlement: GameSettlement[BlackjackSettlementOutcome] | None = None
-            if is_blackjack(player) or is_blackjack(dealer):
-                settlement = settle_blackjack(player, dealer, body.wager_credits)
-                if settlement.payout_tokens:
-                    balance.tokens += settlement.payout_tokens
-                status = "done"
-            row = BlackjackHandRow(
-                id=hand_id,
-                user_id=balance.user_id,
-                created_at_ms=now_ms,
-                updated_at_ms=now_ms,
-                status=status,
-                wager_credits=body.wager_credits,
-                current_wager_credits=body.wager_credits,
-                credits_before=credits_after_wager + body.wager_credits * MILLIS_PER_CREDIT,
-                tokens_before=tokens_before_settle,
-                shoe_json=dump_cards(shoe),
-                player_json=dump_cards(player),
-                dealer_json=dump_cards(dealer),
-                result_json=settlement.outcome.model_dump_json() if settlement else None,
-            )
+            # Draw from the end, alternating player and dealer.
+            player, dealer = [], []
+            for _ in range(2):
+                player.append(shoe.pop())
+                dealer.append(shoe.pop())
             s.add(row)
-            result = public_blackjack_state(
-                hand_id=hand_id,
-                status=status,
-                player=player,
-                dealer=dealer,
-                current_wager=body.wager_credits,
-                settlement=settlement,
-            )
-            game_event = (
-                GameEventMutation(
-                    game="blackjack",
-                    wager_credits=body.wager_credits,
-                    payout_tokens=settlement.payout_tokens,
-                    outcome=BlackjackOutcome(
-                        **settlement.outcome.model_dump(), initial_wager=body.wager_credits, doubled=False
-                    ),
-                )
-                if settlement
-                else None
-            )
-            return ActionMutation(
-                result=result,
-                details={"hand_id": hand_id, "wager_credits": body.wager_credits},
-                game_event=game_event,
-                rng_version=RNG_VERSION,
+            return record_blackjack_hand(
+                row,
+                balance,
+                now_ms,
+                shoe,
+                player,
+                dealer,
+                done=is_blackjack(player) or is_blackjack(dealer),
                 rng_audit=rng.audit(),
             )
 

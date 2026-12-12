@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 import pytest_bazel
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -13,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from study_casino.app import create_app
 from study_casino.app_fixtures import TEST_RNG_SECRET, grant_credits, make_settings, rng_audit_rows
-from study_casino.games import RNG_VERSION, draw_cards, load_cards, make_shoe, spin_roulette
+from study_casino.events import Card
+from study_casino.games import RNG_VERSION, load_cards, make_shoe, spin_roulette
 from study_casino.models import BlackjackHandRow, GameEventRow, LedgerEventRow
 from study_casino.rng import AuditedRandom
 
@@ -32,7 +34,15 @@ def test_slots_spin_writes_game_event(client: TestClient, db_url: str) -> None:
         ledger = s.scalars(select(LedgerEventRow).where(LedgerEventRow.client_action_id == "slots-1")).one()
         game = s.scalars(select(GameEventRow).where(GameEventRow.client_event_id == "slots-1")).one()
     assert ledger.action_type == "casino.slots.spin"
-    assert (game.source, game.rng_version) == ("server_resolved", RNG_VERSION)
+    audit, _ = rng_audit_rows(db_url, "slots-1")
+    assert audit is not None
+    assert (audit.ledger_event_id, audit.game_event_id) == (ledger.id, game.id)
+    assert game.source == "server_resolved"
+    assert game.rng_version == ledger.rng_version == audit.rng_version == RNG_VERSION
+    assert game.server_at_ms == game.occurred_at_ms == ledger.server_at_ms == audit.server_at_ms
+    assert game.credits_before == ledger.credits_before == 5000
+    assert game.credits_after == ledger.credits_after == 4000
+    assert game.tokens_after == ledger.tokens_after == game.payout_tokens
 
     state = client.get("/state").json()
     assert state["balance"]["credits_millis"] == 4000
@@ -108,19 +118,64 @@ def test_blackjack_deal_rng_audit_replays_stored_shoe(tmp_path: Path, db_url: st
         seed_material_json=action.seed_material_json,
     )
     shoe = make_shoe(replay)
-    p1, shoe = draw_cards(shoe, 1)
-    d1, shoe = draw_cards(shoe, 1)
-    p2, shoe = draw_cards(shoe, 1)
-    d2, shoe = draw_cards(shoe, 1)
-
     engine = create_engine(db_url)
     with Session(engine) as s:
         row = s.get(BlackjackHandRow, ("default", hand_id))
         assert row is not None
-        assert load_cards(row.shoe_json) == shoe
-        assert load_cards(row.player_json) == [*p1, *p2]
-        assert load_cards(row.dealer_json) == [*d1, *d2]
+        assert load_cards(row.shoe_json) == shoe[:-4]
+        assert load_cards(row.player_json) == [shoe[-1], shoe[-3]]
+        assert load_cards(row.dealer_json) == [shoe[-2], shoe[-4]]
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("ranks", "move", "dealer_value", "payout"),
+    [
+        ("A7KQ", None, 17, 3),
+        ("675KQ", "double", 17, 4),
+        ("579K7", "hit", 17, 2),
+        ("Q7982", "stand", 17, 2),  # Dealer draws to 17.
+        ("K7Q4K", "hit", 11, 0),  # Player busts. Dealer doesn't draw.
+    ],
+)
+def test_blackjack_settles_once(
+    client: TestClient,
+    db_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    ranks: str,
+    move: str | None,
+    dealer_value: int,
+    payout: int,
+) -> None:
+    # Cards in draw order. The dealer starts with a seven showing.
+    shoe = [Card(rank=rank, suit="♠") for rank in reversed(ranks)]
+    monkeypatch.setattr("study_casino.app.make_shoe", lambda rng: shoe.copy())
+    grant_credits(client, 5)
+    path = "/casino/blackjack/deal"
+    body: dict[str, object] = {"client_action_id": "deal", "wager_credits": 1}
+    response = client.post(path, json=body)
+    hand = response.json()["result"]
+    if move:
+        assert hand["phase"] == "playing"
+        assert len(hand["dealer_cards"]) == 1
+        assert hand["dealer_value"] == 7
+        assert hand["settlement"] is None
+        path = f"/casino/blackjack/{move}"
+        body = {"client_action_id": move, "hand_id": hand["hand_id"]}
+        response = client.post(path, json=body)
+        hand = response.json()["result"]
+    assert hand["phase"] == "done"
+    assert hand["dealer_value"] == dealer_value
+    assert hand["settlement"]["payout_tokens"] == payout
+    assert client.post(path, json=body).json() == response.json()
+    with Session(create_engine(db_url)) as s:
+        game = s.scalars(select(GameEventRow)).one()
+        assert game.client_event_id == (move or "deal")
+        assert game.rng_version == (None if move else RNG_VERSION)
+        assert game.wager_credits == (2 if move == "double" else 1)
+        assert json.loads(game.outcome_json)["doubled"] == (move == "double")
+        assert game.tokens_after == game.payout_tokens == payout
+    assert client.get("/state").json()["balance"]["tokens"] == payout
 
 
 def test_casino_stats_counts_a_real_spin(client: TestClient) -> None:

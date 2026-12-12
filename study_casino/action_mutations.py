@@ -5,19 +5,12 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
+from study_casino.actions import BlackjackHandStateResult, BlackjackSettlement
 from study_casino.credit_award import MILLIS_PER_CREDIT, base_session_credits, millis_from_credits
-from study_casino.events import BlackjackOutcome, BlackjackSettlementOutcome, GameEventMutation
-from study_casino.games import (
-    GameSettlement,
-    dealer_play,
-    draw_cards,
-    dump_cards,
-    hand_value,
-    load_cards,
-    public_blackjack_state,
-    settle_blackjack,
-)
-from study_casino.models import BalanceRow, BlackjackHandRow, HandStatus
+from study_casino.events import BlackjackOutcome, Card, GameEventMutation
+from study_casino.games import dump_cards, hand_value, load_cards, settle_blackjack
+from study_casino.models import BalanceRow, BlackjackHandRow
+from study_casino.rng import RngActionAudit
 from study_casino.store import ActionMutation, ActionRejectedError
 
 _BLACKJACK_HAND_NAMESPACE = uuid.UUID("4d19699a-09bd-42e4-ae00-c5bc10d39683")
@@ -52,57 +45,68 @@ def mutate_blackjack_step(
     shoe = load_cards(row.shoe_json)
     player = load_cards(row.player_json)
     dealer = load_cards(row.dealer_json)
-    current_wager = int(row.current_wager_credits)
-    settlement: GameSettlement[BlackjackSettlementOutcome] | None = None
+    if move == "double":
+        if len(player) != 2:
+            raise ActionRejectedError("blackjack_double", "double is only available on the first two cards")
+        debit_wager(balance, row.current_wager_credits)
+        row.current_wager_credits *= 2
+    if move != "stand":
+        player.append(shoe.pop())
+    value = hand_value(player)
+    done = move != "hit" or value >= 21
+    if done and value <= 21:
+        while hand_value(dealer) < 17:
+            dealer.append(shoe.pop())
+    return record_blackjack_hand(row, balance, now_ms, shoe, player, dealer, done=done, move=move)
 
-    match move:
-        case "hit":
-            drawn, shoe = draw_cards(shoe, 1)
-            player = [*player, *drawn]
-            if hand_value(player) > 21:
-                settlement = settle_blackjack(player, dealer, current_wager)
-            elif hand_value(player) == 21:
-                dealer, shoe = dealer_play(dealer, shoe)
-                settlement = settle_blackjack(player, dealer, current_wager)
-        case "stand":
-            dealer, shoe = dealer_play(dealer, shoe)
-            settlement = settle_blackjack(player, dealer, current_wager)
-        case "double":
-            if len(player) != 2:
-                raise ActionRejectedError("blackjack_double", "double is only available on the first two cards")
-            debit_wager(balance, current_wager)
-            current_wager *= 2
-            drawn, shoe = draw_cards(shoe, 1)
-            player = [*player, *drawn]
-            if hand_value(player) <= 21:
-                dealer, shoe = dealer_play(dealer, shoe)
-            settlement = settle_blackjack(player, dealer, current_wager)
 
-    status: HandStatus = "done" if settlement is not None else "playing"
-    if settlement is not None and settlement.payout_tokens:
-        balance.tokens += settlement.payout_tokens
-
-    row.status = status
+def record_blackjack_hand(
+    row: BlackjackHandRow,
+    balance: BalanceRow,
+    now_ms: int,
+    shoe: list[Card],
+    player: list[Card],
+    dealer: list[Card],
+    *,
+    done: bool,
+    move: Literal["hit", "stand", "double"] | None = None,
+    rng_audit: RngActionAudit | None = None,
+) -> ActionMutation:
+    current_wager = row.current_wager_credits
     row.updated_at_ms = now_ms
-    row.current_wager_credits = current_wager
+    row.status = "done" if done else "playing"
     row.shoe_json = dump_cards(shoe)
     row.player_json = dump_cards(player)
     row.dealer_json = dump_cards(dealer)
-    row.result_json = settlement.outcome.model_dump_json() if settlement else None
-
-    result = public_blackjack_state(
-        hand_id=hand_id, status=status, player=player, dealer=dealer, current_wager=current_wager, settlement=settlement
-    )
-    game_event: GameEventMutation | None = None
-    if settlement is not None:
+    game_event = None
+    public_settlement = None
+    if done:
+        settlement = settle_blackjack(player, dealer, current_wager)
+        outcome = settlement.outcome.model_dump()
+        public_settlement = BlackjackSettlement(**outcome, payout_tokens=settlement.payout_tokens)
+        balance.tokens += settlement.payout_tokens
+        row.result_json = settlement.outcome.model_dump_json()
         game_event = GameEventMutation(
             game="blackjack",
             wager_credits=current_wager,
             payout_tokens=settlement.payout_tokens,
             outcome=BlackjackOutcome(
-                **settlement.outcome.model_dump(),
-                initial_wager=row.wager_credits,
-                doubled=current_wager > row.wager_credits,
+                **outcome, initial_wager=row.wager_credits, doubled=current_wager > row.wager_credits
             ),
         )
-    return ActionMutation(result=result, details={"hand_id": hand_id, "move": move}, game_event=game_event)
+    visible_dealer = dealer if done else dealer[:1]
+    return ActionMutation(
+        result=BlackjackHandStateResult(
+            hand_id=row.id,
+            phase=row.status,
+            current_wager=current_wager,
+            player_cards=player,
+            dealer_cards=visible_dealer,
+            player_value=hand_value(player),
+            dealer_value=hand_value(visible_dealer),
+            settlement=public_settlement,
+        ),
+        details={"hand_id": row.id, "move": move} if move else {"hand_id": row.id, "wager_credits": row.wager_credits},
+        game_event=game_event,
+        rng_audit=rng_audit,
+    )
