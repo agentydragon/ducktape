@@ -117,6 +117,8 @@ js_test(
 js_test(
     name = "move_bundle_test",
     data = [
+        "fixtures/ordered_calls/entry.mjs",
+        "fixtures/ordered_calls/operations.json",
         "fixtures/simple_move/entry.mjs",
         "fixtures/simple_move/operation.json",
         "fixtures/two_moves/entry.mjs",

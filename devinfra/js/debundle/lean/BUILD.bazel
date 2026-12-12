@@ -2300,6 +2300,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Renames.intermediate",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
+        "EsmSplit.Approaches.Operations.applyCheckedNaming_afterPrefix",
+        "EsmSplit.Approaches.Operations.applyCheckedNaming_orderedLinks",
         "EsmSplit.Approaches.Operations.applyChecked_openCall",
         "EsmSplit.Approaches.Operations.applyKeepGoing_append",
         "EsmSplit.Approaches.Operations.applyKeepGoing_replay",
