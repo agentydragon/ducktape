@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -32,8 +33,8 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.WakeGeneration = 3
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = sandboxapi.StopStageStopped
-	idle := sandboxapi.SuspendedByIdle
+	sandbox.Status.StopStage = observedstate.StopStageStopped
+	idle := observedstate.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &idle
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))

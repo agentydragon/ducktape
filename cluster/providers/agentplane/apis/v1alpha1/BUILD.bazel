@@ -19,8 +19,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [
         ":egress_api",
+        ":environment_template_spec",
         ":policy_api",
-        ":sandbox_api",
         "@agentplane_provider_controller_runtime//pkg/scheme",
         "@agentplane_provider_crossplane_apis//core/v2:core",
         "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -157,7 +157,7 @@ genrule(
     outs = ["environmenttemplates.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_environmenttemplates.yaml $@",
     visibility = [
-        "//agentplane/sandboxes/api:__pkg__",
+        "//agentplane/environments/templatespec:__pkg__",
         "//cluster:__subpackages__",
     ],
 )
@@ -172,14 +172,12 @@ genrule(
 
 # The provider uses its own Kubernetes and KubeVirt dependency versions, as it does for policy_api.
 go_library(
-    name = "sandbox_api",
-    srcs = ["//agentplane/sandboxes/api:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
+    name = "environment_template_spec",
+    srcs = ["//agentplane/environments/templatespec:provider_api_sources"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
         "@agentplane_provider_k8s_api//core/v1:core",
-        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
         "@agentplane_provider_kubevirt_api//core/v1:core",
     ],
 )

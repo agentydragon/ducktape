@@ -4,10 +4,10 @@ import (
 	"context"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
@@ -18,10 +18,10 @@ import (
 )
 
 var identityMetadataKeys = []string{
-	sandboxapi.RuntimeProxySandboxNamespaceMetadataKey,
-	sandboxapi.RuntimeProxySandboxUIDMetadataKey,
-	sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey,
-	sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey,
+	environmentruntimeclient.SandboxNamespaceMetadataKey,
+	environmentruntimeclient.SandboxUIDMetadataKey,
+	environmentruntimeclient.SandboxOwnerNamespaceMetadataKey,
+	environmentruntimeclient.SandboxOwnerNameMetadataKey,
 }
 
 type environmentRuntimeProxy struct {
@@ -34,13 +34,13 @@ type environmentRuntimeProxy struct {
 func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
 	g := p.server
 	metadata, _ := metadata.FromIncomingContext(ctx)
-	names := metadata.Get(sandboxapi.RuntimeProxySandboxMetadataKey)
+	names := metadata.Get(environmentruntimeclient.SandboxMetadataKey)
 	if len(names) != 1 || names[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "exactly one %s header is required", sandboxapi.RuntimeProxySandboxMetadataKey)
+		return nil, status.Errorf(codes.InvalidArgument, "exactly one %s header is required", environmentruntimeclient.SandboxMetadataKey)
 	}
-	expectedIncarnationUIDs := metadata.Get(sandboxapi.RuntimeProxyIncarnationUIDMetadataKey)
+	expectedIncarnationUIDs := metadata.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", sandboxapi.RuntimeProxyIncarnationUIDMetadataKey)
+		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
 	values := make(map[string][]string, len(identityMetadataKeys))
 	for _, key := range identityMetadataKeys {
@@ -53,12 +53,12 @@ func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowS
 	}
 	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{
 		Target: &identitypb.EnvironmentTarget{
-			Namespace: values[sandboxapi.RuntimeProxySandboxNamespaceMetadataKey][0],
-			Name:      names[0], Uid: values[sandboxapi.RuntimeProxySandboxUIDMetadataKey][0],
+			Namespace: values[environmentruntimeclient.SandboxNamespaceMetadataKey][0],
+			Name:      names[0], Uid: values[environmentruntimeclient.SandboxUIDMetadataKey][0],
 		},
 		Owner: &identitypb.ServiceAccount{
-			Namespace: values[sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey][0],
-			Name:      values[sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey][0],
+			Namespace: values[environmentruntimeclient.SandboxOwnerNamespaceMetadataKey][0],
+			Name:      values[environmentruntimeclient.SandboxOwnerNameMetadataKey][0],
 		},
 	}, writes, allowSuspending)
 	if err != nil {

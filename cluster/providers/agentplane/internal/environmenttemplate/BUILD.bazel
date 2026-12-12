@@ -22,7 +22,7 @@ go_test(
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
-        "//cluster/providers/agentplane/apis/v1alpha1:sandbox_api",
+        "//cluster/providers/agentplane/apis/v1alpha1:environment_template_spec",
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",

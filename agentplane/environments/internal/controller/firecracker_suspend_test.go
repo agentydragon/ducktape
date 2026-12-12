@@ -8,6 +8,7 @@ import (
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
@@ -85,7 +86,7 @@ func firecrackerToResumingAfterWake(t *testing.T, r *Reconciler, now *time.Time,
 	reconcileResult(t, r) // Project the checkpoint intent to the launcher.
 	status.state.Phase = "suspended"
 	reconcileResult(t, r) // With no wake yet, publish the temporary Stopped stage.
-	if got := getSandbox(t, r); got.Status.StopStage != sandboxapi.StopStageStopped {
+	if got := getSandbox(t, r); got.Status.StopStage != observedstate.StopStageStopped {
 		t.Fatalf("checkpoint StopStage = %q, want Stopped", got.Status.StopStage)
 	}
 	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })

@@ -16,6 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -38,7 +40,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -151,11 +152,11 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err := stores[0].Create(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
-	idle := sandboxapi.SuspendedByIdle
+	idle := observedstate.SuspendedByIdle
 	suspendedAt := initialGeneration
 	sandbox.Status = sandboxapi.SandboxStatus{
 		OperatingMode:             sandboxapi.OperatingModeSuspended,
-		StopStage:                 sandboxapi.StopStageStopped,
+		StopStage:                 observedstate.StopStageStopped,
 		SuspendedBy:               &idle,
 		SuspendedAtWakeGeneration: &suspendedAt,
 	}
@@ -533,7 +534,16 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, workload.Sandbox)
+	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
+		ObjectMeta: workload.Sandbox,
+		Spec: sandboxapi.SandboxSpec{
+			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
+		},
+		Status: sandboxapi.SandboxStatus{
+			RunnerCredential: &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},
+			Incarnation:      &sandboxapi.Incarnation{Name: workload.Principal.PodName, UID: workload.Principal.PodUID},
+		},
+	})
 
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
 		PolicyServiceClient: policyFixture.Policy(),

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -158,7 +158,7 @@ func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {
 	owned := func(name string, sandbox types.UID) *policyapi.PolicyBinding {
 		binding := &policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: "test-sandbox-" + name, UID: sandbox,
+				APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, UID: sandbox,
 			}}},
 			Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}},
 		}

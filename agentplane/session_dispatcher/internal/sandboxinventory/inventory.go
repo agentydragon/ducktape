@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
@@ -369,13 +369,13 @@ func sandboxSnapshot(environment *environmentpb.EnvironmentDescriptor) dispatche
 		Deleting:       state.GetDeletionRequestedAt() != nil,
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),
 		WakeGeneration: environment.GetActions().GetWakeGeneration(),
-		ManualStop:     state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested),
+		ManualStop:     state.GetSuspendedBy() == string(observedstate.SuspendedByRequested),
 		Incarnation:    state.GetRuntimeIncarnationUid(),
 		ReadyDetail:    fmt.Sprintf("Readiness=%s/%s: %s", readiness.GetState(), readiness.GetReason(), readiness.GetDetail()),
 	}
 	if readiness.GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		view.Blocker = "sandbox_not_ready"
-		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(sandboxapi.StopStageStopped) {
+		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(observedstate.StopStageStopped) {
 			view.Blocker = "sandbox_suspended"
 		}
 	}

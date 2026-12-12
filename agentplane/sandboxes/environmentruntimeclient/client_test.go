@@ -9,7 +9,6 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -81,12 +80,12 @@ func TestServerSeesTheCurrentTokenAndSandboxIdentity(t *testing.T) {
 			t.Errorf("authorization = %q, want %q", got, want)
 		}
 		for key, want := range map[string]string{
-			sandboxapi.RuntimeProxySandboxMetadataKey:               "test-sandbox",
-			sandboxapi.RuntimeProxySandboxNamespaceMetadataKey:      "test-namespace",
-			sandboxapi.RuntimeProxySandboxUIDMetadataKey:            "test-sandbox-uid",
-			sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey: "test-namespace",
-			sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey:      "test-sandbox",
-			sandboxapi.RuntimeProxyIncarnationUIDMetadataKey:        "test-incarnation-uid",
+			SandboxMetadataKey:               "test-sandbox",
+			SandboxNamespaceMetadataKey:      "test-namespace",
+			SandboxUIDMetadataKey:            "test-sandbox-uid",
+			SandboxOwnerNamespaceMetadataKey: "test-namespace",
+			SandboxOwnerNameMetadataKey:      "test-sandbox",
+			IncarnationUIDMetadataKey:        "test-incarnation-uid",
 		} {
 			if got := single(t, received, key); got != want {
 				t.Errorf("%s = %q, want %q", key, got, want)
@@ -110,13 +109,13 @@ func TestCallerMetadataIsKeptAndIncarnationUIDIsOptional(t *testing.T) {
 	if got := single(t, received, "authorization"); got != "Bearer test-token" {
 		t.Errorf("authorization = %q", got)
 	}
-	if values := received.Get(sandboxapi.RuntimeProxyIncarnationUIDMetadataKey); len(values) != 0 {
+	if values := received.Get(IncarnationUIDMetadataKey); len(values) != 0 {
 		t.Errorf("optional incarnation UID metadata = %q, want omitted", values)
 	}
 }
 
 func TestExpandTarget(t *testing.T) {
-	template := sandboxapi.RuntimeProxyTargetTemplate()
+	template := TargetTemplate()
 	if got := ExpandTarget(template, "one", "agentplane-staging"); got != "environments.agentplane-staging.svc:8082" {
 		t.Fatalf("target = %q", got)
 	}

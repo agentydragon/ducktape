@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -17,7 +18,6 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -69,7 +69,7 @@ func newRecord(namespace, name string, owner *metav1.OwnerReference, spec worklo
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
 	if owner != nil {
 		// The Sandbox Controller's requester labels a Sandbox's record; it writes no owner reference.
-		record.Labels = map[string]string{sandboxapi.SandboxLabel: owner.Name, sandboxapi.SandboxUIDLabel: string(owner.UID)}
+		record.Labels = map[string]string{reference.SandboxLabel: owner.Name, reference.SandboxUIDLabel: string(owner.UID)}
 	}
 	return record
 }

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest"
@@ -35,10 +35,10 @@ func (f service) DeleteEnvironmentTemplate(_ context.Context, in *environmentpb.
 	return &environmentpb.DeleteEnvironmentTemplateResponse{}, f.Delete(records.Key{Name: in.GetName(), UID: in.GetUid()})
 }
 
-func templateSpec(image string) sandboxapi.SandboxTemplateSpec {
-	return sandboxapi.SandboxTemplateSpec{
+func templateSpec(image string) templatespec.SandboxTemplateSpec {
+	return templatespec.SandboxTemplateSpec{
 		Pod:         &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "test-runtime", Image: image}}}},
-		StateVolume: sandboxapi.StateVolume{Name: "test-state", Layout: sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}},
+		StateVolume: templatespec.StateVolume{Name: "test-state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 }
 

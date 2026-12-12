@@ -4,18 +4,16 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -42,37 +40,29 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
 			created := policy.CreateIdentityAndWait(t, "fake-action-owner")
 			identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
-			const generation = int64(19)
-			idle := sandboxapi.SuspendedByIdle
-			sandbox := &sandboxapi.Sandbox{
-				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "fake-action-sandbox"},
-				Spec: sandboxapi.SandboxSpec{
-					Template: "fake-template", Running: true, WakeOnSend: true, WakeGeneration: generation,
-					Identity: &sandboxapi.IdentityRef{Name: identity.GetName(), UID: identity.GetUid()},
-				},
-				Status: sandboxapi.SandboxStatus{
-					OperatingMode:             sandboxapi.OperatingModeSuspended,
-					StopStage:                 sandboxapi.StopStageStopped,
-					SuspendedBy:               &idle,
-					SuspendedAtWakeGeneration: proto.Int64(generation),
-				},
-			}
+			generation := int64(19)
 			records := servicetest.NewRecords(t)
-			records.Record(t, sandbox)
+			records.SeedTemplate(t, "fake-template")
+			sandbox := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-sandbox"},
+				servicetest.SeedSpec{
+					Template: "fake-template", Identity: identity,
+					Running: true, WakeOnSend: true, IdleWakeGeneration: &generation,
+				})
 
 			queueStore := testStore(t, 3)
 			var wakeServiceCallers []string
 			if tc.broker {
 				wakeServiceCallers = []string{peertls.ActionsURI}
 			}
-			manager, err := wake.NewManager(servicetest.Sessions(t, namespace, objects, policy, records, wakeServiceCallers), namespace, queueStore)
+			environment := servicetest.Sessions(t, namespace, objects, policy, records, wakeServiceCallers)
+			manager, err := wake.NewManager(environment, namespace, queueStore)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			sessionID, commandID := uuid.NewString(), uuid.NewString()
 			spec := &sessionpb.SessionSpec{}
-			testPlacement(spec, sandbox.Name, string(sandbox.UID))
+			testPlacement(spec, sandbox.Name, sandbox.GetUid())
 			caller := store.IdentityCaller{
 				Identity: identity,
 				Proof: store.IdentityServiceDelegation{
@@ -80,11 +70,11 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 					Action:        store.ActionCorrelation{RequestID: "fake-action-request", ExecutionID: "fake-action-execution"},
 				},
 			}
-			if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, string(sandbox.UID), spec, nil,
+			if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, sandbox.GetUid(), spec, nil,
 				identity, caller); err != nil {
 				t.Fatal("create Action-owned Session:", err)
 			}
-			row, err := queueStore.Enqueue(ctx, sessionID, sandbox.Name, string(sandbox.UID),
+			row, err := queueStore.Enqueue(ctx, sessionID, sandbox.Name, sandbox.GetUid(),
 				input(commandID, "fake action send"), caller)
 			if err != nil {
 				t.Fatal("enqueue Action-attributed send:", err)
@@ -94,7 +84,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			worker.init()
 			t.Cleanup(worker.queue.ShutDown)
 			ready, err := worker.prepareDispatch(ctx, row, SandboxSnapshot{
-				Namespace: namespace, Name: sandbox.Name, UID: string(sandbox.UID),
+				Namespace: namespace, Name: sandbox.Name, UID: sandbox.GetUid(),
 				Incarnation: "fake-old-incarnation", Blocker: "sandbox_suspended", WakeOnSend: true,
 				WakeGeneration: generation,
 			}, owner)
@@ -106,22 +96,22 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if err != nil {
 				t.Fatal("read wake assessment:", err)
 			}
-			current, found := records.Get(t, types.NamespacedName{Namespace: namespace, Name: sandbox.Name})
-			if !found {
-				t.Fatal("the Sandbox's record is gone")
+			current, err := environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: sandbox})
+			if err != nil {
+				t.Fatal(err)
 			}
 			if tc.wantWake {
 				if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED ||
-					current.Spec.WakeGeneration != generation+1 || !current.Spec.Running {
-					t.Fatalf("Action broker did not wake Sandbox: assessment=%+v spec=%+v", stored.WakeAssessment, current.Spec)
+					current.GetActions().GetWakeGeneration() != generation+1 || !current.GetConfiguration().GetRunning() {
+					t.Fatalf("Action broker did not wake Sandbox: assessment=%+v environment=%v", stored.WakeAssessment, current)
 				}
 				if stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
 					t.Fatalf("Action broker assessment reason = %v, want allowed broker", stored.WakeAssessment.GetReason())
 				}
 			} else if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
 				stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
-				current.Spec.WakeGeneration != generation {
-				t.Fatalf("unconfigured Action broker was not denied: assessment=%+v spec=%+v", stored.WakeAssessment, current.Spec)
+				current.GetActions().GetWakeGeneration() != generation {
+				t.Fatalf("unconfigured Action broker was not denied: assessment=%+v environment=%v", stored.WakeAssessment, current)
 			}
 		})
 	}

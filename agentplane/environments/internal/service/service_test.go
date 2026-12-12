@@ -12,6 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -26,7 +28,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -276,7 +277,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource := sandboxObject(sandboxUID)
 	resource.Spec.Running = false
 	resource.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	resource.Status.StopStage = sandboxapi.StopStageStopped
+	resource.Status.StopStage = observedstate.StopStageStopped
 	objects := readerWithObjects(t, resource, executionAccountObject(sandboxUID))
 	policy := newPolicy(t, objects)
 	policy.CreateIdentityAndWait(t, "test-agent")
@@ -694,8 +695,8 @@ func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.WakeGeneration = 7
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = sandboxapi.StopStageStopped
-	by := sandboxapi.SuspendedByIdle
+	sandbox.Status.StopStage = observedstate.StopStageStopped
+	by := observedstate.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &by
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(7)
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
@@ -755,7 +756,7 @@ func TestComponentReaderDoesNotInheritOtherServiceWakeAuthority(t *testing.T) {
 	sandbox.Spec.WakeOnSend = true
 	sandbox.Spec.ResumePolicy = &sandboxapi.ResumePolicy{AllowOwnServiceAccount: false}
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = sandboxapi.StopStageStopped
+	sandbox.Status.StopStage = observedstate.StopStageStopped
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, []string{peertls.NotificationsURI})
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
@@ -791,7 +792,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 		Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady",
 		Message: "Environment Runtime is accepting work", LastTransitionTime: createdAt,
 	}}
-	suspendedBy := sandboxapi.SuspendedByIdle
+	suspendedBy := observedstate.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &suspendedBy
 	idleSuspendAt := metav1.NewTime(createdAt.Add(5 * time.Minute))
 	sandbox.Status.IdleSuspendAt = &idleSuspendAt

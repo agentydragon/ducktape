@@ -14,12 +14,12 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -80,7 +80,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 }
 
 func validateSessionIdentity(name, id string) (uuid.UUID, error) {
-	if !sandboxapi.IsValidSandboxName(name) {
+	if !reference.IsValidSandboxName(name) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	parsed, err := uuid.Parse(id)

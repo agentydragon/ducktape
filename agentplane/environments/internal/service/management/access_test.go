@@ -14,6 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -24,7 +26,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -382,7 +383,7 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 
 func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
-	resource.Status.StopStage = sandboxapi.StopStageStopped
+	resource.Status.StopStage = observedstate.StopStageStopped
 	rows := newSandboxRows(t, resource)
 	policy := policyservicetesting.New(t, rows.objects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")

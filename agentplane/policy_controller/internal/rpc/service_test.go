@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -22,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -402,7 +402,7 @@ func operatorBinding(sandboxUID string) *policyapi.PolicyBinding {
 	operator.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
 	controller, blockOwnerDeletion := false, false
 	operator.OwnerReferences = []metav1.OwnerReference{{
-		APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: "worker", UID: types.UID(sandboxUID),
+		APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", UID: types.UID(sandboxUID),
 		Controller: &controller, BlockOwnerDeletion: &blockOwnerDeletion,
 	}}
 	return operator

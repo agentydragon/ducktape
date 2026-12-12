@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -38,7 +38,7 @@ func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*env
 	}
 	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
 		environment.ObservedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED
-		environment.ObservedState.StopStage = string(sandboxapi.StopStageStopped)
+		environment.ObservedState.StopStage = string(observedstate.StopStageStopped)
 	}
 	return environment, true, nil
 }

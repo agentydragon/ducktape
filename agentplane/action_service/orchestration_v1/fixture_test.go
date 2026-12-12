@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,7 +24,6 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -92,6 +92,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	policy := identities.Policy()
 	records := servicetest.NewRecords(t)
+	records.SeedTemplate(t, "test-template")
 	environment := servicetest.Launcher(t, namespace, objects, identities, records)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
@@ -117,14 +118,28 @@ func (f fixture) serviceBackend() backendClients {
 	}
 }
 
-// sandbox reads the record of the fixture's Sandbox name, which must exist.
-func (f fixture) sandbox(t *testing.T, name string) *sandboxapi.Sandbox {
+// sandbox reads the Environment from the same service the executor uses.
+func (f fixture) sandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
 	t.Helper()
-	sandbox, found := f.records.Get(t, types.NamespacedName{Namespace: f.namespace, Name: name})
-	if !found {
+	sandbox := f.findSandbox(t, name)
+	if sandbox == nil {
 		t.Fatalf("Sandbox %s has no record", name)
 	}
 	return sandbox
+}
+
+func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
+	t.Helper()
+	response, err := f.executor.environment.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sandbox := range response.GetItems() {
+		if sandbox.GetTarget().GetName() == name {
+			return sandbox
+		}
+	}
+	return nil
 }
 
 // serve starts the registered in-memory services and returns a ready connection.

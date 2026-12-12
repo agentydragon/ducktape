@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -18,7 +19,6 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -55,7 +55,7 @@ type EnvironmentReader interface {
 func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
 	state := environment.GetObservedState()
 	return state.GetDeletionRequestedAt() != nil || !environment.GetConfiguration().GetRunning() ||
-		state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested)
+		state.GetSuspendedBy() == string(observedstate.SuspendedByRequested)
 }
 
 type SandboxSnapshot struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -93,7 +94,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		if err := records.Create(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}
-		box.Status = sandboxapi.SandboxStatus{OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: sandboxapi.StopStageStopped}
+		box.Status = sandboxapi.SandboxStatus{OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped}
 		if err := records.WriteStatus(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}

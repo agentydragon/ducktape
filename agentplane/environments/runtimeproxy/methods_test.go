@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"google.golang.org/grpc/credentials"
@@ -101,7 +102,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 func TestCheckpointedLauncherWithIncarnationRoutesAsSuspended(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{}
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = sandboxapi.StopStageStopped
+	sandbox.Status.StopStage = observedstate.StopStageStopped
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "launcher", UID: "pod-uid"}
 	if phase := sandboxPhase(sandbox); phase != modeSuspended {
 		t.Fatalf("checkpointed launcher phase = %s, want Suspended", phase)

@@ -10,15 +10,17 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	tlstest "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -102,7 +104,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 			Name: testPod, Namespace: f.namespace,
 			Labels: map[string]string{
 				sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				sandboxapi.SandboxLabel:                            testSandbox, sandboxapi.SandboxUIDLabel: string(f.sandbox.UID),
+				reference.SandboxLabel:                             testSandbox, reference.SandboxUIDLabel: string(f.sandbox.UID),
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -195,11 +197,11 @@ func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
 
 func (f *sandboxFixture) callerContext(service string) context.Context {
 	return metadata.NewOutgoingContext(context.WithValue(context.Background(), serviceConnectionKey{}, service), metadata.Pairs(
-		sandboxapi.RuntimeProxySandboxMetadataKey, testSandbox,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey, string(f.sandbox.UID),
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey, testSandbox,
+		environmentruntimeclient.SandboxMetadataKey, testSandbox,
+		environmentruntimeclient.SandboxNamespaceMetadataKey, f.namespace,
+		environmentruntimeclient.SandboxUIDMetadataKey, string(f.sandbox.UID),
+		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, f.namespace,
+		environmentruntimeclient.SandboxOwnerNameMetadataKey, testSandbox,
 	))
 }
 

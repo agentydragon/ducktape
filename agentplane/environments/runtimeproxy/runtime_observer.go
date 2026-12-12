@@ -9,6 +9,7 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -233,7 +234,7 @@ func observedSandbox(obj any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	name := pod.Labels[sandboxapi.SandboxLabel]
+	name := pod.Labels[reference.SandboxLabel]
 	return name, name != ""
 }
 

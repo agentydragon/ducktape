@@ -23,7 +23,6 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
@@ -89,7 +88,7 @@ type deliveryFixture struct {
 	queueStore *store.Store
 	dsn        string
 	records    servicetest.Records
-	sandbox    *sandboxapi.Sandbox
+	sandbox    *identitypb.EnvironmentTarget
 	identity   *identitypb.Identity
 	runtime    *deliveryRuntime
 	sender     *dispatcher.HarnessHostClient
@@ -108,16 +107,14 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	namespace := "test-delivery-" + uuid.NewString()
 	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
-	identity := policy.CreateIdentityAndWait(t, "test-execution")
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
-		Status: sandboxapi.SandboxStatus{Conditions: []metav1.Condition{{
-			Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "TestReady", LastTransitionTime: metav1.Now(),
-		}}},
-	}
+	created := policy.CreateIdentityAndWait(t, "test-execution")
+	identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
+	sandboxName := types.NamespacedName{Namespace: namespace, Name: "test-delivery"}
 	records := servicetest.NewRecords(t)
-	records.Record(t, sandbox)
+	records.SeedTemplate(t, "test-template")
+	sandbox := records.Seed(t, sandboxName,
+		servicetest.SeedSpec{Template: "test-template", Identity: identity, Running: true})
+	records.SetReadiness(t, sandboxName, metav1.Condition{Status: metav1.ConditionTrue, Reason: "TestReady"})
 	catalog, err := New(servicetest.Sessions(t, namespace, objects, policy, records, nil), namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +145,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
-		identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, runtime: receiver,
+		identity: identity, runtime: receiver,
 		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
 	}
 }
@@ -190,8 +187,8 @@ func (f *deliveryFixture) start(t *testing.T, hub *wakeups.Hub) {
 func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
-	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.sandbox.Name, string(f.sandbox.UID), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
+	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: f.sandbox.GetUid()}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
+	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.sandbox.Name, f.sandbox.GetUid(), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +198,7 @@ func (f *deliveryFixture) create(t *testing.T) string {
 func (f *deliveryFixture) command(t *testing.T, session string) string {
 	t.Helper()
 	id := uuid.NewString()
-	_, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+	_, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, f.sandbox.GetUid(), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,8 +352,8 @@ func TestClaimErrorsRetryWithoutRescan(t *testing.T) {
 
 func TestSandboxDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 	f := newDeliveryFixture(t)
-	f.sandbox.Status.Conditions[0].Status = metav1.ConditionFalse
-	f.records.WriteStatus(t, f.sandbox)
+	name := types.NamespacedName{Namespace: f.sandbox.GetNamespace(), Name: f.sandbox.GetName()}
+	f.records.SetReadiness(t, name, metav1.Condition{Status: metav1.ConditionFalse, Reason: "TestReady"})
 	f.until(t, func(ctx context.Context) (bool, error) {
 		view, found, err := f.catalog.GetSandbox(ctx, f.sandbox.Name)
 		return found && view.Blocker != "", err
@@ -369,13 +366,13 @@ func TestSandboxDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 		return err == nil && s.Reason != "", err
 	})
 	scans := f.catalog.scans.Load()
-	f.records.Remove(t, types.NamespacedName{Namespace: f.sandbox.Namespace, Name: f.sandbox.Name})
-	f.records.Record(t, &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: f.sandbox.Name, Namespace: f.sandbox.Namespace}, Spec: f.sandbox.Spec})
+	f.records.Remove(t, name)
+	f.records.Seed(t, name, servicetest.SeedSpec{Template: "test-template", Identity: f.identity, Running: true})
 	f.until(t, func(ctx context.Context) (bool, error) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
-		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.SandboxUID == string(f.sandbox.UID), err
+		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.SandboxUID == f.sandbox.GetUid(), err
 	})
-	if _, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrSandboxDeleted) {
+	if _, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, f.sandbox.GetUid(), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrSandboxDeleted) {
 		t.Fatalf("deleted UID admitted work: %v", err)
 	}
 	if got := f.catalog.scans.Load(); got != scans {

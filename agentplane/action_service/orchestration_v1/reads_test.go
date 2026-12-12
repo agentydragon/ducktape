@@ -16,7 +16,6 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -24,7 +23,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -46,11 +44,9 @@ func summaryOf(f fixture, sessionID string, sandbox contract.SandboxRef, first *
 func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 	f := newFixture(t)
 	launched := f.launch(t, "test-worker")
-	sandbox := f.sandbox(t, launched.Name)
-	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
-		Type: sandboxapi.ConditionReady, Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message",
+	f.records.SetReadiness(t, types.NamespacedName{Namespace: f.namespace, Name: launched.Name}, metav1.Condition{
+		Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message",
 	})
-	f.records.WriteStatus(t, sandbox)
 	session := uuid.NewString()
 	at := timestamppb.New(testEpoch)
 	f.dispatcher.hold(&dispatcherpb.Session{

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
@@ -67,7 +69,7 @@ func isFirecrackerPod(pod *corev1.Pod) bool {
 // guest must publish on the new stream before it can complete quiescence.
 func (r *Reconciler) firecrackerQuiesceReady(sandbox *sandboxapi.Sandbox, pod *corev1.Pod) *unready {
 	if !r.States.Snapshot(sandbox, string(pod.UID)).fresh(r.Now()) {
-		return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "waiting for the restored Runtime's verified state", retryAfter: 2 * time.Second}
+		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "waiting for the restored Runtime's verified state", retryAfter: 2 * time.Second}
 	}
 	return nil
 }
@@ -109,7 +111,7 @@ func withFirecracker(sandbox *sandboxapi.Sandbox, template *recordstore.Template
 		corev1.VolumeMount{Name: template.Spec.StateVolume.Name, MountPath: FirecrackerStateMountPath},
 	)
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
-		if workspace.Layout.Type == sandboxapi.BlockFilesystem {
+		if workspace.Layout.Type == templatespec.BlockFilesystem {
 			c.VolumeDevices = append(c.VolumeDevices, corev1.VolumeDevice{Name: workspace.Name, DevicePath: FirecrackerWorkspaceDevicePath})
 		} else {
 			c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: workspace.Name, MountPath: FirecrackerWorkspaceMountPath})
@@ -180,7 +182,7 @@ func (r *Reconciler) convergeFirecrackerIntent(ctx context.Context, sandbox *san
 		return nil, nil
 	}
 	if !running && state.Phase == "suspended" {
-		return &unready{reason: "Stopped", message: "Firecracker memory is checkpointed in the retained launcher Pod", stage: sandboxapi.StopStageStopped}, nil
+		return &unready{reason: "Stopped", message: "Firecracker memory is checkpointed in the retained launcher Pod", stage: observedstate.StopStageStopped}, nil
 	}
 	return &unready{reason: "FirecrackerPending", message: fmt.Sprintf("launcher reports %s while desired running=%s", state.Phase, want), retryAfter: 2 * time.Second}, nil
 }
