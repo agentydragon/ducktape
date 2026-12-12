@@ -204,10 +204,40 @@ func TestOpenSessionSurvivesGatewayObserverLoss(t *testing.T) {
 	}
 }
 
+func directExecutionConfig(t *testing.T, executor executorpb.ExecutorServer) runtimeTestConfig {
+	t.Helper()
+	config := executionRuntimeConfig(t, "ws://unused", nil)
+	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
+		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
+	}
+	return config
+}
+
 type blockingDirectExecutor struct {
 	executorpb.UnimplementedExecutorServer
 	started chan struct{}
 	release chan struct{}
+}
+
+func newBlockingDirectExecutor() *blockingDirectExecutor {
+	return &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (e *blockingDirectExecutor) startAndWaitForDispatch(t *testing.T, client *directExecutionTestClient, sessionID string) <-chan error {
+	t.Helper()
+	completed := make(chan error, 1)
+	go func() {
+		_, err := client.executor.StartProcess(client.callCtx, &executorpb.StartProcessRequest{Scope: client.scope(sessionID)})
+		completed <- err
+	}()
+	select {
+	case <-e.started:
+	case err := <-completed:
+		t.Fatalf("public StartProcess returned before direct dispatch: %v", err)
+	case <-time.After(lifecycleTestTimeout):
+		t.Fatal("public StartProcess did not reach the direct executor")
+	}
+	return completed
 }
 
 func (e *blockingDirectExecutor) StartProcess(ctx context.Context, _ *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
@@ -238,31 +268,17 @@ func (e *mixedDirectExecutor) OpenSession(_ *executorpb.OpenSessionRequest, stre
 
 func TestExecutionDrainWaitsForInterleavedUnaryAndStream(t *testing.T) {
 	executor := &mixedDirectExecutor{
-		blockingDirectExecutor: &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})},
+		blockingDirectExecutor: newBlockingDirectExecutor(),
 		streamCanceled:         make(chan struct{}),
 		releaseStream:          make(chan struct{}),
 	}
-	config := executionRuntimeConfig(t, "ws://unused", nil)
-	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
-		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
-	}
+	config := directExecutionConfig(t, executor)
 	r := newLifecycleRuntime(t, config)
 	releaseStream := sync.OnceFunc(func() { close(executor.releaseStream) })
 	t.Cleanup(releaseStream)
 	client := startDirectExecutionTestClient(t, r, "incarnation-1")
 
-	completed := make(chan error, 1)
-	go func() {
-		_, err := client.executor.StartProcess(client.callCtx, &executorpb.StartProcessRequest{Scope: client.scope("unary-session")})
-		completed <- err
-	}()
-	select {
-	case <-executor.started:
-	case err := <-completed:
-		t.Fatalf("public StartProcess returned before direct dispatch: %v", err)
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("public StartProcess did not reach the direct executor")
-	}
+	completed := executor.startAndWaitForDispatch(t, client, "unary-session")
 	stream, err := client.open(client.callCtx, "stream-session", "open-while-unary-active")
 	if err != nil {
 		t.Fatal(err)
@@ -319,13 +335,10 @@ func (s *failingAdmissionCountState) UpdateWithConflicts(ctx context.Context, po
 }
 
 func TestDirectUnaryExecutionAdmissionFailureLeavesNoCall(t *testing.T) {
-	executor := &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
+	executor := newBlockingDirectExecutor()
 	close(executor.release)
-	config := executionRuntimeConfig(t, "ws://unused", nil)
+	config := directExecutionConfig(t, executor)
 	config.expectCloseError = true
-	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
-		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
-	}
 	store := &failingAdmissionCountState{
 		State:   state.WrapCore(inmem.NewState()),
 		failure: status.Error(codes.Internal, "injected admission count write failure"),
@@ -414,7 +427,7 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 
 func TestDirectExecutionAdmissionClosesOnBackendLossBeforeControllerEvent(t *testing.T) {
 	backendLife, loseBackend := context.WithCancel(t.Context())
-	executor := &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
+	executor := newBlockingDirectExecutor()
 	close(executor.release)
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
@@ -442,25 +455,11 @@ func TestDirectExecutionAdmissionClosesOnBackendLossBeforeControllerEvent(t *tes
 func TestPassiveWatchCancellationPreservesAdmittedExecution(t *testing.T) {
 	// This fixture explicitly selects insecure transport; the mTLS peer separation
 	// is exercised by TestControllerPassiveWatchCoexistsWithGatewayAndCannotControl.
-	executor := &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
-	config := executionRuntimeConfig(t, "ws://unused", nil)
-	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
-		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
-	}
+	executor := newBlockingDirectExecutor()
+	config := directExecutionConfig(t, executor)
 	r := newLifecycleRuntime(t, config)
 	client := startDirectExecutionTestClient(t, r, "incarnation-1")
-	completed := make(chan error, 1)
-	go func() {
-		_, err := client.executor.StartProcess(client.callCtx, &executorpb.StartProcessRequest{Scope: client.scope("passive-session")})
-		completed <- err
-	}()
-	select {
-	case <-executor.started:
-	case err := <-completed:
-		t.Fatalf("execution ended before dispatch: %v", err)
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("execution did not start")
-	}
+	completed := executor.startAndWaitForDispatch(t, client, "passive-session")
 	watchCtx, cancelWatch := context.WithCancel(client.ctx)
 	defer cancelWatch()
 	watch, err := client.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
@@ -504,10 +503,7 @@ func (e *observerIndependentExecutor) OpenSession(_ *executorpb.OpenSessionReque
 
 func TestExecutionSurvivesGatewayObserverLoss(t *testing.T) {
 	executor := &observerIndependentExecutor{release: make(chan struct{})}
-	config := executionRuntimeConfig(t, "ws://unused", nil)
-	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
-		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
-	}
+	config := directExecutionConfig(t, executor)
 	r := newLifecycleRuntime(t, config)
 	client := startDirectExecutionTestClient(t, r, "incarnation")
 	stream, err := client.open(client.callCtx, "observer-loss-session", "observer-loss-open")
