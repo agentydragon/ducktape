@@ -201,7 +201,7 @@ var policyMutationMethods = []string{
 }
 
 // Reading the complete enforcement view does not confer permission to report a condition.
-var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
+var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.HistoryIngressURI, peertls.SandboxControllerURI, peertls.SessionsURI)
 
 var conditionTypes = map[string][]string{
 	peertls.SandboxControllerURI: {"EnvironmentReady"},
