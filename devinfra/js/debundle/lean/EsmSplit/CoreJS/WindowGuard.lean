@@ -33,7 +33,7 @@ theorem probe_ok (obj : W.hostInObject "window" = true)
     hasProp (.str key) base) s = _
   rw [M.bind_apply, read]
   change observeHostIn "window" key { s with world := { s.world with state := middle } } = _
-  simp [observeHostIn, obj, answer]
+  simp [observeHostIn, obj, worldAnswer, answer, pure]
 
 private theorem step (obj : W.hostInObject "window" = true)
     (id : Nat) (key message : String) (env : Env) (s : State W) (reply : Bool) (finish : W.σ)
