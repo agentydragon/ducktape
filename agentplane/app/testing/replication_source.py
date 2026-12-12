@@ -22,16 +22,6 @@ from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 
 SANDBOX = "test-replication-sandbox"
 SESSION = "test-replication-session"
-SPEC = session_pb2.SessionSpec(
-    placement=session_pb2.SessionPlacement(
-        environment_hosted=session_pb2.EnvironmentHostedPlacement(
-            environment=session_pb2.ExactEnvironment(name=SANDBOX, uid="test-sandbox-uid"),
-            harness=session_pb2.HARNESS_CODEX,
-        )
-    ),
-    model="test-model-before",
-    cwd="/test-workspace",
-)
 
 
 @dataclass
@@ -42,13 +32,22 @@ class Opened:
 class ReplicationSource:
     """One scripted Runner Session whose operations append admissions to retained history."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, sandbox_uid: str = "test-sandbox-uid") -> None:
         self.boot_id = str(uuid4())
         self.session_id = uuid5(NAMESPACE_URL, SANDBOX + "/" + SESSION)
         self.entries: list[event_log_pb2.EventEntry] = []
         self.attached = session_pb2.Attached(
             session_id=SESSION,
-            spec=SPEC,
+            spec=session_pb2.SessionSpec(
+                placement=session_pb2.SessionPlacement(
+                    environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                        environment=session_pb2.ExactEnvironment(name=SANDBOX, uid=sandbox_uid),
+                        harness=session_pb2.HARNESS_CODEX,
+                    )
+                ),
+                model="test-model-before",
+                cwd="/test-workspace",
+            ),
             harness_state=session_pb2.HARNESS_STATE_RUNNING,
             setup_state=session_pb2.SETUP_STATE_NOT_REQUIRED,
         )

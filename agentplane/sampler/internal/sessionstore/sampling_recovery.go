@@ -11,6 +11,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/lib/pq"
 )
 
 func samplingReconciliation(ctx context.Context, tx *sql.Tx, session *Session, intentID string) (*eventpb.Event, error) {
@@ -124,26 +125,24 @@ func samplingReconciliationEvent(turnID string, sources []uint64, itemIDs []stri
 	}
 }
 
-// recordSamplingStartedItems stores only source sequences that the ItemStarted observations
-// actually reference. The item and its source links are written with those journal events.
-func recordSamplingStartedItems(ctx context.Context, tx *sql.Tx, intentID string, sources []uint64, observations []*eventpb.Event) error {
-	for _, observation := range observations {
-		started := observation.GetItemStarted()
-		if started == nil || len(sources) == 0 {
-			continue
-		}
-		for _, source := range sources {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent_source(intent_id,source_sequence)
-				VALUES($1,$2) ON CONFLICT DO NOTHING`, intentID, int64(source)); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent_started_item(intent_id,item_id)
-			VALUES($1,$2) ON CONFLICT DO NOTHING`, intentID, started.GetItemId()); err != nil {
-			return err
-		}
+// recordSamplingStartedItems stores source links and item starts for a whole provider evidence
+// batch. The source projection is the union of sources from records with at least one ItemStarted
+// observation; each distinct source and item needs only one insert attempt per batch.
+func recordSamplingStartedItems(ctx context.Context, tx *sql.Tx, intentID string, sources []int64, itemIDs []string) error {
+	if len(sources) == 0 || len(itemIDs) == 0 {
+		return nil
 	}
-	return nil
+	_, err := tx.ExecContext(ctx, `WITH sources AS (
+		INSERT INTO sampler_intent_source(intent_id,source_sequence)
+		SELECT $1,source_sequence FROM (SELECT DISTINCT unnest($2::bigint[]) AS source_sequence) distinct_sources
+		ON CONFLICT DO NOTHING
+	), items AS (
+		INSERT INTO sampler_intent_started_item(intent_id,item_id)
+		SELECT $1,item_id FROM (SELECT DISTINCT unnest($3::text[]) AS item_id) distinct_items
+		ON CONFLICT DO NOTHING
+	)
+	SELECT 1`, intentID, pq.Int64Array(sources), pq.StringArray(itemIDs))
+	return err
 }
 
 func persistSamplingDispatch(ctx context.Context, tx *sql.Tx, intentID string, turnID *string, sources []uint64) error {

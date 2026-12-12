@@ -127,10 +127,11 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 		return newControllerExecutionHandle(nil), nil
 	}
 	r := newLifecycleRuntimeWithState(t, config, store)
-	var releaseDemand, releaseFence sync.Once
+	releaseDemand := sync.OnceFunc(func() { close(store.release) })
+	releaseFence := sync.OnceFunc(func() { close(successor.release) })
 	t.Cleanup(func() {
-		releaseDemand.Do(func() { close(store.release) })
-		releaseFence.Do(func() { close(successor.release) })
+		releaseDemand()
+		releaseFence()
 	})
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	if _, err := client.harnessHost.CreateSession(client.callCtx, openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
@@ -158,7 +159,7 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 		t.Fatal("Execution fence started before the Session component completed native shutdown")
 	}
 	requireOwnerRetained(t, config.StateDir, "environment owner released while Running preparation was unsettled")
-	releaseDemand.Do(func() { close(store.release) })
+	releaseDemand()
 	waitSignal(t, successor.started, "successor Execution fence did not start")
 	select {
 	case err := <-closeDone:
@@ -166,7 +167,7 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 	default:
 	}
 	requireOwnerRetained(t, config.StateDir, "environment owner released before Execution fence")
-	releaseFence.Do(func() { close(successor.release) })
+	releaseFence()
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatalf("Close after preparation and fence settled: %v", err)
 	}
@@ -206,8 +207,7 @@ func startBlockedSuccessorClose(t *testing.T, failWatch <-chan struct{}) *blocke
 	if _, err := client.harnessHost.CreateSession(client.callCtx, openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(store.release) }) }
+	release := sync.OnceFunc(func() { close(store.release) })
 	t.Cleanup(release)
 	store.armed.Store(true)
 	adoptionDone := make(chan error, 1)

@@ -1215,11 +1215,20 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_placement",
+    testonly = False,
+    srcs = ["Operations/Placement.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:resolver_export"],
+)
+
+lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],
     deps = [
         ":operations_graph",
+        ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
     ],
@@ -1318,13 +1327,6 @@ lean_library(
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
-)
-
-lean_library(
-    name = "operations_cli_main",
-    testonly = False,
-    srcs = ["Operations/Cli.lean"],
-    deps = [":operations_main"],
 )
 
 lean_library(
@@ -1465,8 +1467,9 @@ lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/SelectorPlacement.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
+        ":operations_placement",
         "//devinfra/js/debundle/lean/selectors:export",
     ],
 )
@@ -1476,7 +1479,6 @@ lean_library(
     testonly = False,
     srcs = ["Operations/SelectorOutput.lean"],
     deps = [
-        ":operations_resolved",
         ":operations_selector_candidates",
         ":operations_selector_placement",
         "//devinfra/js/debundle/lean/selectors:export",

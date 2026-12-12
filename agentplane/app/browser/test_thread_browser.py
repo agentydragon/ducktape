@@ -32,15 +32,15 @@ from sqlalchemy import func, select, update
 
 from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
 from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.browser_certificate import BrowserCertificate
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
-from agentplane.app.testing.replication_process import GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
+    BrowserApp,
     ThreadBrowser,
     append_items,
     capture_reading_anchor,
+    create_browser_session,
     expect_projected_cursor,
     expect_reading_anchor,
     message_composer,
@@ -58,11 +58,10 @@ from agentplane.history_service.fold.models import (
     ThreadPayloadChunk,
     ThreadPayloadManifest,
 )
-from agentplane.history_service.testing.electric_service import ElectricService
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2, identity_pb2
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -110,44 +109,22 @@ async def review_thread_browser(
 
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     review_view: VisualPage,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     thread_source: ReplicationSource,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
     thread_id = await event_logs.seed(SANDBOX, SESSION)
-    thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(thread_id),
-            spec=thread_source.attached.spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
-        ),
-    )
+    await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
     await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
     await store.rename(thread_id, "Test archived thread")
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         url = f"{ingress.url}/#/threads/{thread_id}"
         await page.goto(url)
@@ -203,9 +180,8 @@ async def _seed_navigation_threads(
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
     for number in range(2):
-        source = ReplicationSource()
+        source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
-        source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
         source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-navigation-turn")))
         for index in range(130):
@@ -221,16 +197,7 @@ async def _seed_navigation_threads(
                 )
             )
         thread = await event_logs.seed(SANDBOX, source.attached.session_id)
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await history.set_attached(thread, source.attached)
         # The fold numbers the view state's row after the rows of the first page it folds, which holds whatever the
         # ingress had committed of a push by then. Folding the opening alone first keeps the row below every message.
@@ -248,30 +215,16 @@ type Navigation = tuple[list[UUID], list[ReplicationSource], Ingress]
 @pytest.fixture
 async def navigation(
     page: Page,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
     threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox)
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         yield threads, sources, ingress
 
@@ -762,23 +715,19 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
     review_view: VisualPage,
-    certificate: BrowserCertificate,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     history_service: GoHistoryService,
-    electric: ElectricService,
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
-    gateway_access: GatewayAccess,
     tmp_path: Path,
 ) -> None:
     page = review_view.page
-    source = ReplicationSource()
-    source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
+    source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-projected-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-projected-turn")))
@@ -840,28 +789,10 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     async with (
         scripted_runner(source, sandbox, gateway_service, sandbox_control, tmp_path),
         source.ingesting(history),
-        app_process(
-            db_url,
-            history_service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
+        browser_app as (app, ingress),
         asyncio.timeout(60),
     ):
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await accepted_session(session_dispatcher, thread)
         await app.login(page)
         opened = await source.opened.get()

@@ -684,3 +684,12 @@ func TestAnthropicRequestWireBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestAnthropicBufferedErrorFlushesEvidence(t *testing.T) {
+	sink := &providertest.EvidenceRecorder{}
+	input := wiretest.SSEEventStream(`{"type":"ping"}`, `{"type":"ping"}`, `{"type":"error"}`)
+	_, err := ReadStream(t.Context(), strings.NewReader(input), sink, false, protocol.ProviderHooks{})
+	if !errors.As(err, new(*protocol.KnownFailureError)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
+		t.Fatalf("batches %v, err %v", sink.Batches, err)
+	}
+}

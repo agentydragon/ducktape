@@ -38,6 +38,7 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import (
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
+from cluster.cdk8s.providers.crossplane.deployment_runtime_config import PACKAGE_RUNTIME
 from cluster.cdk8s.providers.litellm import release as litellm_release
 from cluster.cdk8s.vpa_policy import (
     VPA_RESOURCE_POLICY_ANNOTATION,
@@ -105,7 +106,7 @@ def chart(app: App) -> Chart:
                 ),
                 # Current provider runtimes have no template requests or limits; size both requests.
                 ContainerPolicy(
-                    container_name="package-runtime",
+                    container_name=PACKAGE_RUNTIME,
                     controlled_values=ControlledValues.REQUESTS_ONLY,
                     controlled_resources=("cpu", "memory"),
                     min_allowed={"cpu": Cpu.millis(15).amount, "memory": Size.mebibytes(128).as_string()},

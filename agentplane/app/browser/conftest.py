@@ -30,6 +30,7 @@ from agentplane.app.testing.integration_fixtures import (
     store,
 )
 from agentplane.app.testing.thread_browser import (
+    browser_app,
     certificate,
     electric,
     page,

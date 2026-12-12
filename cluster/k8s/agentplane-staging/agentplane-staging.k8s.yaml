@@ -5533,7 +5533,7 @@ data:
           EOF
           chmod 600 "$HOME/.config/glab-cli/config.yml"
           printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
-          git clone --depth 1 --branch main --single-branch https://oauth2:agentplane-credential-haku-state-gitlab-agentplane@gitlab.allegedly.works/haku/haku-state.git .
+          git clone --depth 1 --branch main --single-branch https://haku-agent:agentplane-credential-haku-gitlab@gitlab.allegedly.works/haku/haku-state.git .
           git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
       finance-agent-codex:
         title: Finance agent / Codex
@@ -5967,10 +5967,8 @@ data:
           - basic-identity
           - inference-experiments
           - k8s-account-shared-diagnostics
-          - forgejo-haku
           - finance-agent-haku
           - haku-gitlab
-          - haku-state-gitlab-agentplane
           - packages
           - google-readonly
           - activitywatch-read
@@ -11625,10 +11623,8 @@ data:
                   - basic-identity
                   - inference-experiments
                   - k8s-account-shared-diagnostics
-                  - forgejo-haku
                   - finance-agent-haku
                   - haku-gitlab
-                  - haku-state-gitlab-agentplane
                   - packages
                   - google-readonly
                   - activitywatch-read
@@ -11689,7 +11685,7 @@ data:
                   EOF
                   chmod 600 "$HOME/.config/glab-cli/config.yml"
                   printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
-                  git clone --depth 1 --branch main --single-branch https://oauth2:agentplane-credential-haku-state-gitlab-agentplane@gitlab.allegedly.works/haku/haku-state.git .
+                  git clone --depth 1 --branch main --single-branch https://haku-agent:agentplane-credential-haku-gitlab@gitlab.allegedly.works/haku/haku-state.git .
                   git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
             finance-agent:
               title: Finance agent
@@ -18094,10 +18090,8 @@ spec:
     policySets:
       - basic-identity
       - inference-experiments
-      - forgejo-haku
       - finance-agent-haku
       - haku-gitlab
-      - haku-state-gitlab-agentplane
       - packages
       - google-readonly
       - activitywatch-read
@@ -18144,8 +18138,6 @@ spec:
         resolve: Always
       finance-agent-haku:
         resolve: Always
-      forgejo-haku:
-        resolve: Always
       github-actions-logs:
         resolve: Always
       github-agentydragon-agent:
@@ -18169,8 +18161,6 @@ spec:
       haku-gitlab:
         resolve: Always
       haku-mailbox:
-        resolve: Always
-      haku-state-gitlab-agentplane:
         resolve: Always
       home-assistant-reads:
         resolve: Always
@@ -18326,10 +18316,8 @@ spec:
     policySets:
       - basic-identity
       - inference-experiments
-      - forgejo-haku
       - finance-agent-haku
       - haku-gitlab
-      - haku-state-gitlab-agentplane
       - packages
       - google-readonly
       - activitywatch-read
@@ -18371,8 +18359,6 @@ spec:
         resolve: Always
       finance-agent-haku:
         resolve: Always
-      forgejo-haku:
-        resolve: Always
       github-actions-logs:
         resolve: Always
       github-agentydragon-agent:
@@ -18396,8 +18382,6 @@ spec:
       haku-gitlab:
         resolve: Always
       haku-mailbox:
-        resolve: Always
-      haku-state-gitlab-agentplane:
         resolve: Always
       home-assistant-reads:
         resolve: Always
@@ -18980,119 +18964,6 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: agentplane-staging-forgejo-reader
-  namespace: haku-sandbox
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-forgejo-git
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agentplane-staging-forgejo-reader
-  namespace: haku-sandbox
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agentplane-staging-forgejo-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: external-creds-reader
-    namespace: agentplane-staging-egress-credentials
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agentplane-staging-forgejo-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agentplane-staging-egress-credentials
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-creds-reader
-      remoteNamespace: haku-sandbox
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: haku-forgejo-git
-  namespace: agentplane-staging-egress-credentials
-spec:
-  data:
-    - remoteRef:
-        key: haku-forgejo-git
-        property: password
-      secretKey: password
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-forgejo-secret-store
-  target:
-    creationPolicy: Owner
-    deletionPolicy: Retain
-    name: haku-forgejo-git
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: forgejo-haku
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: "The password of the `haku` account on the internal Forgejo, the service user that owns haku-state and haku's mirrors. Requests carrying it act as that account with its full authority -- it is the account's own password, not a scoped token, so it reaches every repository haku can reach and the web UI besides. The proxy narrows nothing but the host: treat a sandbox bound to this as holding haku's Forgejo account."
-    source:
-      secretRef:
-        key: password
-        name: haku-forgejo-git
-    targets:
-      - header: Authorization
-        method: basicPassword
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: forgejo-haku
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: forgejo-haku
-        hosts:
-          - forgejo-http.forgejo.svc.cluster.local
-          - forgejo-http.forgejo.svc
-          - forgejo-http.forgejo
-        type: egress
-      - credentialRef:
-          name: forgejo-haku
-        hosts:
-          - git.allegedly.works
-        type: egress
-  referencePolicies:
-    credentials:
-      forgejo-haku:
-        resolve: Always
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
   name: agentplane-staging-haku-gitlab-reader
   namespace: gitlab
 rules:
@@ -19168,7 +19039,7 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: The api + write_repository personal access token of `haku-agent`, Haku's GitLab service account (tf/gitops/gitlab). It acts with that account's project memberships, the GitLab counterpart of `forgejo-haku`. Git sends it as the Basic password; the API takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses.
+    description: The api + write_repository personal access token of `haku-agent`, Haku's GitLab service account (tf/gitops/gitlab). It acts with that account's project memberships, Maintainer on haku-state included. Git sends it as the Basic password; the API takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses.
     source:
       secretRef:
         key: token
@@ -19436,125 +19307,6 @@ spec:
   referencePolicies:
     credentials:
       finance-agent-haku:
-        resolve: Always
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: agentplane-staging-haku-state-gitlab-agentplane-reader
-  namespace: gitlab
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-state-gitlab-agentplane
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agentplane-staging-haku-state-gitlab-agentplane-reader
-  namespace: gitlab
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agentplane-staging-haku-state-gitlab-agentplane-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: external-creds-reader
-    namespace: agentplane-staging-egress-credentials
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agentplane-staging-haku-state-gitlab-agentplane-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agentplane-staging-egress-credentials
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-creds-reader
-      remoteNamespace: gitlab
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: haku-state-gitlab-agentplane
-  namespace: agentplane-staging-egress-credentials
-spec:
-  data:
-    - remoteRef:
-        key: haku-state-gitlab-agentplane
-        property: password
-      secretKey: password
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-haku-state-gitlab-agentplane-secret-store
-  target:
-    creationPolicy: Owner
-    deletionPolicy: Retain
-    name: haku-state-gitlab-agentplane
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: haku-state-gitlab-agentplane
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: GitLab project token haku-state-gitlab-agentplane for fetching and pushing haku/haku-state, including direct pushes to main. Use HTTP Basic with username oauth2.
-    source:
-      secretRef:
-        key: password
-        name: haku-state-gitlab-agentplane
-    targets:
-      - header: Authorization
-        method: basicPassword
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: haku-state-gitlab-agentplane
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - credentialRef:
-          name: haku-state-gitlab-agentplane
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /haku/haku-state.git/info/refs
-        type: egress
-      - credentialRef:
-          name: haku-state-gitlab-agentplane
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /haku/haku-state.git/git-upload-pack
-          - /haku/haku-state.git/git-receive-pack
-        type: egress
-  referencePolicies:
-    credentials:
-      haku-state-gitlab-agentplane:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1

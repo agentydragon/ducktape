@@ -50,11 +50,14 @@ resource "forgejo_user" "haku" {
 resource "forgejo_repository" "state" {
   owner          = forgejo_user.haku.login
   name           = "haku-state"
-  description    = "Haku's state: item queue, intake, steering, and log. See haku/PLAN.md."
+  description    = "Archived: haku-state moved to GitLab (gitlab.allegedly.works/haku/haku-state)."
   private        = true
   default_branch = "main"
   # Initial commit so `main` exists for branch protection. No content seed.
   auto_init = true
+  # Read-only since the GitLab cutover (2026-12-12): GitLab is authoritative, and this copy stopped
+  # at 743a38d2. Archived rather than deleted to keep the history and PRs browsable.
+  archived = true
 }
 
 # Block force-pushes (and branch deletion) on main. Forgejo rejects force-push

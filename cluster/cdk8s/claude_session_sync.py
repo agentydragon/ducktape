@@ -282,7 +282,7 @@ def _network_policies(chart: Chart) -> None:
             cilium.dns_egress(resolves=["*"]),
             # auth.allegedly.works resolves to the Gateway's node addresses, which an FQDN rule cannot select.
             cilium.egress_via_gateway("auth.allegedly.works"),
-            EgressRule.to_endpoints({"k8s:cnpg.io/cluster": DATABASE.name}, cluster.PORT.number),
+            DATABASE.rw.k8s_egress(same_namespace=True),
             CONTROL_SERVICE.egress(),
         ],
     )
@@ -301,7 +301,7 @@ def _network_policies(chart: Chart) -> None:
         egress=[
             cilium.dns_egress(resolves=["*"]),
             EgressRule.to_fqdns(*_ANTHROPIC_HOSTS),
-            EgressRule.to_endpoints({"k8s:cnpg.io/cluster": DATABASE.name}, cluster.PORT.number),
+            DATABASE.rw.k8s_egress(same_namespace=True),
         ],
     )
 

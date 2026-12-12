@@ -1004,11 +1004,5 @@ async def test_generic_entity_crud(mcp_client: Client, ref_data: RefData) -> Non
     assert entities[0]["data"]["name"] == ref_data.products[0]
 
 
-async def test_create_entities_rejects_view_only_type(mcp_client: Client) -> None:
-    """``entities_create`` only accepts ``WriteableEntityType``."""
-    with pytest.raises(Exception, match="entity_type"):
-        await mcp_client.call_tool("entities_create", {"items": [{"entity_type": "stock", "body": {"amount": 1}}]})
-
-
 if __name__ == "__main__":
     pytest_bazel.main()

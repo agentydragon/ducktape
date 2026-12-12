@@ -59,9 +59,13 @@ class Pods:
         return dict(self.labels)
 
     @property
+    def cilium_namespace(self) -> dict[str, str]:
+        return {"k8s:io.kubernetes.pod.namespace": self.namespace}
+
+    @property
     def cilium(self) -> dict[str, str]:
         """The endpoint labels a Cilium rule matches these Pods by."""
-        return {"k8s:io.kubernetes.pod.namespace": self.namespace, **self.selector}
+        return self.cilium_namespace | self.selector
 
     def admit(self, *ports: int) -> CiliumNetworkPolicySpecIngress:
         """The server-side rule letting these Pods in; the server passes its own `pod_port`."""
@@ -137,6 +141,14 @@ class ServiceRef(_Service):
     def egress(self) -> CiliumNetworkPolicySpecEgress:
         """The client's rule. Cilium matches after socket-LB translation, so it names the Pods' port."""
         return EgressRule.to_endpoints(self.pods.cilium, self.pod_port)
+
+    def k8s_egress(self, *, same_namespace: bool = False) -> CiliumNetworkPolicySpecEgress:
+        """Restrict Cilium's label source to Kubernetes. Omit the namespace selector
+        only when a namespaced policy already scopes the peer to its own namespace."""
+        labels = {f"k8s:{key}": value for key, value in self.pods.labels}
+        if not same_namespace:
+            labels = self.pods.cilium_namespace | labels
+        return EgressRule.to_endpoints(labels, self.pod_port)
 
 
 @dataclass(frozen=True)
