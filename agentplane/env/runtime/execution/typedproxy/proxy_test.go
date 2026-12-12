@@ -59,6 +59,18 @@ func openSession(t *testing.T, ctx context.Context, client pb.ExecutorClient, sc
 	return stream, first
 }
 
+func resume(ctx context.Context, client pb.ExecutorClient, scope *pb.ExecutionScope, id, requestID string) error {
+	stream, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: requestID, ResumeSessionId: &id})
+	if err != nil {
+		return err
+	}
+	response, err := stream.Recv()
+	if err == nil && (response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED || response.GetExecutionSessionId() != id) {
+		return fmt.Errorf("unexpected resume response: %v", response)
+	}
+	return err
+}
+
 func sampleFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sample")
@@ -234,12 +246,8 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			resumed, err := client.OpenSession(t.Context(), &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
-			if err != nil {
+			if err := resume(t.Context(), client, scope, id, "resume"); err != nil {
 				t.Fatal(err)
-			}
-			if response, err := resumed.Recv(); err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED || response.GetExecutionSessionId() != id {
-				t.Fatalf("resume = %v, %v", response, err)
 			}
 			response, err := client.ReadFile(t.Context(), &pb.ReadFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "read", HandleId: "handle", Length: 10})
 			if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || response.GetStatus().GetUpstreamCode() != typedbackend.UnknownFileCode {
@@ -249,62 +257,83 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 	}
 }
 
+// Hold only CloseFile. Opening a session and a handle still uses the native backend.
 type delayedCloseBackend struct {
-	pb.UnimplementedExecutorServer
+	*typedbackend.Server
 	entered, release chan struct{}
+	failure          *pb.ExecutionStatus
+	err              error
 }
 
-func (b *delayedCloseBackend) OpenSession(_ *pb.OpenSessionRequest, stream pb.Executor_OpenSessionServer) error {
-	if err := stream.Send(&pb.OpenSessionResponse{Status: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}, ExecutionSessionId: "retained"}); err != nil {
-		return err
-	}
-	<-stream.Context().Done()
-	return nil
-}
-
-func (b *delayedCloseBackend) OpenFile(context.Context, *pb.OpenFileRequest) (*pb.OpenFileResponse, error) {
-	return &pb.OpenFileResponse{Status: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
-}
-
-func (b *delayedCloseBackend) CloseFile(ctx context.Context, _ *pb.CloseFileRequest) (*pb.CloseFileResponse, error) {
+func (b *delayedCloseBackend) CloseFile(ctx context.Context, r *pb.CloseFileRequest) (*pb.CloseFileResponse, error) {
 	close(b.entered)
 	select {
 	case <-b.release:
-		return &pb.CloseFileResponse{Status: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
+		if b.err != nil {
+			return nil, b.err
+		}
+		if b.failure != nil {
+			return &pb.CloseFileResponse{Status: b.failure}, nil
+		}
+		return b.Server.CloseFile(ctx, r)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
 func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
-	b := &delayedCloseBackend{entered: make(chan struct{}), release: make(chan struct{})}
-	p := testProxy(t, b)
-	c := connect(t, p)
-	ctx := t.Context()
-	scope := &pb.ExecutionScope{SessionId: "one"}
-	_, first := openSession(t, ctx, c, scope)
-	id := first.ExecutionSessionId
-	openFile(t, c, scope, id, "h", "file:///tmp/file")
-	resumed, err := c.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-b.entered
-	received := make(chan error, 1)
-	go func() { _, err := resumed.Recv(); received <- err }()
-	select {
-	case err := <-received:
-		t.Fatalf("resumed before cleanup completed: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	close(b.release)
-	select {
-	case err := <-received:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("resume did not finish after cleanup")
+	for _, tc := range []struct {
+		name    string
+		failure *pb.ExecutionStatus
+		err     error
+	}{
+		{name: "confirmed"},
+		{name: "rejected for another reason", failure: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_REJECTED}},
+		{name: "unknown outcome", failure: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_UNKNOWN}},
+		{name: "lost response", err: status.Error(codes.Internal, "close failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &delayedCloseBackend{
+				Server:  typedbackend.New(nativeBackend(t), nil),
+				entered: make(chan struct{}), release: make(chan struct{}),
+				failure: tc.failure, err: tc.err,
+			}
+			client := connect(t, testProxy(t, b))
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			scope := &pb.ExecutionScope{SessionId: "one"}
+			_, first := openSession(t, ctx, client, scope)
+			id := first.ExecutionSessionId
+			openFile(t, client, scope, id, "h", sampleFile(t))
+			received := make(chan error, 1)
+			go func() { received <- resume(ctx, client, scope, id, "resume") }()
+			select {
+			case <-b.entered:
+			case err := <-received:
+				t.Fatalf("resumed without cleanup: %v", err)
+			case <-ctx.Done():
+				t.Fatal("cleanup did not start")
+			}
+			select {
+			case err := <-received:
+				t.Fatalf("resumed before cleanup completed: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(b.release)
+			err := <-received
+			if tc.failure == nil && tc.err == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if status.Code(err) != codes.Unavailable {
+				t.Fatalf("resume after unconfirmed cleanup = %v, want Unavailable", err)
+			}
+			if err := resume(ctx, client, scope, id, "retry"); status.Code(err) != codes.Unavailable {
+				t.Fatalf("retry after unconfirmed cleanup = %v, want Unavailable", err)
+			}
+		})
 	}
 }
 
