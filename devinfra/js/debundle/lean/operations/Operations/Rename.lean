@@ -263,6 +263,26 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
+/-- In a body, assigning an anonymous function or class to a module binding
+can give it the target's spelling as its observable name. An accepted rename
+preserves the display of every such target recorded by the scan. -/
+theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts : RenameFacts}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x target : String}
+    (accepted : op.check facts r holds opaqueCode = .ok x)
+    (named : facts.namedInBody.contains target) :
+    (r.set x op.to).display target = r.display target := by
+  rw [Renames.display_set]
+  split
+  · subst target
+    cases found : r.identity? op.binding with
+    | none => simp only [RenameOperation.check, found] at accepted; contradiction
+    | some original =>
+      have refusal (reason : RenameRefusal) :
+          (throw reason : Except RenameRefusal Unit) = .error reason := rfl
+      simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
+      grind
+  · rfl
+
 /-! ## Printing and reading back -/
 
 def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
