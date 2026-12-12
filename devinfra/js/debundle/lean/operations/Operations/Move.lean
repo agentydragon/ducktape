@@ -1,6 +1,7 @@
 import Operations.Schedule
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CommutingMoveSplit
+import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.CoreJS.LinkedInput
@@ -356,6 +357,26 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS :=
   (applyCheckedNaming state operation).mapError (·.reason)
+
+open CoreJS.HoistedFunctionLink in
+/-- An ordered move checks the cumulative layout against the original baseline.
+If that baseline reaches dispatch, the actual output reaches the identical
+call, including its live state and continuation, without a host premise. -/
+theorem applyChecked_openCall {state moved : ProvenCoreJS} {operation : MoveOperation}
+    (accepted : applyChecked state operation = .ok moved)
+    (ordered : (moved.proof matches .ordered _) = true)
+    {w : World} {display : Display} {dispatch : Nat → Call w} {n id : Nat}
+    {call : OpenCall w} {s : State w}
+    (hit : Reaches state.baseline display dispatch n id call s) :
+    Reaches moved.program display dispatch n id call s := by
+  have baseline : moved.baseline = state.baseline := by
+    unfold applyChecked applyCheckedNaming at accepted
+    cases h : checkedMove state operation <;> rw [h] at accepted <;> cases accepted
+    rfl
+  rw [← baseline] at hit
+  cases h : moved.proof with
+  | ordered links => exact links.openCall hit
+  | behavioral => simp [h] at ordered
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
     (transition : Transition state.promises state.program) :
