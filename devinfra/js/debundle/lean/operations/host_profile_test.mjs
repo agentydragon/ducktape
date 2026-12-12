@@ -66,6 +66,46 @@ test("ecmascript offers no Math.E read", () => {
   assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
 
+// Native counterpart of MoveTest.testHostBranch. Give each reply fresh module URLs.
+for (const present of [false, true]) {
+  test(`moving the guard preserves the host probes when x is ${present ? "present" : "absent"}`, async () => {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-branch-"));
+    const source = path.join(dir, "entry.mjs");
+    writeFileSync(source, 'if ("x" in window) throw "present"; export const result = "y" in window;');
+    const move = operationsFile(0, "guard.mjs");
+    const strict = run([], move, 1, source);
+    assert.equal(strict.verdict.guarantee, "all-outcomes");
+    assert.equal(strict.verdict.reference.end, "stopped");
+    assert.match(strict.verdict.reason, /unsupported host reference window/);
+    assert.equal(existsSync(strict.out), false);
+
+    // Only use the preview to exercise the emitted JavaScript in Node.
+    const { verdict, out } = run(["--placement-only"], move, 0, source);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "guard.mjs"]);
+
+    for (const file of [source, path.join(out, "entry.mjs")]) {
+      const trace = [];
+      globalThis.window = new Proxy(present ? { x: false, y: true } : { y: true }, {
+        has(target, key) {
+          trace.push(key);
+          return Reflect.has(target, key);
+        },
+      });
+      try {
+        if (present) {
+          await assert.rejects(import(file), (error) => error === "present");
+          assert.deepEqual(trace, ["x"]);
+        } else {
+          assert.equal((await import(file)).result, true);
+          assert.deepEqual(trace, ["x", "y"]);
+        }
+      } finally {
+        delete globalThis.window;
+      }
+    }
+  });
+}
+
 for (const [name, flags, reason] of [
   ["an unknown host promise", ["--host-promise", "Math.E"], /unknown host promise `Math.E`/],
   [
