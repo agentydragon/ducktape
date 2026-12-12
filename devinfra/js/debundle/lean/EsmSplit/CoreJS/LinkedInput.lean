@@ -5,7 +5,7 @@ public import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.OpaqueContext
-import EsmSplit.CoreJS.LinkedDeployment
+public import EsmSplit.CoreJS.LinkedDeployment
 public import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
 public import EsmSplit.CoreJS.OpaqueInput
