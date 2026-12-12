@@ -381,7 +381,7 @@ spec:
           ENABLED: true
         oauth2_client:
           ACCOUNT_LINKING: login
-          ENABLE_AUTO_REGISTRATION: false
+          ENABLE_AUTO_REGISTRATION: true
           REGISTER_EMAIL_CONFIRM: false
           UPDATE_AVATAR: true
           USERNAME: nickname
