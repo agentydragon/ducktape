@@ -34,7 +34,7 @@ def ecmascript : HostPremises := Id.run do
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
   let fromCharCode := IntrinsicName.stringFromCharCode
-  let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round"].map fun key =>
+  let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round", "sign"].map fun key =>
     member IntrinsicName.math key (IntrinsicIdentity.member "Math" key).handle
   return {
     typeofBindings := types .function ["BigInt"]

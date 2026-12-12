@@ -34,12 +34,16 @@ def main : IO Unit := do
       unless owner == IntrinsicName.math && name == key do
         throw (IO.userError s!"unexpected missing observation for Math.{key}")
     | _ => throw (IO.userError s!"assumed an unobserved Math.{key}")
+  let .ok (.num sign) _ := evaluate standard "sign" [.num 2]
+    | throw (IO.userError "Math.sign was not available from the ECMAScript premise")
+  unless sign == 1 do
+    throw (IO.userError "Math.sign returned the wrong positive sign")
   let replaced : HostPremises := { refs := [(.property IntrinsicName.math "imul", .identity "%Math.trunc%")] }
   let .ok (.num n) _ := evaluate (replaced.specialize standard) "imul" [.num 2.5, .num 3]
     | throw (IO.userError "Math.imul replacement failed")
   unless n == 2 do
     throw (IO.userError "Math.imul ignored its observed replacement")
-  for key in ["imul", "trunc", "min", "max"] do
+  for key in ["imul", "trunc", "min", "max", "sign"] do
     unless evaluate observed key [.obj []] matches .unknown .. do
       throw (IO.userError s!"assumed object coercion in Math.{key}")
   for fn in ["min", "max"] do
@@ -55,5 +59,8 @@ def main : IO Unit := do
       [.num Num.inf], [.num (-Num.inf)], [.num Num.nan], [.str "bad"], [.null], [.bool true],
       [.num (Float.ofBits 0x8000000000000001)], [.num (Float.ofBits 0x7fefffffffffffff)]] do
     result "trunc" args
+  for args in [[], [.num 0], [.num negativeZero], [.num (-2.5)], [.num 3.5], [.num Num.nan],
+      [.num Num.inf], [.num (-Num.inf)], [.str "-0"], [.str "bad"], [.null], [.bool true], [.undef]] do
+    result "sign" args
 
 end

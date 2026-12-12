@@ -21,7 +21,7 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
     (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | floor | trunc | imul | number | clz32
+  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
@@ -29,6 +29,7 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
   | "%Math.abs%" => some .abs
+  | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
   | "%Math.trunc%" => some .trunc
   | "%Math.imul%" => some .imul
@@ -45,6 +46,10 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
     let text ← toStr first.val
     return Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))
   | .abs => return (← toNumber first.val).abs
+  | .sign =>
+    let n ← toNumber first.val
+    -- Math.sign preserves both zero signs, unlike a comparison-based result.
+    return if n.isNaN || n == 0 then n else if n < 0 then -1 else 1
   | .floor => return (← toNumber first.val).floor
   | .trunc =>
     let n ← toNumber first.val
