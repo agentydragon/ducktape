@@ -51,19 +51,46 @@ _TEST262_PROXY_GET_CASES = [
     "@test262//:test/built-ins/Proxy/get/trap-is-undefined-receiver.js",
 ]
 
+_TEST262_PROXY_SET_CASES = [
+    "@test262//:test/built-ins/Proxy/set/call-parameters.js",
+    "@test262//:test/built-ins/Proxy/set/return-is-abrupt.js",
+    "@test262//:test/built-ins/Proxy/set/return-true-target-property-is-not-writable.js",
+    "@test262//:test/built-ins/Proxy/set/trap-is-undefined.js",
+]
+
+_TEST262_COMMON_DATA = [
+    ":test262_conformance",
+    "//devinfra/js/debundle/lean:corejs",
+    "//devinfra/js/debundle/lean/native_js",
+]
+
+_TEST262_COMMON_ENV = {
+    "TEST262_COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+    "TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+}
+
+js_library(
+    name = "test262_conformance",
+    testonly = True,
+    srcs = ["test262_conformance.mjs"],
+)
+
 js_test(
     name = "test262_proxy_get_test",
     args = ["$(rootpath %s)" % case for case in _TEST262_PROXY_GET_CASES],
     copy_data_to_bin = False,
-    data = _TEST262_PROXY_GET_CASES + [
-        "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/native_js",
-    ],
+    data = _TEST262_PROXY_GET_CASES + _TEST262_COMMON_DATA,
     entry_point = "test262_proxy_get_test.mjs",
-    env = {
-        "TEST262_PROXY_GET_COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        "TEST262_PROXY_GET_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
-    },
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_proxy_set_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_PROXY_SET_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_PROXY_SET_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_proxy_set_test.mjs",
+    env = _TEST262_COMMON_ENV,
 )
 
 js_test(

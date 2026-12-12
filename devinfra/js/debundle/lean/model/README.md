@@ -78,9 +78,10 @@ sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../ba
 fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
 and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
 a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
-propagation through a proxy prototype. Its harness supplies only the two assertion methods the
-cases use. This is bounded positive conformance coverage, not a general Test262 runner; it does not
-cover other Proxy internal methods or script-global behavior.
+propagation through a proxy prototype. The shared minimal harness supplies `assert`,
+`assert.sameValue`, and `assert.throws` for the selected cases. This is bounded positive conformance
+coverage, not a general Test262 runner; it does not cover other Proxy internal methods or
+script-global behavior.
 
 [`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
 inherited getters, an explicit receiver, an omitted receiver versus explicit
@@ -193,3 +194,14 @@ receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
 property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
 targets and keys whose conversion would execute JavaScript remain outside this
 path.
+
+[`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
+shared parser/model harness from the `[[Get]]` subset. Four cases check trap
+arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
+and the permitted invariant branch for a configurable, non-writable target
+property. The rejecting invariant branch for a non-configurable, non-writable
+property remains outside this JavaScript-level subset: CoreJS cannot inspect the
+host `TypeError` value used by Test262's `assert.throws`. The existing
+[`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
+The subset does not cover every falsey trap result or all descriptor invariant
+branches, and it is not general Test262 coverage.
