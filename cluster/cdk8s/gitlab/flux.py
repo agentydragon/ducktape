@@ -50,7 +50,12 @@ def gitops_chart(app: App) -> Chart:
                 "thrive-scrape-gitlab-haku",
             ),
         ),
-        ("flux-secrets", "flux-system", (), ("gitlab-git", "gitlab-registry", "gitlab-webhook")),
+        (
+            "flux-secrets",
+            "flux-system",
+            (),
+            ("finance-agent-gitlab-webhook", "gitlab-git", "gitlab-registry", "gitlab-webhook"),
+        ),
         ("demo-secrets", "gitlab-demo", (), ("gitlab-registry",)),
         ("runner-secrets", "gitlab-ci", (), ("gitlab-runner",)),
     ):
