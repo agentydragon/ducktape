@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 )
 
@@ -94,7 +93,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("late subscriber snapshot entries after retention = %v, want one", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != current.snapshotVersion {
 		t.Errorf("late snapshot identity = %#v, want current version %d", entries[0].Event, current.snapshotVersion)
 	}

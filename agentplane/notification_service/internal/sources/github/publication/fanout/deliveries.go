@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -48,7 +47,7 @@ type Match struct {
 type Delivery struct {
 	// Position is the delivery's place in the log, which the subscription's checkpoint moves past.
 	Position int64
-	Event    sourceadapter.GitHubEvent
+	Event    githubmodel.WebhookEvent
 	Fact     json.RawMessage
 }
 
@@ -254,7 +253,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	if allowed.current {
 		entries := make([]entry, 0, len(recording.Matched)+len(pending.entries))
 		for _, delivery := range recording.Matched {
-			entries = append(entries, entry{key: delivery.Event.WebhookEvent.SourceEventKey(), payload: delivery.Fact})
+			entries = append(entries, entry{key: delivery.Event.SourceEventKey(), payload: delivery.Fact})
 		}
 		for _, e := range append(entries, pending.entries...) {
 			if err := mailbox.Append(ctx, c.mailbox, claim.SessionID, mailbox.Event{

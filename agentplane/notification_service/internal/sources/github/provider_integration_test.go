@@ -48,19 +48,19 @@ func TestOverlappingSubscriptionsShareOneEntryAndStopWhenAccessIsRevoked(t *test
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 1 {
-		t.Fatalf("%d entries, want the one comment on pull request 7 after the subscriptions", len(page.Entries))
+	entries := h.entries(first.SessionID)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries, want the one comment on pull request 7 after the subscriptions", len(entries))
 	}
-	requireEqual(t, page.Entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
-	requireEqual(t, payloads(t, page.Entries), []any{asJSON(t, commentNotification(7))})
+	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
+	requireEqual(t, payloads(t, entries), []any{asJSON(t, commentNotification(7))})
 
 	h.ingest("issue_comment", comment(7))
 	h.world.update(func(w *world) { w.revoked = true })
 	h.ingest("installation", installationEvent("suspend"))
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
-	after := h.page(first.SessionID)
-	requireEqual(t, after.Entries, page.Entries)
+	after := h.entries(first.SessionID)
+	requireEqual(t, after, entries)
 }
 
 func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) {
@@ -89,8 +89,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if access.Failure == nil || access.Failure.Kind != model.FailureRateLimited || access.RetryAt == nil || !access.RetryAt.Equal(retryAt) {
 		t.Fatalf("access = %+v, want a rate limit retried at %v", access, retryAt)
 	}
-	if page := h.page(subscription.SessionID); len(page.Entries) != 0 {
-		t.Fatalf("page = %+v, want nothing", page)
+	if entries := h.entries(subscription.SessionID); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want nothing", entries)
 	}
 
 	// Ingress wakes the source, and the backoff holds without asking GitHub.
@@ -111,8 +111,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if view.Failure != nil || view.LastSuccessAt == nil || !view.SourceStatus.(sourceadapter.GitHubStatus).Status.Access[0].CurrentlyValid {
 		t.Fatalf("subscription = %+v, want it recovered", view)
 	}
-	page := h.page(subscription.SessionID)
-	requireEqual(t, payloads(t, page.Entries), []any{asJSON(t, commentNotification(7)), asJSON(t, commentNotification(7))})
+	entries := h.entries(subscription.SessionID)
+	requireEqual(t, payloads(t, entries), []any{asJSON(t, commentNotification(7)), asJSON(t, commentNotification(7))})
 }
 
 func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
@@ -143,11 +143,11 @@ func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
 	if h.fake.Total() != requests {
 		t.Errorf("%d requests after a restart, want none", h.fake.Total()-requests)
 	}
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 1 {
-		t.Fatalf("%d entries, want 1", len(page.Entries))
+	entries := h.entries(first.SessionID)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries, want 1", len(entries))
 	}
-	requireEqual(t, page.Entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
+	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
 }
 
 func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) {
@@ -159,7 +159,7 @@ func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) 
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
 		t.Fatalf("%d entries with mergeability unknown, want the webhook delivered", len(entries))
 	}
 	subject, err := githubstate.NewSubjectKey(baseRepository, githubmodel.PullRequestSubject{Number: 7})
@@ -226,11 +226,11 @@ func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":200,"full_name":"fork/repo"}}}`)
 	h.reconcileAll(h.claim())
 
-	entries := h.page(subscription.SessionID).Entries
+	entries := h.entries(subscription.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want the initial conflict observation", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || event.AppID != fixture.AppID || event.RepositoryID != baseRepository || event.PullRequestNumber != 7 || event.Sequence <= 0 {
 		t.Fatalf("event = %#v, want the pull request's synthetic mergeability identity", entries[0].Event)
 	}
@@ -264,11 +264,11 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	initialEntries := h.page(subscription.SessionID).Entries
+	initialEntries := h.entries(subscription.SessionID)
 	if len(initialEntries) != 1 {
 		t.Fatalf("%d entries after the initial conflict, want its transition", len(initialEntries))
 	}
-	initialEvent, ok := initialEntries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	initialEvent, ok := initialEntries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || initialEvent.Sequence <= 0 {
 		t.Fatalf("initial event identity = %#v, want sequenced transition", initialEntries[0].Event)
 	}
@@ -295,7 +295,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	if state.LastSuccessAt == nil || state.RetryAt == nil || !state.RetryAt.After(time.Now()) {
 		t.Fatalf("subject state = %+v, want a successful observation and a durable early retry for UNKNOWN", state)
 	}
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
 		t.Fatalf("%d entries after the unverified positive, want no resolution notice", len(entries))
 	}
 
@@ -320,11 +320,11 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		t.Errorf("current-base ref reads = %d, test-merge reads = %d, want one each",
 			h.fake.Count("/repos/owner/repo/git/ref/heads/main"), h.fake.Count(commitPath))
 	}
-	entries := h.page(subscription.SessionID).Entries
+	entries := h.entries(subscription.SessionID)
 	if len(entries) != 2 {
 		t.Fatalf("%d entries after the matching proof, want conflict and resolution transitions", len(entries))
 	}
-	if event, ok := entries[1].Event.(sourceadapter.GitHubMergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
+	if event, ok := entries[1].Event.(githubmodel.MergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
 		t.Fatalf("resolution event identity = %#v, want sequenced transition", entries[1].Event)
 	}
 	var notice struct {
@@ -371,9 +371,9 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 	if rows := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access`); rows != 1 {
 		t.Errorf("%d access rows, want 1", rows)
 	}
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 0 {
-		t.Errorf("page = %+v, want nothing", page)
+	entries := h.entries(first.SessionID)
+	if len(entries) != 0 {
+		t.Errorf("entries = %+v, want nothing", entries)
 	}
 }
 
@@ -568,7 +568,7 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
 	claim := h.claim()
 	h.reconcile(claim)
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 0 {
+	if entries := h.entries(subscription.SessionID); len(entries) != 0 {
 		t.Fatalf("%d entries while the App is not installed on the fork, want none", len(entries))
 	}
 
@@ -577,7 +577,7 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.page(subscription.SessionID).Entries), []any{
+	requireEqual(t, payloads(t, h.entries(subscription.SessionID)), []any{
 		asJSON(t, checkNotification(nextSHA, forkRepository, "fork/repo")),
 		asJSON(t, commentNotification(7)),
 	})
@@ -606,7 +606,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	claim := h.claim()
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.page(subscription.SessionID).Entries), []any{
+	requireEqual(t, payloads(t, h.entries(subscription.SessionID)), []any{
 		asJSON(t, checkNotification(nextSHA, baseRepository, baseRepositoryName)),
 		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 	})
@@ -619,8 +619,8 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	if got := h.fake.Count("/repos/owner/repo/pulls/7") - requests; got != 1 {
 		t.Errorf("%d PR reads, want one after the PR webhook invalidates the subject", got)
 	}
-	if cursor := len(h.page(subscription.SessionID).Entries); cursor != 3 {
-		t.Errorf("last cursor = %d, want 3", cursor)
+	if count := len(h.entries(subscription.SessionID)); count != 3 {
+		t.Errorf("mailbox entries = %d, want 3", count)
 	}
 }
 
@@ -648,7 +648,7 @@ func TestBranchActivityAndAFixedCommit(t *testing.T) {
 				h.ingest("check_run", check(nextSHA))
 			}
 			h.reconcile(h.claim())
-			if entries := h.page(subscription.SessionID).Entries; len(entries) != want {
+			if entries := h.entries(subscription.SessionID); len(entries) != want {
 				t.Errorf("%d entries, want %d", len(entries), want)
 			}
 		})
@@ -672,14 +672,14 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 	}
 	claim := h.claim()
 	h.reconcile(claim)
-	if cursor := len(h.page(subscription.SessionID).Entries); cursor != fanout.DeliveryPageSize {
-		t.Fatalf("last cursor = %d after the first page, want %d", cursor, fanout.DeliveryPageSize)
+	if count := len(h.entries(subscription.SessionID)); count != fanout.DeliveryPageSize {
+		t.Fatalf("mailbox entries = %d after the first page, want %d", count, fanout.DeliveryPageSize)
 	}
 
 	// A full page makes the subscription due again at once.
 	h.reconcile(claim)
-	if page := h.page(subscription.SessionID); len(page.Entries) != 130 {
-		t.Fatalf("%d entries after the second page, want 130", len(page.Entries))
+	if entries := h.entries(subscription.SessionID); len(entries) != 130 {
+		t.Fatalf("%d entries after the second page, want 130", len(entries))
 	}
 	h.requireNoneDue(claim)
 }

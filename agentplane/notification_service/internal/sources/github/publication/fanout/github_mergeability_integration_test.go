@@ -11,7 +11,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -153,7 +152,7 @@ func mergeabilityEntries(t *testing.T, g githubFixture) []githubtesting.Entry {
 	t.Helper()
 	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, g.sessionID) {
-		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent); ok {
+		if _, ok := entry.Event.(githubmodel.MergeabilityEvent); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -164,7 +163,7 @@ func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, sessionID string
 	t.Helper()
 	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, sessionID) {
-		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilitySnapshotEvent); ok {
+		if _, ok := entry.Event.(githubmodel.MergeabilitySnapshotEvent); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -178,9 +177,9 @@ func sequencesForSubscription(t *testing.T, entries []githubtesting.Entry, subsc
 		if !slices.Contains(entry.SubscriptionIDs, subscription) {
 			continue
 		}
-		event, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent)
+		event, ok := entry.Event.(githubmodel.MergeabilityEvent)
 		if !ok {
-			t.Fatalf("entry event = %#v, want sourceadapter.GitHubMergeabilityEvent", entry.Event)
+			t.Fatalf("entry event = %#v, want githubmodel.MergeabilityEvent", entry.Event)
 		}
 		sequences = append(sequences, event.Sequence)
 	}
@@ -495,7 +494,7 @@ func TestMergeabilityTransitionsUseDefaultFiltersAndDeduplicateSubscribers(t *te
 		{base: commitB, head: commitC},
 	}
 	for i, entry := range entries {
-		event, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent)
+		event, ok := entry.Event.(githubmodel.MergeabilityEvent)
 		if !ok || event.Sequence != sequences[i] || event.AppID != g.app || event.RepositoryID != g.repository || event.PullRequestNumber != 7 {
 			t.Errorf("entry %d event = %#v, want transition sequence %d for this pull request", i, entry.Event, sequences[i])
 		}
@@ -578,7 +577,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 	if len(entries) != 1 {
 		t.Fatalf("new subscriber snapshot entries = %v, want one current conflict snapshot", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != current.snapshotVersion || event.AppID != g.app || event.RepositoryID != g.repository || event.PullRequestNumber != 7 {
 		t.Errorf("snapshot event = %#v, want current snapshot version %d", entries[0].Event, current.snapshotVersion)
 	}
@@ -620,7 +619,7 @@ func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("new installation snapshot entries = %v, want one", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != version {
 		t.Errorf("new installation snapshot event = %#v, want shared current version %d", entries[0].Event, version)
 	}
@@ -662,7 +661,7 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	if want := sortedIDs(first.ID, second.ID); !slices.Equal(entries[0].SubscriptionIDs, want) {
 		t.Errorf("snapshot subscription IDs = %v, want %v", entries[0].SubscriptionIDs, want)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != before.snapshotVersion {
 		t.Errorf("deduplicated snapshot identity = %#v, want version %d", entries[0].Event, before.snapshotVersion)
 	}

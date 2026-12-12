@@ -134,7 +134,7 @@ func readGitHubObservations(rows *sql.Rows) ([]githubObservation, error) {
 }
 
 type githubObservation struct {
-	identity sourceadapter.GitHubObservationEvent
+	identity githubmodel.ObservationEvent
 	payload  json.RawMessage
 }
 

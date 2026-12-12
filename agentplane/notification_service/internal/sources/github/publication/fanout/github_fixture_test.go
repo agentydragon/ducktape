@@ -497,8 +497,3 @@ func (g githubFixture) status(t *testing.T, sub githubSubscription) githubstate.
 	}
 	return status.Status
 }
-
-func (g githubFixture) read(t *testing.T, sessionID string, _ int64) githubtesting.Page {
-	t.Helper()
-	return githubtesting.Page{Entries: g.entries(t, sessionID)}
-}

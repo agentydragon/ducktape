@@ -309,10 +309,8 @@ func (h *harness) reconcileAll(claim subscriptionstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-// page is what was appended to the Session's mailbox, as a page with a cursor for each.
-func (h *harness) page(sessionID string) fixture.Page {
-	h.t.Helper()
-	return fixture.Page{Entries: fixture.MailboxEntries(h.mailbox, sessionID)}
+func (h *harness) entries(sessionID string) []fixture.Entry {
+	return fixture.MailboxEntries(h.mailbox, sessionID)
 }
 
 func (h *harness) subscription(id uuid.UUID) subscriptionstore.Subscription {
