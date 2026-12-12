@@ -2053,6 +2053,7 @@ lean_proof_test(
     modules = [
         "Operations.Graph",
         "Operations.GraphTrace",
+        "Operations.UnitTrace",
         "Operations.Schedule",
         "Operations.Move",
         "EsmSplit.CoreJS.HostPromise",
@@ -2080,6 +2081,7 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_unit_trace",
     ],
 )
 

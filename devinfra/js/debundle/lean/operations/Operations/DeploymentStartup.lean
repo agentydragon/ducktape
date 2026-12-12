@@ -61,7 +61,7 @@ private def checkConsumed (replay : StartupReplay) (state : ReplayWindowState) :
   replay.checkConsumed state.input
 
 private def traceStopText : GraphTraceStop → String
-  | .unknown reason => reason
+  | .unknown reason => reason.message
   | .threw value => s!"threw {showVal value}"
   | .fuel => "evaluation fuel exhausted"
   | .violated promise => s!"violated {promise}"

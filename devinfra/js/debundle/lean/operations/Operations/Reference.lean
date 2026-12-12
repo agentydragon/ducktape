@@ -1,5 +1,6 @@
 module
 
+import Operations.UnitTrace
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.Web.Startup
@@ -17,7 +18,7 @@ startup completion. -/
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS
-open CoreJS.LinkedBehavior (CheckedLink run_after_link)
+open CoreJS.LinkedBehavior (CheckedLink)
 
 /-- The standard startup realm, optionally with Window interfaces. Selected
 promises supply stable ambient bindings independently of the executable model. -/
@@ -65,24 +66,6 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) where
 def referenceFuel : Nat :=
   100000
 
-/-- Like the ordinary evaluator, but records the unit on incomplete runs.
-The proof that normal completion agrees with the evaluator is erased. -/
-private def referenceTrace (w : World) (position : Nat) (units : List LinkedUnit) (s : State w) :
-    (ending : Ending) ×' PLift (ending = .normal → ∃ final, runUnits referenceFuel units s = .ok () final) :=
-  match units with
-  | [] => ⟨.normal, ⟨fun _ => ⟨s, rfl⟩⟩⟩
-  | (id, stmt, env) :: rest =>
-    match step : runUnit referenceFuel env id stmt s with
-    | .ok _ next =>
-      let ⟨ending, ⟨complete⟩⟩ := referenceTrace w (position + 1) rest next
-      ⟨ending, ⟨fun normal => by
-        obtain ⟨final, run⟩ := complete normal
-        exact ⟨final, by simpa only [runUnits, M.bind_apply, step] using run⟩⟩⟩
-    | .throw _ _ => ⟨.threw id position, ⟨by intro h; cases h⟩⟩
-    | .unknown why _ => ⟨.stopped (.unknown why) id position, ⟨by intro h; cases h⟩⟩
-    | .fuel => ⟨.stopped .fuel id position, ⟨by intro h; cases h⟩⟩
-    | .violated promise => ⟨.stopped (.violated promise) id position, ⟨by intro h; cases h⟩⟩
-
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
@@ -92,17 +75,21 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
   let linked := link.forWorld world []
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-  let ⟨ending, ⟨complete⟩⟩ := referenceTrace world 0 units linked.ready
-  let certificate := match ending with
-    | .normal => do
+  let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p))) :
+      ReferenceRun promises p := { ending, positions, units := units.length, certificate }
+  match trace : traceUnits referenceFuel 0 units linked.ready with
+  | .normal _ final =>
+    result .normal do
       let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
-      return ⟨by
-        obtain ⟨final, run⟩ := complete rfl
-        exact ⟨world, referenceFuel, final, admitted, (run_after_link referenceFuel linked).trans run⟩⟩
-    | .threw _ position => .error s!"reference startup threw at schedule position {position}"
-    | .stopped stop _ position => .error s!"reference startup stopped at schedule position {position}: {stop.report.2}"
-    | .budget => .error "reference startup exceeded its wall-clock budget"
-  { ending, positions, units := units.length, certificate }
+      return ⟨⟨world, referenceFuel, final, admitted, traceProgram_normal linked trace⟩⟩
+  | .stopped position _ unit reason =>
+    let stopped (stop : Stop) := result (.stopped stop unit.id position)
+      (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
+    match reason with
+    | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
+    | .unknown why => stopped (.unknown why)
+    | .fuel => stopped .fuel
+    | .violated promise => stopped (.violated promise)
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
 milliseconds. Fuel bounds each loop's turns and the call depth, but not the

@@ -1148,12 +1148,20 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_unit_trace",
+    testonly = False,
+    srcs = ["Operations/UnitTrace.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+)
+
+lean_library(
     name = "operations_graph_trace",
     testonly = False,
     srcs = ["Operations/GraphTrace.lean"],
     deps = [
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
         "//devinfra/js/debundle/lean:lower_module",
     ],
@@ -1305,6 +1313,7 @@ lean_library(
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
+        ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
