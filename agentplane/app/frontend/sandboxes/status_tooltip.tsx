@@ -1,5 +1,6 @@
 import { Fragment, type JSX, useEffect, useRef, useState } from "react";
 import { Popover } from "@mantine/core";
+import { ResourcePercentages, ResourceWarningBadge, useResourceWarnings, warningPresentation } from "./resources";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
@@ -66,6 +67,10 @@ export function SandboxStatusTrigger({
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const summary = sandboxSummary(sandbox);
+  const warnings = useResourceWarnings().get(sandbox.target?.uid ?? "") ?? [];
+  const presentations = warnings.map(({ reason }) => warningPresentation(reason));
+  const reasons = [...new Set(presentations.map(({ text }) => text))];
+  const icons = new Map(presentations.map(({ Icon, text }) => [Icon, text]));
   const leave = () => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMode((current) => (current === "hover" ? null : current)), 250);
@@ -81,7 +86,7 @@ export function SandboxStatusTrigger({
           type="button"
           className={className}
           data-status={summary.kind}
-          aria-label={`Sandbox status: ${summary.label}`}
+          aria-label={[`Sandbox status: ${summary.label}`, ...reasons].join(" · ")}
           aria-expanded={mode !== null}
           onPointerEnter={(event) => {
             if (event.pointerType !== "mouse") return;
@@ -97,6 +102,8 @@ export function SandboxStatusTrigger({
           style={{
             display: "inline-flex",
             flexShrink: 0,
+            alignItems: "center",
+            gap: 2,
             padding: 0,
             border: 0,
             background: "none",
@@ -104,6 +111,9 @@ export function SandboxStatusTrigger({
           }}
         >
           <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+          {Array.from(icons, ([Icon, label]) => (
+            <Icon key={label} size={14} color="var(--mantine-color-red-6)" role="img" aria-label={label} />
+          ))}
         </button>
       </Popover.Target>
       <Popover.Dropdown
@@ -114,6 +124,12 @@ export function SandboxStatusTrigger({
           userSelect: "text",
         }}
       >
+        {warnings.map((warning) => (
+          <div key={warning.resourceId}>
+            <ResourceWarningBadge warning={warning} scoped />
+          </div>
+        ))}
+        {mode !== null && sandbox.target && <ResourcePercentages target={sandbox.target} />}
         <SandboxStatusTooltip sandbox={sandbox} />
       </Popover.Dropdown>
     </Popover>

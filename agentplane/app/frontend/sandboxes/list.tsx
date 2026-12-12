@@ -96,7 +96,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   );
   const live = useRequiredSandboxesLive();
   const rows = live.snapshot ?? [];
-  const resourceWarnings = useResourceWarnings(rows.flatMap((row) => (row.target ? [row.target] : [])));
+  const resourceWarnings = useResourceWarnings();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPreset = searchParams.get(PRESET_PARAM);
   const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
