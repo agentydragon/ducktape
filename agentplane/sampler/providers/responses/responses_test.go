@@ -702,6 +702,33 @@ func TestToolInvocationShapeSeparatesUnknownNamesFromMalformedItems(t *testing.T
 	}
 }
 
+func TestEventOwnsProviderEvidenceAfterStreamBufferReuse(t *testing.T) {
+	const response = `{"status":"completed","usage":{"total_tokens":47},"opaque":9007199254740993}`
+	const original = `{"type":"response.completed","response":` + response + `,"provider_field":true}`
+	data := []byte(original)
+	var event Event
+	if err := json.Unmarshal(data, &event); err != nil {
+		t.Fatal(err)
+	}
+	clear(data)
+	if event.Type != EventCompleted || event.Response == nil || string(event.ResponseRaw) != response || string(event.Response.Raw) != response {
+		t.Fatalf("lost terminal evidence: %+v", event)
+	}
+	if tokens := event.Response.TotalTokens(); tokens == nil || *tokens != 47 {
+		t.Fatalf("lost usage: %s", event.Response.Usage)
+	}
+	if got := wiretest.MustMarshalJSON(t, event); string(got) != original {
+		t.Fatalf("event replay = %s, want %s", got, original)
+	}
+	// A malformed completion still needs its original value for failure evidence.
+	if err := json.Unmarshal([]byte(`{"type":"response.completed","response":"invalid"}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Response != nil || string(event.ResponseRaw) != `"invalid"` {
+		t.Fatalf("stale or missing completion evidence: %+v", event)
+	}
+}
+
 func TestContextRetainsNativeRawRecordsAndNumericPrecision(t *testing.T) {
 	state := &Context{}
 	input := json.RawMessage(` {"type":"reasoning","provider_data":{"large":9007199254740993}} `)
