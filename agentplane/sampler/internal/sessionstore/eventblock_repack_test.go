@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -300,8 +301,7 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		repackDone <- repackOutcome{result: result, err: err}
 	}()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		var active bool
 		err := reader.DB().QueryRowContext(t.Context(), `SELECT EXISTS(
 			SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active'
@@ -309,14 +309,8 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if active {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("repack batch transaction did not enter its bounded lock window")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return active, "repack batch transaction did not enter its bounded lock window"
+	})
 
 	readStart := time.Now()
 	assertFramesEqual(t, eventFrames(t, reader, session.ID, 1, 64), want)

@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -197,25 +198,18 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 		finished <- err
 	}()
 	// Wait for a native event, rather than merely the HTTP/transport metadata, to be durable.
-	deadline := time.Now().Add(5 * time.Second)
-	observed := false
-	for !observed && time.Now().Before(deadline) {
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		journal, err := store.Events(t.Context(), session.ID, 0, 4096)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, entry := range journal {
 			if entry.GetEvent().GetBoundaryRecord().GetBoundary() == "provider_anthropic" {
-				observed = true
+				return true, ""
 			}
 		}
-		if !observed {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	if !observed {
-		t.Fatal("native prefix was not committed")
-	}
+		return false, "native prefix was not committed"
+	})
 	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
