@@ -151,6 +151,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await app.login(page)
         url = f"{ingress.url}/#/threads/{thread_id}"
         await page.goto(url)
+        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Test archived thread")
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
