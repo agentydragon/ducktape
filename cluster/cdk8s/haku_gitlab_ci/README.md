@@ -35,7 +35,8 @@ ConfigMap twice.
 
 ## Placement
 
-Job Pods and the manager run in `hil-ovh`, beside GitLab; control planes stay excluded by their taint.
-**Deviation** from haku-ci, whose jobs may land on any worker: every job fetches the ~300 MB
-haku-state pack, and on 2026-12-12 a roaming laptop (rugged) cloned it at ~2 MB/s against
-~12 MB/s from a `hil-ovh` node, for GitLab and Forgejo alike.
+The manager runs in `hil-ovh`. Job Pods prefer `hil-ovh` (node affinity, weight 100): each job
+clones the ~300 MB haku-state pack from GitLab and pushes images to the registry, both in `hil-ovh`.
+On 2026-12-12 a depth-1 clone ran at ~12 MB/s from an `hil-ovh` node and ~2 MB/s from the roaming
+laptop `rugged`. Home and roaming nodes, which jobs tolerate as on haku-ci, are overflow for when
+`hil-ovh` can't place a job. Control planes stay excluded by their taint.

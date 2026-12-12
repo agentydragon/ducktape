@@ -243,8 +243,18 @@ spec:
         [runners.kubernetes.pod_labels]
         "app.kubernetes.io/name" = "haku-gitlab-job"
 
-        [runners.kubernetes.node_selector]
-        "topology.kubernetes.io/zone" = "hil-ovh"
+        [runners.kubernetes.node_tolerations]
+        "node-role.kubernetes.io/roaming=true" = "NoSchedule"
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+        weight = 100
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+        key = "topology.kubernetes.io/zone"
+        operator = "In"
+        values = [
+            "hil-ovh",
+        ]
 
         [runners.kubernetes.pod_security_context]
         run_as_non_root = true

@@ -106,8 +106,31 @@ def _config() -> runner_config.Config:
                     service_memory_limit="1Gi",
                     # Not overridable from `.gitlab-ci.yml`: the relay admits job Pods by this label.
                     pod_labels=JOB_PODS.selector,
-                    # Beside GitLab, for clone throughput (README, Placement).
-                    node_selector=dict(node_scheduling.HIL_OVH_NODE_SELECTOR),
+                    # Prefer hil-ovh, beside GitLab and the registry; home and roaming nodes are
+                    # overflow (README, Placement). Control planes keep their NoSchedule taint.
+                    node_tolerations={
+                        f"{node_scheduling.ROAMING_TOLERATION.key}={node_scheduling.ROAMING_TOLERATION.value}": str(
+                            node_scheduling.ROAMING_TOLERATION.effect
+                        )
+                    },
+                    affinity=runner_config.Affinity(
+                        node_affinity=runner_config.NodeAffinity(
+                            preferred_during_scheduling_ignored_during_execution=[
+                                runner_config.PreferredSchedulingTerm(
+                                    weight=100,
+                                    preference=runner_config.NodeSelectorTerm(
+                                        match_expressions=[
+                                            runner_config.NodeSelectorRequirement(
+                                                key=node_scheduling.ZONE_LABEL,
+                                                operator="In",
+                                                values=[node_scheduling.HIL_OVH_ZONE],
+                                            )
+                                        ]
+                                    ),
+                                )
+                            ]
+                        )
+                    ),
                     pod_security_context=runner_config.PodSecurityContext(
                         run_as_non_root=True, run_as_user=_JOB_UID, run_as_group=_JOB_UID, fs_group=_JOB_UID
                     ),
