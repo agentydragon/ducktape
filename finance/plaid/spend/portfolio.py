@@ -77,26 +77,20 @@ class _CoinbaseSpotPrice(BaseModel):
 async def _read_plaid(
     session_factory: async_sessionmaker[AsyncSession], policy: PortfolioPolicy, *, now: datetime
 ) -> PlaidValuation:
-    plaid = policy.sources.plaid
-    selected_ids = [*plaid.asset_account_ids, *plaid.liability_account_ids]
-    required_holding_accounts = {exclusion.account_id for exclusion in policy.excluded_securities} | {
-        correction.account_id for correction in plaid.holding_value_corrections
-    }
-    if not selected_ids:
-        raise PlaidValuationError("No Plaid accounts are selected.")
-
+    holding_account_ids = sorted(policy.required_holding_accounts)
     try:
         async with session_factory() as session:
             # Balance and holding selectors must observe one committed capture set.
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             account_result = await session.execute(
-                select_account_balances(selected_ids, holding_account_ids=sorted(required_holding_accounts))
+                select_account_balances(
+                    policy.sources.plaid.selected_account_ids, holding_account_ids=holding_account_ids
+                )
             )
             account_rows = account_result.mappings().all()
             holding_rows: Sequence[RowMapping] = ()
-            if required_holding_accounts:
-                account_ids = sorted(required_holding_accounts)
-                holding_result = await session.execute(select_holding_batches(account_ids))
+            if holding_account_ids:
+                holding_result = await session.execute(select_holding_batches(holding_account_ids))
                 holding_rows = holding_result.mappings().all()
     except (SQLAlchemyError, OSError, TimeoutError) as exc:
         raise PlaidValuationError("The Plaid mirror could not be read.") from exc
@@ -225,7 +219,7 @@ async def read_portfolio(
     liabilities_minor_units = 0
     excluded_minor_units = 0
     sources_ready = True
-    selected = bool(policy.sources.plaid.asset_account_ids or policy.sources.plaid.liability_account_ids)
+    selected = bool(policy.sources.plaid.selected_account_ids)
     if selected:
         try:
             valuation = await _read_plaid(session_factory, policy, now=now)
