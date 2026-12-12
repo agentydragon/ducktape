@@ -222,6 +222,7 @@ import {
   SSH_EXEC_RESULT,
   SSH_PENDING_ACTION,
 } from "../actions/testing/visual_fixtures";
+import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
@@ -246,7 +247,7 @@ const COMMAND_TARGET = { sandbox: "ready-sandbox", sandboxUid: "0f9c1d2e-0000-40
 // Each test owns its local-command fixtures.
 localStorage.clear();
 
-const mailboxStatusOverrides = new Map<string, JsonValue>();
+const retainedMailboxes = new Map<string, { status: JsonObject; entries: ReturnType<typeof mailboxEvent>[] }>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
 const historicalThreads = new Map<string, HistoricalThread>();
 const historicalSessionIds = new Set<string>();
@@ -302,7 +303,7 @@ function mailboxStatusFixture(session: string): unknown {
       latestNotice: { throughCursor: "1", state: "DELIVERY_STATE_FAILED", reason: "runner unreachable" },
     },
   };
-  return mailboxStatusOverrides.get(session) ?? statusBySession[session];
+  return retainedMailboxes.get(session)?.status ?? statusBySession[session];
 }
 
 function mailboxStatusFrames(session: string): unknown[] {
@@ -336,7 +337,8 @@ function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
   const github = (cursor: number, event: string, actionName: string, conclusion?: string) =>
     mailboxEvent(cursor, "github", `delivery-${cursor}`, { event, action: actionName, conclusion });
   const entries =
-    session === IDLE_THREAD
+    retainedMailboxes.get(session)?.entries ??
+    (session === IDLE_THREAD
       ? [
           action(5, "decision pending"),
           github(6, "check_run", "completed", "success"),
@@ -349,7 +351,7 @@ function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
         ? [github(2, "check_run", "completed", "failure"), github(3, "pull_request", "synchronize")]
         : session === RUNNING_THREAD
           ? [action(1, "decision pending"), action(2, "running")]
-          : [];
+          : []);
   return [
     ...entries
       .filter((entry) => Number(entry.cursor) > afterCursor)
@@ -3118,9 +3120,28 @@ const visualHarness = {
     );
     publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
-  setMailboxStatus(sessionId: string, status: JsonValue): void {
-    mailboxStatusOverrides.set(sessionId, status);
-    publishStreams(`/upstream/dispatcher/v1/sessions/${sessionId}/mailbox/status:watch`);
+  setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
+    // The archived Thread has two entries after acknowledgement. Only the first is covered by the notice.
+    const entries = [
+      mailboxEvent(740, "github", "delivery-740", { event: "pull_request", action: "opened" }),
+      mailboxEvent(741, "github", "delivery-741", { event: "issue_comment", action: "created" }),
+    ];
+    const covered = entries[0].cursor;
+    retainedMailboxes.set(sessionId, {
+      entries,
+      status: {
+        mailbox: {
+          sessionId,
+          mailboxId: "retained-inbox",
+          lastCursor: entries[1].cursor,
+          acknowledged: "739",
+          covered,
+        },
+        unacknowledgedCount: String(entries.length),
+        unannouncedCount: "1",
+        latestNotice: { throughCursor: covered, state, reason },
+      },
+    });
   },
   nameThread(threadId: string, name: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
@@ -3193,6 +3214,19 @@ const visualHarness = {
           }}
         />
       </div>
+    );
+  },
+  mountNotificationStatus(threadId: string, deleted: boolean): void {
+    const sandbox = THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId)?.summary.sandbox;
+    if (!sandbox) throw new Error(`Missing Sandbox for Thread ${threadId}`);
+    mount(
+      <NotificationStatus
+        sandbox={sandbox.name}
+        sessionIds={[threadId]}
+        deletedEnvironmentSessionIds={deleted ? [threadId] : []}
+        opened
+        onClose={() => undefined}
+      />
     );
   },
   mountDebugHistory(): void {
