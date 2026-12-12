@@ -445,6 +445,35 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	}
 }
 
+func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
+	ctx := serviceContext(t, peertls.ActionsURI)
+	if _, err := rpc.GetEnvironmentByName(ctx, &environmentpb.GetEnvironmentByNameRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("empty name lookup = %v, want InvalidArgument", err)
+	}
+	request := &environmentpb.GetEnvironmentByNameRequest{Name: sandboxName}
+	first, err := rpc.GetEnvironmentByName(ctx, request)
+	if err != nil || first.GetTarget().GetUid() != sandboxUID {
+		t.Fatalf("initial name lookup = %v, %v; want UID %s", first, err, sandboxUID)
+	}
+	objects.forget(t, sandboxName)
+	objects.record(t, sandboxObject(replacementSandboxUID))
+	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Name: sandboxName, Uid: first.GetTarget().GetUid()}}
+	if _, err := rpc.GetEnvironment(ctx, exact); status.Code(err) != codes.NotFound {
+		t.Fatalf("exact read without namespace after replacement = %v, want NotFound", err)
+	}
+	second, err := rpc.GetEnvironmentByName(ctx, request)
+	if err != nil || second.GetTarget().GetUid() != replacementSandboxUID {
+		t.Fatalf("lookup after replacement = %v, %v; want UID %s", second, err, replacementSandboxUID)
+	}
+	exact.Target.Uid = replacementSandboxUID
+	got, err := rpc.GetEnvironment(ctx, exact)
+	if err != nil || !proto.Equal(got.GetTarget(), second.GetTarget()) {
+		t.Fatalf("exact read without namespace = %v, %v; want %v", got, err, second.GetTarget())
+	}
+}
+
 func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing.T) {
 	const credentialID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const uri = "spiffe://agentplane/" + discoveryNamespace + "/standing-agent/" + credentialID
@@ -459,6 +488,8 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				Status:     workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: uri},
 			}
 			policyFixture.RegisterWorkload(t, record)
+			unbound := sandboxObject(sandboxUID)
+			objects.record(t, unbound)
 			for i := range count {
 				sandbox := sandboxObject("")
 				sandbox.Name = fmt.Sprintf("workspace-%d", i)
@@ -483,6 +514,15 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				if _, err := rpc.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{Target: item.GetTarget()}); err != nil {
 					t.Fatalf("direct Identity GetEnvironment: %v", err)
 				}
+				named, err := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: item.GetTarget().GetName()})
+				if err != nil || !proto.Equal(named.GetTarget(), item.GetTarget()) || named.GetExecutionAccount() != nil {
+					t.Fatalf("direct Identity lookup = %v, %v; want exact target and no execution account", named, err)
+				}
+			}
+			_, missing := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: "missing"})
+			_, foreign := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: unbound.Name})
+			if status.Code(missing) != codes.NotFound || !proto.Equal(status.Convert(foreign).Proto(), status.Convert(missing).Proto()) {
+				t.Fatalf("direct Identity lookup of missing and unbound Sandboxes = %v, %v; want same NotFound status", missing, foreign)
 			}
 			// A workload registration acts as the Identity, so PolicyService would refuse to delete it.
 			policyFixture.DeleteOutOfBandAndWait(t, identity)
@@ -1061,7 +1101,6 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 		nil,
 		{Namespace: discoveryNamespace, Name: sandboxName},
 		{Namespace: discoveryNamespace, Uid: sandboxUID},
-		{Name: sandboxName, Uid: sandboxUID},
 	} {
 		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("target %+v error = %v, want InvalidArgument", target, err)
