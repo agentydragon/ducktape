@@ -101,7 +101,17 @@ private def scheduleTest : IO Unit := do
   let exchanged := split [second, first]
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
-  unless proof.strength == .runs do throw (IO.userError "the exchange lost equal runs")
+  if exactRun : proof.strength = .runs then
+    match normal : runProgram World.probe [] 16 source with
+    | .ok () final =>
+      have _matched : StartupMatch source exchanged World.probe [] 16 final := by
+        have runs := proof.holds
+        rw [exactRun] at runs
+        have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+        exact certifiedStartup runs admitted normal
+      pure ()
+    | _ => throw (IO.userError "the exchange source did not complete")
+  else throw (IO.userError "the exchange lost equal runs")
   let refuse (candidate : CoreJS.Program) (expected : LinkedScheduleDifference) : IO Unit := do
     let .error refusal := checkMoveSchedule [] source candidate
       | throw (IO.userError "accepted a changed executable schedule without exchanges")

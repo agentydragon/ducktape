@@ -10,6 +10,7 @@ import Operations.Resolved
 import Operations.SelectorCandidates
 import Operations.SelectorOutput
 import Operations.SelectorSpecTree
+import Operations.UnitTrace
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import EsmSplit.CoreJS.ConstructedOutput
@@ -170,14 +171,9 @@ private structure ReportSink where
   startup : IO.Ref (Option Json)
   referenceDeployment : Option WindowDeployment
 
-/-- A normal source execution transfers to the final program in the very same
-world and at the same fuel, including its complete final state. -/
-private theorem certifiedStartup {ps before after} (runs : Strength.Holds .runs (CoreJS.HostPromise.Worlds ps) before after)
-    (completed : StartupCompletes ps before) : StartupCompletes ps after := by
-  obtain ⟨w, n, s, hw, normal⟩ := completed
-  exact ⟨w, n, s, hw, (runs w hw [] n).symm.trans normal⟩
-
-private def normalEvidence {ps after} (_ : StartupCompletes ps after) (world : String) : Json :=
+private def normalEvidence {ps before after}
+    (_ : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s)
+    (world : String) : Json :=
   Json.mkObj [("world", .str world), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
@@ -196,7 +192,11 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
-  sink.startup.set (some (normalEvidence (certifiedStartup (exactProof ▸ holds) completed) world))
+  have matched : ∃ w n s, CoreJS.HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s := by
+    obtain ⟨w, n, s, hw, normal⟩ := completed
+    rw [exactProof] at holds
+    exact ⟨w, n, s, hw, certifiedStartup holds hw normal⟩
+  sink.startup.set (some (normalEvidence matched world))
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
