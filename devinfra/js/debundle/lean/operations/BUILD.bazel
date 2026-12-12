@@ -1415,7 +1415,11 @@ executable_test(
     src = "Operations/SelectorCandidatesTest.lean",
     meta_deps = [":operations_selector_candidates"],
     module_system = True,
-    deps = [":operations_selector_candidates"],
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_spec",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
 )
 
 executable_test(

@@ -38,7 +38,7 @@ def validateRoots (roots : Array (String × String)) : Except String Unit := do
       if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
         throw s!"overlapping module roots: {root}, {other}"
 
-private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
+partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
   let mut files := #[]
   for entry in ← dir.readDir do
     let name := parentPath ++ entry.fileName

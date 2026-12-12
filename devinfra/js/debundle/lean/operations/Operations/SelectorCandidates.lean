@@ -12,6 +12,12 @@ public import Selector.Deferred
 public import NativeJs.Parser
 public import EsmSplit.Lower
 
+@[expose] public section
+
+-- The exported candidate API is implemented through this module's projection
+-- and replay helpers; expose their bodies together to module clients.
+public section
+
 /-!
 # Selector candidate projection
 
@@ -133,7 +139,7 @@ structure ChunkCandidates where
   modules : Array ModuleMetadata
   deriving Inhabited
 
-private inductive UnitKind where
+inductive UnitKind where
   | import_
   | variable
   | function_
@@ -141,19 +147,19 @@ private inductive UnitKind where
   | other
   deriving Repr, BEq, Inhabited
 
-private structure UnitInfo where
+structure UnitInfo where
   statement : Selector.Source.StatementIndex
   kind : UnitKind
   deriving Repr, BEq, Inhabited
 
-private structure SuccessfulAlignment where
+structure SuccessfulAlignment where
   state : Selector.Alpha.State
   positions : Array (Option Nat)
   replacement : Option (Nat × Nat) := none
 
 /-- Index structural selector features directly; pretty-printing them allocates
 formatting documents for every node in both the source and the pattern. -/
-private inductive Feature where
+inductive Feature where
   | category (value : Selector.Match.Category)
   | node (category : Selector.Match.Category) (kind : String) (labels : List String)
   | literal (value : Selector.Match.Literal)
@@ -163,7 +169,7 @@ private inductive Feature where
   | stringLiteral
   deriving BEq, Hashable
 
-private partial def addSubjectFeatures (subject : Selector.Match.Subject)
+partial def addSubjectFeatures (subject : Selector.Match.Subject)
     (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
   let mut result := features.insert (.category subject.category)
   match subject with
@@ -185,7 +191,7 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
     for child in children do result := addSubjectFeatures child result
   return result
 
-private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
+partial def addPatternFeatures (pattern : Selector.Match.Pattern)
     (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
   let mut result := features
   match pattern with
@@ -207,18 +213,18 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
       | .item inner | .floating inner => result := addPatternFeatures inner result
   return result
 
-private structure SubjectPositionIndex where
+structure SubjectPositionIndex where
   byFeature : Std.HashMap Feature (Array Nat) := {}
   allPositions : Array Nat := #[]
 
-private def pushPostings (postings : Std.HashMap Feature (Array Nat))
+def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
     postings := postings.insert feature ((postings.getD feature #[]).push position)
   return postings
 
-private def candidatePositions (index : SubjectPositionIndex)
+def candidatePositions (index : SubjectPositionIndex)
     (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
   let features := addPatternFeatures pattern ({} : Std.HashSet Feature)
   let mut best : Option (Array Nat) := none
@@ -227,7 +233,7 @@ private def candidatePositions (index : SubjectPositionIndex)
     if best.isNone || positions.size < best.get!.size then best := some positions
   return best.getD index.allPositions
 
-private structure SourceContext where
+structure SourceContext where
   index : Selector.Source.Index
   units : Array UnitInfo
   subjects : Array Selector.Match.Subject
@@ -236,14 +242,14 @@ private structure SourceContext where
   subjectPositions : SubjectPositionIndex
   unitSubjectPositions : SubjectPositionIndex
 
-private structure Draft where
+structure Draft where
   identity : Identity
   entity : Selector.Resolution.Entity
   freeNames : Array String
   deferred : Option DeferredReplay := none
   deriving Inhabited
 
-private def kindOf (topLevel : TopLevel) : UnitKind :=
+def kindOf (topLevel : TopLevel) : UnitKind :=
   match topLevel.item with
   | .import_ _ => .import_
   | .statement (.declaration (.variable _)) => .variable
@@ -256,7 +262,7 @@ private def kindOf (topLevel : TopLevel) : UnitKind :=
   | .exportDefault (.class_ _) => .class_
   | _ => .other
 
-private def sourceContext (program : Program) : Except String SourceContext := do
+def sourceContext (program : Program) : Except String SourceContext := do
   let index ← Selector.Source.index program
   let mut subjects := #[]
   let mut units := #[]
@@ -297,7 +303,7 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
-private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
+partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
   match pattern with
   | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
   | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
@@ -312,13 +318,13 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
     return out
   | _ => #[]
 
-private def stableUnique (values : Array String) : Array String := Id.run do
+def stableUnique (values : Array String) : Array String := Id.run do
   let mut result := #[]
   for value in values do
     if !result.contains value then result := result.push value
   return result
 
-private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
+def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
   let roles := patternRoles pattern
   let bound := stableUnique (roles.filterMap fun
     | (.binding, name) => some name
@@ -327,21 +333,21 @@ private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :
     | (.reference, name) => if bound.contains name then none else some name
     | _ => none)
 
-private def patternParts (pattern : Selector.Match.Pattern) : Except String (Array (Selector.Align.Part Selector.Match.Pattern)) := do
+def patternParts (pattern : Selector.Match.Pattern) : Except String (Array (Selector.Align.Part Selector.Match.Pattern)) := do
   match pattern with
   | .node .other "StatementWindow" [] none none false #[.item (.node .other "List" ["body"] none none false parts)] =>
     pure parts
   | _ => throw "projected selector window has an unexpected shape"
 
-private structure NormalizedParts where
+structure NormalizedParts where
   parts : Array (Selector.Align.Part Selector.Match.Pattern)
   originalOffset : Nat
 
-private def isGap : Selector.Align.Part α → Bool
+def isGap : Selector.Align.Part α → Bool
   | .gap => true
   | _ => false
 
-private def normalizeParts (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : NormalizedParts := Id.run do
+def normalizeParts (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : NormalizedParts := Id.run do
   let mut out : Array (Selector.Align.Part Selector.Match.Pattern) := #[]
   for part in parts do
     match part with
@@ -357,17 +363,17 @@ private def normalizeParts (parts : Array (Selector.Align.Part Selector.Match.Pa
     out := out.push .gap
   return { parts := out, originalOffset := offset }
 
-private def bindingInRoot (state : Selector.Alpha.State) (name : String) : Option String := do
+def bindingInRoot (state : Selector.Alpha.State) (name : String) : Option String := do
   let frame ← state.frames.reverse.find? fun frame => frame.kind == .function_
   frame.pairs.lookup name
 
-private def firstDeclaration (index : Selector.Source.Index) (name : String) : Option Selector.Source.SourceUnitOrdinal :=
+def firstDeclaration (index : Selector.Source.Index) (name : String) : Option Selector.Source.SourceUnitOrdinal :=
   (index.declarations.getD name #[])[0]?
 
-private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
+def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
   (Selector.Alpha.freeBindings state).lookup name
 
-private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
+def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
     (target : Target) : Array Selector.Resolution.Place := Id.run do
   let some localName := target.binding | return #[]
   let binding := match bindingInRoot state localName with
@@ -377,7 +383,7 @@ private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha
   let some unit := firstDeclaration context.index binding | return #[]
   return #[{ unit, binding := some binding }]
 
-private def targetCombinations (options : Array (Array Selector.Resolution.Place)) : Array (Array Selector.Resolution.Place) := Id.run do
+def targetCombinations (options : Array (Array Selector.Resolution.Place)) : Array (Array Selector.Resolution.Place) := Id.run do
   let mut rows : Array (Array Selector.Resolution.Place) := #[#[]]
   for choices in options do
     if choices.isEmpty then return #[]
@@ -387,14 +393,14 @@ private def targetCombinations (options : Array (Array Selector.Resolution.Place
     rows := next
   return rows
 
-private def claimUnit (context : SourceContext) (statement : Selector.Source.StatementIndex)
+def claimUnit (context : SourceContext) (statement : Selector.Source.StatementIndex)
     (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal)) : Option Selector.Source.SourceUnitOrdinal := do
   if let some (replacedStatement, unit) := replacement then
     if replacedStatement == statement then return unit
   let ordinals ← context.unitsByStatement[Selector.Source.StatementIndex.toNat statement]?
   ordinals[0]?
 
-private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
+def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
     (targets : Array Target) : Bool := Id.run do
   if template.body.size != 1 || parts.size != 1 || targets.isEmpty then return false
   let .item _ := parts[0]! | return false
@@ -404,7 +410,7 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
      additional group targets are free references into other declarators. -/
   return true
 
-private def appendRowsForState (context : SourceContext) (targets : Array Target)
+def appendRowsForState (context : SourceContext) (targets : Array Target)
     (claim : Bool) (positions : Array (Option Nat))
     (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal))
     (state : Selector.Alpha.State) (targetPatternIndex : Option Nat)
@@ -425,7 +431,7 @@ private def appendRowsForState (context : SourceContext) (targets : Array Target
     if !result.contains row then result := result.push row
   return result
 
-private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
+def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
     Except String Unit := do
   for part in parts do
     let pattern? := match part with
@@ -435,13 +441,13 @@ private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.P
       if let some anchor := (Selector.Match.bindingAnchors pattern)[0]? then
         throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
 
-private def positionsForParts (index : SubjectPositionIndex)
+def positionsForParts (index : SubjectPositionIndex)
     (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : Array (Array Nat) :=
   parts.map fun part => match part with
     | .gap => #[]
     | .item pattern | .floating pattern => candidatePositions index pattern
 
-private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
+def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
     (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
@@ -512,7 +518,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         alignment.state targetPatternIndex rows
   return rows
 
-private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
+def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
   let claimStatement := match sourceMatch.kind with
     | .bindings _ => false
@@ -594,7 +600,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   }
   return some { identity, entity, freeNames := referenceNames, deferred }
 
-private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option BindingKind) : Option Selector.Resolution.Place := Id.run do
+def pinPlace (context : SourceContext) (name : String) (requestedKind : Option BindingKind) : Option Selector.Resolution.Place := Id.run do
   let some declarationUnits := context.index.declarations.get? name | return none
   let kindMatches := fun unit => match context.units[Selector.Source.SourceUnitOrdinal.toNat unit]? with
     | none => false
@@ -610,7 +616,7 @@ private def pinPlace (context : SourceContext) (name : String) (requestedKind : 
   let some unit := declarationUnits[0]? | return none
   return some { unit, binding := some name }
 
-private def pinCandidates (chunk : String) (context : SourceContext)
+def pinCandidates (chunk : String) (context : SourceContext)
     (module : ModuleSpec) : Except String (Array PinnedMember) := do
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
@@ -630,7 +636,7 @@ private def pinCandidates (chunk : String) (context : SourceContext)
     }
   pure pins
 
-private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) : Array Selector.Resolution.Export := Id.run do
+def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) : Array Selector.Resolution.Export := Id.run do
   let mut result := #[]
   for (draft, entityIndex) in drafts.zipIdx do
     for (target, position) in draft.identity.targets.zipIdx do
@@ -648,7 +654,7 @@ private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) 
     }
   return result
 
-private def classifyReferences (drafts : Array Draft)
+def classifyReferences (drafts : Array Draft)
     (exports : Array Selector.Resolution.Export) (context : SourceContext) : Array Candidate := Id.run do
   let exportIndex := Selector.Resolution.ExportIndex.of exports
   let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
@@ -683,7 +689,7 @@ private def classifyReferences (drafts : Array Draft)
     }
   return result
 
-private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
+def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
   if input.modules.isEmpty && input.chunkImports.isNone then
     throw s!"chunk {input.chunk} has no modules"
   let input ← do
@@ -823,3 +829,5 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Exc
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
+
+end

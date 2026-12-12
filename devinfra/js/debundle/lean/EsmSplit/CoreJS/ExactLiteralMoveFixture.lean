@@ -1,7 +1,9 @@
 module
 
-public meta import EsmSplit.CoreJS.ExactLiteralMove
-
+public import EsmSplit.CoreJS.ExactLiteralMove
+import EsmSplit.CoreJS.BindingMoves
+import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.Split
 @[expose] public section
 
 namespace CoreJS.ExactLiteralMove

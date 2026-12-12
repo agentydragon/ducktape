@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Request.Frame
+public import Std.Data.String.ToNat
 meta import EsmSplit.CoreJS.Request.Property
 meta import Init
 
@@ -212,11 +213,11 @@ theorem keys_without_callback :
     perform (callFn 0) (construct 0) 0 [] (.keys (.handle 0)) (objectState keysObject) =
       .ok (.keys ["z", "accessor", "a"]) (objectState keysObject) := by
   have hz : arrayIndex? "z" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
+    simp [arrayIndex?, String.toNat?_eq_none_iff]
   have haccessor : arrayIndex? "accessor" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
+    simp [arrayIndex?, String.toNat?_eq_none_iff]
   have ha : arrayIndex? "a" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
+    simp [arrayIndex?, String.toNat?_eq_none_iff]
   have hkeys : ownPropertyKeys keysObject.props = [.str "z", .str "accessor", .str "a"] := by
     simp [ownPropertyKeys, keysObject, PropertyKey.string?, hz, haccessor, ha]
   have get :
