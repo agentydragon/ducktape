@@ -194,9 +194,10 @@ func (state *Context) ProjectRecords(start int, config Config, encoding protocol
 		return nil, protocol.ErrInvalid
 	}
 	answered := map[string]bool{}
-	for _, item := range state.items[:start] {
+	for _, item := range state.items[start:] {
 		if item.IsToolOutput() {
-			answered[item.CallID] = true
+			_, first, _ := state.calls.Lookup(item.CallID)
+			answered[item.CallID] = first > 0 && first <= start
 		}
 	}
 	input, err := buildInputFrom(state.items[start:], config, encoding, answered)

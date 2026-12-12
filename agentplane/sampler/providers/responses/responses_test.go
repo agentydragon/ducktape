@@ -1074,3 +1074,20 @@ func TestConfiguredBatchLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvironmentPrefixReindexesClone(t *testing.T) {
+	source := &Context{}
+	if err := source.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"function_call","name":"exec","call_id":"prepended","arguments":"{}"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	fork := source.Clone()
+	if err := fork.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: "environment"}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, state := range []protocol.Context{source, fork} {
+		call, err := state.FindCall("prepended")
+		if err != nil || call.SourceRecord != i+1 {
+			t.Fatalf("call=%+v err=%v", call, err)
+		}
+	}
+}
