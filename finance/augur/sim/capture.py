@@ -6,7 +6,7 @@ from typing import Literal
 import polars as pl
 
 from finance.augur.sim import private_equity
-from finance.augur.sim.accounting import MortgagePaymentOutcome, TransferOutcome
+from finance.augur.sim.accounting import Accounting, MortgagePaymentOutcome, TransferOutcome
 from finance.augur.sim.books import (
     BondCashflowOutcome,
     Book,
@@ -73,6 +73,20 @@ class FinancialOutput:
         return [row for row in self.obligations if row.failure_active]
 
 
+@dataclass
+class TaxHistory:
+    """Tax outcomes needed even when a session retains only the summary."""
+
+    accruals: list[TaxAccrual] = field(default_factory=list)
+    payments: list[TaxPaymentOutcome] = field(default_factory=list)
+    settlements: list[TaxSettlementOutcome] = field(default_factory=list)
+
+    def record(self, accounting: Accounting) -> None:
+        self.accruals.extend(accounting.tax_accruals)
+        self.payments.extend(accounting.tax_payments)
+        self.settlements.extend(accounting.tax_settlements)
+
+
 class FinancialCapture:
     """Copy one world's month-scoped outcomes into a `FinancialOutput` as the caller steps it.
 
@@ -88,9 +102,7 @@ class FinancialCapture:
         self.transfers: list[TransferOutcome] = []
         self.dispositions: list[Disposition] = []
         self.obligations: list[ObligationOutcome] = []
-        self.tax_accruals: list[TaxAccrual] = []
-        self.tax_payments: list[TaxPaymentOutcome] = []
-        self.tax_settlements: list[TaxSettlementOutcome] = []
+        self.taxes = TaxHistory()
         self.mortgage_payments: list[MortgagePaymentOutcome] = []
         self.tlh_financial_effects: list[FinancialEffect] = []
         self.private_equity = PrivateEquityOutcomes()
@@ -108,9 +120,7 @@ class FinancialCapture:
         self.transfers.extend(accounting.transfers)
         self.dispositions.extend(world.holdings.dispositions)
         self.obligations.extend(world.obligations)
-        self.tax_accruals.extend(accounting.tax_accruals)
-        self.tax_payments.extend(accounting.tax_payments)
-        self.tax_settlements.extend(accounting.tax_settlements)
+        self.taxes.record(accounting)
         self.mortgage_payments.extend(accounting.mortgage_payments)
         if world.managed is not None:
             self.tlh_financial_effects.extend(world.managed.effects)
@@ -141,9 +151,9 @@ class FinancialCapture:
             transfers=self.transfers,
             dispositions=self.dispositions,
             obligations=self.obligations,
-            tax_accruals=self.tax_accruals,
-            tax_payments=self.tax_payments,
-            tax_settlements=self.tax_settlements,
+            tax_accruals=self.taxes.accruals,
+            tax_payments=self.taxes.payments,
+            tax_settlements=self.taxes.settlements,
             mortgage_payments=self.mortgage_payments,
             failed_month=world.failed_month,
             tlh_financial_effects=None if world.managed is None else self.tlh_financial_effects,
