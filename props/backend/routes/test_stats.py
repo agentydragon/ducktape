@@ -61,12 +61,25 @@ def test_definition_detail_returns_definition(stats_client: TestClient, synced_d
 def test_definition_detail_with_runs(
     stats_client: TestClient, test_train_example_with_runs: tuple[ExampleSpec, AgentRun, AgentRun]
 ) -> None:
-    """Returns per-example stats when runs exist for the definition."""
+    """Returns definition stats consistently in the detail and overview endpoints."""
     resp = stats_client.get(f"/api/stats/definitions/{FAKE_CRITIC_DIGEST}")
     assert resp.status_code == 200
     body = resp.json()
     assert body["image_digest"] == FAKE_CRITIC_DIGEST
     assert body["examples"]
+
+    overview_resp = stats_client.get("/api/stats/overview")
+    assert overview_resp.status_code == 200
+    overview = overview_resp.json()
+    overview_definition = next(
+        definition for definition in overview["definitions"] if definition["image_digest"] == FAKE_CRITIC_DIGEST
+    )
+    assert overview_definition["stats"] == body["stats"]
+
+    example, _, _ = test_train_example_with_runs
+    scope_stats = body["stats"]["train"][str(example.kind)]
+    assert scope_stats["n_examples"] == 1
+    assert scope_stats["total_available"] == overview["example_counts"]["train"][str(example.kind)]
 
 
 def test_occurrences_empty(stats_client: TestClient) -> None:

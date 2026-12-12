@@ -7,6 +7,7 @@ based on the caller's database role. Useful for critic dev agents to see metrics
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
@@ -59,14 +60,20 @@ class OverviewResponse(BaseModel):
     example_counts: dict[Split, dict[ExampleKind, int]]
 
 
-def to_split_scope_stats(row: RecallByDefinitionSplitKind, total_available: int) -> SplitScopeStats:
-    return SplitScopeStats(
-        recall_stats=row.recall_stats,
-        n_examples=row.n_examples or 0,
-        zero_count=row.zero_count or 0,
-        status_counts=Counter(row.status_counts or {}),
-        total_available=total_available,
-    )
+def build_split_stats(
+    rows: Iterable[RecallByDefinitionSplitKind], example_counts: dict[tuple[Split, ExampleKind], int]
+) -> SplitStats:
+    stats: SplitStats = defaultdict(dict)
+    for row in rows:
+        scope = (row.split, row.example_kind)
+        stats[row.split][row.example_kind] = SplitScopeStats(
+            recall_stats=row.recall_stats,
+            n_examples=row.n_examples or 0,
+            zero_count=row.zero_count or 0,
+            status_counts=Counter(row.status_counts or {}),
+            total_available=example_counts.get(scope, 0),
+        )
+    return dict(stats)
 
 
 @router.get("/overview")
@@ -93,16 +100,12 @@ def get_overview(caller_db: CallerDb) -> OverviewResponse:
         for row in agg_results:
             by_def[row.critic_image_digest][(row.split, row.example_kind)] = row
 
-        def build_stats(def_id: str) -> SplitStats:
-            result: SplitStats = defaultdict(dict)
-            if def_id in by_def:
-                for (split, kind), row in by_def[def_id].items():
-                    result[split][kind] = to_split_scope_stats(row, example_counts.get((split, kind), 0))
-            return dict(result)
-
         rows = [
             DefinitionRow(
-                image_digest=d.digest, display_name=d.display_name, created_at=d.created_at, stats=build_stats(d.digest)
+                image_digest=d.digest,
+                display_name=d.display_name,
+                created_at=d.created_at,
+                stats=build_split_stats(by_def.get(d.digest, {}).values(), example_counts),
             )
             for d in all_definitions
         ]
@@ -153,11 +156,7 @@ def get_definition_detail(image_digest: str, caller_db: CallerDb) -> DefinitionD
             .all()
         )
 
-        stats: SplitStats = defaultdict(dict)
-        for row in agg_results:
-            stats[row.split][row.example_kind] = to_split_scope_stats(
-                row, example_counts.get((row.split, row.example_kind), 0)
-            )
+        stats = build_split_stats(agg_results, example_counts)
 
         # Get per-example breakdown
         example_results = (
@@ -191,7 +190,7 @@ def get_definition_detail(image_digest: str, caller_db: CallerDb) -> DefinitionD
             display_name=definition.display_name,
             agent_type=definition.agent_type,
             created_at=definition.created_at,
-            stats=dict(stats),
+            stats=stats,
             examples=examples,
         )
 
