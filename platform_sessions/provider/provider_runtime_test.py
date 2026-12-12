@@ -12,11 +12,7 @@ from filelock import Timeout
 
 from platform_sessions.provider import provider_runtime
 from platform_sessions.provider.instance_ownership import InstanceOwnership
-from platform_sessions.provider.provider_runtime import (
-    create_instance_ownership,
-    create_provider_control_service,
-    provider_control_lifespan,
-)
+from platform_sessions.provider.provider_runtime import create_provider_control_service, provider_control_lifespan
 
 
 class _Service:
@@ -129,109 +125,90 @@ async def test_cancellation_does_not_release_owner_or_listener_before_drain():
     assert events[-4:] == ["drain complete", "control stop", "owner stop", "ownership close"]
 
 
-def test_instance_ownership_uses_a_child_of_instance_state_dir(tmp_path):
-    state_dir = tmp_path / "instance-state"
-    state_dir.mkdir()
-    ownership = create_instance_ownership([SimpleNamespace(id="member", state_dir=state_dir)])
-    try:
-        assert set(ownership) == {"member"}
-        assert (state_dir / "imports").is_dir()
-        assert state_dir.is_dir()
-    finally:
-        for owner in ownership.values():
-            owner.close()
-
-
-async def test_ownership_acquisition_failure_prevents_provider_owner_start(tmp_path):
-    state_dir = tmp_path / "instance-state"
-    held_ownership = InstanceOwnership(state_dir / "imports")
+async def test_ownership_acquisition_failure_releases_earlier_locks_before_owner_start(tmp_path):
+    first = SimpleNamespace(id="first", state_dir=tmp_path / "first")
+    second = SimpleNamespace(id="second", state_dir=tmp_path / "second")
+    held_ownership = InstanceOwnership(second.state_dir / "imports")
     events: list[str] = []
     control = _Control(events)
 
-    with pytest.raises(Timeout):
+    # Keep the traceback alive so garbage collection cannot release the first lock for us.
+    with pytest.raises(Timeout) as _failure:
         async with provider_control_lifespan(
             _owner_lifespan(events),
-            lambda: create_provider_control_service(object(), [SimpleNamespace(id="member", state_dir=state_dir)]),
+            lambda: create_provider_control_service(object(), [first, second]),
             control,
             lambda _: None,
         ):
-            pytest.fail("owner must not start while another process owns the ownership")
+            pytest.fail("owner must not start while another process holds an instance lock")
 
     assert events == []
+    assert (first.state_dir / "imports").is_dir()
+    InstanceOwnership(first.state_dir / "imports").close()
     held_ownership.close()
 
 
-async def test_service_slot_failure_drains_and_releases_ownership(tmp_path, monkeypatch):
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-
+@pytest.fixture
+def owned_service(tmp_path, monkeypatch):
+    """Exercise the real acquisition path with a service that records shutdown order."""
     monkeypatch.setattr(
-        provider_runtime,
-        "SessionProviderControlService",
-        lambda _backend, ownership: _ClosingService(events, ownership),
+        provider_runtime, "SessionProviderControlService", lambda _backend, ownership: _ClosingService([], ownership)
     )
+    return create_provider_control_service(object(), [SimpleNamespace(id="member", state_dir=tmp_path)])
+
+
+async def test_service_slot_failure_drains_and_releases_ownership(tmp_path, owned_service):
+    events = owned_service.events
+
+    def unavailable(_service):
+        raise RuntimeError("service slot unavailable")
 
     with pytest.raises(RuntimeError, match="service slot unavailable"):
         async with provider_control_lifespan(
-            _owner_lifespan(events),
-            lambda: create_provider_control_service(object(), [SimpleNamespace(id="member", state_dir=state_dir)]),
-            _Control(events),
-            lambda _service: (_ for _ in ()).throw(RuntimeError("service slot unavailable")),
+            _owner_lifespan(events), lambda: owned_service, _Control(events), unavailable
         ):
             pytest.fail("service-slot failure must happen before owner startup")
 
     assert events == ["drain", "ownership close"]
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    InstanceOwnership(tmp_path / "imports").close()
 
 
-async def test_body_failure_still_releases_after_successful_owner_exit(tmp_path):
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-    ownership = create_instance_ownership([SimpleNamespace(id="member", state_dir=state_dir)])
-    service = _ClosingService(events, ownership)
+async def test_body_failure_still_releases_after_successful_owner_exit(tmp_path, owned_service):
+    events = owned_service.events
     control = _Control(events)
 
     with pytest.raises(ValueError, match="synthetic body failure"):
-        async with provider_control_lifespan(_owner_lifespan(events), lambda: service, control, lambda _: None):
+        async with provider_control_lifespan(_owner_lifespan(events), lambda: owned_service, control, lambda _: None):
             raise ValueError("synthetic body failure")
 
     assert events == ["owner start", "control start", "drain", "control stop", "owner stop", "ownership close"]
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    InstanceOwnership(tmp_path / "imports").close()
 
 
 @pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
-async def test_listener_shutdown_failure_retains_ownership(tmp_path, failure):
+async def test_listener_shutdown_failure_retains_ownership(tmp_path, owned_service, failure):
     class FailingStopControl(_Control):
         async def stop(self):
             self.events.append("control stop failed")
             raise failure("synthetic listener shutdown failure")
 
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-    ownership = create_instance_ownership([SimpleNamespace(id="member", state_dir=state_dir)])
-    service = _ClosingService(events, ownership)
+    events = owned_service.events
 
     with pytest.raises(failure, match="listener shutdown failure"):
         async with provider_control_lifespan(
-            _owner_lifespan(events), lambda: service, FailingStopControl(events), lambda _: None
+            _owner_lifespan(events), lambda: owned_service, FailingStopControl(events), lambda _: None
         ):
             pass
 
     with pytest.raises(Timeout):
-        InstanceOwnership(state_dir / "imports")
+        InstanceOwnership(tmp_path / "imports")
     assert events == ["owner start", "control start", "drain", "control stop failed", "owner stop"]
-    await service.close()
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    await owned_service.close()
+    InstanceOwnership(tmp_path / "imports").close()
 
 
-async def test_ownership_is_not_released_until_provider_owner_exits(tmp_path):
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-    ownership = create_instance_ownership([SimpleNamespace(id="member", state_dir=state_dir)])
-    service = _ClosingService(events, ownership)
+async def test_ownership_is_not_released_until_provider_owner_exits(tmp_path, owned_service):
+    events = owned_service.events
     control = _Control(events)
 
     @asynccontextmanager
@@ -241,10 +218,10 @@ async def test_ownership_is_not_released_until_provider_owner_exits(tmp_path):
             yield
         finally:
             with pytest.raises(Timeout):
-                InstanceOwnership(state_dir / "imports")
+                InstanceOwnership(tmp_path / "imports")
             events.append("owner stop")
 
-    async with provider_control_lifespan(owner_lifespan(), lambda: service, control, lambda _: None):
+    async with provider_control_lifespan(owner_lifespan(), lambda: owned_service, control, lambda _: None):
         events.append("serving")
 
     assert events == [
@@ -256,99 +233,52 @@ async def test_ownership_is_not_released_until_provider_owner_exits(tmp_path):
         "owner stop",
         "ownership close",
     ]
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    InstanceOwnership(tmp_path / "imports").close()
 
 
-async def test_failed_provider_owner_start_retains_ownership_until_process_exit(tmp_path, monkeypatch):
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-    services: list[_ClosingService] = []
+@pytest.mark.parametrize("phase", ["startup", "shutdown"])
+async def test_failed_provider_owner_retains_ownership_until_process_exit(tmp_path, owned_service, phase):
+    events = owned_service.events
 
-    def service_constructor(_backend, ownership):
-        service = _ClosingService(events, ownership)
-        services.append(service)
-        return service
-
-    monkeypatch.setattr(provider_runtime, "SessionProviderControlService", service_constructor)
-
-    class FailingOwner:
-        async def __aenter__(self):
-            events.append("owner start")
+    @asynccontextmanager
+    async def failing_owner():
+        events.append("owner start")
+        if phase == "startup":
             raise RuntimeError("synthetic owner startup failure")
+        yield
+        events.append("owner stop failed")
+        raise RuntimeError("synthetic owner shutdown failure")
 
-        async def __aexit__(self, *_args):
-            events.append("owner stop")
+    with pytest.raises(RuntimeError, match=f"owner {phase} failure"):
+        async with provider_control_lifespan(failing_owner(), lambda: owned_service, _Control(events), lambda _: None):
+            events.append("serving")
 
-    with pytest.raises(RuntimeError, match="synthetic"):
-        async with provider_control_lifespan(
-            FailingOwner(),
-            lambda: create_provider_control_service(object(), [SimpleNamespace(id="member", state_dir=state_dir)]),
-            _Control(events),
-            lambda _: None,
-        ):
-            pytest.fail("owner startup should fail before serving")
-
-    assert events == ["owner start", "drain"]
+    if phase == "startup":
+        assert events == ["owner start", "drain"]
+    else:
+        assert events == ["owner start", "control start", "serving", "drain", "control stop", "owner stop failed"]
     with pytest.raises(Timeout):
-        InstanceOwnership(state_dir / "imports")
+        InstanceOwnership(tmp_path / "imports")
 
-    await services[0].close()
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
-
-
-async def test_failed_provider_owner_exit_retains_ownership_until_process_exit(tmp_path, monkeypatch):
-    events: list[str] = []
-    state_dir = tmp_path / "instance-state"
-    services: list[_ClosingService] = []
-
-    def service_constructor(_backend, ownership):
-        service = _ClosingService(events, ownership)
-        services.append(service)
-        return service
-
-    monkeypatch.setattr(provider_runtime, "SessionProviderControlService", service_constructor)
-
-    class FailingOwner:
-        async def __aenter__(self):
-            events.append("owner start")
-
-        async def __aexit__(self, *_args):
-            events.append("owner stop failed")
-            raise RuntimeError("synthetic owner shutdown failure")
-
-    with pytest.raises(RuntimeError, match="synthetic"):
-        async with provider_control_lifespan(
-            FailingOwner(),
-            lambda: create_provider_control_service(object(), [SimpleNamespace(id="member", state_dir=state_dir)]),
-            _Control(events),
-            lambda _: None,
-        ):
-            pass
-
-    assert events == ["owner start", "control start", "drain", "control stop", "owner stop failed"]
-    with pytest.raises(Timeout):
-        InstanceOwnership(state_dir / "imports")
-
-    await services[0].close()
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    await owned_service.close()
+    InstanceOwnership(tmp_path / "imports").close()
 
 
 def test_service_constructor_failure_releases_instance_ownership(tmp_path, monkeypatch):
     state_dir = tmp_path / "instance-state"
     instance = SimpleNamespace(id="member", state_dir=state_dir)
 
-    def fail_constructor(*_args, **_kwargs):
+    def fail_constructor(_backend, ownership):
+        assert set(ownership) == {"member"}
+        with pytest.raises(Timeout):
+            InstanceOwnership(state_dir / "imports")
         raise ValueError("synthetic service construction failure")
 
     monkeypatch.setattr(provider_runtime, "SessionProviderControlService", fail_constructor)
-    with pytest.raises(ValueError, match="synthetic"):
+    with pytest.raises(ValueError, match="synthetic") as _failure:
         create_provider_control_service(object(), [instance])
 
-    successor = InstanceOwnership(state_dir / "imports")
-    successor.close()
+    InstanceOwnership(state_dir / "imports").close()
 
 
 if __name__ == "__main__":

@@ -33,26 +33,12 @@ class _ControlListener(Protocol):
     async def stop(self) -> None: ...
 
 
-def create_instance_ownership(instances: Iterable[_Instance]) -> dict[str, InstanceOwnership]:
-    """Open one exclusive process ownership below each instance state directory."""
+def create_provider_control_service(backend, instances: Iterable[_Instance]) -> SessionProviderControlService:
+    """Release all acquired locks if a later lock or service construction fails."""
     ownership: dict[str, InstanceOwnership] = {}
     try:
         for instance in instances:
             ownership[instance.id] = InstanceOwnership(Path(instance.state_dir) / "imports")
-    except BaseException:
-        for owner in ownership.values():
-            try:
-                owner.close()
-            except Exception:
-                logger.exception("could not close provider import ownership after startup failure")
-        raise
-    return ownership
-
-
-def create_provider_control_service(backend, instances: Iterable[_Instance]):
-    """Create the service and ownership together, releasing locks on constructor failure."""
-    ownership = create_instance_ownership(instances)
-    try:
         return SessionProviderControlService(backend, ownership)
     except BaseException:
         for owner in ownership.values():
