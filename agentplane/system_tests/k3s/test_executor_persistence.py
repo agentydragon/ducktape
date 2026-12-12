@@ -3,6 +3,7 @@
 import errno
 import json
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,45 @@ import pytest
 
 from agentplane.system_tests.deployment import stack
 from agentplane.system_tests.k3s import baseline
+
+
+@pytest.fixture
+def k3s(tmp_path: Path) -> baseline.K3s:
+    return baseline.K3s(tmp_path, tmp_path / "unused-k3s")
+
+
+def _cri_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+    k3s: baseline.K3s,
+    images: list[dict[str, Any]],
+    *,
+    in_use: Sequence[str] = (),
+    after_removal: list[dict[str, Any]] | None = None,
+    removal_error: str = "",
+) -> list[str]:
+    """Record removal attempts. The next inventory can change independently of the exit status."""
+
+    attempted: list[str] = []
+
+    def crictl(*args: str, check: bool = True) -> str:
+        match args:
+            case ("images", "-o", "json"):
+                return json.dumps({"images": after_removal if attempted and after_removal is not None else images})
+            case ("ps", "-a", "-o", "json"):
+                # The requested tag can now point at a newer image. Only imageRef identifies the one in use.
+                return json.dumps(
+                    {"containers": [{"imageRef": ref, "image": {"image": "fixture:current"}} for ref in in_use]}
+                )
+            case ("rmi", *ids):
+                attempted.extend(ids)
+                if check and removal_error:
+                    raise RuntimeError(removal_error)
+                return removal_error
+            case _:
+                raise AssertionError(args)
+
+    monkeypatch.setattr(k3s, "crictl", crictl)
+    return attempted
 
 
 @pytest.mark.parametrize(
@@ -22,94 +62,60 @@ from agentplane.system_tests.k3s import baseline
     ],
 )
 def test_image_cleanup_preserves_referenced_pinned_and_container_used_images(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, references: dict[str, Any], container_refs: list[str]
+    k3s: baseline.K3s, monkeypatch: pytest.MonkeyPatch, references: dict[str, Any], container_refs: list[str]
 ) -> None:
-    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
-    removed: list[str] = []
-
-    def crictl(*args: str, check: bool = True) -> str:
-        match args:
-            case ("images", "-o", "json"):
-                images = [{"id": "sha256:protected", **references}]
-                if not removed:
-                    images.append({"id": "sha256:obsolete"})
-                return json.dumps({"images": images})
-            case ("ps", "-a", "-o", "json"):
-                # Use the resolved ID rather than the requested tag, which can now name a newer image.
-                return json.dumps(
-                    {"containers": [{"imageRef": ref, "image": {"image": "fixture:current"}} for ref in container_refs]}
-                )
-            case ("rmi", *ids):
-                removed.extend(ids)
-                if check:
-                    raise RuntimeError("image was concurrently collected")
-                return "image was concurrently collected"
-            case _:
-                raise AssertionError(args)
-
-    monkeypatch.setattr(k3s, "crictl", crictl)
+    protected = {"id": "sha256:protected", **references}
+    attempted = _cri_inventory(
+        monkeypatch,
+        k3s,
+        [protected, {"id": "sha256:obsolete"}],
+        in_use=container_refs,
+        after_removal=[protected],
+        removal_error="image was concurrently collected",
+    )
 
     k3s.prune_unused_images()
 
-    assert removed == ["sha256:obsolete"]
+    assert attempted == ["sha256:obsolete"]
 
 
-def test_image_cleanup_surfaces_a_failed_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
-
-    def crictl(*args: str, check: bool = True) -> str:
-        match args:
-            case ("images", "-o", "json"):
-                return json.dumps({"images": [{"id": "sha256:obsolete"}]})
-            case ("ps", "-a", "-o", "json"):
-                return json.dumps({"containers": []})
-            case ("rmi", "sha256:obsolete"):
-                if check:
-                    raise RuntimeError("runtime removal failed")
-                return "runtime removal failed"
-            case _:
-                raise AssertionError(args)
-
-    monkeypatch.setattr(k3s, "crictl", crictl)
-
-    with pytest.raises(RuntimeError, match="obsolete containerd images survived cleanup"):
+@pytest.mark.parametrize("removal_error", ["", "runtime removal failed"])
+def test_image_cleanup_rejects_a_surviving_obsolete_image(
+    k3s: baseline.K3s, monkeypatch: pytest.MonkeyPatch, removal_error: str
+) -> None:
+    _cri_inventory(monkeypatch, k3s, [{"id": "sha256:obsolete"}], removal_error=removal_error)
+    with pytest.raises(RuntimeError, match=r"obsolete containerd images survived cleanup.*sha256:obsolete"):
         k3s.prune_unused_images()
 
 
-def test_image_cleanup_protects_imported_layout_during_cri_publication(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_image_cleanup_accepts_an_image_pinned_during_removal(
+    k3s: baseline.K3s, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
+    image = {"id": "sha256:importing"}
+    attempted = _cri_inventory(monkeypatch, k3s, [image], after_removal=[{**image, "pinned": True}])
+
+    k3s.prune_unused_images()
+
+    assert attempted == ["sha256:importing"]
+
+
+def test_image_cleanup_protects_imported_layout_during_cri_publication(
+    k3s: baseline.K3s, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     layout = tmp_path / "layout"
     blobs = layout / "blobs" / "sha256"
     blobs.mkdir(parents=True)
     (layout / "index.json").write_text(json.dumps({"manifests": [{"digest": "sha256:manifest"}]}))
     (blobs / "manifest").write_text(json.dumps({"config": {"digest": "sha256:importing"}}))
     k3s.protect_image_layouts({"fixture:current": layout})
-    removed: list[str] = []
-
-    def crictl(*args: str, check: bool = True) -> str:
-        match args:
-            case ("images", "-o", "json"):
-                images = [{"id": "sha256:importing"}]
-                if not removed:
-                    images.append({"id": "sha256:obsolete"})
-                return json.dumps({"images": images})
-            case ("ps", "-a", "-o", "json"):
-                return json.dumps({"containers": []})
-            case ("rmi", *ids):
-                removed.extend(ids)
-                return ""
-            case _:
-                raise AssertionError(args)
-
-    monkeypatch.setattr(k3s, "crictl", crictl)
+    importing = {"id": "sha256:importing"}
+    attempted = _cri_inventory(monkeypatch, k3s, [importing, {"id": "sha256:obsolete"}], after_removal=[importing])
 
     k3s.prune_unused_images()
 
     # Containerd can publish the pinned tag after the initial list but before RemoveImage.
     # Removing by config ID would then delete the new tag as well as its untagged alias.
-    assert removed == ["sha256:obsolete"]
+    assert attempted == ["sha256:obsolete"]
 
 
 @pytest.mark.parametrize(
@@ -133,24 +139,9 @@ def test_image_cleanup_protects_imported_layout_during_cri_publication(
     ],
 )
 def test_undeclared_fixture_image_removal_keeps_declared_foreign_and_used_images(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, image: dict[str, Any], removed: list[str]
+    k3s: baseline.K3s, monkeypatch: pytest.MonkeyPatch, image: dict[str, Any], removed: list[str]
 ) -> None:
-    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
-    removals: list[str] = []
-
-    def crictl(*args: str, check: bool = True) -> str:
-        match args:
-            case ("images", "-o", "json"):
-                return json.dumps({"images": [image]})
-            case ("ps", "-a", "-o", "json"):
-                return json.dumps({"containers": [{"imageRef": "sha256:running"}]})
-            case ("rmi", *ids):
-                removals.extend(ids)
-                return ""
-            case _:
-                raise AssertionError(args)
-
-    monkeypatch.setattr(k3s, "crictl", crictl)
+    removals = _cri_inventory(monkeypatch, k3s, [image], in_use=["sha256:running"])
 
     k3s.remove_undeclared_fixture_images({"git.allegedly.works/ducktape-ci/pod-fixture:unset"})
 
@@ -292,7 +283,8 @@ def test_retain_running_baseline_rejects_unknown_value(monkeypatch: pytest.Monke
         baseline.retain_running_baseline()
 
 
-def _action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+@pytest.fixture
+def action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     workspace = tmp_path / "action-workspace"
     test_tmpdir = workspace / "_tmp/test"
     outputs_dir = workspace / "bazel-out/k8-fastbuild/testlogs/example/test.outputs"
@@ -303,97 +295,68 @@ def _action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     test_setup.touch()
     monkeypatch.setenv("TEST_TMPDIR", str(test_tmpdir))
     monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(outputs_dir))
+    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
     return workspace
 
 
 def test_executor_workspace_requires_permission_and_declared_test_input(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, action_workspace: Path
 ) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-
-    assert baseline._executor_action_workspace_root() == workspace
+    assert baseline._executor_action_workspace_root() == action_workspace
 
     monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "0")
     assert baseline._executor_action_workspace_root() is None
 
     monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    (workspace / "external/bazel_tools/tools/test/test-setup.sh").unlink()
+    (action_workspace / "external/bazel_tools/tools/test/test-setup.sh").unlink()
     assert baseline._executor_action_workspace_root() is None
 
 
-def test_snapshot_invalidation_marker_uses_action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
+def test_snapshot_invalidation_marker_uses_action_workspace(action_workspace: Path) -> None:
     baseline.discard_executor_runner()
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
+    assert (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
 
 
-def test_persistent_stack_error_invalidates_snapshot_and_preserves_original_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    lifecycle_error = RuntimeError("baseline cleanup failed")
-
-    with pytest.raises(RuntimeError) as caught, baseline.invalidate_snapshot_on_action_error(enabled=True):
-        raise lifecycle_error
-
-    assert caught.value is lifecycle_error
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
-
-
-def test_persistent_stack_success_does_not_invalidate_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
+def test_persistent_stack_success_does_not_invalidate_snapshot(action_workspace: Path) -> None:
     with baseline.invalidate_snapshot_on_action_error(enabled=True):
         pass
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
+    assert not (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
 
 
-def test_nonpersistent_stack_error_does_not_invalidate_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("persistent", "permission", "error_type", "invalidate"),
+    [
+        pytest.param(True, True, RuntimeError, True, id="persistent"),
+        pytest.param(True, True, KeyboardInterrupt, True, id="interrupted"),
+        pytest.param(False, True, RuntimeError, False, id="ordinary"),
+        pytest.param(True, False, RuntimeError, False, id="no-executor-permission"),
+    ],
+)
+def test_stack_failure_preserves_error_and_invalidates_only_authorized_persistent_snapshots(
+    action_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    persistent: bool,
+    permission: bool,
+    error_type: type[BaseException],
+    invalidate: bool,
 ) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    with (
-        pytest.raises(RuntimeError, match="ordinary stack failed"),
-        baseline.invalidate_snapshot_on_action_error(enabled=False),
-    ):
-        raise RuntimeError("ordinary stack failed")
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
+    if not permission:
+        monkeypatch.delenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE")
+    original = error_type("stack failed")
+    with pytest.raises(error_type) as caught, baseline.invalidate_snapshot_on_action_error(enabled=persistent):
+        raise original
 
-
-def test_persistent_stack_error_without_executor_permission_does_not_invalidate_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.delenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", raising=False)
-    with (
-        pytest.raises(RuntimeError, match="persistent stack failed"),
-        baseline.invalidate_snapshot_on_action_error(enabled=True),
-    ):
-        raise RuntimeError("persistent stack failed")
-    assert not (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
-
-
-def test_base_exception_invalidates_persistent_executor_snapshot(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace = _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    abort = KeyboardInterrupt("interrupted stack setup")
-    with pytest.raises(KeyboardInterrupt) as caught, baseline.invalidate_snapshot_on_action_error(enabled=True):
-        raise abort
-    assert caught.value is abort
-    assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
+    assert caught.value is original
+    marker = action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER
+    if invalidate:
+        assert marker.is_file()
+    else:
+        assert not marker.exists()
 
 
 def test_marker_write_failure_keeps_original_error_and_adds_note(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, action_workspace: Path
 ) -> None:
-    _action_workspace(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
     lifecycle_error = RuntimeError("baseline teardown failed")
 
     def fail_marker_write() -> None:
@@ -404,6 +367,7 @@ def test_marker_write_failure_keeps_original_error_and_adds_note(
         raise lifecycle_error
 
     assert caught.value is lifecycle_error
+    assert not (action_workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).exists()
     assert any("workspace marker is read-only" in note for note in lifecycle_error.__notes__)
 
 
@@ -477,9 +441,8 @@ def test_enabling_cgroup_controllers_drains_children_forked_during_the_move(
 
 @pytest.mark.parametrize("timed_out", ["filesystem", "cri", "summary", "resources"])
 def test_storage_diagnostics_keep_partial_timeout_output_and_continue(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timed_out: str
+    k3s: baseline.K3s, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timed_out: str
 ) -> None:
-    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
     monkeypatch.setattr(baseline, "undeclared_outputs_dir", lambda: tmp_path)
 
     def collect(kind: str) -> str:

@@ -15,12 +15,8 @@ from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.k3s.baseline import K3s
 
 
-def _assert_cri_pinned(k3s: K3s, reference: str, work: Path) -> str:
-    config = work / "crictl.yaml"
-    config.write_text(f"runtime-endpoint: unix://{baseline.CONTAINERD_SOCKET}\n")
-    images = json.loads(
-        baseline.run(str(k3s.binary), "crictl", "--config", str(config), "images", "-o", "json", stdout_only=True)
-    )["images"]
+def _assert_cri_pinned(k3s: K3s, reference: str) -> str:
+    images = json.loads(k3s.crictl("images", "-o", "json"))["images"]
     matches = [image for image in images if reference in image.get("repoTags", [])]
     assert len(matches) == 1, f"CRI image {reference}: {matches}"
     assert matches[0]["pinned"] is True, matches[0]
@@ -38,7 +34,7 @@ def test_imported_image_is_pinned_after_clean_attach(
         assert not warm
         identity = marker["identity"].copy()
         k3s.import_images({reference: layout})
-        image_id = _assert_cri_pinned(k3s, reference, tmp_path)
+        image_id = _assert_cri_pinned(k3s, reference)
         assert k3s._usable_images({reference: layout}) == {reference}
 
         def reject_transaction(_node: K3s, _manifests: list[dict[str, Any]], _blobs: dict[str, Path]) -> None:
@@ -71,7 +67,7 @@ def test_imported_image_is_pinned_after_clean_attach(
         with monkeypatch.context() as context:
             context.setattr(k3s, "crictl", stale_inventory)
             k3s.prune_unused_images()
-        _assert_cri_pinned(k3s, reference, tmp_path)
+        _assert_cri_pinned(k3s, reference)
 
         # A successful suite leaves a clean marker. The next action must attach to the
         # same process and keep the CRI pin, including when it repeats the import.
@@ -80,9 +76,9 @@ def test_imported_image_is_pinned_after_clean_attach(
         k3s, marker, warm = baseline.open_baseline(k3s_binary, fingerprint, layers_in_memory=True)
         assert warm
         assert marker["identity"] == identity
-        _assert_cri_pinned(k3s, reference, tmp_path)
+        _assert_cri_pinned(k3s, reference)
         k3s.import_images({reference: layout})
-        _assert_cri_pinned(k3s, reference, tmp_path)
+        _assert_cri_pinned(k3s, reference)
         assert k3s._usable_images({reference: layout}) == {reference}
 
         # A new manifest behind the same fixture tag must still enter the importer.
@@ -91,8 +87,7 @@ def test_imported_image_is_pinned_after_clean_attach(
         index = json.loads((layout / "index.json").read_text())
         original_digest = index["manifests"][0]["digest"].split(":", 1)[1]
         manifest = json.loads((layout / "blobs/sha256" / original_digest).read_text())
-        manifest["annotations"] = {"probe": "same-tag-new-manifest"}
-        encoded = json.dumps(manifest).encode()
+        encoded = json.dumps(manifest | {"annotations": {"probe": "same-tag-new-manifest"}}).encode()
         changed_digest = hashlib.sha256(encoded).hexdigest()
         (updated / "blobs/sha256" / changed_digest).write_bytes(encoded)
         index["manifests"][0]["digest"] = "sha256:" + changed_digest
@@ -121,9 +116,6 @@ def test_imported_image_is_pinned_after_clean_attach(
 
         # Remove the committed root snapshot while retaining the tag and all content.
         # Blob presence must not suppress the importer that reconstructs the rootfs.
-        index = json.loads((layout / "index.json").read_text())
-        digest = index["manifests"][0]["digest"].split(":", 1)[1]
-        manifest = json.loads((layout / "blobs/sha256" / digest).read_text())
         config_id = manifest["config"]["digest"].split(":", 1)[1]
         config = json.loads((layout / "blobs/sha256" / config_id).read_text())
         chain = config["rootfs"]["diff_ids"][0]
