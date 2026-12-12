@@ -212,7 +212,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	command := uuid.NewString()
 
 	submitted, request := run(contract.ActionSubmitInput, map[string]any{
-		"target": target, "session_id": owned, "command_id": command, "text": "Do the requested work.",
+		"session_id": owned, "command_id": command, "text": "Do the requested work.",
 	})
 	if submitted.State != store.ExecutionSucceeded {
 		t.Fatalf("submit_input for the Identity's Session: %+v", submitted)
@@ -268,9 +268,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
-	if refused, _ := run(contract.ActionSubmitInput, map[string]any{
-		"target": map[string]string{"namespace": foreignSandbox.Namespace, "name": foreignSandbox.Name, "uid": foreignSandbox.UID}, "session_id": foreign, "command_id": uuid.NewString(), "text": "foreign",
-	}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
 	if refused, _ := run(contract.ActionCreateSession, map[string]any{

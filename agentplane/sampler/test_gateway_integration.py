@@ -824,7 +824,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
                 expected_child = (child_input, answer, child == central)
                 child_submission = await succeeded(
-                    "sessions", "submit_input", target=target, session_id=child, command_id=command_id, text=child_input
+                    "sessions", "submit_input", session_id=child, command_id=command_id, text=child_input
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(

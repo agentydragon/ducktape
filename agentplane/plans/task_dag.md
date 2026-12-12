@@ -814,8 +814,8 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    against the compact turn projection in `history/read_turns`. [History RPCs](../history_service/api/history/history_service.proto)
    · [Session Action contracts](../action_service/session_delegation/README.md)
 4. **Review the Dispatcher command adapters.** `sessions/create` resolves the target Identity and
-   translates placement. Service-authority input, interrupt and model or effort changes check
-   Environment Service first. `sessions/cancel_input` reads the receipt before cancelling. Decide
+   translates placement. Input, interrupt and model or effort changes go directly to
+   Dispatcher by Session ID. `sessions/cancel_input` reads the receipt before cancelling. Decide
    which preconditions belong in Dispatcher and which workflows need a separate Action. Preserve
    authorization, exact-incarnation checks and retry semantics. [Executor](../action_service/session_dispatcher/executor.go)
 
