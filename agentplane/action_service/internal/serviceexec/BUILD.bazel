@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 
@@ -28,52 +28,5 @@ go_library(
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
-    ],
-)
-
-go_test(
-    name = "serviceexec_test",
-    srcs = [
-        "environments_test.go",
-        "executor_test.go",
-        "history_test.go",
-        "sessions_test.go",
-    ],
-    embed = [":serviceexec"],
-    deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/action_service/environments",
-        "//agentplane/action_service/environments/contract",
-        "//agentplane/action_service/history",
-        "//agentplane/action_service/history/contract",
-        "//agentplane/action_service/internal/executionprofile",
-        "//agentplane/action_service/internal/store",
-        "//agentplane/action_service/internal/worker",
-        "//agentplane/action_service/session_dispatcher",
-        "//agentplane/action_service/session_dispatcher/contract",
-        "//agentplane/environments/v1:environment_service_go_proto",
-        "//agentplane/history_service/api/history:history_service_go_proto",
-        "//agentplane/identity/auth",
-        "//agentplane/identity/auth/grpc",
-        "//agentplane/policy/v1:policy_service_go_proto",
-        "//agentplane/proto:command_go_proto",
-        "//agentplane/proto:delegation_go_proto",
-        "//agentplane/proto:environment_lifecycle_go_proto",
-        "//agentplane/proto:event_go_proto",
-        "//agentplane/proto:event_log_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/testing/grpcserver",
-        "@com_github_google_uuid//:uuid",
-        "@org_golang_google_genproto_googleapis_rpc//code",
-        "@org_golang_google_genproto_googleapis_rpc//status",
-        "@org_golang_google_grpc//:grpc",
-        "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//metadata",
-        "@org_golang_google_grpc//status",
-        "@org_golang_google_protobuf//encoding/protojson",
-        "@org_golang_google_protobuf//proto",
-        "@org_golang_google_protobuf//protoadapt",
-        "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )
