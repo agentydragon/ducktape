@@ -1931,6 +1931,16 @@ func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, 
 	return request, nil
 }
 
+func TestDescribeRejectsMissingStoredSpec(t *testing.T) {
+	wire, err := proto.Marshal(&sessionconfig.Configuration{ExecutionIdentity: fixtureExecutionIdentity()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Describe(&Session{Configuration: wire}); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("description without stored spec: %v", err)
+	}
+}
+
 func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	store := newTestStore(t)
 	spec := &sessionpb.SessionSpec{
