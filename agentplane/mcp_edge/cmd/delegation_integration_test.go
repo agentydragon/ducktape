@@ -60,16 +60,10 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 				"sessions":     group("session_dispatcher", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
 				"history":      group("history", "History", "read_turns", "wait_for_turn"),
 			}
-			peer := func(address, uri string) map[string]any {
-				return map[string]any{"target": address, "request_timeout_s": 5, "tls": map[string]string{
-					"ca_file": ca.RootFile, "server_uri": uri, "cert_file": leaf.CertFile,
-					"key_file": leaf.KeyFile, "client_uri": peertls.ActionsURI,
-				}}
-			}
-			settings["environment_service"] = peer(environments, peertls.SandboxControllerURI)
-			settings["session_delegation_dispatcher"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 			// The History executor requires a History address; none of these tools calls it.
-			settings["session_delegation_history"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
+			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 		})
 	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)

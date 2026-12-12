@@ -404,7 +404,6 @@ func startActionsBinary(
 	}
 	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
-	policyPeer := policy.PeerFor(peertls.ActionsURI)
 	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
@@ -414,14 +413,7 @@ func startActionsBinary(
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},
 			"auth":           []map[string]string{{"mode": "spiffe", "ca_file": ca.RootFile}},
 		},
-		"policy_service": map[string]any{
-			"target": policyPeer.Target,
-			"tls": map[string]string{
-				"ca_file": policyPeer.TLS.CAFile, "server_uri": policyPeer.TLS.ServerURI,
-				"cert_file": policyPeer.TLS.CertFile, "key_file": policyPeer.TLS.KeyFile,
-				"client_uri": policyPeer.TLS.ClientURI,
-			},
-		},
+		"policy_service": policy.PeerFor(peertls.ActionsURI),
 	}
 	configure(settingsMap, serving)
 	settings, err := yaml.Marshal(settingsMap)
@@ -515,13 +507,23 @@ func waitActionGroupAvailable(
 	}
 }
 
+func clientTLS(leaf peertls.Config, clientURI, serverURI string) peertls.ClientTLS {
+	return peertls.ClientTLS{
+		CAFile: leaf.CAFile, ServerURI: serverURI,
+		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: clientURI,
+	}
+}
+
+func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
+	return map[string]any{
+		"target": address, "request_timeout_s": 5, "tls": clientTLS(leaf, peertls.ActionsURI, serverURI),
+	}
+}
+
 func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, serverURI string) *grpc.ClientConn {
 	t.Helper()
 	client := ca.Issue(t, clientURI)
-	peer := identitycache.Peer{Target: address, TLS: peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: serverURI,
-		CertFile: client.CertFile, KeyFile: client.KeyFile, ClientURI: clientURI,
-	}}
+	peer := identitycache.Peer{Target: address, TLS: clientTLS(client, clientURI, serverURI)}
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -564,11 +566,9 @@ func startEdge(
 	})
 	docs := httptest.NewServer(pages)
 	t.Cleanup(docs.Close)
+	actionsTLS := clientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI)
 	c := config{
-		ActionsTLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: serving.CertFile, KeyFile: serving.KeyFile, ClientURI: peertls.MCPEdgeURI,
-		},
+		ActionsTLS: &actionsTLS,
 		RPCTLS: &peertls.ServerTLSListener{
 			Listen: grpcListener.Addr().String(), CertFile: serving.CertFile, KeyFile: serving.KeyFile,
 			ClientCAFile: ca.RootFile,
