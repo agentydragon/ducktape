@@ -612,6 +612,11 @@ func TestAnthropicRejectsUnsupportedOutputBlocks(t *testing.T) {
 }
 
 func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
+	original := &Context{}
+	if err := original.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("original ", 50)}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	plan := &CompactionPlan{original: original, cut: 1}
 	for name, block := range map[string]string{
 		"missing content":   `{"type":"compaction","signature":"sig_fixture"}`,
 		"missing signature": `{"type":"compaction","content":"summary"}`,
@@ -628,6 +633,10 @@ func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
 			var known *protocol.KnownFailureError
 			if response != nil || !errors.As(err, &known) {
 				t.Fatalf("invalid compaction outcome=%+v err=%v; want known rejection", response, err)
+			}
+			record := json.RawMessage(fmt.Sprintf(`{"role":"assistant","content":[%s],"stop_reason":"compaction"}`, block))
+			if replacement, err := plan.Apply([]json.RawMessage{record}, nil, nil, "compaction"); replacement != nil || !errors.As(err, &known) {
+				t.Fatalf("replayed compaction outcome=%+v err=%v; want known rejection", replacement, err)
 			}
 		})
 	}

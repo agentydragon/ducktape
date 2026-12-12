@@ -78,10 +78,10 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 	if len(records) != 1 {
 		return reject("compaction must produce exactly one signed compaction message")
 	}
-	if err := validateAnthropicMessage(records[0]); err != nil {
+	fields := messageFields(records[0])
+	if err := validateAnthropicMessage(fields); err != nil {
 		return reject("compaction response is not a valid native message")
 	}
-	fields := messageFields(records[0])
 	if roleOf(fields) != RoleAssistant || stopReasonOf(fields) != StopCompaction {
 		return reject("compaction must produce exactly one signed compaction message")
 	}
@@ -90,7 +90,7 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 		return reject("compaction must produce exactly one signed compaction block")
 	}
 	var block map[string]json.RawMessage
-	if err := json.Unmarshal(blocks[0], &block); err != nil || blockTypeOf(block) != BlockCompaction || rawString(block, "content") == "" || rawString(block, "signature") == "" {
+	if err := json.Unmarshal(blocks[0], &block); err != nil || blockTypeOf(block) != BlockCompaction {
 		return reject("compaction must produce exactly one signed compaction block")
 	}
 	handoff := protocol.ContextRecord{

@@ -29,20 +29,7 @@ func (c *Context) Clone() protocol.Context {
 func (c *Context) Records() ([]json.RawMessage, error) { return c.RecordsFrom(0) }
 
 func (c *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
-	if c == nil {
-		return nil, errors.New("nil Anthropic context")
-	}
-	if start < 0 || start > len(c.messages) {
-		return nil, protocol.ErrInvalid
-	}
-	result := make([]json.RawMessage, len(c.messages)-start)
-	for i, record := range c.messages[start:] {
-		if err := validateAnthropicMessage(record.Native); err != nil {
-			return nil, fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
-		result[i] = slices.Clone(record.Native)
-	}
-	return result, nil
+	return c.recordsFrom(start, false)
 }
 
 // WireMessages removes response-envelope metadata that belongs only in storage while preserving
@@ -52,24 +39,41 @@ func (c *Context) WireMessages() ([]json.RawMessage, error) {
 }
 
 func (c *Context) ProjectRecords(start int) ([]json.RawMessage, error) {
-	records, err := c.RecordsFrom(start)
+	records, err := c.recordsFrom(start, true)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := c.PendingCalls(); err != nil {
 		return nil, err
 	}
-	wire := make([]json.RawMessage, 0, len(records))
-	for index, record := range records {
-		fields := messageFields(record)
+	return records, nil
+}
+
+func (c *Context) recordsFrom(start int, project bool) ([]json.RawMessage, error) {
+	if c == nil {
+		return nil, errors.New("nil Anthropic context")
+	}
+	if start < 0 || start > len(c.messages) {
+		return nil, protocol.ErrInvalid
+	}
+	result := make([]json.RawMessage, len(c.messages)-start)
+	for i, record := range c.messages[start:] {
+		fields := messageFields(record.Native)
+		if err := validateAnthropicMessage(fields); err != nil {
+			return nil, fmt.Errorf("Anthropic record %d: %w", i+1, err)
+		}
+		if !project {
+			result[i] = slices.Clone(record.Native)
+			continue
+		}
 		message := wireMessage{Role: fields["role"], Content: fields["content"], OutputConfig: fields["output_config"]}
 		encoded, err := json.Marshal(message)
 		if err != nil {
-			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", index+1, err)
+			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", i+1, err)
 		}
-		wire = append(wire, encoded)
+		result[i] = encoded
 	}
-	return wire, nil
+	return result, nil
 }
 
 func (c *Context) OriginAt(i int) protocol.RecordOrigin {
@@ -87,10 +91,8 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
-	for i, record := range records {
-		if err := validateAnthropicMessage(record.Native); err != nil {
-			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
+	if err := validateRecords(records); err != nil {
+		return err
 	}
 	for _, record := range records {
 		record.Native = slices.Clone(record.Native)
@@ -385,18 +387,25 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 		}
 		pending = &effort
 	}
-	for i, record := range messages {
-		if err := validateAnthropicMessage(record); err != nil {
-			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
+	records := protocol.ContextRecords(messages, protocol.RecordOrigin{})
+	if err := validateRecords(records); err != nil {
+		return err
 	}
-	*c = Context{messages: protocol.ContextRecords(messages, protocol.RecordOrigin{}), PendingEffort: pending}
+	*c = Context{messages: records, PendingEffort: pending}
 	return nil
 }
 
-func validateAnthropicMessage(raw json.RawMessage) error {
-	var fields map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+func validateRecords(records []protocol.ContextRecord) error {
+	for i, record := range records {
+		if err := validateAnthropicMessage(messageFields(record.Native)); err != nil {
+			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func validateAnthropicMessage(fields map[string]json.RawMessage) error {
+	if fields == nil {
 		return errors.New("message must be an object")
 	}
 	var role Role
