@@ -77,11 +77,18 @@ export const createResult: z.ZodType<Creation[]> = z.array(
   z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: z.number().int().nullish() }), batchError])
 );
 
-export function batchOutcome(rows: { kind: "ok" | "error" }[]): ActionOutcome | undefined {
-  const failures = rows.filter((row) => row.kind === "error").length;
-  return failures === 0
-    ? undefined
-    : { label: failures === rows.length ? "All items failed" : "Partially completed", failed: true };
+type BatchRow = { kind: "ok" | "error" };
+
+export function batchOutcome(schema: z.ZodType<BatchRow | BatchRow[]>): (value: unknown) => ActionOutcome | undefined {
+  return (value) => {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) return undefined;
+    const rows = Array.isArray(parsed.data) ? parsed.data : [parsed.data];
+    const failures = rows.filter((row) => row.kind === "error").length;
+    return failures === 0
+      ? undefined
+      : { label: failures === rows.length ? "All items failed" : "Partially completed", failed: true };
+  };
 }
 
 export function grocyRequest<S extends z.ZodType>(

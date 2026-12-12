@@ -279,11 +279,6 @@ function itemBatchReceipt(verb: string): ResultPreview {
   return defineResultPreview(itemOutcomes, ({ result }) => itemReceipt(verb, result));
 }
 
-function itemBatchOutcome(value: unknown) {
-  const parsed = itemOutcomes.safeParse(value);
-  return parsed.success ? batchOutcome(parsed.data) : undefined;
-}
-
 const editedItem = defineResultPreview(itemOutcome, ({ result }) => itemReceipt("updated", [result]));
 const editShoppingItemCall = defineReceiptPreview(editItem, itemOutcome, ({ args, result }) => {
   const matching = result.kind === "ok" && result.item_id === args.item_id ? result : undefined;
@@ -412,7 +407,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
     {
       ...grocyRequest("Add Grocy shopping items", addItems, ShoppingAdd, itemBatchReceipt("added"), ShoppingAdd),
       liveCardDecision: { component: ShoppingAddDecision, collapsed: true },
-      outcome: itemBatchOutcome,
+      outcome: batchOutcome(itemOutcomes),
     },
   ],
   [
@@ -442,7 +437,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
         )
       ),
       call: removeShoppingItemsCall,
-      outcome: itemBatchOutcome,
+      outcome: batchOutcome(itemOutcomes),
     },
   ],
   [
@@ -451,10 +446,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
       ...grocyRequest("Edit Grocy shopping item", editItem, ShoppingEdit, editedItem, ShoppingEditSummary),
       liveCardDecision: { component: ShoppingEditDecision, collapsed: true },
       call: editShoppingItemCall,
-      outcome: (value) => {
-        const parsed = itemOutcome.safeParse(value);
-        return parsed.success ? batchOutcome([parsed.data]) : undefined;
-      },
+      outcome: batchOutcome(itemOutcome),
     },
   ],
   [
@@ -496,10 +488,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
             )}
         </Stack>
       )),
-      outcome: (value) => {
-        const parsed = createResult.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(createResult),
     },
   ],
 ]);

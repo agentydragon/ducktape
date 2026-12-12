@@ -503,10 +503,7 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       },
       details: { arguments: edits, pendingPreviewOnly: true, result: editProductReceipt },
       liveCardDecision: { component: ProductEditDecision },
-      outcome: (result) => {
-        const parsed = editProductResult.safeParse(result);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(editProductResult),
     },
   ],
   [

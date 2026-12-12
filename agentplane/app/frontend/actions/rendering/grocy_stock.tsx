@@ -159,10 +159,6 @@ function StockChanges({ entries, verb }: { entries: z.infer<typeof stockOps>; ve
 
 const stockResult = (verb: string): ResultPreview =>
   defineResultPreview(stockOps, ({ result }) => <StockChanges entries={result} verb={verb} />);
-function stockOutcome(value: unknown) {
-  const parsed = stockOps.safeParse(value);
-  return parsed.success ? batchOutcome(parsed.data) : undefined;
-}
 
 function scopedAmount(item: {
   product: string | number;
@@ -455,11 +451,6 @@ const openedReceipt = defineResultPreview(
 const undoReceipt = defineResultPreview(z.null(), () => <Line>Transaction undone</Line>);
 const undoReview = definePreview(undoArgs, ({ args }) => <Line>Transaction · {args.transactionId}</Line>);
 
-const unknownStockOutcome = (value: unknown) => {
-  const parsed = entries.safeParse(value);
-  return parsed.success ? batchOutcome(parsed.data) : undefined;
-};
-
 export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "stock_add",
@@ -486,7 +477,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
         stockResult("added"),
         ({ args }) => <StockBatch items={args.items} show={scopedAmount} />
       ),
-      outcome: stockOutcome,
+      outcome: batchOutcome(stockOps),
     },
   ],
   [
@@ -520,7 +511,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
           />
         )
       ),
-      outcome: stockOutcome,
+      outcome: batchOutcome(stockOps),
     },
   ],
   [
@@ -562,7 +553,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
           />
         )
       ),
-      outcome: stockOutcome,
+      outcome: batchOutcome(stockOps),
     },
   ],
   [
@@ -595,10 +586,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
           </Stack>
         )
       ),
-      outcome: (value) => {
-        const parsed = stockOpRow.safeParse(value);
-        return parsed.success ? batchOutcome([parsed.data]) : undefined;
-      },
+      outcome: batchOutcome(stockOpRow),
     },
   ],
   [
@@ -626,7 +614,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
           />
         )
       ),
-      outcome: unknownStockOutcome,
+      outcome: batchOutcome(entries),
     },
   ],
   [
@@ -670,7 +658,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
         )
       ),
       call: defineReceiptPreview(editArgs, entries, StockEntries),
-      outcome: unknownStockOutcome,
+      outcome: batchOutcome(entries),
     },
   ],
   [

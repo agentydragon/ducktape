@@ -137,10 +137,7 @@ function createView<S extends z.ZodType<{ name: string; description?: string | n
           receipt(result, result.length === args.items.length ? args.items.map((item) => item.name) : undefined)}
       </Stack>
     )),
-    outcome: (value) => {
-      const parsed = createResult.safeParse(value);
-      return parsed.success ? batchOutcome(parsed.data) : undefined;
-    },
+    outcome: batchOutcome(createResult),
   };
 }
 

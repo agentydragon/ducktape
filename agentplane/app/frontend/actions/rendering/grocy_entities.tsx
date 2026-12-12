@@ -364,10 +364,7 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
           {result && createdRows(result, result.length === args.items.length ? args.items : undefined)}
         </Stack>
       )),
-      outcome: (value) => {
-        const parsed = createResult.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(createResult),
     },
   ],
   [
@@ -389,10 +386,7 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
         ),
         fetchedReceipt
       ),
-      outcome: (value) => {
-        const parsed = entries.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(entries),
     },
   ],
   [
