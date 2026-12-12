@@ -6,4 +6,4 @@ images:
   - name: git.allegedly.works/ducktape-ci/plaid-mcp-sync
     newTag: devel-20261204044551-dec9623 # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
   - name: git.allegedly.works/ducktape-ci/plaid-spend
-    newTag: devel-20261204094326-360b627 # {"$imagepolicy": "flux-system:plaid-spend:tag"}
+    newTag: devel-20261212035659-3f9770a # {"$imagepolicy": "flux-system:plaid-spend:tag"}
