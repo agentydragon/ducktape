@@ -295,6 +295,12 @@ py_library(
 )
 
 py_library(
+    name = "pod_nodes",
+    srcs = ["pod_nodes.py"],
+    visibility = ["//cluster/cdk8s/monitoring/dashboards:__pkg__"],
+)
+
+py_library(
     name = "rules",
     srcs = ["rules.py"],
     data = [
@@ -330,6 +336,7 @@ py_library(
     deps = [
         ":alloy_endpoints",
         ":namespace",
+        ":pod_nodes",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
