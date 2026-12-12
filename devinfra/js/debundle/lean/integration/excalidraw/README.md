@@ -4,6 +4,56 @@
 
 The goal is a runnable, Lean-certified split of the pinned bundle that recovers the files and members of [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages). Review each proposed owner against that source. Track the members still in the entry and the reason each group cannot yet move. The certificate establishes the requested CoreJS guarantee for the emitted placement; source evidence establishes whether a module is a faithful recovery.
 
+### What a successful recovery would look like
+
+Start with the upstream tree. Treat the [authored spec](../../../excalidraw/spec)
+as a proposal. For example, upstream [heading.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts#L19-L40)
+owns the four direction vectors and `headingForDiamond`. It gets
+`radiansToDegrees` from the math package, where [angle.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/angle.ts#L38-L40)
+defines it. A reader should find those definitions and be able to follow the
+import in the recovered JavaScript. An illustrative slice, relative to the
+editor root:
+
+```text
+packages/
+  math/angle.mjs                    radiansToDegrees
+  excalidraw/element/heading.mjs    HEADING_RIGHT, …, headingForDiamond
+  excalidraw/scene/ShapeCache.mjs   class, static initialization, public alias
+```
+
+For this slice, check two things independently:
+
+- **Did we recover the intended files?** In the [pinned inventory](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/excalidraw/startup_source_inventory.tsv),
+  editor unit 490 defines the conversion and 1225–1236 belong to the heading
+  module. Check where each declaration actually landed. Putting the conversion
+  in the heading file might preserve behavior but would miss its upstream home.
+  Count declarations in the right file, elsewhere, generated, and left in the
+  bundle separately. A facade that re-exports a generated startup phase earns
+  no credit for housing its implementation. Types and tree-shaken code need
+  no reconstruction.
+- **Did we preserve the bundle's behavior?** Reparse the emitted files. Check
+  that the call reads the same live binding and that the direction arrays
+  retain their identities. Check initialization order across the whole linked
+  graph. For example, moving the `ShapeCache` class without its field writes
+  could expose an uninitialized cache. A reader that can observe that change
+  must cause refusal, even if every declaration has the right name and path.
+
+Apply the [replay-free proof goal](../../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
+to the emitted tree. Match observable requests and prove that the
+continuations agree for every permitted reply, including throws and callbacks.
+If React asks for randomness, both programs must agree for any admissible
+draw. A captured list of draws can exercise a browser test; it cannot justify
+a move. Report the assumptions about names, callable source and the loader.
+
+Follow the editor through a lazy font import and messages to the subsetting
+worker. For example, [WorkerPool.create](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/workers.ts#L56)
+compares a URL with `import.meta.url`. Rebasing the import alone can leave that
+comparison reading the wrong URL. Keep such a reader at its original URL
+unless the checker can establish the same observation. If a required move
+fails, refuse the request before publication. Revise the spec explicitly if
+the move itself was wrong. Track these exceptions alongside the recovered
+files and run the browser checks on the tree the checker actually accepted.
+
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
 The [unchanged-artifact baseline](identity_baseline.md) compares the original
