@@ -10,6 +10,7 @@ from python.runfiles import Runfiles
 from x.wt.server.git_manager import GitManager
 from x.wt.server.github_client import GitHubInterface
 from x.wt.server.worktree_service import WorktreeService
+from x.wt.shared.protocol import HookOutputEvent, HookStream
 
 
 class TestWorktreeService:
@@ -112,9 +113,9 @@ class TestWorktreeService:
 
         worktree_path = service.create_worktree(config, "script-test")
 
-        result = await WorktreeService.run_post_creation_script(str(script_path), worktree_path)
-        assert result["ran"] is True
-        assert result["exit_code"] == 0
+        result = await WorktreeService.run_post_creation_script(script_path, worktree_path)
+        assert result.ran
+        assert result.exit_code == 0
 
         output_file = worktree_path / "script_output.txt"
         assert output_file.exists()
@@ -123,6 +124,39 @@ class TestWorktreeService:
         args_record = (worktree_path / "args.txt").read_text().strip().split()
         assert f"--worktree_root={worktree_path}" in args_record
         assert f"--worktree_name={worktree_path.name}" in args_record
+
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_hook_output_and_failure(self, tmp_path: Path, stream: bool) -> None:
+        script = tmp_path / "hook"
+        script.write_text("#!/bin/sh\nprintf '%010000d' 1\nprintf 'failed' >&2\nexit 42\n")
+        script.chmod(0o755)
+        events: list[HookOutputEvent] = []
+        result = await WorktreeService.run_post_creation_script(script, tmp_path, events.append if stream else None)
+        output = "1".zfill(10000)
+        assert result.exit_code == 42
+        assert result.stderr == "failed"
+        if stream:
+            assert result.streamed
+            assert result.stdout == output[-8192:]
+            assert "".join(e.output for e in events if e.stream == HookStream.STDOUT) == output
+            assert "".join(e.output for e in events if e.stream == HookStream.STDERR) == "failed"
+        else:
+            assert result.streamed is None
+            assert result.stdout == output
+
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_hook_timeout(self, tmp_path: Path, stream: bool) -> None:
+        script = tmp_path / "hook"
+        script.write_text("#!/bin/sh\nexec sleep 60\n")
+        script.chmod(0o755)
+        events: list[HookOutputEvent] = []
+        result = await WorktreeService.run_post_creation_script(
+            script, tmp_path, events.append if stream else None, deadline=0.1
+        )
+        assert result.ran
+        assert result.error == "timeout"
+        assert result.timeout_secs == 0.1
+        assert result.exit_code is None
 
     def test_copy_hydrates_when_enabled(self, make_service):
         service, config = make_service(hydrate_worktrees=True)
