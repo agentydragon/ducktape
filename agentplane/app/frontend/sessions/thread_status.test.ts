@@ -152,3 +152,21 @@ it.each([
   value.summary.attached!.activeTurnId = "stale-history-turn";
   expect(archiveBlockReason(value, true)).toBeNull();
 });
+
+it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
+  const historical = threadView({
+    metadata: { threadId: ID },
+    summary: { sandbox: undefined },
+    historical: true,
+    session: undefined,
+  });
+
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({
+    kind: "stopped",
+    label: "Historical Thread · read only",
+    tabLabel: "Historical",
+  });
+  expect(archiveBlockReason(historical, false)).toBeNull();
+  historical.metadata.archived = true;
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({ kind: "archived", tabLabel: "Archived history" });
+});

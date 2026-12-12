@@ -48,6 +48,7 @@ type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeNam
 
 export type ThreadViewInit = {
   metadata?: PartialMessage<ThreadMetadata> & { archived?: boolean };
+  historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "sandbox">> & {
     attached?:
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
@@ -121,7 +122,7 @@ export function environmentDownSession(
   };
 }
 
-export function threadView({ metadata = {}, summary = {}, ...init }: ThreadViewInit = {}): ThreadView {
+export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): ThreadView {
   const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const sandboxInit = Object.hasOwn(summary, "sandbox") ? summary.sandbox : sandbox;
@@ -232,6 +233,7 @@ export function threadView({ metadata = {}, summary = {}, ...init }: ThreadViewI
     },
     summary: create(SessionSummarySchema, summaryInit),
     session,
+    ...(historical === undefined ? {} : { historical }),
   };
 }
 

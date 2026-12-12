@@ -123,6 +123,13 @@ Dispatcher, which atomically closes admission and archives the Session; the chec
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
 readable. An archive response does not prove that in-flight execution has stopped.
 
+The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
+for retained History IDs that have no live Session. These rows appear by default, contribute to the
+archived count and filter, and can be archived or unarchived through the historical catalog API.
+They open as explicitly read-only history: the App does not infer a current Sandbox, Identity,
+harness, or Session from the record. If a live Session later appears for the same ID, its Dispatcher
+row takes precedence.
+
 ## Thread creation
 
 When Create thread is disabled, the phone form shows the reason beside the action. On desktop,

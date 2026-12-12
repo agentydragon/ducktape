@@ -44,6 +44,7 @@ export function observedSession(thread: ThreadView | undefined, fresh: boolean):
 }
 
 export function archiveBlockReason(thread: ThreadView, fresh: boolean): string | null {
+  if (thread.historical) return null;
   const status = threadStatusFromSnapshot(thread, fresh);
   if (status.kind === "unknown") return "Wait for Session activity to be known before archiving";
   const session = observedSession(thread, fresh);
@@ -67,6 +68,11 @@ const unknown = (reason: string): ThreadTabStatus => ({
 
 /** Dispatcher owns current activity. History contributes only the last completed turn's outcome. */
 export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
+  if (thread?.historical) {
+    return thread.metadata.archived
+      ? { kind: "archived", label: "Historical Thread archived · read only", tabLabel: "Archived history" }
+      : { kind: "stopped", label: "Historical Thread · read only", tabLabel: "Historical" };
+  }
   const status = threadActivityFromSnapshot(thread, fresh);
   if (!fresh || thread?.session?.status?.admission !== Admission.CLOSED) return status;
   return {

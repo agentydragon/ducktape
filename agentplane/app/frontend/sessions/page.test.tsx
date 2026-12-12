@@ -66,6 +66,7 @@ import { ThreadsLiveProvider, useRequiredThreadsLive } from "./live";
 import { LocalCommands } from "./local_commands";
 import { STREAMING_CURSOR } from "../../../../util/frontend/markdown";
 import { ThreadPage } from "./page";
+import { timestampLabel } from "./thread_presentation";
 import { useDispatchWorkset } from "./thread_delivery";
 import { HistoryRowView } from "./history_row_views";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
@@ -180,7 +181,7 @@ function sharedThreadView(): ThreadView {
 }
 
 function dispatcherSnapshotSessions(): NonNullable<ThreadView["session"]>[] {
-  const candidates = [THREAD, ...(threadRows ?? [sharedThreadView()])];
+  const candidates = threadRows ?? [THREAD, sharedThreadView()];
   const unique = new Map(candidates.map((thread) => [thread.metadata.threadId, thread]));
   return [...unique.values()].flatMap((thread) => (thread.session ? [thread.session] : []));
 }
@@ -250,6 +251,7 @@ beforeEach(() => {
     undefined,
     (path) =>
       /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
+      path === "/upstream/dispatcher/v1/historicalThreads:watch" ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const sandboxFetch = globalThis.fetch;
@@ -285,6 +287,7 @@ beforeEach(() => {
       }
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
+        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
         url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
@@ -293,6 +296,19 @@ beforeEach(() => {
           for (const [index, session] of dispatcherSnapshotSessions().entries())
             stream.send({ session: toJson(SessionSchema, session), resumeToken: `test-session-${index}` });
           stream.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+        } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+          for (const row of threadRows ?? []) {
+            if (row.historical) {
+              stream.send({
+                thread: {
+                  sessionId: row.metadata.threadId,
+                  archived: row.metadata.archived,
+                },
+                resumeToken: "test-historical-snapshot",
+              });
+            }
+          }
+          stream.send({ caughtUp: {}, resumeToken: "test-historical-caught-up" });
         } else if (url.pathname === "/upstream/app/v1/threads:watch") {
           stream.send({ changed: {}, updatesConnected: true });
         } else {
@@ -301,7 +317,21 @@ beforeEach(() => {
             snapshot: {
               summaries: (threadRows ?? [sharedThreadView()])
                 .filter((row) => ids.includes(row.metadata.threadId))
-                .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
+                .map((row) => {
+                  const summary = create(SessionSummarySchema, row.summary);
+                  const timestamp = summary.lastModelActivityAt;
+                  if (timestamp && (timestamp.seconds > 253402300799n || timestamp.seconds < -62135596800n)) {
+                    const safeSummary = create(SessionSummarySchema, {
+                      ...row.summary,
+                      lastModelActivityAt: undefined,
+                    });
+                    return {
+                      ...(toJson(SessionSummarySchema, safeSummary) as Record<string, unknown>),
+                      lastModelActivityAt: { seconds: timestamp.seconds.toString(), nanos: timestamp.nanos },
+                    };
+                  }
+                  return toJson(SessionSummarySchema, summary);
+                }),
             },
           });
         }
@@ -760,21 +790,19 @@ it.each([
   ["2026-01-01T10:10:00Z", "2 h ago"],
   ["2025-12-29T12:10:00Z", "3 d ago"],
   ["2026-01-01T12:12:00Z", "unknown"],
-  ["invalid", "unknown"],
 ])("formats model activity at %s as %s", async (at, expected) => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T12:10:00Z"));
-  sharedThread = {
-    summary: {
-      lastModelActivityAt:
-        at === "invalid" ? create(TimestampSchema, { seconds: 999999999999999999n }) : timestampFromDate(new Date(at)),
-    },
-  };
-  const container = await render();
+  sharedThread = { summary: { lastModelActivityAt: timestampFromDate(new Date(at)) } };
+  const container = await renderAfterThreadsSnapshot();
   expect(container.querySelector(".agentplane-composer-model-activity")?.textContent).toContain(expected);
 });
 
+it("ignores an out-of-range model activity timestamp", () => {
+  expect(timestampLabel(create(TimestampSchema, { seconds: 999999999999999999n }))).toBeNull();
+});
+
 it("shows unknown at the composer before any model-originated event", async () => {
-  const container = await render();
+  const container = await renderAfterThreadsSnapshot();
   expect(container.querySelector(".agentplane-composer-model-activity")?.textContent).toContain("unknown");
 });
 
@@ -1029,6 +1057,29 @@ it("shows the thread id in the More menu, not inline once a name is set", async 
   expect(document.body.textContent).toContain(THREAD.metadata.threadId);
 });
 
+it("shows a historical Thread as read only and hides live Session controls", async () => {
+  const historical = threadView({
+    metadata: { threadId: THREAD.metadata.threadId, name: "Retained thread" },
+    summary: { sandbox: undefined },
+    session: undefined,
+    historical: true,
+  });
+  threadRows = [historical];
+  const container = await render();
+
+  expect(container.textContent).toContain("Historical Thread. Showing retained history in read-only mode");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Thread name"]')?.disabled).toBe(true);
+  await act(async () => button(container, "More").click());
+  const items = [...document.querySelectorAll('[role="menuitem"]')];
+  expect(menuItem(items, "Close Session")).toBeUndefined();
+  expect(menuItem(items, "Reopen Session")).toBeUndefined();
+  expect(menuItem(items, "Notifications")).toBeUndefined();
+
+  await type(composer(container), "Do not submit");
+  await press(composer(container), {});
+  expect(submitInput).not.toHaveBeenCalled();
+});
+
 // The topbar drops its Sandbox label when the name leaves no room, so the menu must carry it.
 it("lists the thread's Sandbox and harness in the More menu", async () => {
   const container = await render();
@@ -1219,7 +1270,7 @@ it("mounts the thread from the live snapshot without fetching its metadata again
 it("fetches thread metadata when it is absent from the live snapshot", async () => {
   threadRows = [];
 
-  const container = await render();
+  const container = await renderAfterThreadsSnapshot();
 
   expect(getThread).toHaveBeenCalledExactlyOnceWith(THREAD.metadata.threadId);
   expect(container.querySelector("textarea")).not.toBeNull();

@@ -285,6 +285,7 @@ function ConversationBody({
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =
     syncWritable &&
+    !thread.historical &&
     !thread.metadata.archived &&
     setup !== SetupState.FAILED &&
     setup !== SetupState.INTERRUPTED &&
@@ -302,7 +303,11 @@ function ConversationBody({
   const sandboxesLive = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(sandboxesLive);
   const currentSandbox = sandboxesLive.snapshot?.find(
-    (candidate) => Boolean(sandboxUID) && candidate.target?.name === sandboxName && candidate.target.uid === sandboxUID
+    (candidate) =>
+      !thread.historical &&
+      Boolean(sandboxUID) &&
+      candidate.target?.name === sandboxName &&
+      candidate.target.uid === sandboxUID
   );
   const status = threadStatusFromSnapshot(snapshotThread, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
@@ -633,20 +638,24 @@ function ConversationBody({
             <Stack gap="sm">{modelSettings(true)}</Stack>
           </Modal>
           <TopbarActions>
-            <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
-              Notifications
-            </Button>
-            <NotificationStatus
-              sandbox={sandboxName}
-              sessionIds={[thread.metadata.threadId]}
-              deletedEnvironmentSessionIds={
-                thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
-                  ? [thread.metadata.threadId]
-                  : []
-              }
-              opened={notificationsOpen}
-              onClose={() => setNotificationsOpen(false)}
-            />
+            {!thread.historical && (
+              <>
+                <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                  Notifications
+                </Button>
+                <NotificationStatus
+                  sandbox={sandboxName}
+                  sessionIds={[thread.metadata.threadId]}
+                  deletedEnvironmentSessionIds={
+                    thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
+                      ? [thread.metadata.threadId]
+                      : []
+                  }
+                  opened={notificationsOpen}
+                  onClose={() => setNotificationsOpen(false)}
+                />
+              </>
+            )}
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>
                 <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
@@ -655,27 +664,37 @@ function ConversationBody({
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Label style={{ overflowWrap: "anywhere" }}>Thread ID: {threadId}</Menu.Label>
-                {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
-                <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxName}</Menu.Label>
-                <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
+                {thread.historical ? (
+                  <Menu.Label>Historical record · no live Session</Menu.Label>
+                ) : (
+                  <>
+                    {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxName}</Menu.Label>
+                    <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
+                  </>
+                )}
                 <Menu.Divider />
-                <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
-                  Notifications
-                </Menu.Item>
+                {!thread.historical && (
+                  <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                    Notifications
+                  </Menu.Item>
+                )}
                 <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
-                <Menu.Item
-                  color={sessionClosed ? undefined : "red"}
-                  leftSection={<SessionBox open={sessionClosed} size={15} />}
-                  closeMenuOnClick={false}
-                  onClick={() => {
-                    setAdmissionError(null);
-                    setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
-                      setAdmissionError(displayableError(cause))
-                    );
-                  }}
-                >
-                  {sessionClosed ? "Reopen Session" : "Close Session"}
-                </Menu.Item>
+                {!thread.historical && (
+                  <Menu.Item
+                    color={sessionClosed ? undefined : "red"}
+                    leftSection={<SessionBox open={sessionClosed} size={15} />}
+                    closeMenuOnClick={false}
+                    onClick={() => {
+                      setAdmissionError(null);
+                      setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
+                        setAdmissionError(displayableError(cause))
+                      );
+                    }}
+                  >
+                    {sessionClosed ? "Reopen Session" : "Close Session"}
+                  </Menu.Item>
+                )}
                 {admissionError && (
                   <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
                     {admissionError}

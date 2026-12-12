@@ -82,12 +82,13 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
   const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const threadWindowReady = threadsLive.snapshot !== null;
   const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
-  const delivery = useThreadDelivery(threadId, thread?.metadata.threadId === threadId);
-  const notices = useThreadNotices(thread === null ? [] : [threadId]);
+  const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
+  const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
-  const target = sessionEnvironment(thread?.session) ?? thread?.summary.sandbox;
+  const target = thread?.historical ? undefined : (sessionEnvironment(thread?.session) ?? thread?.summary.sandbox);
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) =>
@@ -116,8 +117,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED ||
     materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
-  const notice =
-    !materializationUnconfirmed && !commandsRequireReadySandbox && sandbox && inventoryFresh && !sandboxReady(sandbox)
+  const notice = thread?.historical
+    ? "Historical Thread. Showing retained history; this record has no live Session or runtime controls."
+    : !materializationUnconfirmed && !commandsRequireReadySandbox && sandbox && inventoryFresh && !sandboxReady(sandbox)
       ? "Execution Sandbox is unavailable. Central sampling controls remain available."
       : thread &&
         environment.snapshot &&
@@ -129,12 +131,14 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     ? DEFAULT_COMPOSER_PLACEHOLDER
     : sandboxComposerPlaceholder(sandbox, inventoryFresh);
   const canQueueCommands =
+    !thread?.historical &&
     !materializationUnconfirmed &&
     commandsRequireReadySandbox &&
     inventoryFresh &&
     sandbox !== undefined &&
     ((suspended && sandbox.configuration?.wakeOnSend) || sandboxStarting(sandbox));
   const canResumeSandbox =
+    !thread?.historical &&
     !materializationUnconfirmed &&
     commandsRequireReadySandbox &&
     inventoryFresh &&
@@ -145,6 +149,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     setError(null);
     if (snapshotThread) {
       setThread(snapshotThread);
+    } else if (!threadWindowReady) {
+      setThread(null);
     } else {
       setThread(null);
       void withinSessionCreate(threadId, () => getThread(threadId)).then(
@@ -159,7 +165,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     return () => {
       current = false;
     };
-  }, [snapshotThread, threadId]);
+  }, [snapshotThread, threadWindowReady, threadId]);
   useEffect(() => {
     if (thread !== null) finishSessionCreate(threadId);
   }, [thread, threadId]);
@@ -202,7 +208,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             />
             {thread && (
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
-                {target?.name ?? ""} · {harnessLabel(harness)}
+                {thread.historical
+                  ? "Historical Thread · read only"
+                  : `${target?.name ?? ""} · ${harnessLabel(harness)}`}
               </Text>
             )}
           </Box>
@@ -225,10 +233,17 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {sessionMaterializationLabel(thread)}
           </Text>
         )}
-        {thread?.metadata.archived && (
+        {thread?.historical ? (
           <Text role="status" c="dimmed">
-            Thread archived. Showing retained thread history; sending and runtime controls are unavailable.
+            Historical Thread. Showing retained history in read-only mode; archive status can still be changed from the
+            list.
           </Text>
+        ) : (
+          thread?.metadata.archived && (
+            <Text role="status" c="dimmed">
+              Thread archived. Showing retained thread history; sending and runtime controls are unavailable.
+            </Text>
+          )
         )}
         {notice && (
           <Text role="status" c="dimmed">
@@ -243,6 +258,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               drafts={drafts}
               thread={thread}
               available={
+                !thread.historical &&
                 !materializationUnconfirmed &&
                 inventoryFresh &&
                 (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)

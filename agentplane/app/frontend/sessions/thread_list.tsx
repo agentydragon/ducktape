@@ -5,7 +5,7 @@
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconFingerprint, IconSearch } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
 import { type JSX, useState } from "react";
 import { Link, useMatch, useNavigate } from "react-router";
 
@@ -31,7 +31,22 @@ import {
 } from "./thread_status";
 import { timestampLabel } from "./thread_presentation";
 
-function GroupStateIcon({ sandbox }: { sandbox: EnvironmentDescriptor | null }): JSX.Element {
+function GroupStateIcon({
+  sandbox,
+  historical,
+}: {
+  sandbox: EnvironmentDescriptor | null;
+  historical: boolean;
+}): JSX.Element {
+  if (historical) {
+    return (
+      <Tooltip label="Retained history; no live Session" withArrow>
+        <span className="agentplane-thread-list-state-icon" data-status="historical">
+          <IconHistory size={15} />
+        </span>
+      </Tooltip>
+    );
+  }
   if (sandbox === null) {
     return (
       <Tooltip label="Sandbox deleted" withArrow>
@@ -70,7 +85,8 @@ function ThreadRow({
   const harness = attachedHarness(summary.attached);
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
-  const readonly = sandbox === null;
+  const historical = thread.historical === true;
+  const readonly = historical || sandbox === null;
   const status = threadStatusFromSnapshot(thread, fresh);
   const archiveBlock = archiveBlockReason(thread, fresh);
   const className = [
@@ -88,7 +104,9 @@ function ThreadRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={readonly ? "Sandbox deleted — read only" : undefined}
+      title={
+        historical ? "Historical Thread — read only" : sandbox === null ? "Sandbox deleted — read only" : undefined
+      }
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -161,7 +179,7 @@ function ThreadGroupSection({
   onOpen: (thread: ThreadView) => void;
   onToggleArchived: (thread: ThreadView) => void;
 }): JSX.Element {
-  const deleted = group.sandbox === null;
+  const deleted = !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
@@ -177,8 +195,8 @@ function ThreadGroupSection({
     <div>
       <div className="agentplane-thread-group-links">
         <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>
-          <GroupStateIcon sandbox={group.sandbox} />
-          {deleted ? (
+          <GroupStateIcon sandbox={group.sandbox} historical={group.historical} />
+          {group.sandbox === null ? (
             groupLabel
           ) : (
             <Link
@@ -241,7 +259,7 @@ export function ThreadList({
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredThreadsLive();
   const sandboxesLive = useRequiredSandboxesLive();
-  const { listing, setListing, searchInput, setSearchInput } = useThreadListing();
+  const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useThreadListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
   const [error, setError] = useState<string | null>(null);
@@ -255,12 +273,15 @@ export function ThreadList({
     current
   );
   const archived = data?.archived_count ?? 0;
-  const notices = useThreadNotices(threads.map((thread) => thread.metadata.threadId));
+  const notices = useThreadNotices(
+    threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
+  );
 
   async function toggleArchived(thread: ThreadView): Promise<void> {
     setError(null);
     try {
-      await archiveThread(thread.metadata.threadId, !thread.metadata.archived);
+      const updated = await archiveThread(thread.metadata.threadId, !thread.metadata.archived, thread.historical);
+      if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
     } catch (reason: unknown) {
       setError(displayableError(reason));
     }
