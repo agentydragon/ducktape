@@ -46,6 +46,36 @@ func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
 	return p
 }
 
+func openSession(t *testing.T, ctx context.Context, client pb.ExecutorClient, scope *pb.ExecutionScope) (pb.Executor_OpenSessionClient, *pb.OpenSessionResponse) {
+	t.Helper()
+	stream, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil || first.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED || first.GetExecutionSessionId() == "" {
+		t.Fatalf("open session = %v, %v", first, err)
+	}
+	return stream, first
+}
+
+func sampleFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sample")
+	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+func openFile(t *testing.T, client pb.ExecutorClient, scope *pb.ExecutionScope, id, handle, path string) {
+	t.Helper()
+	opened, err := client.OpenFile(t.Context(), &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "open-file", HandleId: handle, Path: path})
+	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
+		t.Fatalf("open file = %v, %v", opened, err)
+	}
+}
+
 // active reports whether an execution session is open or opening.
 func active(p *Proxy) bool {
 	p.mu.Lock()
@@ -67,17 +97,8 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = p.Close() })
 	client := connect(t, p)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	scope := &pb.ExecutionScope{SessionId: "one"}
-	stream, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := stream.Recv()
-	if err != nil || first.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("open = %v, %v", first, err)
-	}
+	_, first := openSession(t, t.Context(), client, scope)
 	if first.GetShell().GetName() != "sh" || first.GetShell().GetPath() != "/bin/sh" {
 		t.Fatalf("unexpected shell: %v", first.GetShell())
 	}
@@ -136,20 +157,12 @@ func TestCanceledCallerDoesNotCancelAdmittedMutation(t *testing.T) {
 	b := &delayedBackend{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan error, 1)}
 	p := testProxy(t, b)
 	client := connect(t, p)
-	streamCtx, stopStream := context.WithCancel(context.Background())
-	defer stopStream()
 	scope := &pb.ExecutionScope{SessionId: "one"}
-	stream, err := client.OpenSession(streamCtx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = stream.Recv(); err != nil {
-		t.Fatal(err)
-	}
+	_, first := openSession(t, t.Context(), client, scope)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: "backend-session"})
+		_, err := client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, RequestId: "start", ExecutionSessionId: first.ExecutionSessionId})
 		done <- err
 	}()
 	<-b.entered
@@ -200,80 +213,39 @@ func TestCloseCancelsOpeningSession(t *testing.T) {
 }
 
 func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
-	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
-	client := connect(t, p)
-	scope := &pb.ExecutionScope{SessionId: "one"}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	old, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := old.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := first.GetExecutionSessionId()
-	path := filepath.Join(t.TempDir(), "sample")
-	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := client.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "file", HandleId: "handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
-	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("open file: %v %v", opened, err)
-	}
-	newer, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response, err := newer.Recv(); err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("resume: %v %v", response, err)
-	}
-	response, err := client.ReadFile(ctx, &pb.ReadFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "read", HandleId: "handle", Length: 10})
-	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED {
-		t.Fatalf("old connection handle still open: %v %v", response, err)
-	}
-}
-
-// A handle the backend already released is closed, not a cleanup failure: resume still succeeds.
-func TestResumeAfterBackendReleasedHandle(t *testing.T) {
-	core := nativeBackend(t)
-	p := testProxy(t, typedbackend.New(core, &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
-	client := connect(t, p)
-	scope := &pb.ExecutionScope{SessionId: "one"}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	old, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := old.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := first.GetExecutionSessionId()
-	path := filepath.Join(t.TempDir(), "sample")
-	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := client.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "file", HandleId: "released-handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
-	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("open file: %v %v", opened, err)
-	}
-	// Release the handle behind the proxy, which still tracks it.
-	backendSession, err := core.Session(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backendSession.CloseFile("released-handle"); err != nil {
-		t.Fatal(err)
-	}
-	newer, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response, err := newer.Recv(); err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("resume after released handle: %v %v", response, err)
+	for _, tc := range []struct {
+		name     string
+		released bool
+	}{{"open", false}, {"already released by backend", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			core := nativeBackend(t)
+			client := connect(t, testProxy(t, typedbackend.New(core, nil)))
+			scope := &pb.ExecutionScope{SessionId: "one"}
+			_, first := openSession(t, t.Context(), client, scope)
+			id := first.ExecutionSessionId
+			openFile(t, client, scope, id, "handle", sampleFile(t))
+			if tc.released {
+				// The proxy still tracks the handle when the backend releases it independently.
+				session, err := core.Session(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := session.CloseFile("handle"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resumed, err := client.OpenSession(t.Context(), &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response, err := resumed.Recv(); err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED || response.GetExecutionSessionId() != id {
+				t.Fatalf("resume = %v, %v", response, err)
+			}
+			response, err := client.ReadFile(t.Context(), &pb.ReadFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "read", HandleId: "handle", Length: 10})
+			if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || response.GetStatus().GetUpstreamCode() != typedbackend.UnknownFileCode {
+				t.Fatalf("read old handle = %v, %v, want unknown file", response, err)
+			}
+		})
 	}
 }
 
@@ -308,21 +280,11 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 	b := &delayedCloseBackend{entered: make(chan struct{}), release: make(chan struct{})}
 	p := testProxy(t, b)
 	c := connect(t, p)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	scope := &pb.ExecutionScope{SessionId: "one"}
-	old, err := c.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := old.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := first.GetExecutionSessionId()
-	if _, err = c.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "file", HandleId: "h", Path: "file:///tmp/file"}); err != nil {
-		t.Fatal(err)
-	}
+	_, first := openSession(t, ctx, c, scope)
+	id := first.ExecutionSessionId
+	openFile(t, c, scope, id, "h", "file:///tmp/file")
 	resumed, err := c.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
 	if err != nil {
 		t.Fatal(err)
@@ -352,14 +314,7 @@ func TestProcessChangeForwardedOnHeldSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	scope := &pb.ExecutionScope{SessionId: "one"}
-	stream, err := c.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	stream, first := openSession(t, ctx, c, scope)
 	res, err := c.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, ExecutionSessionId: first.ExecutionSessionId, RequestId: "start", ProcessId: "change", Argv: []string{"/bin/sh", "-c", "echo output"}, Cwd: "file:///tmp"})
 	if err != nil || res.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("start %v %v", res, err)
@@ -422,28 +377,14 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 func TestClosedHandlesDoNotAccumulate(t *testing.T) {
 	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	scope := &pb.ExecutionScope{SessionId: "one"}
-	stream, err := c.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, first := openSession(t, ctx, c, scope)
 	id := first.ExecutionSessionId
-	path := filepath.Join(t.TempDir(), "file")
-	if err = os.WriteFile(path, []byte("data"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := sampleFile(t)
 	for i := range 16 {
 		handle := fmt.Sprintf("handle-%d", i)
-		opened, err := c.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, RequestId: "open-file", ExecutionSessionId: id, HandleId: handle, Path: (&url.URL{Scheme: "file", Path: path}).String()})
-		if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
-			t.Fatalf("open: %v %v", opened, err)
-		}
+		openFile(t, c, scope, id, handle, path)
 		closed, err := c.CloseFile(ctx, &pb.CloseFileRequest{Scope: scope, RequestId: "close-file", ExecutionSessionId: id, HandleId: handle})
 		if err != nil || closed.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 			t.Fatalf("close: %v %v", closed, err)
