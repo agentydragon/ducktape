@@ -12,6 +12,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 )
 
 type observationSink struct {
@@ -100,7 +101,7 @@ func TestStreamingReasoningObservations(t *testing.T) {
 }
 
 func sse(frames ...string) *strings.Reader {
-	return strings.NewReader("data: " + strings.Join(frames, "\n\ndata: ") + "\n\n")
+	return strings.NewReader(wiretest.SSEEventStream(frames...))
 }
 
 func TestStreamingToolCallsAndReplay(t *testing.T) {
