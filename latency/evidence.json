@@ -39270,6 +39270,64 @@
         },
         "downstream": 10,
         "executable": "91dd20620d9e90524188890562cbd425a951a28259035f48b06a4af9d0daf039"
+      },
+      "integration": {
+        "base_devel": "25318f7467f2b8665d8741d653660e792dbf10d7",
+        "applied_pr": 23889,
+        "applied_commit": "1681da89ad7b16210e6c43cd03c5b1f0268576f2",
+        "public_libraries": 427,
+        "legacy_libraries": 0,
+        "method": "Bazel query on Debundle Lean, including generated lean_library rules. Build the seven targets and repeat with --nocache_test_results after changing only total_pure. Count every LeanCompile in the Bazel execution log. Hash each CLI, report and emitted file within the pair.",
+        "baseline": {
+          "inv": "1b45041c-d661-49af-ba63-e0b226a9e291",
+          "seconds": 65.245,
+          "tests": [
+            "//devinfra/js/debundle/lean:corejs_axioms_test",
+            "//devinfra/js/debundle/lean:exact_literal_move_axioms_test",
+            "//devinfra/js/debundle/lean:operations_axioms_test",
+            "//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke",
+            "//devinfra/js/debundle/lean/module_system_test:evaluation_test",
+            "//devinfra/js/debundle/lean/module_system_test:ordinary_import_inputs_test",
+            "//devinfra/js/debundle/lean/operations:materialize_publication_test"
+          ]
+        },
+        "edit": {
+          "inv": "6b8ff635-22a2-4b05-b934-13292aa8e6ae",
+          "seconds": 51.639,
+          "tests": [
+            "//devinfra/js/debundle/lean:corejs_axioms_test",
+            "//devinfra/js/debundle/lean:exact_literal_move_axioms_test",
+            "//devinfra/js/debundle/lean:operations_axioms_test",
+            "//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke",
+            "//devinfra/js/debundle/lean/module_system_test:evaluation_test",
+            "//devinfra/js/debundle/lean/module_system_test:ordinary_import_inputs_test",
+            "//devinfra/js/debundle/lean/operations:materialize_publication_test"
+          ]
+        },
+        "edit_hunk": "-47,7 +47,10 @@ theorem totalR_pure {\u03b1 : Type} (P : State W \u2192 Prop) {Q : \u03b1 \u2192 Prop} (a : \u03b1\n   fun s hs => \u27e8a, s, rfl, hs, ha\u27e9\n \n theorem total_pure {\u03b1 : Type} (P : State W \u2192 Prop) (a : \u03b1) : Total P (pure a : M W \u03b1) :=\n-  totalR_pure P a trivial\n+  by\n+    intro current hP\n+    refine \u27e8a, current, rfl, hP, ?_\u27e9\n+    constructor\n \n private theorem isSome_set! {\u03b1 : Type} (xs : Array (Array \u03b1)) (i j : Nat) (v : Array \u03b1)\n     (h : (xs[j]?).isSome) : ((xs.set! i v)[j]?).isSome := by\n",
+        "compiler_actions": [
+          [
+            "//devinfra/js/debundle/lean:corejs_ready_completion",
+            "k8-fastbuild",
+            "remote"
+          ],
+          [
+            "//devinfra/js/debundle/lean:corejs_ready_completion",
+            "rbe_linux_x64-opt-exec",
+            "remote"
+          ]
+        ],
+        "downstream": 0,
+        "links": 0,
+        "matching_sha256": {
+          "executables": {
+            "rbe_linux_x64-opt-exec": "a603e8bfdb21489a1890af1903b76dadd344cb966b9474132f73e3b0bee5b6fb",
+            "k8-fastbuild": "a603e8bfdb21489a1890af1903b76dadd344cb966b9474132f73e3b0bee5b6fb"
+          },
+          "report": "12f3ceb5cbcd886d38d5906a84999d3ff4d13870c4af9678555e62f5b522daaf",
+          "manifest": "60d40893359f5e6b2433ce748ef1cef3fa5157d5690291e3557df198bf5d3dbe"
+        },
+        "files": 408
       }
     }
   }

@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "4931f480be9bbfd5b6566452ef32e02fba1d065e72625a00dcaf2b1bfa57d33f";
+        "7cf067625864e146b78b08868adca638d89369df415c6f4558bbfeb429146f0d";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -668,7 +668,22 @@
               p(
                 "On 12 December, changing only the proof of CoreJS.total_pure triggered 54 downstream Lean compiles on ",
                 link(repo + "/tree/" + ops.commit, "devel at 1ab87d5577"),
-                ". All 162 of their outputs matched the baseline byte for byte. A local prototype using the ongoing public-module migration eliminated all 54. Keep the full audit and finish the migration before considering a rules_lean rewrite.",
+                ". All 162 of their outputs matched the baseline byte for byte. A public-module prototype eliminated all 54.",
+              ),
+              p(
+                "With ",
+                pr(23810),
+                " and ",
+                pr(23880),
+                " on devel and ",
+                pr(23889),
+                " applied, all 427 Lean libraries used the module system. We repeated the ",
+                inv(ops.integration.baseline.inv, "seven-test build"),
+                " with a ",
+                inv(ops.integration.edit.inv, "fresh proof edit"),
+                " in " +
+                  ops.integration.edit.seconds.toFixed(1) +
+                  " s. Only ReadyCompletion compiled, once per configuration. Neither CLI relinked. Both binaries, the report and all 408 JavaScript files matched byte for byte. All seven tests ran and passed in both builds, including the axiom audits and Excalidraw browser test. The earlier three-test timings below cover a different workload.",
               ),
               table(
                 [
@@ -1158,12 +1173,12 @@
                 "The ranking weighs reach, end-to-end time, implementation cost and risk. The first four address the common path. Hardware and recovery work target long waits. Estimates describe opportunities on affected heads and overlap.",
               ),
               row(
-                "1. Finish the public Lean module boundary",
+                "1. Keep proof edits local to their Lean module",
                 "Debundle · medium effort · strong local evidence · no new capacity",
-                "Finish the migration through Operations. Repeat the ",
+                "Check new Lean libraries for legacy imports. Repeat the ",
                 link("#proof-invalidation", "proof edit experiment"),
-                " after the last changes land. The ",
-                link("#operations", "full CLI prototype"),
+                " when build rules change. The ",
+                link("#operations", "Operations replay"),
                 " eliminated all 54 downstream proof recompiles. See the ",
                 link("#follow-up", "audit profile"),
                 ". Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
