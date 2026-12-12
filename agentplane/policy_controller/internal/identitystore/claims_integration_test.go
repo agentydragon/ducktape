@@ -28,7 +28,7 @@ func claimed(t *testing.T, err error) []Claim {
 
 // Registering and deleting race; whichever commits first decides, and a claim never names a deleted incarnation.
 func TestConcurrentRegisterAndDeleteHaveExactlyOneWinner(t *testing.T) {
-	store, db := openMigrated(t)
+	store := openMigrated(t)
 	const rounds = 40
 	for round := range rounds {
 		record := create(t, store, fmt.Sprintf("raced-%d", round))
@@ -50,13 +50,13 @@ func TestConcurrentRegisterAndDeleteHaveExactlyOneWinner(t *testing.T) {
 		}
 	}
 	var orphans int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM identity_claim c JOIN identity i ON i.uid = c.identity_uid WHERE i.deleted_at IS NOT NULL`).Scan(&orphans); err != nil || orphans != 0 {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM identity_claim c JOIN identity i ON i.uid = c.identity_uid WHERE i.deleted_at IS NOT NULL`).Scan(&orphans); err != nil || orphans != 0 {
 		t.Fatalf("claims on deleted incarnations = %d, error %v", orphans, err)
 	}
 }
 
 func TestRegisterIsFencedByTheIncarnationAndIsIdempotent(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	record := create(t, store, "claimed")
 	if _, err := store.RegisterClaim(t.Context(), "sandbox", record.Name, uuid.New(), "key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("register on another UID = %v, want ErrNotFound", err)
@@ -84,7 +84,7 @@ func TestRegisterIsFencedByTheIncarnationAndIsIdempotent(t *testing.T) {
 }
 
 func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	plain := create(t, store, "plain")
 	register(t, store, "session", plain, "s-2")
 	register(t, store, "sandbox", plain, "ns/box/uid")
@@ -121,7 +121,7 @@ func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) 
 }
 
 func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	live, other := create(t, store, "live"), create(t, store, "other")
 	register(t, store, "sandbox", live, "kept")
 	register(t, store, "sandbox", live, "stray")

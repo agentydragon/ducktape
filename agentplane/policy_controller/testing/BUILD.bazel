@@ -81,6 +81,7 @@ py_test(
     deps = [
         ":policy_controller_process",
         "//:conftest",
+        "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2_grpc",

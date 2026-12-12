@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
 from typing import Literal
 
 import pytest
 import pytest_bazel
+from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Page, Route, expect
+from python.runfiles import Runfiles
 
 from finance.plaid.spend.reconciliation import ReportStatus
 from finance.plaid.spend.ui.testing import sustainability
@@ -18,6 +21,7 @@ from finance.plaid.spend.ui.testing.spend_page import (
     select_spend_page,
     serve_windows,
 )
+from testing.asgi import serve_app_sync
 from testing.frontend_visual.capture import VisualPage
 
 # pytest_plugins loads these by name; Gazelle cannot see the dependencies.
@@ -26,9 +30,16 @@ from testing.frontend_visual.capture import VisualPage
 pytest_plugins = ("util.playwright", "finance.plaid.spend.ui.testing.spend_page")
 
 
+@pytest.fixture(scope="module")
+def component_url(runfiles: Runfiles) -> Iterator[str]:
+    directory = runfiles.root() / "ducktape/finance/plaid/spend/ui/harness"
+    with serve_app_sync(StaticFiles(directory=str(directory), follow_symlink=True)) as origin:
+        yield f"{origin}/sustainability_components.html"
+
+
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844)])
 async def test_sustainability_experimental_render(
-    page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
+    page: Page, view: VisualPage, dashboard_url: str, component_url: str, width: int, height: int
 ) -> None:
     requests: list[str] = []
     page.on(
@@ -65,25 +76,6 @@ async def test_sustainability_experimental_render(
         animations="disabled",
     )
 
-    for topic, explanation in [
-        ("portfolio value", "Current net value is the denominator"),
-        ("spending annualization", "Annualized from 90 covered complete days"),
-        ("scenario 1 comparison", "Current implied draw is 1.5 percentage points above this scenario."),
-        ("draw gauge scale", "Reference marks are comparisons, not safety thresholds or guarantees."),
-    ]:
-        help_button = page.get_by_role("button", name=f"About {topic}", exact=True)
-        await help_button.focus()
-        tooltip = page.get_by_role("tooltip").filter(has_text=explanation)
-        await expect_tooltip_rendered(tooltip)
-        await view.capture(
-            f"sustainability-help-{topic.replace(' ', '-')}-{width}",
-            label=f"{width}px {topic} help",
-            full_page=True,
-            animations="disabled",
-        )
-        await page.keyboard.press("Escape")
-        await expect(tooltip).to_be_hidden()
-
     history = page.get_by_role("region", name="Spending and funding history")
     await expect(history.get_by_label("Show 90-day average")).to_be_checked()
     await expect(history.get_by_text("Spending-only draw rate", exact=True)).to_have_count(0)
@@ -96,7 +88,7 @@ async def test_sustainability_experimental_render(
     await view.capture(
         f"sustainability-spending-excluding-taxes-{width}",
         label=f"{width}px spending dollars excluding taxes with tax-inclusive withdrawal percentages",
-        full_page=True,
+        target=history,
         animations="disabled",
     )
     await include_taxes.check()
@@ -110,11 +102,13 @@ async def test_sustainability_experimental_render(
     await expect(scenario_tooltip).to_contain_text("$2,750")
     await expect(scenario_tooltip).to_contain_text("1.5 percentage points above this scenario")
     await expect(scenario_tooltip).to_contain_text("After 12% modeled withdrawal tax.")
+    gauge = page.get_by_role("region", name="Tax-adjusted implied draw rate")
     if width == 1280:
         await view.capture(
             "sustainability-scenario-tooltip-desktop",
             label="1280px scenario details opened by hovering the 3% marker",
-            full_page=True,
+            target=gauge,
+            include=scenario_tooltip,
             animations="disabled",
         )
     await page.mouse.move(0, 0)
@@ -128,7 +122,8 @@ async def test_sustainability_experimental_render(
         await view.capture(
             "sustainability-scenario-tooltip-mobile",
             label="390px scenario details opened from the 3% marker",
-            full_page=True,
+            target=gauge,
+            include=scenario_tooltip,
             animations="disabled",
         )
         await page.keyboard.press("Escape")
@@ -142,13 +137,40 @@ async def test_sustainability_experimental_render(
     assert len(requests) == request_count
     view.errors.assert_none(context="Sustainability")
 
+    # Keep the overview and cross-panel interactions above. Each help example
+    # needs only the panel that owns the trigger and its portalled tooltip.
+    await serve_windows(page, sustainability.view())
+    for component, topic, explanation in [
+        ("portfolio", "portfolio value", "Current net value is the denominator"),
+        ("spending", "spending annualization", "Annualized from 90 covered complete days"),
+        ("gauge", "scenario 1 comparison", "Current implied draw is 1.5 percentage points above this scenario."),
+        ("gauge", "draw gauge scale", "Reference marks are comparisons, not safety thresholds or guarantees."),
+    ]:
+        await page.goto(f"{component_url}?{component}", wait_until="domcontentloaded")
+        section = page.get_by_test_id("component")
+        help_button = section.get_by_role("button", name=f"About {topic}", exact=True)
+        await help_button.focus()
+        tooltip = page.get_by_role("tooltip").filter(has_text=explanation)
+        await expect_tooltip_rendered(tooltip)
+        await view.capture(
+            f"sustainability-help-{topic.replace(' ', '-')}-{width}",
+            label=f"{width}px {topic} help",
+            target=section,
+            include=tooltip,
+            animations="disabled",
+        )
+        await page.keyboard.press("Escape")
+        await expect(tooltip).to_be_hidden()
+    view.errors.assert_none(context="Sustainability help")
+
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_sustainability_history_uses_distinct_colors(
-    page: Page, view: VisualPage, dashboard_url: str, scheme: Literal["light", "dark"]
+    page: Page, view: VisualPage, component_url: str, scheme: Literal["light", "dark"]
 ) -> None:
     await page.emulate_media(color_scheme=scheme)
-    await page.goto(f"{dashboard_url}/#/sustainability?window_days=90", wait_until="domcontentloaded")
+    await serve_windows(page, *(sustainability.window(days) for days in (30, 90, 365)))
+    await page.goto(f"{component_url}?history", wait_until="domcontentloaded")
     history = page.get_by_role("region", name="Spending and funding history")
     canvas = history.get_by_role("img")
     await expect(canvas).to_be_visible()
@@ -241,12 +263,13 @@ async def test_sustainability_shorter_curve_survives_missing_yearly_history(
 
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844), (320, 720)])
 async def test_sustainability_shared_history_tooltip_dates(
-    page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
+    page: Page, view: VisualPage, component_url: str, width: int, height: int
 ) -> None:
     await serve_windows(page, *sustainability.single_point_windows())
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(f"{dashboard_url}/#/sustainability", wait_until="domcontentloaded")
-    canvas = page.get_by_role("img", name="Annual funding including taxes by day")
+    await page.goto(f"{component_url}?history", wait_until="domcontentloaded")
+    history = page.get_by_role("region", name="Spending and funding history")
+    canvas = history.get_by_role("img", name="Annual funding including taxes by day")
     await expect(canvas).to_be_visible()
     bounds = await canvas.bounding_box()
     assert bounds is not None
@@ -276,7 +299,8 @@ async def test_sustainability_shared_history_tooltip_dates(
     await view.capture(
         f"sustainability-shared-history-tooltip-{width}",
         label=f"{width}px common endpoint and each average's inclusive start date",
-        full_page=True,
+        target=history,
+        include=tooltip,
         animations="disabled",
     )
     view.errors.assert_none(context="Sustainability shared history tooltip")
@@ -497,10 +521,12 @@ async def test_sustainability_scenario_marker_supports_touch(touch_view: VisualP
     await expect(tooltip).to_contain_text("Scenario 1: 3% draw rate")
     await expect(tooltip).to_contain_text("Supported monthly spending (USD/month):")
     await expect(tooltip).to_contain_text("After 12% modeled withdrawal tax.")
+    gauge = touch_page.get_by_role("region", name="Tax-adjusted implied draw rate")
     await touch_view.capture(
         "sustainability-scenario-touch-tooltip",
         label="Scenario details opened by tapping the 3% marker",
-        full_page=True,
+        target=gauge,
+        include=tooltip,
         animations="disabled",
     )
     await touch_page.get_by_role("heading", name="Spending and funding history", exact=True).tap()
@@ -515,20 +541,19 @@ async def test_sustainability_scenario_marker_supports_touch(touch_view: VisualP
     await expect_tooltip_hidden(tooltip)
 
 
-async def test_sustainability_short_gauge_fill_render(page: Page, view: VisualPage, dashboard_url: str) -> None:
+async def test_sustainability_short_gauge_fill_render(page: Page, view: VisualPage, component_url: str) -> None:
     await serve_windows(page, sustainability.view("low_draw"))
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
-    await select_spend_page(page, "Sustainability")
+    await page.goto(f"{component_url}?gauge", wait_until="domcontentloaded")
     gauge = page.get_by_role("region", name="Tax-adjusted implied draw rate")
     await expect(gauge.get_by_text("0.5%", exact=True)).to_be_visible()
-    await expect(page.get_by_role("button", name="Scenario 1: 3% draw rate")).to_be_visible()
+    await expect(gauge.get_by_role("button", name="Scenario 1: 3% draw rate")).to_be_visible()
     await view.capture(
         "sustainability-short-gauge-fill",
-        label="Synthetic 0.5% implied rate with a short gauge fill",
-        full_page=True,
+        label="Short implied draw gauge in its production desktop column",
+        target=gauge,
         animations="disabled",
     )
-    view.errors.assert_none(context="Sustainability short fill")
+    view.errors.assert_none(context="Standalone sustainability short fill")
 
 
 async def test_sustainability_scenario_tooltip_explains_unmodeled_tax(

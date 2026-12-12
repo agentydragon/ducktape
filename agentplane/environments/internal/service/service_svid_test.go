@@ -145,7 +145,10 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	objects := readerWithObjects(t, current, executionAccountObject(current.UID), other, otherAccount)
 	policy := newPolicy(t, objects)
 	identity := policy.CreateIdentityAndWait(t, identityName)
-	policy.CreateIdentityAndWait(t, otherName)
+	otherIdentity := policy.CreateIdentityAndWait(t, otherName)
+	current.Spec.Identity.UID, other.Spec.Identity.UID = identity.UID, otherIdentity.UID
+	objects.record(t, current)
+	objects.record(t, other)
 	identities := policy.View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,

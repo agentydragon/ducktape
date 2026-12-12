@@ -3,6 +3,7 @@ package migrations
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -13,7 +14,7 @@ import (
 
 func TestRemovedRangePositionsKeepRemovalsRecordedBeforeTheUpgrade(t *testing.T) {
 	db := baselineDB(t)
-	upTo(t, db, 19)
+	migratetest.UpTo(t, db, schema, 19)
 	followed, other := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{followed, other} {
 		postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,10,'fixture-source')`, id)

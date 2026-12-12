@@ -3,6 +3,7 @@ package migrations
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 )
@@ -12,13 +13,7 @@ import (
 func TestNumericConsumerReadsHistoricalStates(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 28); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 28)
 	insertRetainedEvidence(t, db)
 	if _, err := db.ExecContext(ctx, `INSERT INTO dispatch
 		(command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,created_at,updated_at)

@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { parse } from "acorn";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const util = "v4/core/util.js";
 const core = "v4/core/core.js";
@@ -16,17 +16,20 @@ const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const source = (name) => readFileSync(path.join(pkg, name), "utf8");
 const code = source(util);
 assert.equal(sha(code), "bb08133b11b478c8e715038fff26ebea204d7fd5443fba31fe138b142d202efb");
-const units = (text) => topLevelStatements(parse(text, { ecmaVersion: "latest", sourceType: "module" }));
+const utilAst = parseModule(path.join(pkg, util));
+const units = topLevelStatements(utilAst);
 const original = (id, name) => {
-  const { node, start, end } = units(code)[id];
+  const { node, start, end } = units[id];
   assert.equal(node.declaration.id.name, name);
   return code.slice(start, end);
 };
 const [mapper, formatter] = [original(8, "joinValues"), original(45, "stringifyPrimitive")];
-const [utilImport, coreImport] = [code, source(core)].map((text) => {
-  const { start, end } = units(text).find(({ node }) => node.type === "ImportDeclaration");
+const firstImport = (text, ast) => {
+  const { start, end } = ast.body.find(({ type }) => type === "ImportDeclaration");
   return text.slice(start, end);
-});
+};
+const utilImport = firstImport(code, utilAst);
+const coreImport = firstImport(source(core), parseModule(path.join(pkg, core)));
 assert.equal(utilImport, 'import { globalConfig } from "./core.js";');
 assert.equal(coreImport, 'import { members as installMembers } from "./util.js";');
 
@@ -103,12 +106,13 @@ for (const tree of [originalTree, out]) {
 const edited = path.join(dir, "edited");
 cpSync(out, edited, { recursive: true });
 const emittedUtil = readFileSync(path.join(out, util), "utf8");
-const edge = units(emittedUtil).find(
-  ({ node }) => node.type === "ImportDeclaration" && node.source.value === "./core.js"
+const edge = parseModule(path.join(out, util)).body.find(
+  (node) => node.type === "ImportDeclaration" && node.source.value === "./core.js"
 );
-const [binding] = edge.node.specifiers;
+const [binding] = edge.specifiers;
 assert.equal(binding.imported.name, "globalConfig");
-const wrong = emittedUtil.slice(0, binding.start) + "duringInit as globalConfig" + emittedUtil.slice(binding.end);
+assert.equal(emittedUtil.slice(edge.start, edge.end), utilImport);
+const wrong = emittedUtil.replace(utilImport, 'import { duringInit as globalConfig } from "./core.js";');
 write(edited, util, wrong);
 // Both files still exist and the import still resolves, but members now
 // reads the cell currently being initialized. The previously good root fails.

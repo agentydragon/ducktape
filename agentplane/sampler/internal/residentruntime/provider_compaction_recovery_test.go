@@ -141,7 +141,8 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	})
 	peer := peers()[0]
 	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	sendNestedExecCommand(t, peer, execute.SessionID, 9001)
+	codeSessionID := execute.Operation.SessionID
+	sendNestedExecCommand(t, peer, codeSessionID, 9001)
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
 		count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
 			WHERE conversation_id=$1 AND request_json->>'method'='process/start' AND result_json IS NULL`, session.ConversationID)
@@ -157,20 +158,20 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		t.Fatalf("pre-compaction context contained an ordinary inventory: %s", compact)
 	}
 	close(nestedGate)
-	receiveDelegateResponse(t, peer, 9001)
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
 	// The yielded cell can begin and settle a second effect during compaction.
-	sendNestedExecCommand(t, peer, execute.SessionID, 9002)
-	receiveDelegateResponse(t, peer, 9002)
+	sendNestedExecCommand(t, peer, codeSessionID, 9002)
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9002, "ok")
 	if err := peer.Send(codemode.Frame{
-		Type: codemode.DelegateRequest, ID: new(int64(9003)), SessionID: execute.SessionID,
+		Type: codemode.DelegateRequest, ID: new(int64(9003)), SessionID: codeSessionID,
 		Request: &codemode.Delegate{Type: "notification/send", CallID: "exec-call", CellID: "cell-1", Text: "nested work completed during compaction"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	receiveDelegateResponse(t, peer, 9003)
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9003, "ok")
 	close(compactionGate)
 
-	cellID := execute.SessionID + ":cell-1"
+	cellID := codeSessionID + ":cell-1"
 	continuation := receiveProviderRequest(t, requests)
 	if !bytes.Contains(continuation, []byte("opaque-compact-summary")) ||
 		bytes.Count(continuation, []byte("Active execution handles: ")) != 1 ||
@@ -179,8 +180,8 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		t.Fatalf("first continuation lost the summary, live handle, or notification: %s", continuation)
 	}
 	handle <- cellID
-	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, execute.SessionID, "session/wait")
-	completeCell(t, peer, execute.SessionID, wait.ID)
+	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, codeSessionID, "session/wait")
+	completeCell(t, peer, codeSessionID, wait.ID)
 
 	result := receiveProviderRequest(t, requests)
 	input := func(wire []byte) []json.RawMessage {

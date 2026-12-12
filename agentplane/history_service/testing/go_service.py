@@ -240,7 +240,10 @@ class GoHistoryService:
         identity = await self._writer_identity(writer, identity_name or f"history-{writer_id}", identity_uid)
         name = f"history-{writer_id}"
         sandbox = await records.create(
-            writer.namespace, name, {"template": "test-template", "running": True, "identity": {"name": identity.name}}
+            writer.namespace,
+            name,
+            {"template": "test-template", "running": True, "identity": {"name": identity.name}},
+            identity_uid=identity.uid,
         )
         owner = policy_service_pb2.WorkloadRegistrationOwner(
             namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity

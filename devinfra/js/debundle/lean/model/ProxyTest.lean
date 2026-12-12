@@ -92,7 +92,22 @@ private def checkTargetDescriptors : IO Unit := do
     | .throw (.error .type _) _ => pure ()
     | _ => throw (IO.userError s!"expected TypeError for {key}")
 
+private def nestedProxy : Nat → Expr
+  | 0 => .obj [.init (.str "answer") (.num 42)]
+  | n + 1 => .new constructor [.obj [.proto (nestedProxy n)], .obj []]
+
+private def checkGetDispatchLimit : IO Unit := do
+  let read := fun depth => Expr.get (nestedProxy depth) (.str "answer")
+  let run := fun depth => evalExpr 1000 ⟨[], .undef, none⟩ (read depth) (initialState world 0 [])
+  match run proxyGetDispatchLimit with
+  | .ok (.num n) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
+  | _ => throw (IO.userError "Proxy get exhausted its budget before the final ordinary read")
+  match run (proxyGetDispatchLimit + 1) with
+  | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
+  | _ => throw (IO.userError "Proxy get did not report the nested dispatch limit")
+
 def main : IO Unit := do
+  checkGetDispatchLimit
   checkResults
   checkUnsupported
   checkGetInvariant

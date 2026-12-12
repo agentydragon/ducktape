@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -203,11 +204,14 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 type SubjectObservation struct {
 	Revisions   []githubmodel.HeadRevision
 	PullRequest *githubmodel.PullRequestObservation
+	Branch      *BranchObservation
 }
 
 // CompleteSubject commits a subject read and its PR observation together under the subject lease.
 func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences []AccessFence, observation SubjectObservation) error {
-	return g.completeRefresh(ctx, lease, fences, func(tx transaction.Tx) error {
+	var branchChange *branchChange
+	err := g.completeRefresh(ctx, lease, fences, func(tx transaction.Tx) error {
+		branchChange = nil
 		subject, ok := lease.Key.(SubjectKey)
 		if !ok {
 			return errors.New("subject observations require a subject refresh lease")
@@ -218,6 +222,16 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 			}
 		}
 		at := now()
+		if observation.Branch != nil {
+			if subject.Kind != "branch" || len(fences) != 1 || fences[0].Key.RepositoryID != subject.RepositoryID {
+				return errors.New("a branch observation requires its branch and repository access fence")
+			}
+			var err error
+			branchChange, err = observeBranch(ctx, tx, subject, fences[0].Key, *observation.Branch, at)
+			if err != nil {
+				return err
+			}
+		}
 		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil {
 			return err
 		}
@@ -226,6 +240,13 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 		}
 		return nil
 	})
+	if err == nil && branchChange != nil {
+		countBranchObservation(ctx, branchChange.webhookSeen)
+		slog.InfoContext(ctx, "GitHub branch head observed", "repository", branchChange.repository,
+			"branch", branchChange.branch, "previous_head", branchLogValue(branchChange.previous),
+			"head", branchLogValue(branchChange.head), "webhook_seen", branchLogValue(branchChange.webhookSeen))
+	}
+	return err
 }
 
 // CompleteAccess validates repository access. A nil name retains the already stored name.

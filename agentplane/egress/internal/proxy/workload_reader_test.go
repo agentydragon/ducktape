@@ -82,7 +82,7 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	probe(http.StatusNoContent)
 	decisions := l.records.all()
 	last := decisions[len(decisions)-1]
-	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name}) || valueOf(last.SourcePodUID) != l.workload.Principal.PodUID {
+	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || valueOf(last.SourcePodUID) != l.workload.Principal.PodUID {
 		t.Fatalf("PolicyService admission lost workload provenance: %+v", last)
 	}
 

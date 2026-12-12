@@ -6,21 +6,18 @@ database."""
 
 import pytest
 
-from agentplane.app.testing.gateway_fixtures import (
-    dispatcher_database_url,
-    gateway_service,
-    sandbox_control,
-    session_dispatcher,
-)
 from agentplane.app.testing.integration_fixtures import (
     app,
     app_config,
     app_database_template,
     content,
+    controller_enabled,
     db_url,
+    dispatcher_database_url,
     engine,
     event_logs,
     gateway_access,
+    gateway_service,
     history,
     history_writer_namespaces,
     http,
@@ -28,6 +25,8 @@ from agentplane.app.testing.integration_fixtures import (
     namespace,
     operator_auth,
     refused_address,
+    sandbox_control,
+    session_dispatcher,
     store,
 )
 from agentplane.app.testing.thread_browser import (

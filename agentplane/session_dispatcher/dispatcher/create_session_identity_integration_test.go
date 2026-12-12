@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -73,7 +72,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
 	}
-	again, err := service.CreateSession(ctx, proto.Clone(request).(*dispatcherpb.CreateSessionRequest))
+	again, err := service.CreateSession(ctx, proto.CloneOf(request))
 	if err != nil || !proto.Equal(first, again) {
 		t.Fatalf("retry naming the same Identity = %v, %v; want the same Session %v", again, err, first)
 	}
@@ -81,7 +80,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 	} {
-		retry := proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+		retry := proto.CloneOf(request)
 		retry.Identity = identity
 		if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
 			t.Fatalf("retry naming Identity (%s) = %v, want AlreadyExists", name, err)

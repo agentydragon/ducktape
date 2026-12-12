@@ -3,20 +3,18 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "acorn";
 import { build } from "esbuild";
+import { parseModule } from "../../../native_js/parse_module.mjs";
 import { replay } from "./replay.mjs";
 
 const require = createRequire(import.meta.url);
 
-// Discard only spelling and offsets when comparing declarations across the ESTree printer.
-function statements(source) {
-  const { body } = parse(source, { sourceType: "module", ecmaVersion: 2022 });
-  return JSON.parse(JSON.stringify(body, (key, value) => (["start", "end", "raw"].includes(key) ? undefined : value)));
+function statements(source, nodes) {
+  return nodes.map(({ start, end }) => source.slice(start, end));
 }
 
-function checkPlacement(source, inputs, { out, verdict }) {
-  const body = statements(source);
+function checkPlacement(source, inputs, { out, entry, verdict }) {
+  const { body } = parseModule(entry);
   // In the pinned bundle esbuild records the upstream path in each __commonJS
   // factory's method key. The metafile independently enumerates the bundled inputs.
   const wrappers = new Map();
@@ -38,11 +36,11 @@ function checkPlacement(source, inputs, { out, verdict }) {
   }
   assert.deepEqual(verdict.modules.toSorted(), [...expected.keys()].sort());
   for (const [file, original] of expected) {
-    const emitted = statements(readFileSync(path.join(out, file), "utf8"));
-    const executable = emitted.filter(
+    const output = path.join(out, file);
+    const executable = parseModule(output).body.filter(
       (stmt) => stmt.type !== "ImportDeclaration" && !(stmt.type === "ExportNamedDeclaration" && !stmt.declaration)
     );
-    assert.deepEqual(executable, original, file);
+    assert.deepEqual(statements(readFileSync(output, "utf8"), executable), statements(source, original), file);
   }
 }
 

@@ -85,6 +85,9 @@ func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environment
 	}
 	described := proto.CloneOf(p.sandbox)
 	described.IdentityName = proto.String("demo-identity")
+	if described.IdentityUid == nil {
+		described.IdentityUid = proto.String("identity-uid")
+	}
 	return described, nil
 }
 
@@ -289,6 +292,18 @@ func TestSessionGatewayPreservesConflictAndUncertainOutcomes(t *testing.T) {
 		if response.Code != test.wantHTTP || codes.Code(body.Code) != test.wantCode || body.Detail == "" || !reflect.DeepEqual(peer.calls, test.wantCalls) {
 			t.Fatalf("status %d body %+v calls %v", response.Code, body, peer.calls)
 		}
+	}
+}
+
+func TestSessionGatewayRefusesARecreatedIdentityBeforeWritingThreadMetadata(t *testing.T) {
+	peer := &sessionTestPeer{sandbox: &environmentpb.EnvironmentDescriptor{
+		Target:      &identitypb.EnvironmentTarget{Namespace: "test-sandboxes", Name: "demo", Uid: "uid"},
+		IdentityUid: proto.String("earlier-identity-uid"),
+	}}
+	handler, fixture := sessionTestGateway(t, peer)
+	response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", `{"spec":{},"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","sandbox_uid":"uid"}`)
+	if response.Code != http.StatusConflict || len(peer.calls) != 0 {
+		t.Fatalf("create against a stale binding = HTTP %d, calls %v", response.Code, peer.calls)
 	}
 }
 

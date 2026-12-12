@@ -72,14 +72,12 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 		view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1
 		view.ExecutorDescription = executor.Description
 	case catalog.ServiceBinding:
-		switch {
-		case executor.LegacyDiscovery:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION
-		case executor.Kind == catalog.Environments:
+		switch executor.Kind {
+		case catalog.Environments:
 			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS
-		case executor.Kind == catalog.SessionDispatcher:
+		case catalog.SessionDispatcher:
 			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER
-		case executor.Kind == catalog.History:
+		case catalog.History:
 			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY
 		default:
 			return nil, fmt.Errorf("unknown service executor %q for group %q", executor.Kind, key)

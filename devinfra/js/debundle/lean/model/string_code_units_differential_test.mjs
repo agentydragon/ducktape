@@ -2,6 +2,28 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
 const text = "a😀z";
+const codePointArgs = [
+  [],
+  [1],
+  [2],
+  [3],
+  [4],
+  [-1],
+  [-0.5],
+  [1.9],
+  [NaN],
+  [Infinity],
+  [-Infinity],
+  ["0x2"],
+  ["bad"],
+  [null],
+  [true],
+];
+const isolated = String.fromCharCode(0xd83d, 65, 0xdc00);
+const codePoints = [
+  ...codePointArgs.map((args) => text.codePointAt(...args) ?? null),
+  ...[[], [1], [2], [3]].map((args) => isolated.codePointAt(...args) ?? null),
+];
 const results = [
   ...[
     [],
@@ -32,7 +54,10 @@ const results = [
   ),
 ];
 const output = execFileSync(process.env.STRING_CODE_UNITS, { encoding: "utf8" });
-const expected = results.map((s) => Array.from({ length: s.length }, (_, index) => s.charCodeAt(index)));
+const expected = [
+  ...codePoints,
+  ...results.map((s) => Array.from({ length: s.length }, (_, index) => s.charCodeAt(index))),
+];
 assert.deepEqual(
   output
     .trimEnd()

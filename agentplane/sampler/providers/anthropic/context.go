@@ -154,11 +154,11 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if err != nil {
 		return err
 	}
-	found, err := findToolCall(calls, call.CallID)
+	found, err := protocol.FindToolCall(calls, call.CallID)
 	if err != nil {
 		return err
 	}
-	if found.SourceRecord != call.SourceRecord || found.Name != call.Name || found.Input != call.Input || found.Encoding != call.Encoding {
+	if found != call {
 		return fmt.Errorf("tool invocation provenance changed for %q", call.CallID)
 	}
 	blocks, err := anthropicParts(parts)
@@ -233,16 +233,7 @@ func (c *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
 	if err != nil {
 		return protocol.ToolInvocation{}, err
 	}
-	return findToolCall(calls, callID)
-}
-
-func findToolCall(calls []protocol.ToolInvocation, callID string) (protocol.ToolInvocation, error) {
-	for _, call := range calls {
-		if call.CallID == callID {
-			return call, nil
-		}
-	}
-	return protocol.ToolInvocation{}, protocol.ErrMissing
+	return protocol.FindToolCall(calls, callID)
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
@@ -257,13 +248,7 @@ func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
 	if err != nil {
 		return nil, err
 	}
-	pending := make([]protocol.ToolInvocation, 0, len(calls))
-	for _, call := range calls {
-		if !answered[call.CallID] {
-			pending = append(pending, call)
-		}
-	}
-	return pending, nil
+	return protocol.DeleteAnsweredCalls(calls, answered), nil
 }
 
 func (c *Context) visitToolBlocks(role Role, kind BlockType, visit func(int, map[string]json.RawMessage) error) error {

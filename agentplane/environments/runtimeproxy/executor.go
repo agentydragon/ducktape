@@ -120,7 +120,7 @@ func (s *executorServer) OpenSession(
 		return err
 	}
 	defer stop()
-	request = proto.Clone(request).(*executorpb.OpenSessionRequest)
+	request = proto.CloneOf(request)
 	request.Scope.ExpectedIncarnationUid = connection.podUID
 	private, err := executorpb.NewExecutorClient(connection.direct).OpenSession(ctx, request)
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *executorServer) OpenSession(
 			return err
 		}
 		if first {
-			response = proto.Clone(response).(*executorpb.OpenSessionResponse)
+			response = proto.CloneOf(response)
 			response.IncarnationUid = connection.podUID
 			first = false
 		}

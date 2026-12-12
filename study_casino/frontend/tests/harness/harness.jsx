@@ -3,11 +3,12 @@
 // renders a deterministic, populated screenshot without contacting the
 // backend. The `?page=` query param (set by the visual sweep) selects a
 // scenario: full-app renders with different mocked `/state` payloads, or
-// standalone components that carry transient React state in production.
+// standalone production components.
 
 import { createRoot } from "react-dom/client";
 
 import StudyCasino, { CasinoStyles } from "../../study_casino.jsx";
+import { StreakStrip } from "../../StreakStrip.jsx";
 import { SessionAwardToast } from "../../StudyView.jsx";
 import { ChangelogModal } from "../../ChangelogModal.jsx";
 import { COLORS } from "../../shared/theme.js";
@@ -150,10 +151,13 @@ const SCENES = {
     return <StudyCasino />;
   },
   // Long streak with a banked rest day and today's bonus still unclaimed.
-  streak_rest: () => {
-    casinoSync.state.set({ ...BASE_STATE, credit_state: UNCLAIMED_STATE });
-    return <StudyCasino />;
-  },
+  streak_rest: () => (
+    <Standalone>
+      <div id="shot" style={{ display: "inline-block" }}>
+        <StreakStrip creditState={UNCLAIMED_STATE} activeSession={null} activeElapsed={0} />
+      </div>
+    </Standalone>
+  ),
   // 3 minutes into a session, 2:00 from the daily-bonus threshold.
   active_bonus_countdown: () => {
     seedActiveSession(3);

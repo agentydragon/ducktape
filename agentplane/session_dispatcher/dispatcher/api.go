@@ -213,7 +213,7 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		environment.IdentityName == nil || environment.GetIdentityName() != identity.GetName() {
+		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}

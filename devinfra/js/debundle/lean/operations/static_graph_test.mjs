@@ -75,6 +75,63 @@ export { state }
   assert.equal(emitted.state, original.state);
 });
 
+test("a cyclic observer sees the exported var before it receives the hoisted function", async () => {
+  const input = path.join(tmp, "cycle");
+  mkdirSync(input);
+  writeFileSync(
+    path.join(input, "entry.mjs"),
+    `import { early, read } from "./observer.mjs";
+function ready() {}
+var current = ready;
+export { current };
+export const initial = early;
+export const same = read() === ready;
+`
+  );
+  writeFileSync(
+    path.join(input, "observer.mjs"),
+    `import { current } from "./entry.mjs";
+export const early = typeof current;
+export function read() { return current; }
+`
+  );
+  const observe = async (tree) => {
+    const { initial, current, same } = await import(pathToFileURL(path.join(tree, "entry.mjs")));
+    return [initial, typeof current, same];
+  };
+  const original = await observe(input);
+  assert.deepEqual(original, ["undefined", "function", true]);
+
+  const move = (order, out) => {
+    const request = { source: "entry.mjs", target: "worker.mjs", units: [1, 2], imports: { "entry.mjs": order } };
+    writeFileSync(path.join(input, "operations.json"), JSON.stringify([request]));
+    return split(input, out, "entry.mjs", ["--lower-all"]);
+  };
+  const published = path.join(tmp, "cycle-out");
+  const accepted = move(["observer.mjs", "worker.mjs"], published);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(JSON.parse(accepted.stdout).modules.sort(), ["entry.mjs", "observer.mjs", "worker.mjs"]);
+  assert.deepEqual(await observe(published), original);
+
+  // Forward the hoisted function under the same public name. The final
+  // value is identical, but the cyclic import sees it before the assignment.
+  const wrong = path.join(tmp, "cycle-wrong-cell");
+  cpSync(published, wrong, { recursive: true });
+  const entry = path.join(wrong, "entry.mjs");
+  const source = readFileSync(entry, "utf8");
+  const changed = source.replace(/(export\s*\{[^}]*?)\bcurrent\b/, "$1ready as current");
+  assert.notEqual(changed, source);
+  writeFileSync(entry, changed);
+  assert.deepEqual(await observe(wrong), ["function", "function", true]);
+
+  // Running the worker first would expose the same early value.
+  const rejected = path.join(tmp, "cycle-refused");
+  const refused = move(["worker.mjs", "observer.mjs"], rejected);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /operation 1: move changes executable source order/);
+  assert.equal(existsSync(rejected), false);
+});
+
 test("split a provider, an importer and its worker while the original consumer observes the live export", async () => {
   const input = copyInput("source");
   // An unrelated sibling need not even parse.

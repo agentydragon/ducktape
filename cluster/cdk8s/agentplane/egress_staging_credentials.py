@@ -65,7 +65,7 @@ from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
 
@@ -82,7 +82,9 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FORGEJO_HAKU_POLICY = "forgejo-haku"
-FORGEJO_FINANCE_AGENT_POLICY = "forgejo-finance-agent"
+FINANCE_AGENT_POLICY = "finance-agent-agentplane"
+HAKU_FINANCE_POLICY = "finance-agent-haku"
+HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -137,7 +139,8 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     )
     _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _finance_git(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -259,17 +262,20 @@ def _present(
         scope,
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(credential)
+        ),
     )
 
 
 def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
     # Keep the current PolicySet name so existing bindings select the two repositories.
     rules = []
-    for name, repo in (
-        (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private"),
-        (gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape"),
-    ):
+    repositories = {
+        gaffer_archive.CONTRIBUTOR_TOKEN: "gaffer-private",
+        gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN: "ducktape",
+    }
+    for name, repo in repositories.items():
         EgressCredential(
             scope,
             f"egresscredential-{name}",
@@ -285,7 +291,9 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
         scope,
         f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
         metadata=ApiObjectMetadata(name=GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(*repositories)
+        ),
     )
 
 
@@ -389,38 +397,86 @@ def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, c
     )
 
 
-def _forgejo_finance_agent(
-    scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str
-) -> None:
-    # Sources directly from the `forgejo` namespace, where tf/gitops/finance-agent creates the
-    # Secret -- unlike `_forgejo_haku` above, nothing else needs a copy of it, so there is no
-    # existing namespace to piggyback on.
+def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
     source = _copy_secret(
         scope,
-        "forgejo-finance-agent",
+        HAKU_GITLAB_POLICY,
         reader=reader,
         credentials_namespace=credentials_namespace,
-        source_namespace="forgejo",
-        source="finance-agent-git-creds",
-        key="password",
+        source_namespace="gitlab",
+        source=HAKU_GITLAB_POLICY,
+        key="token",
     )
-    _present(
+    EgressCredential(
         scope,
-        FORGEJO_FINANCE_AGENT_POLICY,
-        namespace=namespace,
-        credential="forgejo-finance-agent",
-        description=(
-            "The password of the `finance-agent` account on the internal Forgejo, the service "
-            "user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal "
-            "financial-leash agent workspace. Requests carrying it act as that account with its "
-            "full authority, but the account owns exactly one repo, so the blast radius is that "
-            "repo alone."
+        f"egresscredential-{HAKU_GITLAB_POLICY}",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_POLICY, namespace=namespace),
+        definition=EgressCredentialSpecForProvider(
+            description=(
+                "The api + write_repository personal access token of `haku-agent`, Haku's GitLab "
+                "service account (tf/gitops/gitlab). It acts with that account's project memberships, "
+                "the GitLab counterpart of `forgejo-haku`. Git sends it as the Basic password; the API "
+                "takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses."
+            ),
+            source=source,
+            targets=[
+                _BASIC_PASSWORD,
+                _BEARER,
+                EgressCredentialSpecForProviderTargets(
+                    header="PRIVATE-TOKEN", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+                ),
+            ],
         ),
-        source=source,
-        # Same Basic-auth shape as forgejo-haku.
-        target=_BASIC_PASSWORD,
-        rules=_forgejo_rules("forgejo-finance-agent"),
     )
+    # No method or path list, for the reason in `_forgejo_rules`: the token is account-wide.
+    PolicySet(
+        scope,
+        f"egresspolicy-{HAKU_GITLAB_POLICY}",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_POLICY, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")])
+        ),
+    )
+
+
+def _finance_git(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    repo = "/agentydragon/finance-agent.git"
+    for credential in (FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY):
+        source = _copy_secret(
+            scope,
+            credential,
+            reader=reader,
+            credentials_namespace=credentials_namespace,
+            source_namespace="gitlab",
+            source=credential,
+            key="password",
+        )
+        _present(
+            scope,
+            credential,
+            namespace=namespace,
+            credential=credential,
+            description=(
+                f"GitLab project token {credential} for fetching and pushing agentydragon/finance-agent, "
+                "including direct pushes to main. Use HTTP Basic with username oauth2."
+            ),
+            source=source,
+            target=_BASIC_PASSWORD,
+            rules=[
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.GET,
+                    paths=[f"{repo}/info/refs"],
+                ),
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.POST,
+                    paths=[f"{repo}/git-upload-pack", f"{repo}/git-receive-pack"],
+                ),
+            ],
+        )
 
 
 def _google_readonly(scope: Construct, *, namespace: str) -> None:
@@ -713,7 +769,8 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         paths=["/"],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(credential, history),
         ),
     )
 
@@ -773,7 +830,8 @@ def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(QUEST_SCHEDULER_READ_POLICY),
         ),
     )
 
@@ -809,7 +867,8 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(THRIVE_READ_POLICY),
         ),
     )
 

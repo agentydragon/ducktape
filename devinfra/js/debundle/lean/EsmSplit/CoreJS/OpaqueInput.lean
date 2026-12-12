@@ -1,7 +1,13 @@
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.OpaqueContext
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.Lower
+module
+
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.OpaqueContext
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.Syntax
+public import EsmSplit.Lower
+
+public section
 
 /-! Build a top-level opaque statement for structural proofs from a parsed, scope-annotated source unit.
 The parser and scope resolver supply identifier classifications. The caller must bind the code ID

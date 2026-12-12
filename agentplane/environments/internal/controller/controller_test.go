@@ -106,11 +106,6 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	rows, db := recordstoretesting.Listening(t)
 	recordDatabases[rows] = db
 	t.Cleanup(func() { delete(recordDatabases, rows) })
-	// A Sandbox acts as an Identity; the fixture's names a live one, created through PolicyService below.
-	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
-	})
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
@@ -138,6 +133,15 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 		}}).Build()
 	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	// The fixture Sandbox stores the exact Identity created through PolicyService.
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
+		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+	}
+	if template != nil {
+		sandbox.Spec.TemplateUID = template.UID.String()
+	}
+	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
@@ -654,6 +658,31 @@ func TestStartResolvesTheTemplateAsItIsThen(t *testing.T) {
 	pod := getPod(t, c)
 	if pod == nil || pod.Spec.Containers[0].Image != "test-image:v2" {
 		t.Fatalf("restarted Pod = %v, want the updated template's image", pod)
+	}
+}
+
+func TestResumeDoesNotUseASameNameTemplateSuccessor(t *testing.T) {
+	initial := testTemplate("test-image:v1")
+	r, c := newReconciler(t, true, initial)
+	reconcileOnce(t, r)
+	setRunning(t, r, false)
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+
+	successor := testTemplate("test-image:v2")
+	successor.UID = uuid.New()
+	r.Templates.(testTemplates)[successor.Name] = *successor
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+
+	if pod := getPod(t, c); pod != nil {
+		t.Fatalf("resumed from the same-name successor: %v", pod)
+	}
+	if reason := runningReason(t, r); reason != "TemplateNotFound" {
+		t.Fatalf("Running reason = %s, want TemplateNotFound", reason)
+	}
+	if got := getSandbox(t, r).Spec.TemplateUID; got != initial.UID.String() {
+		t.Fatalf("stored template UID = %s, want %s", got, initial.UID)
 	}
 }
 
@@ -1318,7 +1347,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 func TestFailedQuiesceAttemptStatusWriteDoesNotCallRuntime(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
-	refuseRecordWrites(t, r, `NEW.object->'status' ? 'quiesceAttempt'`)
+	refuseRecordWrites(t, r, `NEW.object->'status'->'quiesceAttempt' IS NOT NULL`)
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("attempt status write error = %v, want the refusal", err)
 	}

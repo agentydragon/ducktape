@@ -485,13 +485,16 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
         )
     assert policy.sandbox_records is not None
+    identity_uid = identities[SUBJECT_A].identity.uid
     sandbox = await policy.sandbox_records.create(
-        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        SANDBOX_A,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=identity_uid,
     )
     await policy.sandbox_records.patch_status(
         SANDBOX_NAMESPACE, SANDBOX_A, {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}
     )
-    identity_uid = identities[SUBJECT_A].identity.uid
     runner = await register_runner(
         server, policy, sandbox_a_owner(sandbox["metadata"]["uid"], identity_uid), pod.metadata.uid
     )
@@ -974,7 +977,10 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
     replacement = await records.create(
-        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        SANDBOX_A,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=egress.identity_uid,
     )
     assert replacement["metadata"]["uid"] != egress.sandbox_uid
     await register_runner(
@@ -1053,7 +1059,10 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     name = "sb-vm"
     assert egress.policy.sandbox_records is not None
     sandbox = await egress.policy.sandbox_records.create(
-        SANDBOX_NAMESPACE, name, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        name,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=egress.identity_uid,
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,

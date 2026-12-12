@@ -84,13 +84,46 @@ macro_rules
       | with_reducible refine M.le_discard ?_
       | split)
 
+private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (base : Val) (k : PropertyKey) :
+    getOrdinaryFromWith (fun x => x) call a base k ⊑ getOrdinaryFromWith (fun x => x) call' a base k := by
+  unfold getOrdinaryFromWith
+  repeat' first | exact h _ _ _ | mono_step
+
+/-- Compare a single dispatch, leaving both nested reads abstract. -/
+private theorem getFromStep_le {call call' : Call W} (h : Call.le call call')
+    {read read' : Addr → Val → PropertyKey → M W Val}
+    (reads : ∀ a base k, read a base k ⊑ read' a base k) (a : Addr) (base : Val) (k : PropertyKey) :
+    getFromStep (fun x => x) call read a base k ⊑ getFromStep (fun x => x) call' read' a base k := by
+  unfold getFromStep
+  refine M.le_bind (M.le_refl _) ?_
+  intro found
+  cases found with
+  | none => exact getOrdinaryFromWith_le h a base k
+  | some proxy =>
+    refine M.le_bind (reads proxy.handler (.obj proxy.handler) (.str "get")) ?_
+    intro trap
+    have forward := reads proxy.target base k
+    have trapped := M.le_bind (h trap (.obj proxy.handler) [.obj proxy.target, k.val, base])
+      (fun result => M.le_refl (proxyCheckGet proxy.target k result))
+    cases trap <;> first | exact forward | exact trapped
+
+private theorem getFromWithFuel_le {call call' : Call W} (h : Call.le call call') (depth : Nat)
+    (a : Addr) (base : Val) (k : PropertyKey) :
+    getFromWithFuel (fun x => x) call depth a base k ⊑ getFromWithFuel (fun x => x) call' depth a base k := by
+  induction depth generalizing a base k with
+  | zero =>
+    unfold getFromWithFuel
+    refine M.le_bind (M.le_refl _) ?_
+    intro found
+    cases found with
+    | none => exact getOrdinaryFromWith_le h a base k
+    | some _ => exact M.le_refl _
+  | succ depth ih => exact getFromStep_le h ih a base k
+
 theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
-    (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k := by
-  unfold getFrom getFromWith getOrdinaryFromWith
-  repeat'
-    first
-    | exact h _ _ _
-    | mono_step
+    (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k :=
+  getFromWithFuel_le h proxyGetDispatchLimit a base k
 
 theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
     reflectedGetWith (fun run => run) call args ⊑ reflectedGetWith (fun run => run) call' args := by

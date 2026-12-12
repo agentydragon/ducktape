@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -13,30 +14,18 @@ import (
 // backfill before the numeric-only application's migration gate can pass.
 func upWithEnumBackfill(t *testing.T, db *sql.DB) error {
 	t.Helper()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 31); err != nil {
-		t.Fatal("apply enum expansion:", err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 31)
 	if _, err := db.ExecContext(t.Context(), "CALL backfill_dispatch_enum_values(2)"); err != nil {
 		t.Fatal("backfill enums:", err)
 	}
-	_, err = provider.UpTo(t.Context(), 33)
+	_, err := provider.UpTo(t.Context(), 33)
 	return err
 }
 
 func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 30); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 30)
 
 	const uid = "00000000-0000-4000-8000-000000000032"
 	const oldInsert = `INSERT INTO dispatch
@@ -113,8 +102,7 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 	}
 	// A rollback image can still initialize and update rows created by a
 	// numeric-only replica. Its SQL never mentions the shadow columns.
-	legacySchema := schema
-	legacySchema.Files = migrationFilesThrough(t, 30)
+	legacySchema := migratetest.Through(t, schema, 30)
 	legacy, err := legacySchema.Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -198,13 +186,7 @@ func TestDispatcherNumericWriterOverlap(t *testing.T) {
 func TestInterruptedNumericReceiptIndexBuildResumes(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 32); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 32)
 	insertRetainedEvidence(t, db)
 	if _, err := db.ExecContext(ctx, `CREATE INDEX CONCURRENTLY ix_dispatch_active_session_position_value
 		ON dispatch ((1/(length(command_id)-length(command_id))))`); err == nil {

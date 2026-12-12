@@ -67,7 +67,7 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if err != nil || again.GetAttached() == nil {
 		t.Fatalf("retry=%v err=%v", again, err)
 	}
-	changed := proto.Clone(request).(*harnesshostpb.CreateSessionRequest)
+	changed := proto.CloneOf(request)
 	changed.Spec.Cwd = "/changed"
 	if _, err := h.CreateSession(ctx, changed); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("changed creation=%v", err)

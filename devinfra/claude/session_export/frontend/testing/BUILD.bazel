@@ -49,8 +49,7 @@ ts_library(
     ],
 )
 
-# The screenshot harness mounts the full app with deterministic API fixtures. CI publishes
-# the desktop, dark, and narrow captures on the PR visual-review page.
+# Render tool results independently and use the full app for viewer interactions.
 ts_library(
     name = "visual_entry",
     srcs = ["visual-entry.tsx"],
@@ -59,12 +58,15 @@ ts_library(
     deps = [
         ":mock_fetch",
         ":noisy_session",
+        ":pages",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//devinfra/claude/session_export/frontend:app",
+        "//devinfra/claude/session_export/frontend:tool_run",
+        "//devinfra/claude/session_export/frontend:transcript",
     ],
 )
 

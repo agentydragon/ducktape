@@ -312,6 +312,7 @@ agentplane_vitest_test(
         ":client",
         ":list",
         ":live",
+        ":resources",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",

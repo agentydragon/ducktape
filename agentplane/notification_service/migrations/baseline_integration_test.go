@@ -1,22 +1,18 @@
 package migrations
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-
-	"github.com/pressly/goose/v3"
-
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -24,7 +20,7 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, Up, &integrationDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
 func cloneDatabase(t *testing.T) *sql.DB {
@@ -32,13 +28,6 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	db.SetMaxOpenConns(4)
 	return db
-}
-
-func resetSchema(t *testing.T, db *sql.DB) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func newStore(db *sql.DB) *subscriptionstore.Store {
@@ -60,6 +49,9 @@ func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (subscriptions
 
 func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	owner, subscription := seedSubscription(t, db, "fresh-session")
 	var owned int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1 AND session_id = $2 AND owner_identity_name = $3 AND owner_identity_uid = $4`,
@@ -67,14 +59,13 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 15)
-	if err := applyBaseline(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 13).Up(t.Context(), db); err != nil {
 		t.Fatal("previous binary baseline provider on expanded schema:", err)
 	}
 }
 
 func TestBaselineRejectsUnknownObjectsOnFreshHistory(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	if _, err := db.ExecContext(t.Context(), `CREATE TABLE retained_user_data (id int)`); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +81,6 @@ func TestBaselineRejectsUnknownObjectsOnFreshHistory(t *testing.T) {
 
 func TestConcurrentUpSerializesFreshBaseline(t *testing.T) {
 	db := cloneDatabase(t)
-	resetSchema(t, db)
 	start := make(chan struct{})
 	errors := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -145,19 +135,4 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 		}
 	}
 	t.Fatalf("Goose version %d is not applied", version)
-}
-
-// applyBaseline isolates the current baseline's adoption guard from later additive migrations.
-func applyBaseline(ctx context.Context, db *sql.DB) error {
-	script, err := scripts.ReadFile("notifications/00013_baseline.sql")
-	if err != nil {
-		return err
-	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fstest.MapFS{"00013_baseline.sql": &fstest.MapFile{Data: script}},
-		goose.WithTableName("notification_service_goose_version"), goose.WithDisableGlobalRegistry(true))
-	if err != nil {
-		return err
-	}
-	_, err = provider.Up(ctx)
-	return err
 }

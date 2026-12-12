@@ -145,7 +145,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{
 			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
-			Identity: &sandboxapi.IdentityRef{Name: identityName},
+			Identity: &sandboxapi.IdentityRef{Name: identityName, UID: created.UID},
 		},
 	}
 	if err := stores[0].Create(t.Context(), sandbox); err != nil {

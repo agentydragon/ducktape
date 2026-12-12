@@ -6,14 +6,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	pb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 )
 
 func TestAppServiceSVIDCanWatchSubscriptionsWithoutBecomingAnIdentity(t *testing.T) {
-	s := newServer(t, func(config *serverConfig) {
-		config.operatorReaderServices = []string{peertls.AppURI}
-	})
+	s := newServer(t)
 	s.subscribe(t, "app-svid-reader")
 
 	watch := func(client pb.NotificationsClient, token string) error {
@@ -29,17 +26,9 @@ func TestAppServiceSVIDCanWatchSubscriptionsWithoutBecomingAnIdentity(t *testing
 		}
 		return err
 	}
-	requireCode(t, watch(s.serviceClient, ""), codes.OK)
+	requireCode(t, watch(s.client, operatorCaller), codes.OK)
 	requireCode(t, watch(s.client, operatorToken), codes.Unauthenticated)
 
-	wrongCredentials, err := s.ca.Issue(t, peertls.ActionsURI).ClientCredentials(peertls.NotificationsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrongConnection, err := grpc.NewClient(s.serviceAddress, grpc.WithTransportCredentials(wrongCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = wrongConnection.Close() })
+	wrongConnection := s.connect(t, s.routes.address, peertls.ActionsURI)
 	requireCode(t, watch(pb.NewNotificationsClient(wrongConnection), ""), codes.PermissionDenied)
 }

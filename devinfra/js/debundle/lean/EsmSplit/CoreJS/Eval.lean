@@ -584,6 +584,8 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
   if name == Object.getOwnPropertyDescriptorsHandle then
     sync (getOwnPropertyDescriptors (args.headD .undef))
+  else if let some op := CollectionCall.local? name this args then
+    sync (op.run this args)
   else do
     let state ← sync getState
     if hostAnswers state name this args then sync (hostCall name this args)

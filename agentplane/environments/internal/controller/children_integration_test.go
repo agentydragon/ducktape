@@ -320,7 +320,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
-	acting := &sandboxapi.IdentityRef{Name: agent.Name}
+	acting := &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID}
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
 		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",
 	}}

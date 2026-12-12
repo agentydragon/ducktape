@@ -54,3 +54,18 @@ async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
   estimates. For repeatable scrolled screenshots, establish the same measured content before scene
   interactions. Cover unmeasured-row and delayed-content behavior separately; never hide scroll
   drift by masking screenshots or weakening reader-position assertions.
+
+## Live status and reconnects
+
+Keep the observed value separate from whether its source is current. In every live status UI:
+
+- Before the first observation, use a neutral placeholder. A current source explicitly reporting
+  an unknown state is a different fact and may warrant an item-level warning.
+- On disconnect or partial replay, retain the last complete observation for the same identity and
+  target. Dim it, stop activity animations, and label it “Last seen” in accessible text and details.
+  Report shared connection trouble once through the topbar stream registry.
+- Apply replacements, removals, and recoveries only on an authoritative read or the watch's
+  checkpoint. A socket opening and the spinner's grace period are not evidence of freshness.
+  Never reuse prior data across caller or target changes.
+- Gate controls on current evidence, independently of what is retained for display. Test the
+  disconnect → partial replay → caught-up transition, including an actual change while offline.

@@ -24,10 +24,10 @@ as undeclared outputs. The evidence covers different inputs and phases:
 
 | Evidence           | What ran or was checked                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Original           | Scoped ESTree identifies 47 loader allocations (`#9`–`#55`) and 125 direct calls to those bindings, including the single module-scope call.                                                                                                                                                                                                                                                    |
+| Original           | Lean parses the bundle. ESLint scope analysis independently checks the bindings of 47 loaders (`#9`–`#55`) and 125 direct calls, including the single module-scope call.                                                                                                                                                                                                                       |
 | Reached calls      | A separate copy of the same bytes imports with a delegating observer in the ambient `Object.getOwnPropertyNames` slot. The factory captures that observer through unit `#3`. All 47 cold callback lookups occur once during import. Calling `valid`, `satisfies`, and the existing public API smoke suite produces no further callback lookup. This trace counts lookups, not every warm call. |
 | Shipped Node API   | A clean import runs the same public smoke suite. Its result matches the observed import, whose only export is `semver`; importing its exact URL again returns the same object.                                                                                                                                                                                                                 |
-| Private projection | The printer transplants `#3`, `#6`, and `#9` into a test driver. The test reparses the output and checks the three initializers, including exact factory spelling. The driver checks constants identity and uses a synthetic callback to make throw and reentry observable. It does not add a public loader export.                                                                            |
+| Private projection | The test slices `#3`, `#6`, and `#9` from the original source using Lean statement spans. Lean reparses the driver and the test checks all three statements for exact text and matching syntax. The driver checks constants identity and uses a synthetic callback to make throw and reentry observable. It does not add a public loader export.                                               |
 
 A separate import of the shipped bytes throws from the captured helper
 on the first `#9` lookup. It observes only `#55`, `#11`, and `#9`, then
@@ -38,8 +38,8 @@ call succeeds. ESM import retries and retries of a private loader inside
 a surviving module are different observations.
 
 The live-cell control keeps the full bundle and inserts a test hook just
-before `#56`. An independent parse checks that all 59 original units remain
-in their original order. The hook can replace the actual lexical
+before `#56`. Lean reparses the instrumented file to check that all
+59 original units remain in their original order. The hook can replace the actual lexical
 `__getOwnPropNames` binding during a lookup. Its replacement delegates except
 that it throws if asked for the constants callback.
 

@@ -92,16 +92,16 @@ func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []p
 	if err != nil {
 		return err
 	}
-	if original.Encoding != call.Encoding || original.Name != call.Name || original.Input != call.Input ||
-		(call.SourceRecord != 0 && original.SourceRecord != call.SourceRecord) {
+	if !call.MatchesRecord(original) {
 		return protocol.ErrInvalid
 	}
+	call.SourceRecord = 0
 	return c.apply(func(state protocol.Context) error {
 		local, err := state.FindCall(call.CallID)
 		if err != nil {
 			return err
 		}
-		if local.Encoding != call.Encoding || local.Name != call.Name || local.Input != call.Input {
+		if !call.MatchesRecord(local) {
 			return protocol.ErrInvalid
 		}
 		return state.AppendToolResult(local, output, origin)

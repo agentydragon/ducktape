@@ -176,7 +176,11 @@ func (h *harness) restart() {
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
-	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
+	var err error
+	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
+	if err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *harness) text(query string, args ...any) string {

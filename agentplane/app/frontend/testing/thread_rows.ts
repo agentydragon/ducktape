@@ -212,6 +212,11 @@ const LONG_REASONING_BODY = Array.from(
     `Pass ${index + 1}: I compare the stored body with the event projection, check each boundary for lost formatting, and keep the complete note available as ordinary Markdown. This section is deliberately long to exercise scrolling inside one disclosure.`
 ).join("\n\n");
 
+export const fixtureStderr: Event = fixtureEvent({
+  case: "harnessStderr",
+  value: { data: new TextEncoder().encode("warning: fixture stderr") },
+});
+
 export function standardRows(threadId: string): Record<string, unknown>[] {
   const suspended = threadId === SUSPENDED_THREAD;
   const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
@@ -241,11 +246,7 @@ export function standardRows(threadId: string): Record<string, unknown>[] {
       { threadId }
     ),
     item(28, "m-1", ItemKind.ASSISTANT_TEXT, "I found the project files and the relevant tests.", { threadId }),
-    lifecycle(
-      31,
-      fixtureEvent({ case: "harnessStderr", value: { data: new TextEncoder().encode("warning: fixture stderr") } }),
-      threadId
-    ),
+    lifecycle(31, fixtureStderr, threadId),
     item(34, "m-2", ItemKind.ASSISTANT_TEXT, "Next I will read the focused implementation.", {
       threadId,
       complete: false,
@@ -254,12 +255,16 @@ export function standardRows(threadId: string): Record<string, unknown>[] {
   return scopeToThread(threadId, rows);
 }
 
+export const failedTurnEvent: Event = fixtureEvent({
+  case: "turnCompleted",
+  value: {
+    turnId: "failed-turn",
+    status: TurnStatus.FAILED,
+    error: "Test model request failed: HTTP 429. Quota exhausted for this fixture.",
+  },
+});
+
 export function failedRows(threadId: string, afterContent: boolean): Record<string, unknown>[] {
-  const error = "Test model request failed: HTTP 429. Quota exhausted for this fixture.";
-  const event = fixtureEvent({
-    case: "turnCompleted",
-    value: { turnId: "failed-turn", status: TurnStatus.FAILED, error },
-  });
   const rows = [
     viewState(afterContent ? 8 : 6, null),
     confirmedInput(4, "failed-input", "failed-input", ["input-failed"], "Inspect the test repository.", {
@@ -277,10 +282,16 @@ export function failedRows(threadId: string, afterContent: boolean): Record<stri
           ),
         ]
       : []),
-    lifecycle(afterContent ? 8 : 6, event, threadId),
+    lifecycle(afterContent ? 8 : 6, failedTurnEvent, threadId),
   ];
   return scopeToThread(threadId, rows);
 }
+
+export const interleavedInput = "Also inspect tests.\nKeep the patch small.";
+export const interruptedTurnEvent: Event = fixtureEvent({
+  case: "turnCompleted",
+  value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
+});
 
 export function interleavedRows(threadId: string): Record<string, unknown>[] {
   const rows = [
@@ -301,26 +312,15 @@ export function interleavedRows(threadId: string): Record<string, unknown>[] {
         turn: "interleaved-turn",
       }
     ),
-    confirmedInput(
-      10,
-      "coalesced-message",
-      "coalesced-message",
-      ["input-B", "input-C"],
-      "Also inspect tests.\nKeep the patch small.",
-      { threadId, turnId: "interleaved-turn" }
-    ),
+    confirmedInput(10, "coalesced-message", "coalesced-message", ["input-B", "input-C"], interleavedInput, {
+      threadId,
+      turnId: "interleaved-turn",
+    }),
     item(15, "after-input", ItemKind.ASSISTANT_TEXT, "Continuing with the new model…", {
       threadId,
       turn: "interleaved-turn",
     }),
-    lifecycle(
-      18,
-      fixtureEvent({
-        case: "turnCompleted",
-        value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
-      }),
-      threadId
-    ),
+    lifecycle(18, interruptedTurnEvent, threadId),
   ];
   return scopeToThread(threadId, rows);
 }
