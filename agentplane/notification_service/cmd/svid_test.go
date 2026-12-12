@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,7 +24,7 @@ import (
 )
 
 func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
+	policy := policyservice.NewWithWorkloadReader(t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
 	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	other := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)

@@ -14,14 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -41,13 +38,8 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	configtest.WithoutKubernetes(t)
 
 	ca := peertesting.NewCA(t)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policy, _ := policyservice.NewWithWorkloadReader(
-		t, objects, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
+	policy := policyservice.NewWithWorkloadReader(
+		t, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-workload")
 	workloadURI := policy.RegisterStandingWorkload(t, identity, workloadid.ID{

@@ -202,7 +202,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err := objects.Update(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	sandbox.Spec.Identity.UID = identity.UID
 	recordstoretesting.Record(t, db, sandbox)

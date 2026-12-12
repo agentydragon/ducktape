@@ -114,7 +114,7 @@ type authorityPeers struct {
 func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorityInventory, hub *wakeups.Hub) authorityPeers {
 	t.Helper()
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
 	svids := sameNamed.SVIDResolver(t, []string{caller.Namespace}, policy.View())
@@ -268,7 +268,7 @@ func requireRejectedLeavesAndMixedAuthentication(t *testing.T, server authorityS
 
 func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -311,7 +311,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 
 func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}

@@ -31,7 +31,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -41,9 +40,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -102,8 +99,8 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	apiServer := kubeapiserver.StartForTest(t)
 
 	// The notification process reads Identities through this PolicyService (the Python fixture passes its Policy Controller instead).
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
-		t, apiServer, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+	policy := policyservice.NewWithWorkloadReader(
+		t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
 	)
 	workload := workloadauthtesting.NewWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 
@@ -340,13 +337,8 @@ func TestNotificationProcessDriver(t *testing.T) {
 
 func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policy, _ := policyservice.NewWithWorkloadReader(
-		t, objects, namespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{namespace},
+	policy := policyservice.NewWithWorkloadReader(
+		t, namespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{namespace},
 	)
 	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
 	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}

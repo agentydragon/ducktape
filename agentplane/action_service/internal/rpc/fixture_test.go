@@ -27,7 +27,6 @@ import (
 	operatoroidc "github.com/agentydragon/ducktape/agentplane/identity/operator" // The API package has an operator projection helper.
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -42,10 +41,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -61,8 +56,6 @@ var (
 	otherAccount  = auth.Account{Namespace: testNamespace, Name: "test-other-caller"}
 
 	kube *kubeapiserver.Server
-	// policyObjects writes PolicySets and PolicyBindings.
-	policyObjects client.WithWatch
 	// validKubernetesToken proves callerAccount, from a Pod running as it. The service refuses every Kubernetes bearer.
 	validKubernetesToken string
 	// policyNamespaces numbers the policy namespaces.
@@ -71,14 +64,7 @@ var (
 
 func useAPIServer(server *kubeapiserver.Server) error {
 	kube = server
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	var err error
-	if policyObjects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
-		return err
-	}
 	validKubernetesToken, err = server.WorkloadToken(context.Background(), callerAccount, testAudience)
 	return err
 }
@@ -140,11 +126,7 @@ type policyNamespace struct {
 func newPolicyNamespace(t *testing.T) policyNamespace {
 	t.Helper()
 	name := fmt.Sprintf("test-policy-%d", policyNamespaces.Add(1))
-	_, err := kube.Clientset.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}, metav1.CreateOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return policyNamespace{name: name, identities: policyservicetesting.New(t, policyObjects, name, peertls.ActionsURI)}
+	return policyNamespace{name: name, identities: policyservicetesting.New(t, name, peertls.ActionsURI)}
 }
 
 // watch runs a policy informer of the namespace until the test ends, and returns its index once the index is available.

@@ -18,7 +18,8 @@ import (
 
 func serveLookup(t *testing.T, namespaces ...string) (*policyservice.Fixture, policypb.PolicyServiceClient) {
 	t.Helper()
-	fixture, peer := policyservice.NewWithWorkloadReader(t, objects, policyNamespace, peertls.AppURI, peertls.EgressProxyURI, namespaces)
+	fixture := policyservice.NewWithWorkloadReader(t, policyNamespace, peertls.AppURI, peertls.EgressProxyURI, namespaces)
+	peer := fixture.PeerFor(peertls.EgressProxyURI)
 	conn, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

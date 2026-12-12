@@ -38,7 +38,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	sandbox.Status.SuspendedBy = &idle
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	agent := policy.CreateIdentityAndWait(t, "agent")
 	identities := policy.View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
@@ -144,7 +144,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	otherAccount.Name = other.Name
 	otherAccount.OwnerReferences[0].Name = other.Name
 	objects := readerWithObjects(t, current, executionAccountObject(current.UID), other, otherAccount)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)
 	otherIdentity := policy.CreateIdentityAndWait(t, otherName)
 	current.Spec.Identity.UID, other.Spec.Identity.UID = identity.UID, otherIdentity.UID

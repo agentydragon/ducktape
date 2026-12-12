@@ -297,7 +297,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	t.Cleanup(func() { hub.Close() })
 	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
-	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	policy := policyservice.New(t, testNamespace, peertls.NotificationsURI)
 	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
 	testIdentity := &identitypb.Identity{Name: identityWorkload.Identity.Name, Uid: string(identityWorkload.Identity.UID)}
 	otherWorkload := newIdentityWorkload(t, policy, otherSandboxName)

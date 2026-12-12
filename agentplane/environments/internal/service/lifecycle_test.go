@@ -125,13 +125,13 @@ type lifecycleHarness struct {
 	conn    grpc.ClientConnInterface
 }
 
-func newPolicy(t *testing.T, objects lifecycleObjects) *policyservicetesting.Fixture {
+func newPolicy(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, objects.objects, testNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, testNamespace, peertls.SandboxControllerURI)
 }
 
 func newHarness(t *testing.T, objects lifecycleObjects, operatorServiceCallers []string) lifecycleHarness {
-	return newConfiguredHarness(t, newPolicy(t, objects), objects, operatorServiceCallers, nil, nil, false)
+	return newConfiguredHarness(t, newPolicy(t), objects, operatorServiceCallers, nil, nil, false)
 }
 
 // newPolicyHarness is newHarness over a policy the test already created Identities through.
@@ -246,10 +246,10 @@ func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID
 	return testObjects(t, sandbox, executionUID)
 }
 
-// newExecutionIdentity is the policy and the execution Identity PolicyService assigned a UID to, over objects.
+// newExecutionIdentity creates the execution Identity and binds its UID to the Sandbox when named.
 func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservicetesting.Fixture, auth.Identity) {
 	t.Helper()
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, executionIdentityName)
 	sandbox, err := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox})
 	if err != nil {
@@ -872,7 +872,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: tc.named}
 			}
 			objects := recordedObjects(t, sandbox)
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			agent := policy.CreateIdentityAndWait(t, "agent")
 			if sandbox.Spec.Identity != nil {
 				sandbox.Spec.Identity.UID = agent.UID

@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
@@ -41,7 +40,6 @@ type Fixture struct {
 	// records holds the policy records of this fixture, in the database at databaseURL.
 	records     *identitystore.Store
 	databaseURL string
-	objects     client.WithWatch
 	// environments answers the Sandbox checks.
 	environments *environments
 
@@ -74,25 +72,25 @@ func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceCl
 	f.environments.reader = reader
 }
 
-// New serves PolicyService from PostgreSQL, using objects for live Kubernetes APIs.
+// New serves PolicyService from a fresh database on the PostgreSQL server started by RunTests.
 // Use CreateIdentityAndWait and the policy helpers for policy records.
-func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
+func New(t *testing.T, namespace, clientURI string) *Fixture {
 	t.Helper()
-	fixture, _ := newServedFixture(t, objects, namespace, clientURI, workloadResolution{})
-	return fixture
+	return startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadResolution{})
 }
 
 // NewWithWorkloadReader also admits workloadReaderURI to the real credential lookup RPC,
-// for the listed credential namespaces. That role alone does not allow Identity or policy writes.
-func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) (*Fixture, identitycache.Peer) {
+// for the listed credential namespaces. Use PeerFor(workloadReaderURI) for that caller.
+// That role alone does not allow Identity or policy writes.
+func NewWithWorkloadReader(t *testing.T, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) *Fixture {
 	t.Helper()
-	return newServedFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
+	return NewAPIOnlyWithWorkloadReader(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadReaderURI, workloadNamespaces)
 }
 
 // NewWithActionBoxes serves the Action Service (peertls.ActionsURI) as NewWithWorkloadReader does, and lets it
 // register its boxes in boxNamespaces, as the Policy Controller's `workload_writer_namespaces.actions` does. With no
 // workloadNamespaces it resolves no workloads.
-func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
+func NewWithActionBoxes(t *testing.T, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
 	t.Helper()
 	if len(boxNamespaces) == 0 {
 		t.Fatal("PolicyService Action box writer requires box namespaces")
@@ -101,15 +99,7 @@ func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string
 	if len(workloadNamespaces) != 0 {
 		lookup.reader = peertls.ActionsURI
 	}
-	fixture, _ := newServedFixture(t, objects, namespace, peertls.ActionsURI, lookup)
-	return fixture
-}
-
-func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
-	t.Helper()
-	f := startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), lookup)
-	f.objects = objects
-	return f, f.peers[lookup.reader]
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.ActionsURI}, nil, peertesting.NewCA(t), lookup)
 }
 
 // NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
@@ -181,8 +171,7 @@ func (f *Fixture) Namespace() string { return f.namespace }
 // Fixture tracks, so its write helpers do not wait for it.
 func (f *Fixture) Peer() identitycache.Peer { return f.peer }
 
-// PeerFor is PolicyService as one exact service caller reaches it. It is available on fixtures that configure more
-// than one service caller.
+// PeerFor connects as a specific configured caller, including the workload reader.
 func (f *Fixture) PeerFor(serviceURI string) identitycache.Peer {
 	f.t.Helper()
 	peer, ok := f.peers[serviceURI]
@@ -197,9 +186,6 @@ func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
 
 // Manager is the fixture's authenticated policy manager.
 func (f *Fixture) Manager() policypb.PolicyServiceClient { return f.manager }
-
-// Client is the Kubernetes client for live resources and policy objects.
-func (f *Fixture) Client() client.WithWatch { return f.objects }
 
 // View starts an Identity view of PolicyService, current on return, and tracks it: every write helper waits for it.
 func (f *Fixture) View() *identitycache.Cache {

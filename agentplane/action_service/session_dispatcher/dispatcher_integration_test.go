@@ -100,7 +100,7 @@ func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatch
 func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegation-policies"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.ActionsURI)
+	policy := policyservicetesting.New(t, policyNamespace, peertls.ActionsURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	other := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-other-identity")

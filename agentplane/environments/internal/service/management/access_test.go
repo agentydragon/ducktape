@@ -50,7 +50,7 @@ const (
 type sandboxRows struct {
 	store *recordstore.Store
 	db    *sql.DB
-	// objects serves every other kind, and PolicyService's fixture.
+	// objects serves the other Kubernetes resources.
 	objects client.WithWatch
 }
 
@@ -140,7 +140,7 @@ func newAccess(t *testing.T, sandboxes ...*sandboxapi.Sandbox) (*Access, sandbox
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t, rows.objects), sandboxclaims.Disabled(), actor)
+	access, err := New(namespace, records, agentView(t), sandboxclaims.Disabled(), actor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
 	resource.Status.StopStage = observedstate.StopStageStopped
 	rows := newSandboxRows(t, resource)
-	policy := policyservicetesting.New(t, rows.objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	writes := 0
 	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
@@ -544,10 +544,10 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	}
 }
 
-// agentView is an Identity view of PolicyService over objects, which serves the Identity "agent" that created Sandboxes act as.
-func agentView(t *testing.T, objects client.WithWatch) *identitycache.Cache {
+// agentView serves the Identity "agent" that created Sandboxes act as.
+func agentView(t *testing.T) *identitycache.Cache {
 	t.Helper()
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	policy.CreateIdentityAndWait(t, "agent")
 	return policy.View()
 }

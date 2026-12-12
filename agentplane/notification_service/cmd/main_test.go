@@ -145,8 +145,8 @@ var testPolicy *policyservice.Fixture
 func policyForTest(t *testing.T) *policyservice.Fixture {
 	t.Helper()
 	if testPolicy == nil {
-		testPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-			t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+		testPolicy = policyservice.NewWithWorkloadReader(
+			t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
 		)
 		t.Cleanup(func() { testPolicy = nil })
 	}

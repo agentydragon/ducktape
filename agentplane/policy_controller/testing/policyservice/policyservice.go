@@ -1,4 +1,4 @@
-// Package policyservice serves the real Policy Controller RPC implementation over a test API server.
+// Package policyservice serves the real Policy Controller RPC implementation over PostgreSQL.
 package policyservice
 
 import (
@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
@@ -16,52 +15,25 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-// objectsOf is a controller-runtime client of the API server reached by config, knowing the policy types.
-func objectsOf(t *testing.T, config *rest.Config) client.WithWatch {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return objects
-}
-
-// NewFromConfig is New over a new client of the API server reached by config, for tests that have no client of
-// their own.
-func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
-	t.Helper()
-	return New(t, objectsOf(t, config), namespace, clientURI)
-}
 
 type forTestKey struct {
 	t         *testing.T
-	config    *rest.Config
 	namespace string
 	clientURI string
 }
 
 var fixturesForTest sync.Map
 
-// ForTest is NewFromConfig, once per test: the first call from t with this config, namespace and clientURI creates
-// the Fixture, and later calls from t (and its helpers) return it, so a test's services and the Identities it
-// creates share one PolicyService without a Fixture parameter on every helper. Subtests are tests of their own and
-// get their own Fixture. The Fixture is forgotten when t ends.
-func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
+// ForTest shares one PolicyService for a test, policy namespace and caller. Subtests
+// have separate fixtures. Use New for independent services within the same test.
+func ForTest(t *testing.T, namespace, clientURI string) *Fixture {
 	t.Helper()
-	key := forTestKey{t, config, namespace, clientURI}
+	key := forTestKey{t, namespace, clientURI}
 	if fixture, ok := fixturesForTest.Load(key); ok {
 		return fixture.(*Fixture)
 	}
-	fixture := NewFromConfig(t, config, namespace, clientURI)
+	fixture := New(t, namespace, clientURI)
 	fixturesForTest.Store(key, fixture)
 	t.Cleanup(func() { fixturesForTest.Delete(key) })
 	return fixture

@@ -122,7 +122,7 @@ type testWorld struct {
 
 func newWorld(t *testing.T) testWorld {
 	t.Helper()
-	policy := policyservice.New(t, objects, policyNamespace, peertls.SessionsURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionsURI)
 	return testWorld{policy: policy, identity: policy.CreateIdentityAndWait(t, subjectIdentity)}
 }
 

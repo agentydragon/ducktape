@@ -58,7 +58,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
 			objects := readerWithObjects(t, sandbox)
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
 			sandbox.Spec.Identity.UID = identity.UID
 			objects.record(t, sandbox)
@@ -153,7 +153,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
 	objects := readerWithObjects(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:          sandboxclaims.Disabled(),
