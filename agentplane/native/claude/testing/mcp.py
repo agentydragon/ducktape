@@ -1,10 +1,6 @@
-"""A minimal MCP server answered entirely through `mcp_message` control requests, for driving
-Claude Code's SDK MCP host role (`sdkMcpServers`) from the harness tests, not a real subprocess.
+"""Route Claude Code SDK `mcp_message` envelopes to an in-process FastMCP server.
 
-The tool registry and its execution run on a real `fastmcp.FastMCP` server reached over an
-in-memory `fastmcp` `Client` (the same in-process pattern as
-`x/postscanmail_mcp_server/conftest.py`); only the outer JSON-RPC-over-`mcp_message` envelope, which
-is Claude's own control-protocol framing and not part of MCP itself, is handled directly.
+The harness handles Claude's control framing. FastMCP owns tool discovery and execution.
 """
 
 from __future__ import annotations
@@ -12,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastmcp import Client, FastMCP
-from fastmcp.client.transports import FastMCPTransport
 from mcp.types import TextContent
 
 from agentplane.native.claude import driver, wire
@@ -24,7 +19,7 @@ class DriverMcpServer:
 
     def __init__(self, name: str, server: FastMCP):
         self.name = name
-        self._client = Client(FastMCPTransport(server))
+        self._client = Client(server)
 
     async def respond(self, frame: dict[str, Any]) -> wire.ControlResponse | None:
         match wire.parse_frame(frame):
