@@ -35,21 +35,13 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			next, err = commandFor(ctx, tx, sessionID, *session.ActiveCommand)
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT session_id,id,payload,admission,outcome,failure_reason FROM sampler_command
-			WHERE session_id=$1 AND outcome=$2 ORDER BY admission LIMIT 1 FOR UPDATE`, sessionID,
-			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+		next, err = scanCommand(tx.QueryRowContext(ctx, acceptedCommandsSQL+` LIMIT 1 FOR UPDATE`, sessionID,
+			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return err
-		}
-		if rows.Next() {
-			next, err = scanCommand(rows)
-			rows.Close()
-			if err != nil {
-				return err
-			}
-		} else {
-			rows.Close()
-			return rows.Err()
 		}
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(next.Payload, payload); err != nil {
@@ -153,9 +145,7 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 	if interrupting {
 		return nil, nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT session_id,id,payload,admission,outcome,failure_reason FROM sampler_command
-		WHERE session_id=$1 AND outcome=$2 ORDER BY admission FOR UPDATE`, session.ID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -291,16 +281,20 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 	return drained, err
 }
 
+const (
+	commandColumns      = `id,payload,outcome`
+	acceptedCommandsSQL = `SELECT ` + commandColumns + ` FROM sampler_command
+ WHERE session_id=$1 AND outcome=$2 ORDER BY admission`
+)
+
+func lockAcceptedCommands(ctx context.Context, tx *sql.Tx, sessionID string) (*sql.Rows, error) {
+	return tx.QueryContext(ctx, acceptedCommandsSQL+` FOR UPDATE`, sessionID, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+}
+
 func scanCommand(row rowScanner) (*Command, error) {
 	var command Command
-	var outcome int32
-	var failure sql.NullString
-	if err := row.Scan(&command.SessionID, &command.ID, &command.Payload, &command.Admission, &outcome, &failure); err != nil {
+	if err := row.Scan(&command.ID, &command.Payload, &command.Outcome); err != nil {
 		return nil, err
-	}
-	command.Outcome = samplerpb.CommandOutcome(outcome)
-	if failure.Valid {
-		command.FailureReason = &failure.String
 	}
 	return &command, nil
 }
@@ -443,9 +437,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 // acceptedInterruptIDsForTurn locks the Session's accepted commands and returns
 // matching IDs in admission order. It closes the result set before callers update those rows.
 func acceptedInterruptIDsForTurn(ctx context.Context, tx *sql.Tx, sessionID, turnID string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT session_id,id,payload,admission,outcome,failure_reason FROM sampler_command
-		WHERE session_id=$1 AND outcome=$2 ORDER BY admission FOR UPDATE`, sessionID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	rows, err := lockAcceptedCommands(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -480,9 +472,7 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 }
 
 func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, reason string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT session_id,id,payload,admission,outcome,failure_reason FROM sampler_command
-		WHERE session_id=$1 AND outcome=$2 ORDER BY admission FOR UPDATE`, session.ID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return err
 	}
@@ -509,7 +499,7 @@ func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, re
 		if payload.GetInterruptTurn() != nil {
 			outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN
 		}
-		if err := setCommandOutcome(ctx, tx, command.SessionID, command.ID, outcome, &reason); err != nil {
+		if err := setCommandOutcome(ctx, tx, session.ID, command.ID, outcome, &reason); err != nil {
 			return err
 		}
 		if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
@@ -660,7 +650,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 		if session.Blocked {
 			outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN
 		}
-		if err := setCommandOutcome(ctx, tx, command.SessionID, command.ID, outcome, &reason); err != nil {
+		if err := setCommandOutcome(ctx, tx, session.ID, command.ID, outcome, &reason); err != nil {
 			return err
 		}
 		// Confirmation already settles this command in History; retain only the sampler's run outcome.
@@ -720,23 +710,11 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 }
 
 func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*Command, error) {
-	var command Command
-	var outcome int32
-	var failure sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT session_id,id,payload,admission,outcome,failure_reason FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID).Scan(
-		&command.SessionID, &command.ID, &command.Payload, &command.Admission, &outcome, &failure,
-	)
+	command, err := scanCommand(tx.QueryRowContext(ctx, `SELECT `+commandColumns+` FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
-	if err != nil {
-		return nil, err
-	}
-	command.Outcome = samplerpb.CommandOutcome(outcome)
-	if failure.Valid {
-		command.FailureReason = &failure.String
-	}
-	return &command, nil
+	return command, err
 }
 
 func setCommandOutcome(ctx context.Context, tx *sql.Tx, sessionID, commandID string, outcome samplerpb.CommandOutcome, reason *string) error {
