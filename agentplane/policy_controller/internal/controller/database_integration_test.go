@@ -238,11 +238,7 @@ func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.
 			return err
 		}
 		object.SetGeneration(object.GetGeneration() + 1)
-		record.Object, err = json.Marshal(object)
-		if err != nil {
-			return err
-		}
-		return tx.Update(&record)
+		return updatePolicyObject(tx, &record, object)
 	}); err != nil {
 		t.Fatal(err)
 	}
