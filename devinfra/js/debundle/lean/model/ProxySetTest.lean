@@ -114,7 +114,7 @@ private def checkSetInvariants : IO Unit := do
 private def checkCaughtInvariantErrorInspection : IO Unit := do
   let trap := Expr.func (.mk (.fixed "") .normal true ["target", "key", "value", "receiver"] [
     .ret (.bool true)])
-  let define := Expr.callMethod (.prim (.globalRef "Object") []) (.str "defineProperty") [
+  let define := Expr.prim .defineProperty [
     .var "targetObject", .str "fixed", .obj [
       .init (.str "value") (.num 1), .init (.str "writable") (.bool false),
       .init (.str "configurable") (.bool false)]]
