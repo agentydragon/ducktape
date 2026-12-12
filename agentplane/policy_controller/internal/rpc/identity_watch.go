@@ -3,8 +3,6 @@ package rpc
 import (
 	"context"
 	"log/slog"
-	"maps"
-	"time"
 
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
@@ -12,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -57,7 +56,7 @@ func (v *identityView) read() (map[string]*policypb.Identity, error) {
 		v.deletions[uid.String()] = revision
 	}
 	v.revision, v.current = snapshot.Revision, current
-	return maps.Clone(current), nil
+	return current, nil
 }
 
 func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
@@ -68,60 +67,29 @@ func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.Wat
 		return status.Error(codes.Internal, "policy watch could not subscribe")
 	}
 	defer unsubscribe()
-	// A NOTIFY lost in a way the listener cannot see is recovered by the next tick's re-read.
-	wake := make(chan struct{}, 1)
-	signal := func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	ticker := time.NewTicker(recheckInterval)
-	defer ticker.Stop()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-changes:
-			case <-ticker.C:
-			}
-			signal()
-		}
-	}()
 	view := &identityView{ctx: ctx, store: s.policies, namespace: s.namespace}
-	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames(), false)
+	return follow(ctx, changes, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames())
 }
 
 // frames are the stream's frames: a snapshot_complete carries the revision of the snapshot, an upsert its Identity's
 // revision, a removed the revision at which that incarnation was deleted.
 func (v *identityView) frames() watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
-	return identityFrames(
-		func(item *policypb.Identity) *int64 { return item.Revision },
-		func() *int64 { revision := v.revision; return &revision },
-		func(id *policypb.PolicyResourceIdentity) *int64 {
-			if revision, ok := v.deletions[id.GetUid()]; ok {
-				return &revision
-			}
-			return nil
-		},
-	)
-}
-
-// identityFrames builds the WatchIdentities frames. The functions give the revision a frame carries, nil for none.
-func identityFrames(upserted func(*policypb.Identity) *int64, complete func() *int64, removed func(*policypb.PolicyResourceIdentity) *int64) watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
 	return watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse]{
 		snapshot: func(items []*policypb.Identity) *policypb.WatchIdentitiesResponse {
 			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: items}}}
 		},
 		complete: func() *policypb.WatchIdentitiesResponse {
-			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}, Revision: complete()}
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}, Revision: proto.Int64(v.revision)}
 		},
 		upsert: func(item *policypb.Identity) *policypb.WatchIdentitiesResponse {
-			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}, Revision: upserted(item)}
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}, Revision: item.Revision}
 		},
 		removed: func(id *policypb.PolicyResourceIdentity) *policypb.WatchIdentitiesResponse {
-			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{Removed: id}, Revision: removed(id)}
+			var revision *int64
+			if deleted, ok := v.deletions[id.GetUid()]; ok {
+				revision = &deleted
+			}
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{Removed: id}, Revision: revision}
 		},
 	}
 }

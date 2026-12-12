@@ -149,8 +149,8 @@ type policyResource interface {
 	GetIdentity() *policypb.PolicyResourceIdentity
 }
 
-// serveWatch streams the policy namespace's objects of one kind that keep admits, from informer's store: a snapshot,
-// then upserts and removals as they change. invalid names the Internal error for an object that does not convert.
+// servePolicyWatch streams a filtered snapshot, then upserts and removals as the catalog changes.
+// invalid names the Internal error for an object that does not convert.
 func servePolicyWatch[T any, O interface {
 	*T
 	policyObject
@@ -215,7 +215,7 @@ func servePolicyWatch[T any, O interface {
 		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames)
 }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
@@ -310,7 +310,11 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 	return nil
 }
 
-func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], verifyOnTick bool) error {
+func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F]) error {
+	// Start the timer before the snapshot. Even if a notification is lost while sending it,
+	// the next tick revalidates the caller and checks the database revision.
+	ticker := time.NewTicker(recheckInterval)
+	defer ticker.Stop()
 	current, err := read()
 	if err != nil {
 		return err
@@ -334,8 +338,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 	if err := emit(frames.complete()); err != nil {
 		return err
 	}
-	ticker := time.NewTicker(recheckInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -343,9 +345,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 		case <-ticker.C:
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
-			}
-			if !verifyOnTick {
-				continue
 			}
 		case <-wake:
 		}
