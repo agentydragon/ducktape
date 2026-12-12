@@ -1253,6 +1253,10 @@ private theorem reachFrame_setOnReceiverWithOutcome {r R cells A} (away : Away r
       intro ownTrap _
       cases ownTrap <;> try exact reachFrame_unknown r R cells A _ _
       all_goals
+        apply (reachFrame_readOwnProperty away target key).bind
+        intro desc _
+        split
+        · exact reachFrame_pure r R cells A _ trivial
         apply (reachFrame_getFrom away call framed handler (.obj proxy.handler)
           (safeVal_obj.2 handler) (.str "defineProperty")).bind
         intro defineTrap _

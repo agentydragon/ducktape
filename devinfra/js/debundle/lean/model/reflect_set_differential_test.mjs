@@ -38,6 +38,17 @@ const source = `"use strict";
   let targetIsTypeError = false;
   try { Reflect.set(1, key, 2); }
   catch (error) { targetIsTypeError = typeof error === "object"; }
+  const record = { writable: 0, set accessor(value) { throw "receiver setter"; } };
+  const receiverProxy = new Proxy(record, {
+    get getOwnPropertyDescriptor() {
+      Object.defineProperty(record, "fixed", { value: 1, writable: false });
+      return undefined;
+    },
+    get defineProperty() { throw sentinel; }
+  });
+  console.log(Reflect.set({}, "fixed", 2, receiverProxy), Reflect.set({}, "accessor", 2, receiverProxy));
+  try { Reflect.set({}, "writable", 2, receiverProxy); }
+  catch (error) { console.log(error === sentinel); }
   console.log(
     defaultResult && target.answer === 2,
     explicitResult && target.answer === 2 && receiver.answer === 3,
@@ -79,7 +90,7 @@ try {
   assert.equal(model.left, 0);
   assert.equal(model.hostLeft, 0);
   assert.deepEqual(model.out, node, JSON.stringify(model));
-  assert.deepEqual(node, ["true true true true true true true true true true true"]);
+  assert.deepEqual(node, ["false false", "true", "true true true true true true true true true true true"]);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
