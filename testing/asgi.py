@@ -21,6 +21,7 @@ from contextlib import asynccontextmanager, contextmanager
 import uvicorn
 from starlette.types import ASGIApp
 
+from util.async_cleanup import finish_before_cancellation, wait_until_done
 from util.net import Listener, listen_tcp
 
 _START_TIMEOUT_SECS = 10.0
@@ -69,62 +70,41 @@ class BoundHTTPServer:
     @asynccontextmanager
     async def serve(self, app: ASGIApp) -> AsyncIterator[str]:
         """Serve the app in a daemon thread and yield its ready origin."""
-        sock = self._claim()
-        serving: tuple[uvicorn.Server, _ServerThread] | None = None
-        try:
-            serving = await _start_in_thread(app, sock)
-            yield self.origin
-        finally:
-            if serving is not None:
-                await _stop_in_thread(*serving)
-            sock.close()
+        with self._claim() as sock:
+            server, thread = await _start_in_thread(app, sock)
+            try:
+                yield self.origin
+            finally:
+                await finish_before_cancellation(asyncio.to_thread(_stop, server, thread))
 
     @asynccontextmanager
     async def serve_in_loop(self, app: ASGIApp) -> AsyncIterator[str]:
         """Serve the app as a task in the current event loop and yield its ready origin."""
-        sock = self._claim()
-        server: uvicorn.Server | None = None
-        serving: asyncio.Task[None] | None = None
-        startup_failed = False
-        try:
+        with self._claim() as sock:
             server = uvicorn.Server(uvicorn.Config(app, log_config=None, log_level="warning"))
             serving = asyncio.create_task(_serve_in_loop(server, sock))
             try:
                 await _wait_until_started(server, serving)
             except BaseException:
-                startup_failed = True
-                stopping = asyncio.create_task(_cancel_in_loop(serving))
-                try:
-                    await asyncio.shield(stopping)
-                except asyncio.CancelledError:
-                    await asyncio.shield(stopping)
-                    raise
+                await finish_before_cancellation(_cancel_in_loop(serving))
                 raise
-            yield self.origin
-        finally:
-            if server is not None and serving is not None and not serving.done():
-                stopping = asyncio.create_task(_stop_in_loop(server, serving))
-                try:
-                    await asyncio.shield(stopping)
-                except asyncio.CancelledError:
-                    await asyncio.shield(stopping)
-                    raise
-            elif serving is not None and not startup_failed and not serving.cancelled():
-                serving.result()
-            sock.close()
+            try:
+                yield self.origin
+            finally:
+                if not serving.done():
+                    await finish_before_cancellation(_stop_in_loop(server, serving))
+                elif not serving.cancelled():
+                    serving.result()
 
     @contextmanager
     def serve_sync(self, app: ASGIApp) -> Generator[str]:
         """Serve the app in a daemon thread from a synchronous context."""
-        sock = self._claim()
-        serving: tuple[uvicorn.Server, _ServerThread] | None = None
-        try:
-            serving = _start(app, sock)
-            yield self.origin
-        finally:
-            if serving is not None:
-                _stop(*serving)
-            sock.close()
+        with self._claim() as sock:
+            server, thread = _start(app, sock)
+            try:
+                yield self.origin
+            finally:
+                _stop(server, thread)
 
 
 @contextmanager
@@ -206,13 +186,14 @@ async def _start_in_thread(app: ASGIApp, sock: socket.socket) -> tuple[uvicorn.S
         return await asyncio.shield(startup)
     except asyncio.CancelledError:
         cancelled.set()
+        await wait_until_done(startup)
         try:
-            server, thread = await asyncio.shield(startup)
+            server, thread = startup.result()
         except BaseException:
             # The startup worker owns cleanup until it returns a serving thread.
             pass
         else:
-            await asyncio.to_thread(_stop, server, thread)
+            await finish_before_cancellation(asyncio.to_thread(_stop, server, thread))
         raise
 
 
@@ -231,15 +212,6 @@ def _stop(server: uvicorn.Server, thread: _ServerThread) -> None:
         thread.cancel_requested and isinstance(thread.failure, asyncio.CancelledError)
     ):
         raise RuntimeError("uvicorn server thread failed") from thread.failure
-
-
-async def _stop_in_thread(server: uvicorn.Server, thread: _ServerThread) -> None:
-    stopping = asyncio.create_task(asyncio.to_thread(_stop, server, thread))
-    try:
-        await asyncio.shield(stopping)
-    except asyncio.CancelledError:
-        await asyncio.shield(stopping)
-        raise
 
 
 async def _serve_in_loop(server: uvicorn.Server, sock: socket.socket) -> None:

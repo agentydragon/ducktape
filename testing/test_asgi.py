@@ -66,6 +66,36 @@ async def test_exit_runs_the_apps_shutdown_and_stops_listening() -> None:
                 await client.get(origin)
 
 
+async def test_repeated_cancellation_waits_for_lifespan_shutdown() -> None:
+    stopping = asyncio.Event()
+    release = asyncio.Event()
+    stopped = asyncio.Event()
+
+    @asynccontextmanager
+    async def lifespan(_app: Starlette) -> AsyncIterator[None]:
+        yield
+        stopping.set()
+        await release.wait()
+        stopped.set()
+
+    async def serve() -> None:
+        async with asgi.serve_app_in_loop(Starlette(lifespan=lifespan)):
+            pass
+
+    owner = asyncio.create_task(serve())
+    await asyncio.wait_for(stopping.wait(), timeout=2)
+    try:
+        for _ in range(3):
+            owner.cancel()
+            await asyncio.sleep(0)  # Deliver each cancellation while shutdown is blocked.
+            assert not owner.done()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await owner
+    assert stopped.is_set()
+
+
 async def test_a_server_that_fails_to_start_releases_its_socket() -> None:
     async def refuses_to_start(_scope: Scope, receive: Receive, send: Send) -> None:
         await receive()  # the lifespan.startup message
