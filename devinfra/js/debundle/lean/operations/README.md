@@ -72,7 +72,9 @@ The replay is also enforced with `--placement-only --lower-all`. In that mode a 
 Use `features.windowPresence` for additional Window property presence checks,
 for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
 the `in` operator and property reads still use the underlying model. Unknown
-properties that were omitted stay unanswered.
+properties that were omitted stay unanswered. A negative `in` excludes both
+own and inherited values, so that key cannot appear in `startup.windowStrings`.
+An undefined read alone is consistent with either presence or absence.
 
 `features.openFilePicker` answers `"showOpenFilePicker" in window`.
 `features.clipboard` accepts a boolean for presence of `navigator.clipboard`, or
