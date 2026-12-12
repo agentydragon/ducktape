@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
-from xml.sax.saxutils import escape
+from xml.etree import ElementTree as ET
 
 from python.runfiles import Runfiles
 
@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 
 
 # Chromium reads generic-family choices from the profile, not from page CSS.
-_RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
+_RUNFILES = Runfiles.CreateOrRaise()
+_RUNFILES_ROOT = _RUNFILES.root()
 _FONT_PREFERENCES = json.loads(
     (_RUNFILES_ROOT / "ducktape/testing/frontend_visual/assets/chromium_font_preferences.json").read_text()
 )
@@ -41,6 +42,36 @@ DISABLE_ANIMATIONS_CSS = (_RUNFILES_ROOT / "ducktape/testing/frontend_visual/ass
 FROZEN_NOW_MS = 1_738_411_200_000
 
 
+def _write_fontconfig(user_data_dir: Path) -> None:
+    config = ET.Element("fontconfig")
+    ET.SubElement(config, "include").text = "/etc/fonts/fonts.conf"
+    for font in (
+        "visual_fallback_fonts/ttf/DejaVuSans.ttf",
+        "ducktape/testing/frontend_visual/fonts/NotoColorEmoji.ttf",
+    ):
+        path = _RUNFILES.Rlocation(font)
+        if path is None:
+            raise FileNotFoundError(f"Missing visual fallback font: {font}")
+        ET.SubElement(config, "dir").text = str(Path(path).parent)
+
+    # System generic aliases otherwise prefer DejaVu once it is available,
+    # including proportional DejaVu Sans for monospace. Pin these at both layers.
+    for generic, family in (
+        ("serif", "Liberation Serif"),
+        ("sans-serif", "Liberation Sans"),
+        ("monospace", "Liberation Mono"),
+        ("system-ui", "Liberation Sans"),
+    ):
+        alias = ET.SubElement(config, "alias", binding="strong")
+        ET.SubElement(alias, "family").text = generic
+        prefer = ET.SubElement(alias, "prefer")
+        ET.SubElement(prefer, "family").text = family
+
+    ET.SubElement(config, "cachedir").text = str(user_data_dir / "font-cache")
+    ET.indent(config)
+    ET.ElementTree(config).write(user_data_dir / "fonts.conf", encoding="utf-8", xml_declaration=True)
+
+
 def _font_pinned_profile() -> tempfile.TemporaryDirectory[str]:
     user_data_parent = Path(os.environ.get("TEST_TMPDIR", tempfile.gettempdir()))
     user_data_parent.mkdir(parents=True, exist_ok=True)
@@ -49,28 +80,7 @@ def _font_pinned_profile() -> tempfile.TemporaryDirectory[str]:
         user_data_dir = Path(profile.name)
         (user_data_dir / "Default").mkdir()
         (user_data_dir / "Default" / "Preferences").write_text(json.dumps(_FONT_PREFERENCES))
-        # Keep the system's Liberation aliases and primary faces. Add the pinned
-        # runfile only as a fallback for symbols Liberation lacks (e.g. U+21BB).
-        fallback = Runfiles.CreateOrRaise().Rlocation("visual_fallback_fonts/ttf/DejaVuSans.ttf")
-        if fallback is None:
-            raise FileNotFoundError("visual fallback font runfile is missing")
-        # System generic aliases otherwise prefer DejaVu once it is available,
-        # including proportional DejaVu Sans for monospace. Pin these at both layers.
-        (user_data_dir / "fonts.conf").write_text(
-            '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
-            "<fontconfig><include>/etc/fonts/fonts.conf</include>"
-            f"<dir>{escape(str(Path(fallback).parent))}</dir>"
-            + "".join(
-                f'<alias binding="strong"><family>{generic}</family><prefer><family>{family}</family></prefer></alias>'
-                for generic, family in (
-                    ("serif", "Liberation Serif"),
-                    ("sans-serif", "Liberation Sans"),
-                    ("monospace", "Liberation Mono"),
-                    ("system-ui", "Liberation Sans"),
-                )
-            )
-            + f"<cachedir>{escape(str(user_data_dir / 'font-cache'))}</cachedir></fontconfig>"
-        )
+        _write_fontconfig(user_data_dir)
     except OSError:
         profile.cleanup()
         raise
