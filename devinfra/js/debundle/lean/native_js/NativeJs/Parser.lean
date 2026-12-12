@@ -32,6 +32,13 @@ structure ObjectSpreadSite where
   objectSpan : Span
   members : Array Span
 
+structure InitializerSite where
+  name : String
+  start : Nat
+  rhs : Nat
+  stop : Nat
+  deriving Lean.ToJson
+
 private structure ParseState where
   cursor : Cursor
   /-- Lookahead at the current cursor. A slash token depends on the regexp lexical goal. -/
@@ -42,6 +49,7 @@ private structure ParseState where
   goal : Goal := {}
   identifierSpans : Bool := false
   constructorOffsets : Option (Array Nat) := none
+  initializerSites : Option (Array InitializerSite) := none
   labelSites : Option (Array (String × Span)) := none
   spreadSites : Option (Array ObjectSpreadSite) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
@@ -889,7 +897,13 @@ private partial def variableDecl (forHead : Bool) (keepSpans := false) : P Varia
     if [VariableKind.using, .awaitUsing].contains kind then
       unless id matches .identifier _ do failHere "using requires a simple binding"
     let hasInit ← eat "="
+    let collect := hasInit && (← get).initializerSites.isSome
+    let rhs ← if collect then start else pure 0
     let init ← if hasInit then some <$> expr 2 else pure none
+    if collect then
+      if let .identifier name := id then
+        modify fun s => { s with
+          initializerSites := s.initializerSites.map (·.push ⟨name.name, beginning, rhs, s.last⟩) }
     if init.isNone && !forHead then
       if ([VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _)) &&
           !allowedUninitializedDeclarator (← get) id then
@@ -1213,6 +1227,12 @@ private def parseModule : P (Array TopLevel) := do
     unless item matches .statement (.expression _ (some _)) do prologue := false
     body := body.push ⟨← rangeFrom first.span.start, item⟩
   return body
+
+/-- UTF-16 ranges for initialized simple bindings, including nested declarators. -/
+def initializerSites (source : String) : Except String (Array InitializerSite) := do
+  let (result, state) := parseModule.run.run { cursor := Cursor.start source, initializerSites := some #[] }
+  discard result
+  return state.initializerSites.getD #[]
 
 /-- UTF-16 ranges of complete labeled statements, innermost first for nested labels. -/
 def labelSites (source : String) : Except String (Array (String × Span)) := do
