@@ -36,7 +36,12 @@ def gitops_chart(app: App) -> Chart:
     )
     identity = opentofu.kubernetes_service_account(chart, KUBERNETES_IDENTITY)
     for access_id, namespace, reads, writes in (
-        ("gitlab-secrets", "gitlab", ("gitlab-bootstrap-token", "gitlab-oidc"), ("gitlab-proof",)),
+        (
+            "gitlab-secrets",
+            "gitlab",
+            ("gitlab-bootstrap-token", "gitlab-oidc"),
+            ("gitlab-proof", "thrive-scrape-gitlab-writer", "thrive-scrape-gitlab-claude", "thrive-scrape-gitlab-haku"),
+        ),
         ("flux-secrets", "flux-system", (), ("gitlab-git", "gitlab-registry", "gitlab-webhook")),
         ("demo-secrets", "gitlab-demo", (), ("gitlab-registry",)),
         ("runner-secrets", "gitlab-ci", (), ("gitlab-runner",)),

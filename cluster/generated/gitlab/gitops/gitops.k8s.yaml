@@ -70,6 +70,39 @@ rules:
       - delete
   - apiGroups:
       - ""
+    resourceNames:
+      - thrive-scrape-gitlab-writer
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - thrive-scrape-gitlab-claude
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - thrive-scrape-gitlab-haku
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
     resources:
       - secrets
     verbs:
@@ -521,6 +554,81 @@ spec:
         merge_requests_access_level     = "private"
         builds_access_level             = "disabled"
         container_registry_access_level = "disabled"
+      }
+
+      # Seed from Forgejo after reconciliation, before switching the weekly scraper.
+      resource "gitlab_project" "thrive_scrape" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. The scraper pushes directly to protected main.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep account and order history private.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the scraper's original commits.
+        name                            = "thrive-scrape"
+        namespace_id                    = tonumber(gitlab_group.datasets.id)
+        visibility_level                = "private"
+        initialize_with_readme          = false
+        repository_access_level         = "private"
+        merge_requests_access_level     = "private"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "disabled"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      resource "gitlab_branch_protection" "thrive_main" {
+        project          = gitlab_project.thrive_scrape.id
+        branch           = "main"
+        allowed_to_push  = [{ access_level = "maintainer" }]
+        allowed_to_merge = [{ access_level = "maintainer" }]
+        allow_force_push = false
+      }
+
+      locals {
+        thrive_clients = {
+          writer = { namespace = "thrive-scraper", role = "maintainer", scope = "write_repository" }
+          claude = { namespace = "claude-sandbox", role = "reporter", scope = "read_repository" }
+          haku   = { namespace = "haku-sandbox", role = "reporter", scope = "read_repository" }
+        }
+      }
+
+      # Only the writer needs the Maintainer role for protected main. All three
+      # credentials are project-scoped Git credentials without API access.
+      resource "gitlab_project_access_token" "thrive" {
+        for_each = local.thrive_clients
+
+        project      = gitlab_project.thrive_scrape.id
+        name         = "thrive-scrape-gitlab-${each.key}"
+        access_level = each.value.role
+        scopes       = [each.value.scope]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+
+        depends_on = [gitlab_branch_protection.thrive_main]
+      }
+
+      # Keep GitLab provisioning independent of the Gaffer-managed scraper namespace.
+      resource "kubernetes_secret_v1" "thrive" {
+        for_each = local.thrive_clients
+
+        metadata {
+          name      = gitlab_project_access_token.thrive[each.key].name
+          namespace = "gitlab"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = each.value.namespace
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = each.value.namespace
+          }
+        }
+
+        data = {
+          username = "oauth2"
+          password = gitlab_project_access_token.thrive[each.key].token
+          repo_url = "https://gitlab.allegedly.works/datasets/thrive-scrape.git"
+        }
       }
 
 
