@@ -1,12 +1,4 @@
-"""E2E test for grader issue clustering.
-
-Tests that the snapshot grader clusters 2 novel issues from 2 different critic
-runs into a single cluster:
-1. Both issues get graded with credit=0 (no GT match)
-2. Both appear in clustering_pending
-3. Grader creates a cluster grouping them
-4. No drift remains after sleep
-"""
+"""The grader clusters unmatched issues from two different critic runs together."""
 
 from __future__ import annotations
 
@@ -15,10 +7,8 @@ import logging
 
 import pytest_bazel
 
-from openai_utils.testing.responses import PlayGen
 from props.agents.grader.drift_handler import get_drift
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import ClusterMemberSpec
+from props.agents.grader.testing.mocks import unmatched_grader
 from props.db.database import Database
 from props.db.models import IssueCluster, IssueClusterMember
 from props.testing.assertions import assert_no_pending
@@ -34,63 +24,26 @@ logger = logging.getLogger(__name__)
 async def test_grader_clusters_novel_issues_from_two_critiques(
     e2e_stack, test_snapshot, all_files_scope, grader_image, db: Database
 ):
-    """Test that grader clusters 2 unmatched issues from 2 different critic runs.
-
-    Train1 fixture for parser.py produces 4 edges per issue:
-    - 3 TP edges: tp-003/occ-1, tp-004/occ-1, tp-005/occ-1 (no match_file_restriction)
-    - 1 FP edge: fp-001/fp-occ-1 (no match_file_restriction)
-
-    2 issues x 4 edges = 8 total edges, all graded with credit=0.
-    Both issues appear in clustering_pending.
-    """
-
     clustering_done = asyncio.Event()
-
-    @GraderMock.mock()
-    def mock(m: GraderMock) -> PlayGen:
-        yield None  # First request
-
-        # Get pending edges (8 total: 4 per issue)
-        drift = yield from m.get_drift_roundtrip()
-
-        # Fill all edges for null-check-1 (4 edges)
-        yield from m.fill_remaining_roundtrip(critic_1_id, "null-check-1", 4, "No matching ground truth")
-
-        # Fill all edges for null-check-2 (4 edges)
-        yield from m.fill_remaining_roundtrip(critic_2_id, "null-check-2", 4, "No matching ground truth")
-
-        # Both issues have credit=0, so both appear in clustering_pending
-        drift = yield from m.get_drift_roundtrip()
-        assert len(drift.clustering) == 2, f"Expected 2 clustering issues, got {len(drift.clustering)}"
-
-        # Cluster both issues together
-        yield from m.create_cluster_roundtrip(
-            "missing-null-check",
-            "Both critics found the same missing null check",
-            [
-                ClusterMemberSpec(
-                    run=critic_1_id, issue_id="null-check-1", rationale="Reports the same missing null check"
-                ),
-                ClusterMemberSpec(
-                    run=critic_2_id, issue_id="null-check-2", rationale="Reports the same missing null check"
-                ),
-            ],
-        )
-
-        clustering_done.set()
-        yield from m.sleep_forever("Graded and clustered all pending")
+    issues = ("null-check-1", "null-check-2")
+    file = "parser.py"
+    mock = unmatched_grader(
+        db,
+        test_snapshot,
+        file=file,
+        issue_ids=set(issues),
+        cluster_id="missing-null-check",
+        rationale="Both critics found the same missing null check",
+        done=clustering_done,
+    )
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
         with db.session() as session:
             critic_1_id, critic_2_id = (
                 make_critic_report(
-                    session=session,
-                    example=all_files_scope,
-                    model=stack.model,
-                    issue_id=issue,
-                    location_file="parser.py",
+                    session=session, example=all_files_scope, model=stack.model, issue_id=issue, location_file=file
                 )
-                for issue in ("null-check-1", "null-check-2")
+                for issue in issues
             )
 
         # Precondition: verify grading_pending has rows

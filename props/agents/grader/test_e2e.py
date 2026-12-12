@@ -1,18 +1,4 @@
-"""E2E test for snapshot grader.
-
-Tests that the snapshot grader:
-1. Detects pending drift in grading_pending view
-2. Picks up new critique issues and grades them
-3. Creates GradingEdge records
-4. Clusters unmatched issues (credit=0)
-
-Test flow:
-- Insert drift data (completed critic run with reported issues) BEFORE starting grader
-- Start snapshot grader container (runs indefinitely)
-- Grader finds drift on first check, grades the issues, creates GradingEdge
-- Grader clusters unmatched issues, then sleeps
-- Assert no drift remains (grading + clustering)
-"""
+"""A grader starting with pending work grades and clusters the report."""
 
 from __future__ import annotations
 
@@ -20,10 +6,8 @@ import asyncio
 
 import pytest_bazel
 
-from openai_utils.testing.responses import PlayGen
 from props.agents.grader.drift_handler import get_drift
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import ClusterMemberSpec
+from props.agents.grader.testing.mocks import unmatched_grader
 from props.db.database import Database
 from props.db.models import GradingEdge, IssueCluster
 from props.testing.assertions import assert_no_pending
@@ -35,51 +19,18 @@ pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
 
 async def test_grader_picks_up_drift(e2e_stack, test_snapshot, all_files_scope, grader_image, db: Database):
-    """Test that snapshot grader detects, grades, and clusters new critique issues.
-
-    Train1 fixture for subtract.py produces 6 edges:
-    - 5 TP edges: tp-001/occ-1, tp-003/occ-1, tp-004/occ-1, tp-005/occ-1, tp-006/occ-subtract
-    - 1 FP edge: fp-001/fp-occ-1
-
-    All graded with credit=0, so issue appears in clustering_pending.
-    """
-
     grading_done = asyncio.Event()
-
-    @GraderMock.mock()  # Grader may be aborted before consuming all
-    def mock(m: GraderMock) -> PlayGen:
-        yield None  # First request
-
-        # Get pending edges for test-issue-1 on subtract.py
-        drift = yield from m.get_drift_roundtrip()
-        run_id = drift.grading[0].critique_run_id
-
-        # Fill all 6 edges with credit=0
-        yield from m.fill_remaining_roundtrip(run_id, "test-issue-1", 6, "No matching ground truth")
-
-        # Issue has credit=0, so it appears in clustering_pending
-        drift = yield from m.get_drift_roundtrip()
-        assert len(drift.clustering) == 1, f"Expected 1 clustering issue, got {len(drift.clustering)}"
-
-        # Cluster the single issue
-        yield from m.create_cluster_roundtrip(
-            "novel-issues",
-            "Novel issues not in ground truth",
-            [ClusterMemberSpec(run=run_id, issue_id="test-issue-1", rationale="Novel issue")],
-        )
-
-        grading_done.set()
-        yield from m.sleep_forever("Graded and clustered all pending")
+    issue = "test-issue-1"
+    file = "subtract.py"
+    mock = unmatched_grader(
+        db, test_snapshot, file=file, issue_ids={issue}, rationale="Novel issues not in ground truth", done=grading_done
+    )
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
         # Create drift BEFORE starting grader so it finds drift on first check.
         with db.session() as session:
             critic_run_id = make_critic_report(
-                session=session,
-                example=all_files_scope,
-                model=stack.model,
-                issue_id="test-issue-1",
-                location_file="subtract.py",
+                session=session, example=all_files_scope, model=stack.model, issue_id=issue, location_file=file
             )
 
         # Precondition: verify grading_pending has rows before starting grader
@@ -101,9 +52,7 @@ async def test_grader_picks_up_drift(e2e_stack, test_snapshot, all_files_scope, 
         # Assert grading happened
         with db.session() as session:
             grading_edge = (
-                session.query(GradingEdge)
-                .filter_by(critique_run_id=critic_run_id, critique_issue_id="test-issue-1")
-                .first()
+                session.query(GradingEdge).filter_by(critique_run_id=critic_run_id, critique_issue_id=issue).first()
             )
             assert grading_edge is not None, "GradingEdge was not created"
             assert grading_edge.credit == 0.0
