@@ -37357,5 +37357,416 @@
         "action_digest": "5872d6d38ff1dad71061d954bd8d711fa149cf0626c527b8548686475febec55"
       }
     ]
+  },
+  "proof_invalidation": {
+    "date_utc": "2026-12-12",
+    "commit": "3f6f0c3cbcf8b979ccc76f9de62f2732b3d39bac",
+    "package": "//devinfra/js/debundle/lean",
+    "runner": "bbr test --nobuild_tests_only --nocache_test_results",
+    "libraries": [
+      "corejs_ready_completion",
+      "corejs_allocating_initializer",
+      "corejs_record_initializer",
+      "corejs_fresh_property_write",
+      "corejs_freeze_initializer",
+      "corejs_fresh_enum",
+      "corejs_intrinsic_initializer"
+    ],
+    "fixture": {
+      "test_build_stanzas": [
+        "lean_proof_test(",
+        "    name = \"completion_probe_axioms_test\",",
+        "    modules = [\"EsmSplit.CoreJS.ReadyCompletion\"],",
+        "    required_theorems = [\"CoreJS.total_pure\"],",
+        "    deps = [\":corejs_ready_completion\"],",
+        ")",
+        "",
+        "executable_test(",
+        "    name = \"completion_probe_test\",",
+        "    src = \"CompletionProbe.lean\",",
+        "    module_system = True,",
+        "    deps = [\":corejs_freeze_initializer\", \":corejs_ready_completion\"],",
+        ")"
+      ],
+      "source": [
+        "module",
+        "",
+        "import EsmSplit.CoreJS.FreezeInitializer",
+        "import EsmSplit.CoreJS.ReadyCompletion",
+        "",
+        "public def main : IO Unit := do",
+        "  unless CoreJS.Expr.keyLiteral (.bool true) do",
+        "    throw (IO.userError \"expected a boolean literal\")",
+        "  if CoreJS.Expr.keyLiteral .this then",
+        "    throw (IO.userError \"unexpected literal\")"
+      ],
+      "targets": [
+        "completion_probe_axioms_test",
+        "completion_probe_test",
+        "completion_probe_test_runner"
+      ]
+    },
+    "conversion": "Switch both libraries to module_system = True, prefix module and public imports, use @[expose] public section and expose the listed helpers. Other imports unchanged.",
+    "converted_sources": {
+      "FreshEnum": {
+        "sha256": "6a39521b0212c8cd3794f5cdea39d0f84c4b41fb3c2942e27b95a057eeb773ec",
+        "helpers": ["argument", "paddedArgument?"]
+      },
+      "IntrinsicInitializer": {
+        "sha256": "f1cabe60eff430a7eff8994755980597e8b0a0212c0a18963b656131092dd584",
+        "helpers": [
+          "ofAllocation",
+          "symbolExpr",
+          "evalSymbol",
+          "checkCollection",
+          "checkDataValue"
+        ]
+      }
+    },
+    "method": "Count NEW executions by execution ID. Exclude ReadyCompletion from downstream compiles. Keep remote cache enabled. Both tests executed on each successful run. Check denotes the compiler audit, separate from the test wrapper. Outputs are SHA-256 from build events. Times are single-run Bazel critical paths in seconds.",
+    "runs": [
+      {
+        "name": "Original imports",
+        "inv": "50e48c41-addd-46e3-b863-0c4daaa96cef",
+        "edit": [],
+        "path_s": 44.38,
+        "outputs": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "8decb7323dd0691213a0de9bc940e2f837d6289f2888dce95ba80e1197ed44df",
+          "ReadyCompletion.olean.private": "075ef9299ad60838edee74f198029d5d356b35b6638bea3fbcba2d54de438ed5",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "b19bb613effd48f12188ca2c380226affab8173f6cf7b440c2e154c779a341d0",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "FreshEnum.olean": "f7a62014153e599952696e1c1514d11fe263eabd36629700c384a7d1754919e2",
+          "IntrinsicInitializer.olean": "11e156831e3b54afb65bcbcc5d2c35be9a0c9a84c39d0cda9b810a4c04a9124c",
+          "completion_probe_test_runner": "e1049b0c2b090d01aba28ac66fdc7cd57ce04f50211362b0e3a202a2830e622b"
+        },
+        "fresh_lean": [
+          {
+            "action": "LeanCompile",
+            "label": "completion_probe_test_runner_modules",
+            "sha256": "53b30408c5a59ed58f7e25f43ed993fbaaa1fe88a2a0fb5ef396d6bdd891ddcb",
+            "start": "2026-12-12T11:04:30.006763Z",
+            "end": "2026-12-12T11:04:38.035756Z",
+            "cpu_s": 5.734092
+          },
+          {
+            "action": "LeanProofCheck",
+            "label": "completion_probe_axioms_test_check",
+            "sha256": "5273db0f7cd02f07881074bbf48b6c5dce2906577077ee1bcb7fa12cbe3889b4",
+            "start": "2026-12-12T11:04:32.527554Z",
+            "end": "2026-12-12T11:05:09.555578Z",
+            "cpu_s": 30.876118
+          },
+          {
+            "action": "LeanCc",
+            "label": "completion_probe_test_runner_modules",
+            "sha256": "63059b37eaf43a66376d32a5c9c3b6c49a8f49786c26ae083312f4ad7851cbb0",
+            "start": "2026-12-12T11:04:38.572319Z",
+            "end": "2026-12-12T11:04:42.399138Z",
+            "cpu_s": 2.098153
+          },
+          {
+            "action": "LeanLink",
+            "label": "completion_probe_test_runner",
+            "sha256": "4f2e0f51037530fe6c5365e5a843c952b56c4698871b0ba02c5c0cbe20c6a045",
+            "start": "2026-12-12T11:04:45.433630Z",
+            "end": "2026-12-12T11:05:01.225742Z",
+            "cpu_s": 29.741343
+          }
+        ]
+      },
+      {
+        "name": "Proof, original imports",
+        "inv": "804c2dc7-4983-4d89-9a38-ce4b30be0bc4",
+        "edit": [
+          "@@ -47,7 +47,7 @@ theorem totalR_pure {\u03b1 : Type} (P : State W \u2192 Prop) {Q : \u03b1 \u2192 Prop} (a : \u03b1",
+          "-  totalR_pure P a trivial",
+          "+  fun s hs => \u27e8a, s, rfl, hs, True.intro\u27e9"
+        ],
+        "path_s": 52.71,
+        "outputs": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "0bd2e7819862e0be68574671460532fa6720ef636f0f5249637a375c6b29a714",
+          "ReadyCompletion.olean.private": "c79f834b784f4c2567f0738d17de987b252eaf3c9dc6ab26b43966646029b626",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "6d6bbf5ff9d534af1afd1066137c2569ba9ef5e1f8f5321ef974328034f4855a",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "completion_probe_test_runner": "e1049b0c2b090d01aba28ac66fdc7cd57ce04f50211362b0e3a202a2830e622b",
+          "FreshEnum.olean": "f7a62014153e599952696e1c1514d11fe263eabd36629700c384a7d1754919e2",
+          "IntrinsicInitializer.olean": "11e156831e3b54afb65bcbcc5d2c35be9a0c9a84c39d0cda9b810a4c04a9124c"
+        },
+        "fresh_lean": [
+          {
+            "action": "LeanCompile",
+            "label": "corejs_ready_completion",
+            "sha256": "e85b9192edbbdf22159176e8360a3dc78dd77b75a726053c3e6af648538db31c",
+            "start": "2026-12-12T11:05:14.038524Z",
+            "end": "2026-12-12T11:05:32.542475Z",
+            "cpu_s": 32.898567
+          },
+          {
+            "action": "LeanProofCheck",
+            "label": "completion_probe_axioms_test_check",
+            "sha256": "5f96a86afc29cdd80a69363419ad7fa2ae7d4d5f7c29b4b3e4fbe2c2e5aa03a3",
+            "start": "2026-12-12T11:05:33.557429Z",
+            "end": "2026-12-12T11:06:04.515264Z",
+            "cpu_s": 25.961371
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_fresh_enum",
+            "sha256": "784f8504db4db89a69ab8a0fb4f0c416f1f8cc78710f9d125dfc5915b92af337",
+            "start": "2026-12-12T11:05:33.552404Z",
+            "end": "2026-12-12T11:05:47.855433Z",
+            "cpu_s": 13.098849
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_intrinsic_initializer",
+            "sha256": "c17d3fa2d9e6b4ce686d9acb387130c0fdc79bcc5c18cd190b46d88ca80536c5",
+            "start": "2026-12-12T11:05:48.550117Z",
+            "end": "2026-12-12T11:06:02.460641Z",
+            "cpu_s": 11.138752
+          }
+        ]
+      },
+      {
+        "name": "Converted imports",
+        "inv": "8fd1e011-1678-417a-8a93-6979fc9c8805",
+        "edit": [],
+        "path_s": 2.7,
+        "outputs": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "8decb7323dd0691213a0de9bc940e2f837d6289f2888dce95ba80e1197ed44df",
+          "ReadyCompletion.olean.private": "075ef9299ad60838edee74f198029d5d356b35b6638bea3fbcba2d54de438ed5",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "b19bb613effd48f12188ca2c380226affab8173f6cf7b440c2e154c779a341d0",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "FreshEnum.olean": "d9f05ce89a0af7fcce57bf9a530b05b627e2a2b6d55b490c8fce2c31626b2cf3",
+          "completion_probe_test_runner": "e1049b0c2b090d01aba28ac66fdc7cd57ce04f50211362b0e3a202a2830e622b",
+          "IntrinsicInitializer.olean": "149e22a86cd0a2827a0d9b71ed3c1af624643bb2d52b6a47548343b3e1a703e1"
+        },
+        "fresh_lean": []
+      },
+      {
+        "name": "Same proof, converted",
+        "inv": "80abea7a-ebaf-42ce-b1cf-156e2836d30a",
+        "edit": [
+          "@@ -47,7 +47,7 @@ theorem totalR_pure {\u03b1 : Type} (P : State W \u2192 Prop) {Q : \u03b1 \u2192 Prop} (a : \u03b1",
+          "-  totalR_pure P a trivial",
+          "+  fun s hs => \u27e8a, s, rfl, hs, True.intro\u27e9"
+        ],
+        "path_s": 2.58,
+        "outputs": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "0bd2e7819862e0be68574671460532fa6720ef636f0f5249637a375c6b29a714",
+          "ReadyCompletion.olean.private": "c79f834b784f4c2567f0738d17de987b252eaf3c9dc6ab26b43966646029b626",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "6d6bbf5ff9d534af1afd1066137c2569ba9ef5e1f8f5321ef974328034f4855a",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "completion_probe_test_runner": "e1049b0c2b090d01aba28ac66fdc7cd57ce04f50211362b0e3a202a2830e622b",
+          "FreshEnum.olean": "d9f05ce89a0af7fcce57bf9a530b05b627e2a2b6d55b490c8fce2c31626b2cf3",
+          "IntrinsicInitializer.olean": "149e22a86cd0a2827a0d9b71ed3c1af624643bb2d52b6a47548343b3e1a703e1"
+        },
+        "fresh_lean": []
+      },
+      {
+        "name": "New tactic proof, converted",
+        "inv": "948759fc-d194-4c93-af6b-516f1186c2fc",
+        "edit": [
+          "@@ -47,7 +47,9 @@ theorem totalR_pure {\u03b1 : Type} (P : State W \u2192 Prop) {Q : \u03b1 \u2192 Prop} (a : \u03b1",
+          "-  totalR_pure P a trivial",
+          "+  by",
+          "+    intro s hs",
+          "+    exact \u27e8a, s, rfl, hs, True.intro\u27e9"
+        ],
+        "path_s": 42.19,
+        "outputs": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "46f6260f4b36397fc0709129a042fe93299082ff30445ea44e8e2283a150e657",
+          "ReadyCompletion.olean.private": "c79f834b784f4c2567f0738d17de987b252eaf3c9dc6ab26b43966646029b626",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "4ac0c57b937017feb71f5704ec1747a9425d4b4eec4d2a07c612bac998fae494",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "FreshEnum.olean": "d9f05ce89a0af7fcce57bf9a530b05b627e2a2b6d55b490c8fce2c31626b2cf3",
+          "completion_probe_test_runner": "e1049b0c2b090d01aba28ac66fdc7cd57ce04f50211362b0e3a202a2830e622b",
+          "IntrinsicInitializer.olean": "149e22a86cd0a2827a0d9b71ed3c1af624643bb2d52b6a47548343b3e1a703e1"
+        },
+        "fresh_lean": [
+          {
+            "action": "LeanCompile",
+            "label": "corejs_ready_completion",
+            "sha256": "31bcf58e016bb2dcdb0db75129621c38d923a861e54ea2539e9f61a3df1c73fc",
+            "start": "2026-12-12T11:08:18.848792Z",
+            "end": "2026-12-12T11:08:34.258313Z",
+            "cpu_s": 23.54438
+          },
+          {
+            "action": "LeanProofCheck",
+            "label": "completion_probe_axioms_test_check",
+            "sha256": "9ef787a051f49968a47924bef483242e4d2670bc5f5d80ecb573262d3f84f9c8",
+            "start": "2026-12-12T11:08:35.083867Z",
+            "end": "2026-12-12T11:08:59.066783Z",
+            "cpu_s": 24.786082
+          }
+        ]
+      },
+      {
+        "name": "Public definition, converted",
+        "inv": "f3daa6ce-ceff-43ac-916c-18f3d939bba0",
+        "edit": [
+          "@@ -358,7 +358,7 @@ def Expr.keyTotal : Expr \u2192 Bool",
+          "-  e.isLiteral && e.keyTotal || e.literalArithmetic",
+          "+  e.literalArithmetic || (e.isLiteral && e.keyTotal)",
+          "@@ -366,6 +366,7 @@ theorem keyLiteral_keyable {e : Expr} (h : e.keyLiteral = true) {n : Nat} {env :",
+          "+    rw [Bool.or_comm] at h"
+        ],
+        "path_s": 61.41,
+        "outputs": {
+          "ReadyCompletion.olean": "f41bae6c6533515db310bb0667d4278bb261e626a38ff9f56490df599f339a6d",
+          "ReadyCompletion.olean.server": "f8c204c0756764963882c4d86e24c27c119c0df202c2ef63a27720d84ef82a66",
+          "ReadyCompletion.olean.private": "d27495a8b906e25a6ee99f111bb8f18d1ada471e64b8fc6bc77bc2f74cc35121",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "2ff6128180f8413aa39adc1132794e3f7e83fe243f0cd951cc21167c06bf8a8d",
+          "ReadyCompletion.ilean": "549fe5eccc14051fb9f51cb67fb2822a8db1dda0b6513eb03c10a65b033f5c0d",
+          "AllocatingInitializer.olean": "23a4e3a3a0f68dfb03a62650213c8b4c969ceb184ed6003fbcbccff86faa3282",
+          "FreshPropertyWrite.olean": "9464117776e41acaf4c8adff92d79ecb5065657a78da2284e35a2b7921fccd96",
+          "FreezeInitializer.olean": "e66fa2ce8d7c90a77aedcc900dd0516bf5d5c10b90da72da233d6030a4e7c82d",
+          "RecordInitializer.olean": "72f318dde3b54f96e3c463c19e80e968097ac622f42b17262f44aaefc5bf5a2d",
+          "FreshEnum.olean": "d9f05ce89a0af7fcce57bf9a530b05b627e2a2b6d55b490c8fce2c31626b2cf3",
+          "IntrinsicInitializer.olean": "149e22a86cd0a2827a0d9b71ed3c1af624643bb2d52b6a47548343b3e1a703e1",
+          "completion_probe_test_runner": "8b20e1cb87bb57de8db623279f4b55c913dc6fd0ae68d429ab742fa7d4f4a250"
+        },
+        "fresh_lean": [
+          {
+            "action": "LeanCompile",
+            "label": "corejs_ready_completion",
+            "sha256": "afc536459652594e85bc5e9d389dc0b528bd3718fe2c7b344eff6f5c833ac32e",
+            "start": "2026-12-12T11:07:09.435020Z",
+            "end": "2026-12-12T11:07:23.090191Z",
+            "cpu_s": 24.110063
+          },
+          {
+            "action": "LeanCc",
+            "label": "corejs_ready_completion",
+            "sha256": "72f97009dd7ac77bd3a0f7169f450afde8f747bdd89125b9285f552b4e1b7148",
+            "start": "2026-12-12T11:07:26.518632Z",
+            "end": "2026-12-12T11:07:32.540430Z",
+            "cpu_s": 4.202827
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_class_initializer",
+            "sha256": "a230f164fbf36f4e8d2b9756088538f882f895e09c78d8579203e1373edaa125",
+            "start": "2026-12-12T11:07:23.926143Z",
+            "end": "2026-12-12T11:07:32.307133Z",
+            "cpu_s": 8.506708
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_allocating_initializer",
+            "sha256": "e89f5ddb36196e6b3846c4ddd86c6a9cdef06c50de3ef5f54ece9ac6e288e4c1",
+            "start": "2026-12-12T11:07:23.929661Z",
+            "end": "2026-12-12T11:07:31.380424Z",
+            "cpu_s": 5.611499
+          },
+          {
+            "action": "LeanProofCheck",
+            "label": "completion_probe_axioms_test_check",
+            "sha256": "afb8c4f98e2971fcf662af32fe7062b2b5759b7d4dd82a2b378d01b89adb12b7",
+            "start": "2026-12-12T11:07:24.198310Z",
+            "end": "2026-12-12T11:07:54.245520Z",
+            "cpu_s": 29.634574
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_record_initializer",
+            "sha256": "0e87b4f38bd0656aa94b972873a74e4d1971fd300c2044d3fe4a94afb5fed49c",
+            "start": "2026-12-12T11:07:31.989790Z",
+            "end": "2026-12-12T11:07:45.167696Z",
+            "cpu_s": 8.147757
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_fresh_property_write",
+            "sha256": "6beaa6f916e8313b80664cdb02736b22248c88031886a476a31bc277e1f73bef",
+            "start": "2026-12-12T11:07:31.952756Z",
+            "end": "2026-12-12T11:07:40.984619Z",
+            "cpu_s": 8.914159
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_freeze_initializer",
+            "sha256": "7d701075cafa5b83226ec884fd6f2d6737ea709d38d787793fbf80d7fc7be95b",
+            "start": "2026-12-12T11:07:32.002117Z",
+            "end": "2026-12-12T11:07:44.486731Z",
+            "cpu_s": 12.929533
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_fresh_enum",
+            "sha256": "a2611190651051d7146293900aeb3137e06e56c68d152cb07c42637fd459ba49",
+            "start": "2026-12-12T11:07:41.604905Z",
+            "end": "2026-12-12T11:07:49.366405Z",
+            "cpu_s": 8.824759
+          },
+          {
+            "action": "LeanCompile",
+            "label": "completion_probe_test_runner_modules",
+            "sha256": "3b6fa4a78550f25c4030687c305f0358e2f3f46b38c24a66ad2aabc31dc11952",
+            "start": "2026-12-12T11:07:45.065792Z",
+            "end": "2026-12-12T11:07:53.402396Z",
+            "cpu_s": 5.649741
+          },
+          {
+            "action": "LeanCompile",
+            "label": "corejs_intrinsic_initializer",
+            "sha256": "3ff7d3c08562c50bf6b210c12d30a35c823730d9f330ce82446c359b32a1559f",
+            "start": "2026-12-12T11:07:49.956648Z",
+            "end": "2026-12-12T11:07:58.431569Z",
+            "cpu_s": 7.101214
+          },
+          {
+            "action": "LeanLink",
+            "label": "completion_probe_test_runner",
+            "sha256": "a74fd3ac9d5f429a1032c427b6917f10e9d8553868d368e2f335fdd2e434c8d7",
+            "start": "2026-12-12T11:07:53.924760Z",
+            "end": "2026-12-12T11:08:06.375149Z",
+            "cpu_s": 21.070335
+          }
+        ]
+      }
+    ],
+    "excluded": [
+      {
+        "inv": "4eee72ce-c7be-4be5-b316-627d443fdf35",
+        "reason": "Wrapping the definition in id broke simp in keyLiteral_keyable."
+      },
+      {
+        "inv": "a070538f-734d-4e3b-8b23-5e2ff2ba28f6",
+        "reason": "The decide tactic rejected a goal with free variables. Replaced with True.intro."
+      }
+    ]
   }
 }
