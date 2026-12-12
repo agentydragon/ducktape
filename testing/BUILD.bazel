@@ -133,6 +133,18 @@ py_library(
     ],
 )
 
+py_library(
+    name = "oidc_session",
+    testonly = True,
+    srcs = ["oidc_session.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//util:oidc_login",
+        "@pypi//itsdangerous",
+        "@pypi//pydantic",
+    ],
+)
+
 py_test(
     name = "test_asgi",
     srcs = ["test_asgi.py"],

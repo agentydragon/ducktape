@@ -464,7 +464,7 @@ py_library(
     srcs = ["web_testing.py"],
     deps = [
         ":web_settings",
-        "@pypi//itsdangerous",
+        "//testing:oidc_session",
     ],
 )
 
