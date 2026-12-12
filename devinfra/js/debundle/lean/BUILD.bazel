@@ -1942,6 +1942,25 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_open_call",
+    srcs = ["EsmSplit/CoreJS/OpenCall.lean"],
+    module_system = True,
+    deps = [":hoisted_function_link"],
+)
+
+lean_proof_test(
+    name = "corejs_open_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.OpenCall"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.openCall",
+        "CoreJS.HoistedFunctionLink.Reaches.run",
+        "CoreJS.HoistedFunctionLink.Reaches.runProgram",
+        "CoreJS.HoistedFunctionLink.suspend_invoke",
+    ],
+    deps = [":corejs_open_call"],
+)
+
 lean_proof_test(
     name = "hoisted_function_link_axioms_test",
     allow_empty = True,

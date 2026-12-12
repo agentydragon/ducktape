@@ -2,6 +2,7 @@ import Operations.Move
 import Operations.GraphTrace
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
+import EsmSplit.CoreJS.OpenCall
 
 namespace EsmSplit.Approaches.Operations
 
@@ -269,9 +270,26 @@ private def testDirectCallContinuation : IO Unit := do
     let .unknown (.model "deferred function host: test host") _ := runProgram World.probe [] 24 p
       | throw (IO.userError "expected the ordinary evaluator to stop at host")
   for p in [before, kept] do
+    let linked ← IO.ofExcept (checkLink p)
+    let [first, (id, .decl .const x (.call f args), env), last] :=
+        captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
+      | throw (IO.userError "expected a direct initializer between two executable units")
+    let .ok pending atCall :=
+        HoistedFunctionLink.suspend callFn 22 [first] id env x f args [last] linked.ready
+      | throw (IO.userError "the real prefix did not reach dispatch")
+    let reenterThenThrow : Call World.probe := fun f receiver args => do
+      discard (reenter 22 f receiver args)
+      throwVal .null
+    let .throw .null abrupt := pending.invoke reenterThenThrow atCall
+      | throw (IO.userError "an abrupt reply reached the suffix")
+    let .throw (.bool true) resumed := pending.invoke (reenter 22) atCall
+      | throw (IO.userError "a reentrant reply did not reach the suffix")
     let .throw (.bool true) state := run reenter p
       | throw (IO.userError "the suffix did not throw the callback's reply")
     let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
+    let .ok (.bool false) _ := readCell cell atCall | throw (IO.userError "callback ran before dispatch")
+    let .ok (.bool true) _ := readCell cell abrupt | throw (IO.userError "throw lost the live write")
+    let .ok (.bool true) _ := readCell cell resumed | throw (IO.userError "resumption lost the live write")
     let .ok (.bool true) _ := readCell cell state | throw (IO.userError "lost the callback's live write")
   let .throw (.bool false) _ := run reenter changed
     | throw (IO.userError "the changed suffix did not produce its distinct value")

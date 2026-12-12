@@ -1347,6 +1347,7 @@ executable_test(
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_open_call",
     ],
 )
 
