@@ -286,7 +286,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted caller = %v", err)
 	}
-	stale := proto.Clone(request).(*environmentpb.SetEnvironmentIdentityRequest)
+	stale := proto.CloneOf(request)
 	stale.Target.Uid = "old-sandbox-uid"
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target = %v", err)
@@ -337,7 +337,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 			if err != nil || got.GetIdentity().GetName() != test.expected {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)
 			}
-			stale := proto.Clone(request).(*environmentpb.GetEnvironmentRequest)
+			stale := proto.CloneOf(request)
 			stale.Target.Uid = "old-sandbox-uid"
 			if _, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 				t.Fatalf("stale target = %v", err)
@@ -508,7 +508,7 @@ func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 	if _, err := rpc.SetEnvironmentWakeOnSend(delegatedServiceContext(t, peertls.ActionsURI, delegated), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity delegation reached a mutation method without an Identity grant: got %v", err)
 	}
-	stale := proto.Clone(request).(*environmentpb.SetEnvironmentWakeOnSendRequest)
+	stale := proto.CloneOf(request)
 	stale.Target.Uid = "old-uid"
 	if _, err := rpc.SetEnvironmentWakeOnSend(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target: got %v", err)

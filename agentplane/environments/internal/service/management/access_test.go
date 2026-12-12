@@ -404,7 +404,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := access.Create(context.Background(), proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
 	}
 
@@ -424,7 +424,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("retry against reformatted receipt = %#v, %v", retry, err)
 	}
 
-	changed := proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)
+	changed := proto.CloneOf(request)
 	changed.WakeOnSend = true
 	if _, err := access.Create(context.Background(), changed); !isConflict(err) {
 		t.Fatalf("different request adopted name: %v", err)

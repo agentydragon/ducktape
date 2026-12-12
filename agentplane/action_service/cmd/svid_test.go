@@ -273,7 +273,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			}
 			// A read through another Connection of the same Identity returns the original admission,
 			// rather than attributing the receipt to the current reader's metadata.
-			readEnvelope := proto.Clone(envelope).(*delegationpb.Delegation)
+			readEnvelope := proto.CloneOf(envelope)
 			readEnvelope.GetConnection().ConnectionId = uuid.NewString()
 			readEnvelope.GetConnection().GrantId = uuid.NewString()
 			readProof, err := auth.MarshalDelegation(readEnvelope)

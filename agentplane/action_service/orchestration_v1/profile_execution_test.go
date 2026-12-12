@@ -19,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -243,7 +242,7 @@ func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *en
 	if rejected {
 		return nil, status.Error(codes.PermissionDenied, "caller cannot read this Sandbox")
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget), IdentityName: &identityName}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: proto.CloneOf(request.GetTarget()), IdentityName: &identityName}, nil
 }
 
 func (p *orchestrationProfilePeer) ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
@@ -262,7 +261,7 @@ func (p *orchestrationProfilePeer) CreateSession(_ context.Context, request *dis
 }
 
 func (p *orchestrationProfilePeer) GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	return &dispatcherpb.GetSessionResponse{Session: proto.Clone(p.session).(*dispatcherpb.Session)}, nil
+	return &dispatcherpb.GetSessionResponse{Session: proto.CloneOf(p.session)}, nil
 }
 
 func (p *orchestrationProfilePeer) ListDispatches(context.Context, *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
@@ -270,7 +269,7 @@ func (p *orchestrationProfilePeer) ListDispatches(context.Context, *dispatcherpb
 }
 
 func (p *orchestrationProfilePeer) GetSessionSummary(context.Context, *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	return proto.Clone(p.summary).(*historypb.SessionSummary), nil
+	return proto.CloneOf(p.summary), nil
 }
 
 func (p *orchestrationProfilePeer) FindSessions(_ context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
@@ -283,7 +282,7 @@ func (p *orchestrationProfilePeer) FindSessions(_ context.Context, request *hist
 func (p *orchestrationProfilePeer) BatchGetSessionSummaries(_ context.Context, request *historypb.BatchGetSessionSummariesRequest) (*historypb.BatchGetSessionSummariesResponse, error) {
 	for _, sessionID := range request.GetSessionIds() {
 		if sessionID == p.summary.GetSessionId() {
-			return &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{proto.Clone(p.summary).(*historypb.SessionSummary)}}, nil
+			return &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{proto.CloneOf(p.summary)}}, nil
 		}
 	}
 	return &historypb.BatchGetSessionSummariesResponse{}, nil

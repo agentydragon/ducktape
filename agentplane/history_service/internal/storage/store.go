@@ -621,7 +621,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		if err != nil {
 			return err
 		}
-		next := proto.Clone(feed).(*historypb.SessionFeedState)
+		next := proto.CloneOf(feed)
 		if next.GetAttached() == nil || next.GetAttached().GetSessionId() != sessionID.String() {
 			return conflict("feed snapshot does not match the bound Session")
 		}
@@ -673,13 +673,13 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 		if next.GetSealed() != nil && !proto.Equal(next.GetSealed(), prior.GetSealed()) {
 			return conflict("conflicting seals")
 		}
-		next.Sealed = proto.Clone(prior.GetSealed()).(*sessionpb.Sealed)
+		next.Sealed = proto.CloneOf(prior.GetSealed())
 	}
 	switch priorCursor := prior.GetAttached().GetLastCursor(); {
 	case next.GetAttached().GetLastCursor() < priorCursor:
-		next.Attached = proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+		next.Attached = proto.CloneOf(prior.GetAttached())
 	case next.GetAttached().GetLastCursor() == priorCursor && !proto.Equal(next.GetAttached(), prior.GetAttached()):
-		sameExceptHarness := proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+		sameExceptHarness := proto.CloneOf(prior.GetAttached())
 		sameExceptHarness.HarnessState = next.GetAttached().GetHarnessState()
 		// A later incarnation announces again at the cursor the earlier one ended at.
 		sameExceptHarness.IncarnationUid = next.GetAttached().IncarnationUid
@@ -696,7 +696,7 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 			nextState == sessionpb.HarnessState_HARNESS_STATE_STOPPED:
 			// Stops have journal entries. A stopped snapshot at the same cursor after Resume belongs to
 			// the previous run.
-			next.Attached = proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+			next.Attached = proto.CloneOf(prior.GetAttached())
 		default:
 			return conflict("conflicting attachment snapshots at one cursor")
 		}

@@ -197,7 +197,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	if err != nil || !proto.Equal(recovered, centralCreated) {
 		t.Fatalf("retry after grant revocation = %v, %v, want original receipt %v", recovered, err, centralCreated)
 	}
-	newCentral := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	newCentral := proto.CloneOf(central)
 	newCentral.SessionId = uuid.NewString()
 	if _, err := client.CreateSession(t.Context(), newCentral); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("central creation without bind grant = %v, want PermissionDenied", err)

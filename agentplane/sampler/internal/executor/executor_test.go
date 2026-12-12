@@ -1073,7 +1073,7 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	starts := 0
 	var startedWithSession string
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(request).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(request))
 		if len(resumes) == 1 {
 			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: &executorpb.ExecutionStatus{
 				Outcome: executorpb.ExecutionStatus_OUTCOME_REJECTED, UpstreamCode: new(int32(-32600)), Message: "unknown session id retained-executor",
@@ -1167,7 +1167,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	client := &execfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, r *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(r).(*executorpb.ReadProcessRequest))
+		reads = append(reads, proto.CloneOf(r))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "Gateway went away after read dispatch")
 		}
@@ -1184,7 +1184,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	routeUnavailableError := executionEnvironmentStatusError(t, executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(r).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(r))
 		if len(resumes) == 1 {
 			close(gatewayUnavailable)
 			return nil, status.Error(codes.Unavailable, "Gateway unavailable")

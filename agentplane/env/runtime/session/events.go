@@ -139,7 +139,7 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 		s.reconciliations = append(s.reconciliations, inputRecovery)
 	}
 	s.mu.Unlock()
-	completed := proto.Clone(turn).(*eventpb.TurnCompleted)
+	completed := proto.CloneOf(turn)
 	ids := []string{}
 	if turn.Status == eventpb.TurnStatus_TURN_STATUS_INTERRUPTED {
 		completed.InterruptedByCommandId = interrupt

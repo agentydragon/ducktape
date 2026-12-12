@@ -75,7 +75,7 @@ func (s *codeModeActionService) recordPeer(ctx context.Context) error {
 		return status.Error(codes.Unauthenticated, "invalid delegation envelope")
 	}
 	s.mu.Lock()
-	s.delegations = append(s.delegations, proto.Clone(envelope).(*delegationpb.Delegation))
+	s.delegations = append(s.delegations, proto.CloneOf(envelope))
 	s.mu.Unlock()
 	return nil
 }
@@ -133,11 +133,11 @@ func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request
 	if err := s.recordPeer(ctx); err != nil {
 		return nil, err
 	}
-	copyRequest := proto.Clone(request).(*pb.SubmitActionRequestRequest)
+	copyRequest := proto.CloneOf(request)
 	receipt := &pb.ActionRequest{
 		Id: actionFixtureRequestID, IdempotencyKey: request.GetIdempotencyKey(),
-		Action:    proto.Clone(request.GetAction()).(*pb.ActionIdentity),
-		Arguments: proto.Clone(request.GetArguments()).(*structpb.Struct),
+		Action:    proto.CloneOf(request.GetAction()),
+		Arguments: proto.CloneOf(request.GetArguments()),
 		Title:     request.GetTitle(), State: pb.ActionState_ACTION_STATE_DECISION_PENDING,
 	}
 	s.mu.Lock()
@@ -145,12 +145,12 @@ func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request
 	if request.GetExecutionProfileId() != "" {
 		for _, profile := range s.profiles {
 			if profile.GetId() == request.GetExecutionProfileId() {
-				receipt.ExecutionProfile = proto.Clone(profile).(*pb.ExecutionProfile)
+				receipt.ExecutionProfile = proto.CloneOf(profile)
 				break
 			}
 		}
 	}
-	s.requests[receipt.GetIdempotencyKey()] = proto.Clone(receipt).(*pb.ActionRequest)
+	s.requests[receipt.GetIdempotencyKey()] = proto.CloneOf(receipt)
 	loseResponse := s.loseSubmitResponse
 	s.mu.Unlock()
 	if loseResponse {
@@ -168,7 +168,7 @@ func (s *codeModeActionService) ListActionRequests(ctx context.Context, request 
 	s.recoveryKeys = append(s.recoveryKeys, key)
 	receipt := s.requests[key]
 	if receipt != nil {
-		receipt = proto.Clone(receipt).(*pb.ActionRequest)
+		receipt = proto.CloneOf(receipt)
 	}
 	s.mu.Unlock()
 	if receipt == nil {
@@ -185,7 +185,7 @@ func (s *codeModeActionService) WatchActionRequest(request *pb.WatchActionReques
 	var receipt *pb.ActionRequest
 	for _, submitted := range s.requests {
 		if submitted.GetId() == request.GetRequestId() {
-			receipt = proto.Clone(submitted).(*pb.ActionRequest)
+			receipt = proto.CloneOf(submitted)
 			break
 		}
 	}
@@ -318,7 +318,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 				t.Fatalf("authenticated Action RPCs=%d, want Submit and Watch", peerCount)
 			}
 			service.mu.Lock()
-			lastSubmission := proto.Clone(service.submissions[0]).(*pb.SubmitActionRequestRequest)
+			lastSubmission := proto.CloneOf(service.submissions[0])
 			service.mu.Unlock()
 			if lastSubmission.ExecutionProfileId != nil || lastSubmission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
 				t.Fatalf("legacy Action input changed during discovery/submission: %v", lastSubmission)
