@@ -12,8 +12,9 @@ const entry = path.join(fixture, "entry.mjs");
 const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function operations(args) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
+function operations(args, { certified = false } = {}) {
+  const flags = certified ? [] : ["--placement-only"];
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
   return { status: run.status, verdict: JSON.parse(run.stdout) };
@@ -105,4 +106,55 @@ test("every operation accepted exits 0 with an empty refusal list", () => {
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.accepted, [1, 2]);
   assert.deepEqual(verdict.refused, []);
+});
+
+test("retrying a refused producer keeps the original diagnostic and publishes one live counter", () => {
+  const source = "counter-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const seed = 7; export let count = seed; export function bump() { return ++count; }");
+  const producer = { op: "phases", source, phases: [{ target: "producer.mjs", units: [1, 2] }] };
+  const seed = { op: "phases", source, phases: [{ target: "seed.mjs", units: [0] }] };
+  const out = path.join(tmp, "retried");
+  const requests = writeLog("retry", [producer, seed, producer]);
+  const stopped = path.join(tmp, "retry-stopped");
+  const failure = operations([input, requests, stopped], { certified: true });
+  assert.equal(failure.status, 1, JSON.stringify(failure.verdict));
+  assert.equal(failure.verdict.refusal.operation, 1);
+  assert.equal(existsSync(stopped), false);
+
+  const { status, verdict } = operations(["--keep-going", input, requests, out], { certified: true });
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.status, "partial");
+  assert.deepEqual(verdict.accepted, [2, 3]);
+  assert.equal(verdict.refused[0].reason, failure.verdict.refusal.reason);
+  assert.deepEqual(verdict.refused, [
+    {
+      operation: 1,
+      request: producer,
+      reason:
+        "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1",
+      primaryCause: "direct",
+    },
+  ]);
+  assert.deepEqual(
+    verdict.guarantees,
+    [2, 3].map((operation) => ({ operation, level: "all-outcomes", coverage: "covered" }))
+  );
+
+  const strict = path.join(tmp, "retry-strict");
+  const replay = operations([input, writeLog("retry-accepted", [seed, producer]), strict], { certified: true });
+  assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
+  assert.deepEqual(tree(out), tree(strict));
+
+  // Mutate through both modules. Copying the value into the facade would
+  // agree at startup and go stale on the first call.
+  const consumer = path.join(out, "consumer.mjs");
+  writeFileSync(
+    consumer,
+    `
+    import * as entry from "./counter-entry.mjs";
+    import * as producer from "./producer.mjs";
+    export const reads = [entry.count, producer.bump(), entry.count, entry.bump(), producer.count];`
+  );
+  assert.deepEqual(observeModule(consumer), { output: "", exports: { reads: [7, 8, 8, 9, 9] } });
 });
