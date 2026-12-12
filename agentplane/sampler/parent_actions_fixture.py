@@ -35,10 +35,10 @@ from agentplane.net.peertls.config import (
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, server_tls_context
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 
@@ -79,13 +79,13 @@ async def workload_actions(
         return actions.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri))
 
     async with AsyncExitStack() as stack:
-        with listen_tcp() as listener:
-            port = listener.port
+        bound = stack.enter_context(listen_tcp())
+        fd = bound.socket.fileno()
         db = stack.enter_context(create_temporary_database(postgres_admin_url, "parent_actions_" + uuid4().hex))
-        target = f"localhost:{port}"
+        target = f"localhost:{bound.port}"
         settings = actions.Settings(
             rpc=Listener(
-                listen_address=target,
+                listen_address=f"fd:{fd}",
                 tls=TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -111,15 +111,14 @@ async def workload_actions(
         await stack.enter_async_context(
             go_process(
                 runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
-                env={
-                    settings.config_file_env: str(config),
-                    settings.database_url_env: render_postgresql_url(db, "postgresql", query={"sslmode": "disable"}),
-                },
+                env={settings.config_file_env: str(config), settings.database_url_env: go_postgres_url(db)},
                 stderr=undeclared_outputs_dir() / "parent-actions.log",
-                readiness=GrpcHealth(port, grpc.ssl_channel_credentials(ca.cert_pem)),
+                readiness=GrpcHealth(bound.port, grpc.ssl_channel_credentials(ca.cert_pem)),
                 grace_s=10,
+                pass_fds=(fd,),
             )
         )
+        bound.socket.close()
         proxy_tls = server_tls_context(*leaf("proxy", EGRESS_PROXY_URI))
         proxy_tls.load_verify_locations(cafile=str(ca_file))
         proxy_tls.verify_mode = ssl.CERT_REQUIRED

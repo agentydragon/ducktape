@@ -18,8 +18,8 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     PolicyController,
     policy_controller,
 )
+from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
@@ -40,7 +40,7 @@ async def catalog(
             directory=tmp_path / "policy-service",
             client_uris={WRITER_URI, EGRESS_PROXY_URI},
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+            database_url=go_postgres_url(url),
         ) as controller:
             yield controller
 

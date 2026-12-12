@@ -182,9 +182,11 @@ py_test(
     deps = [
         "//:conftest",
         "//props:conftest",
+        "//props/db:models",
         "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
         "//testing:postgres_fixtures",
+        "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -243,6 +245,7 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
     ],
 )
 

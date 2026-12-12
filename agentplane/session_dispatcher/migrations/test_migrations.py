@@ -7,8 +7,8 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from sqlalchemy import create_engine, text
 
+from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 
 # SQLAlchemy loads this URL dialect dynamically.
 # gazelle:include_dep @pypi//psycopg
@@ -20,17 +20,12 @@ _VERSION = "runner_gateway_dispatcher_goose_version"
 def _run(url: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [_SERVICE, "--migrate-only"],
-        env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_url(url)},
+        env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(url)},
         text=True,
         capture_output=True,
         timeout=60,
         check=check,
     )
-
-
-def _wire_url(url: str) -> str:
-    # The local testcontainer has no TLS; production URLs keep their own sslmode.
-    return render_postgresql_url(url, "postgresql", query={"sslmode": "disable"})
 
 
 def test_fresh_database_and_repeat_are_idempotent(postgres_admin_url: str, database_names: DatabaseNames) -> None:
@@ -60,14 +55,14 @@ def test_concurrent_runners_serialize(postgres_admin_url: str, database_names: D
         argv: list[str | Path] = [_SERVICE, "--migrate-only"]
         first = subprocess.Popen(
             argv,
-            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_url(url)},
+            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(url)},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         second = subprocess.Popen(
             argv,
-            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_url(url)},
+            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(url)},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

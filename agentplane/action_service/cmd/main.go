@@ -52,6 +52,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -127,12 +128,12 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", c.RPC.ListenAddress)
+	ln, err := listener.Open(c.RPC.ListenAddress)
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	return serve(ctx, c, cluster, listener)
+	defer ln.Close()
+	return serve(ctx, c, cluster, ln)
 }
 
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
