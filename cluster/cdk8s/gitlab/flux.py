@@ -49,6 +49,7 @@ def gitops_chart(app: App) -> Chart:
                 "finance-agent-flux",
                 "finance-agent-haku",
                 "gitlab-proof",
+                "haku-gitlab-runner",
                 "haku-state-gitlab-agentplane",
                 "haku-state-gitlab-claude",
                 "haku-state-gitlab-flux-read",
