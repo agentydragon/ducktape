@@ -212,3 +212,35 @@ func (s *Service) sendGroupSnapshot(ctx, writeCtx context.Context, stream grpc.S
 		Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
 	})
 }
+
+// WatchSamplerCatalog assumes all Session identities see the same tool definitions.
+// If visibility becomes caller-specific, scope both this stream and the sampler cache accordingly.
+func (s *Service) WatchSamplerCatalog(_ *action_servicepb.WatchSamplerCatalogRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchSamplerCatalogResponse]) error {
+	ctx := stream.Context()
+	writeCtx, stopWrites := watchWriteContext(ctx, s.gate)
+	defer stopWrites()
+	var previous *action_servicepb.WatchSamplerCatalogResponse
+	for {
+		changed := s.catalog.Changed()
+		groups, err := groupViews(s.catalog, false)
+		if err != nil {
+			return err
+		}
+		for _, group := range groups {
+			group.Health = nil
+		}
+		snapshot := &action_servicepb.WatchSamplerCatalogResponse{ActionGroups: groups}
+		for _, profile := range s.catalog.Profiles() {
+			snapshot.ExecutionProfiles = append(snapshot.ExecutionProfiles, profile.Proto())
+		}
+		if !proto.Equal(previous, snapshot) {
+			if err := send(ctx, writeCtx, s.gate, stream, snapshot); err != nil {
+				return err
+			}
+			previous = snapshot
+		}
+		if err := (follower{gate: s.gate, updates: changed}).changed(ctx); err != nil {
+			return err
+		}
+	}
+}

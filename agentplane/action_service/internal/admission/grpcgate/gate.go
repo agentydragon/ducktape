@@ -66,9 +66,11 @@ const (
 	methodAction
 	methodServiceReaderAction
 	methodOperator
+	methodSamplerCatalog
 )
 
 var methodPolicies = map[string]methodPolicy{
+	action_servicepb.ActionService_WatchSamplerCatalog_FullMethodName:                         methodSamplerCatalog,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
 	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
@@ -145,10 +147,11 @@ func (g *Gate) Drain() { g.drain() }
 
 // Admission is the principal the verified credentials proved.
 type Admission struct {
-	Principal   store.ReadPrincipal
-	Attribution *store.DelegationAttribution
-	delegation  delegationProfile
-	authContext context.Context
+	Principal      store.ReadPrincipal
+	Attribution    *store.DelegationAttribution
+	delegation     delegationProfile
+	samplerCatalog bool
+	authContext    context.Context
 }
 
 // delegationProfile selects the authority and provenance contract for an admitted call.
@@ -235,6 +238,10 @@ func (g *Gate) DrainingContext() context.Context { return g.draining }
 // Recheck verifies the call's credentials again before every watch frame: it fails once they are no
 // longer accepted as the principal the call was admitted as.
 func (g *Gate) Recheck(ctx context.Context) error {
+	if Admitted(ctx).samplerCatalog {
+		_, err := g.authenticateSamplerCatalog(ctx)
+		return err
+	}
 	profile := Admitted(ctx).delegation
 	if profile != directDelegation {
 		if err := auth.RevalidateStream(ctx); err != nil {
@@ -411,6 +418,8 @@ func (g *Gate) authenticator(method string) (func(context.Context) (Admission, e
 		return g.authenticateAction(method, false), true
 	case methodServiceReaderAction:
 		return g.authenticateAction(method, true), true
+	case methodSamplerCatalog:
+		return g.authenticateSamplerCatalog, true
 	case methodOperator:
 		return g.authenticateOperator, true
 	default:
@@ -518,4 +527,16 @@ func (g *Gate) admitIdentity(identity auth.Identity) error {
 		return ErrUnauthenticated
 	}
 	return nil
+}
+
+// The sampler SVID alone can watch shared tool definitions. It must never grant
+// general service-reader access to other callers' Action requests.
+func (g *Gate) authenticateSamplerCatalog(ctx context.Context) (Admission, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	id, err := peertls.PeerIdentity(ctx)
+	if len(g.sessionDelegation) == 0 || err != nil || id != peertls.CentralSamplerURI ||
+		len(md.Get(auth.DelegationMetadataKey)) != 0 || len(md.Get("authorization")) != 0 {
+		return Admission{}, ErrUnauthenticated
+	}
+	return Admission{Principal: store.ServiceSVIDReaderPrincipal{SPIFFEID: id}, samplerCatalog: true}, nil
 }

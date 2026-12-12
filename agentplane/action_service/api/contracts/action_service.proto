@@ -142,6 +142,11 @@ service ActionService {
     option (google.api.http) = {get: "/v1/action-groups:watch"};
   }
 
+  // Internal to the Central Sampler. Each frame replaces the entire shared tool catalog,
+  // including built-in groups and profiles. Reconnect on stream end. No health diagnostics
+  // or credentials are included. Submission still requires Session delegation.
+  rpc WatchSamplerCatalog(WatchSamplerCatalogRequest) returns (stream WatchSamplerCatalogResponse);
+
   // One Action's current description and argument schema. Fetch it before submitting: do not guess arguments. An
   // unknown group or Action fails `NOT_FOUND`; a group that is temporarily unavailable fails `UNAVAILABLE`.
   //
@@ -330,6 +335,13 @@ message ListActionGroupsRequest {}
 
 message ListActionGroupsResponse {
   repeated ActionGroup action_groups = 1;
+}
+
+message WatchSamplerCatalogRequest {}
+
+message WatchSamplerCatalogResponse {
+  repeated ActionGroup action_groups = 1;
+  repeated ExecutionProfile execution_profiles = 2;
 }
 
 message WatchActionGroupsRequest {}
