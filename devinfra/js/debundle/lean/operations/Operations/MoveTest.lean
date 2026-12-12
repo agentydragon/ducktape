@@ -1,5 +1,6 @@
 import Operations.Move
 import Operations.GraphTrace
+import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.IntrinsicInitializer
 
 namespace EsmSplit.Approaches.Operations
@@ -229,7 +230,56 @@ private def testChangedCachedBindings : IO Unit := do
   unless (env.vars.lookup "result").isSome && (env.vars.lookup "stale").isNone do
     throw (IO.userError "candidate link used the cached declarations for different syntax")
 
+private def testDirectCallContinuation : IO Unit := do
+  let exported := [("live", "live")]
+  let hostNames := [("host", "host"), ("callback", "callback")]
+  let pre : List (Nat × CoreJS.Stmt) :=
+    [(0, .decl .let_ "live" (.bool false)),
+     (1, .funDecl (.mk (.fixed "callback") .normal false []
+       [.expr (.assign (.var "live") (.bool true)), .ret (.var "live")])),
+     (2, .funDecl (.opaque (.fixed "host") .normal false 1 2 0 [] (some "test host")))]
+  let tail (afterCall : Expr) : List (Nat × CoreJS.Stmt) :=
+    [(3, .decl .const "reply" (.call (.var "host") [.var "callback"])), (4, .throw afterCall)]
+  let before : Program := ⟨"entry", [⟨"entry", [], pre ++ tail (.var "reply"), exported⟩]⟩
+  let split (afterCall : Expr) : Program := ⟨"entry", [
+    ⟨"provider", [], pre, exported ++ hostNames⟩,
+    ⟨"entry", [⟨"provider", exported ++ hostNames⟩], tail afterCall, exported⟩]⟩
+  let kept := split (.var "reply")
+  let changed := split (.bool false)
+  let pair ← IO.ofExcept (checkProbePair before kept)
+  let _ ← IO.ofExcept (checkLinkedMove [] pair)
+  -- The callback is still a bound name, but resolves to the host's cell.
+  let retargeted : Program := { kept with modules := kept.modules.map fun m =>
+    if m.name != "entry" then m else
+      { m with imports := [⟨"provider", exported ++ [("host", "host"), ("host", "callback")]⟩] } }
+  let changedCapture ← IO.ofExcept (checkProbePair before retargeted)
+  if (checkLinkedMove [] changedCapture).isOk then
+    throw (IO.userError "accepted the callback resolved to a different live cell")
+  let mismatch ← IO.ofExcept (checkProbePair before changed)
+  if (checkLinkedMove [] mismatch).isOk then
+    throw (IO.userError "accepted a changed use of the host reply")
+  let reenter (fuel : Nat) : Call World.probe := fun f receiver args => do
+    let (.obj _, .undef, [callback]) := (f, receiver, args) | unknown "unexpected call"
+    callFn fuel callback .undef []
+  let run (dispatch : Nat → Call World.probe) (p : Program) : Res World.probe Unit :=
+    (do
+      let linked ← link p
+      DirectCallSchedule.run dispatch 24 (unitsOf linked)) (initialState World.probe p.regions [])
+  for p in [before, kept, changed] do
+    let .unknown (.model "deferred function host: test host") _ := runProgram World.probe [] 24 p
+      | throw (IO.userError "expected the ordinary evaluator to stop at host")
+  for p in [before, kept] do
+    let .throw (.bool true) state := run reenter p
+      | throw (IO.userError "the suffix did not throw the callback's reply")
+    let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
+    let .ok (.bool true) _ := readCell cell state | throw (IO.userError "lost the callback's live write")
+  let .throw (.bool false) _ := run reenter changed
+    | throw (IO.userError "the changed suffix did not produce its distinct value")
+  let .throw .null _ := run (fun _ _ _ _ => throwVal .null) kept
+    | throw (IO.userError "the suffix ran after an abrupt dispatch")
+
 def test : IO Unit := do
+  testDirectCallContinuation
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead

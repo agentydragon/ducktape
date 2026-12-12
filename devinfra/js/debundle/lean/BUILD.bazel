@@ -591,6 +591,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_direct_call_schedule",
+    srcs = ["EsmSplit/CoreJS/DirectCallSchedule.lean"],
+    module_system = True,
+    deps = [":corejs_schedule"],
+)
+
+lean_proof_test(
+    name = "corejs_direct_call_schedule_axioms_test",
+    modules = ["EsmSplit.CoreJS.DirectCallSchedule"],
+    required_theorems = [
+        "CoreJS.DirectCallSchedule.run_callFn",
+        "CoreJS.DirectCallSchedule.run_same",
+    ],
+    deps = [":corejs_direct_call_schedule"],
+)
+
+lean_library(
     name = "corejs_opaque_input",
     srcs = ["EsmSplit/CoreJS/OpaqueInput.lean"],
     deps = [
@@ -1920,6 +1937,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
     module_system = True,
     deps = [
+        ":corejs_direct_call_schedule",
         ":corejs_link_world",
         ":corejs_linked_behavior",
         ":corejs_move",
@@ -1934,6 +1952,9 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.HoistedFunctionLink"],
     required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.equalRuns",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.HoistedFunctionLink.planned_function",
         "CoreJS.HoistedFunctionLink.planned_independent_primitive_closure_crossing",
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
