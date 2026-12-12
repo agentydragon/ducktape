@@ -16,7 +16,7 @@ upstream.
 
 ## Configuration
 
-All env-driven via `pydantic-settings`:
+Public Authentik example
 
 ```text
 MCP_FACADE_AUTH__OIDC_ISSUER=https://auth.allegedly.works/application/o/<slug>/
@@ -28,6 +28,23 @@ MCP_FACADE_UPSTREAM__KIND=http        # or stdio
 MCP_FACADE_UPSTREAM__URL=...          # http only
 MCP_FACADE_UPSTREAM__BEARER_TOKEN=... # http only, optional
 MCP_FACADE_UPSTREAM__COMMAND=["..."]  # stdio only (JSON list)
+```
+
+For a cluster-internal facade, replace the `MCP_FACADE_AUTH__*` settings with
+`MCP_FACADE_CLIENT_AUTH__STATIC_BEARER`. Require exactly one client auth mode.
+The upstream bearer token is independent.
+
+`MCP_FACADE_CONFIG_FILE` optionally names a YAML file for non-secret fields
+such as `facade_name` and `tools.allow`. A missing file at a configured path
+blocks startup. Environment values take precedence. Keep secrets and
+`upstream` in the environment and each nested field in one source.
+Omitting `tools` exposes all upstream tools. For a read-only facade, list
+the exact tool names to allow in both discovery and direct calls.
+
+```yaml
+facade_name: Read-only notes
+tools:
+  allow: [search_nodes, read_node]
 ```
 
 The image binary is at `//x/mcp_oauth_facade:image` (`git.allegedly.works/ducktape-ci/mcp-oauth-facade`).
