@@ -1,7 +1,8 @@
 module
 
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.LocalExportUnit
 
 /-! Authenticate the original AST against the source and check ordinal coverage
 for authored construction. Classification uses the shared linked parser. -/

@@ -1,21 +1,23 @@
 module
 
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.OpaqueContext
 import EsmSplit.CoreJS.LinkedDeployment
-import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.OpaqueInput
+public import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.LocalExportUnit
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.LocalExportUnit
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+public section
 
 /-! Lower the original and emitted module trees, with shared, unchanged
 providers. The parser's AST, scope annotations and literals are frontend premises.
