@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -37,13 +36,11 @@ func Dial(target, tokenPath string, timeout time.Duration, transport *peertls.Cl
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(target, append([]grpc.DialOption{
-		grpc.WithTransportCredentials(credentials),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
+	return grpc.NewClient(target, append(observability.GRPCClientOptions(credentials,
 		grpc.WithUnaryInterceptor(withBearerTokenAndTimeout(tokenPath, timeout)),
 		grpc.WithStreamInterceptor(withBearerToken(tokenPath)),
 		grpc.WithDisableRetry(),
-	}, options...)...)
+	), options...)...)
 }
 
 // IsTokenFileError reports whether a call failed before sending because the projected bearer could not be read.

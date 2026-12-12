@@ -5,7 +5,6 @@ import (
 	"net"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -16,10 +15,8 @@ import (
 // HTTP CONNECT route. The sidecar authenticates its own hop; it cannot choose
 // the service's caller. The supplied credentials verify the destination SVID.
 func NewTunneledConnection(target, proxyAddress string, security credentials.TransportCredentials) (*grpc.ClientConn, error) {
-	return grpc.NewClient(
-		"passthrough:///"+target,
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithNoProxy(),
-		grpc.WithTransportCredentials(security),
+	return grpc.NewClient("passthrough:///"+target, observability.GRPCClientOptions(security,
+		grpc.WithNoProxy(),
 		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
 			connection, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", proxyAddress)
 			if err != nil {
@@ -29,5 +26,5 @@ func NewTunneledConnection(target, proxyAddress string, security credentials.Tra
 				HandshakeTimeout: 10 * time.Second, MaxRefusalBodyBytes: 64 * 1024,
 			})
 		}),
-	)
+	)...)
 }

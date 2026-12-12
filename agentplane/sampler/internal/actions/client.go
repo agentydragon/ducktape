@@ -70,13 +70,10 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service credentials: %w", err)
 	}
-	connection, err := grpc.NewClient(
-		target,
-		grpc.WithTransportCredentials(credentials),
+	connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithChainUnaryInterceptor(withTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-	)
+	)...)
 	if err != nil {
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service connection: %w", err)

@@ -16,7 +16,6 @@ go_library(
     deps = [
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/grpc/bearer",
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/observability",
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/executionstate",

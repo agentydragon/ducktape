@@ -60,7 +60,8 @@ follows it; code that differs converges on it.
   authenticated operator through an appropriately authorized path. An unexpected failure that
   cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
-- [Go client interceptors](../grpc/rpcerrors/client.go) label deadline failures with the RPC
+- Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
+  [deadline labels](../grpc/rpcerrors/client.go). The CLI uses just the labels. Deadline errors name the RPC
   method, including stream setup, send, receive and close. Other errors pass through.
 - [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.
   Deadline expiry raises `TimeoutError`. For unary calls, `FAILED_PRECONDITION` raises `RefusedError`.

@@ -7,7 +7,6 @@ go_library(
     srcs = ["bearer.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/grpc/bearer",
     deps = [
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "@org_golang_google_grpc//:grpc",
