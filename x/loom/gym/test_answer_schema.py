@@ -6,7 +6,7 @@ import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from x.loom.gym.baseline_llm import parse_answer, question_schema
+from x.loom.gym.answer_schema import parse_answer, question_schema
 from x.loom.gym.scoring import QUANTILE_LEVELS
 from x.loom.gym.task import (
     BinaryOutcome,

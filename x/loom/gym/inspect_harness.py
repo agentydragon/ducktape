@@ -46,7 +46,7 @@ from inspect_ai.tool import ToolDef, ToolParams, ToolResult, bash
 from inspect_ai.util import sandbox
 
 from x.loom.gym import scoring
-from x.loom.gym.baseline_llm import answer_instruction, parse_answer, question_schema
+from x.loom.gym.answer_schema import answer_instruction, parse_answer, question_schema
 from x.loom.gym.dossier import series_dossier
 from x.loom.gym.monthly_series import MonthlySeries
 from x.loom.gym.task import Question, Task

@@ -11,8 +11,7 @@ quantile vector, or a categorical distribution). This module derives, from each
   and builds the scoring `Answer` (which adds the semantic checks).
 
 The agent harness (`inspect_harness.py`) carries `question_schema` as its submit
-tool's parameters and parses submissions with `parse_answer`. It was also the
-shared core of the now-removed bare one-shot LLM baseline.
+tool's parameters and parses submissions with `parse_answer`.
 """
 
 from __future__ import annotations
