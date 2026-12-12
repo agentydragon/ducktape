@@ -2343,6 +2343,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certifiedStartup",
+        "EsmSplit.Approaches.Operations.certifiedThrow",
         "EsmSplit.Approaches.Operations.certified_normal_of_trace",
         "EsmSplit.Approaches.Operations.GraphState.apply",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",

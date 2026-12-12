@@ -131,6 +131,39 @@ private def scheduleTest : IO Unit := do
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
 
+private def throwTest : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
+  let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
+  let tail : List (Nat × CoreJS.Stmt) :=
+    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj [])),
+     (4, write 1), (5, .throw (.var "token")), (6, write 2)]
+  let names := [("progress", "progress"), ("token", "token")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let candidate : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
+    | throw (IO.userError "expected an exchange before the throw")
+  let original ← IO.ofExcept (checkLink source)
+  let split ← IO.ofExcept (checkLink candidate)
+  match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+  | .stopped _ _ _ (.threw value) =>
+    if exactRun : proof.strength = .runs then
+      have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+      have _transfer := certifiedThrow runs admitted original split trace
+      pure ()
+    else throw (IO.userError "the throwing exchange lost equal runs")
+    let .obj token := value | throw (IO.userError "expected a thrown object")
+    for p in [source, candidate] do
+      let .throw (.obj thrown) s := runProgram World.probe [] 32 p
+        | throw (IO.userError "expected an uncaught object")
+      let some cells := exports World.probe p | throw (IO.userError "missing exports")
+      let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
+      unless thrown == token && read "token" == some (.obj thrown) && read "progress" == some (.num 1) do
+        throw (IO.userError "throw changed identity or ran the wrong writes")
+  | _ => throw (IO.userError "expected a throwing source trace")
+
 private def publicationTest : IO Unit := do
   let name := "main.js"
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
@@ -394,6 +427,7 @@ end EsmSplit.Approaches.Operations
 def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
+  EsmSplit.Approaches.Operations.throwTest
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest
