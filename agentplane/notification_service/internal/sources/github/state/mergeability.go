@@ -212,14 +212,20 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 				WHERE repository_id = $1 AND kind = 'branch' AND subject_key = $2`, subject.RepositoryID, subject.Key); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE github_subject s
+			// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
+			// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
+			// A claim must always be fenced, including the first read and a retarget in progress.
+			if _, err := tx.ExecContext(ctx, `WITH affected AS (
+				SELECT s.subject_key FROM github_subject s
+				LEFT JOIN github_pull_request p ON p.repository_id = s.repository_id AND p.number::text = s.subject_key
+				WHERE s.repository_id = $1 AND s.kind = 'pull_request'
+					AND (s.claim IS NOT NULL OR s.last_success_at IS NOT NULL OR (s.next_attempt IS NOT NULL AND s.error IS NULL))
+					AND (s.claim IS NOT NULL OR p.number IS NULL OR (p.state = 'OPEN' AND p.base_ref = $2))
+			)
+			UPDATE github_subject s
 				SET generation = generation + 1, last_success_at = NULL,
 					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-				WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND (
-					s.claim IS NOT NULL
-					OR NOT EXISTS (SELECT 1 FROM github_pull_request p WHERE p.repository_id = s.repository_id AND p.number::text = s.subject_key)
-					OR EXISTS (SELECT 1 FROM github_pull_request p WHERE p.repository_id = s.repository_id
-						AND p.number::text = s.subject_key AND p.state = 'OPEN' AND p.base_ref = $2))`,
+				FROM affected WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND s.subject_key = affected.subject_key`,
 				subject.RepositoryID, subject.Key); err != nil {
 				return err
 			}
