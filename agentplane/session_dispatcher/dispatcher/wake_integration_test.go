@@ -145,7 +145,9 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 				assessment := proto.CloneOf(tc.assessment)
 				assessment.ObservedAt = timestamppb.Now()
 				assessment.TargetGeneration = proto.Int64(fixture.sandbox.WakeGeneration)
-				wake.assessments = append(wake.assessments, assessment)
+				repeated := proto.CloneOf(assessment)
+				repeated.ObservedAt = timestamppb.New(assessment.ObservedAt.AsTime().Add(time.Second))
+				wake.assessments = []*environmentlifecyclepb.WakeAssessment{assessment, repeated}
 			}
 			fixture.sandbox.WakeOnSend = tc.wakeOnSend
 			fixture.sandbox.ManualStop = tc.manualStop
@@ -155,9 +157,12 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 				row.WakeAssessment.GetTargetGeneration() != fixture.sandbox.WakeGeneration || row.DeliveryBlocker.GetKind() == 0 {
 				t.Fatalf("wake-blocked dispatch was not durably observable: %+v", row)
 			}
-			calls := len(wake.callers)
-			if calls != tc.wantCalls {
+			if calls := len(wake.callers); calls != tc.wantCalls {
 				t.Fatalf("lifecycle calls = %d, want %d", calls, tc.wantCalls)
+			}
+			again := fixture.prepareBlockedDispatch(t)
+			if !proto.Equal(again.WakeAssessment, row.WakeAssessment) || len(wake.callers) != 2*tc.wantCalls {
+				t.Fatalf("unchanged decision went from %v to %v after %d calls", row.WakeAssessment, again.WakeAssessment, len(wake.callers))
 			}
 		})
 	}

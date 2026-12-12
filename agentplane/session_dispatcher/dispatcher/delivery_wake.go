@@ -396,19 +396,10 @@ func assessmentFor(
 	reason environmentpb.WakeReason,
 	errStatus *statuspb.Status,
 ) *environmentpb.WakeAssessment {
-	assessment := &environmentpb.WakeAssessment{
+	return preserveObservationTime(previous, &environmentpb.WakeAssessment{
 		State: state, Reason: reason, ObservedAt: timestamppb.Now(),
 		TargetGeneration: proto.Int64(sandbox.WakeGeneration), Error: errStatus,
-	}
-	if previous != nil {
-		old := proto.CloneOf(previous)
-		newValue := proto.CloneOf(assessment)
-		old.ObservedAt, newValue.ObservedAt = nil, nil
-		if proto.Equal(old, newValue) {
-			return previous
-		}
-	}
-	return assessment
+	})
 }
 
 func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
@@ -428,18 +419,16 @@ func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environm
 	return result
 }
 
+// Reobserving the same decision must not publish a new receipt just because
+// the worker checked again. Compare all fields except the observation time.
 func preserveObservationTime(previous, current *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
-	if previous == nil || current == nil {
+	if previous == nil {
 		return current
 	}
 	old := proto.CloneOf(previous)
-	newValue := proto.CloneOf(current)
-	old.ObservedAt, newValue.ObservedAt = nil, nil
-	if proto.Equal(old, newValue) {
+	old.ObservedAt = current.ObservedAt
+	if proto.Equal(old, current) {
 		return previous
-	}
-	if current.GetObservedAt() == nil {
-		current.ObservedAt = timestamppb.Now()
 	}
 	return current
 }
@@ -454,7 +443,6 @@ func (w *DeliveryWorker) recordAssessment(
 	if assessment == nil {
 		assessment = &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED}
 	}
-	assessment = preserveObservationTime(work.wakeAssessment, assessment)
 	return w.Store.SetDeliveryAssessment(ctx, work.id, owner, work.session, blocker, assessment)
 }
 
