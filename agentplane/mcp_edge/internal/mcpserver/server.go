@@ -88,7 +88,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 }
 
 func instructions(maxWaitSeconds float64) string {
-	return "Read get_guide() for /index.md. Before delegating, read get_guide(path=\"/actions/session_delegation.md\"). " +
+	return "For workflow help, call get_guide with a path, e.g. get_guide(path=\"/actions/session_delegation.md\") for delegation. Omit the path for the index. " +
 		"Discover Action identifiers, fetch details only when needed, then submit each request once under a fresh " +
 		"idempotency key. A pending receipt is not execution success. A repeated key is refused; recover a lost " +
 		"response with get_action_request(idempotency_key=...), never with a replacement key. This instance allows " +
