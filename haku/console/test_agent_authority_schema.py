@@ -48,6 +48,13 @@ class IdentityIds:
 
 
 @dataclass(frozen=True)
+class EnrollmentClient:
+    client_software_id: UUID
+    client_id: str
+    redirect_uri: str
+
+
+@dataclass(frozen=True)
 class AgentGraph:
     interaction_id: UUID
     client_software_id: UUID
@@ -140,7 +147,7 @@ def _seed_identity(conn: Connection, label: str) -> IdentityIds:
     return ids
 
 
-def _seed_client(conn: Connection, label: str) -> tuple[UUID, str, str]:
+def _seed_client(conn: Connection, label: str) -> EnrollmentClient:
     client_software_id = uuid4()
     client_id = f"client-{label}-{uuid4()}"
     redirect_uri = f"https://{label}.client.test/oauth/callback"
@@ -167,14 +174,14 @@ def _seed_client(conn: Connection, label: str) -> tuple[UUID, str, str]:
             "now": now,
         },
     )
-    return client_software_id, client_id, redirect_uri
+    return EnrollmentClient(client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri)
 
 
 def _start_interaction(
-    engine: Engine, *, label: str, client_software_id: UUID, client_id: str, redirect_uri: str
+    engine: Engine, client: EnrollmentClient, *, code_challenge: str, created_at: datetime.datetime | None = None
 ) -> UUID:
     interaction_id = uuid4()
-    now = _now()
+    now = created_at if created_at is not None else _now()
     expires_at = now + datetime.timedelta(minutes=10)
     release_after = now + datetime.timedelta(hours=2)
     with engine.begin() as conn:
@@ -196,12 +203,12 @@ def _start_interaction(
             ),
             {
                 "interaction_id": interaction_id,
-                "client_software_id": client_software_id,
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": f"challenge-{label}-{uuid4()}",
+                "client_software_id": client.client_software_id,
+                "client_id": client.client_id,
+                "redirect_uri": client.redirect_uri,
+                "code_challenge": code_challenge,
                 "requested_scopes": ["tools:call", "tools:list"],
-                "upstream_url": f"https://auth.test/authorize/{label}",
+                "upstream_url": f"https://auth.test/authorize/{interaction_id}",
                 "expires_at": expires_at,
                 "release_after": release_after,
                 "browser_nonce": b"browser-nonce",
@@ -448,10 +455,8 @@ def _create_oauth_graph(
 ) -> AgentGraph:
     with engine.begin() as conn:
         identity = _seed_identity(conn, label)
-        client_software_id, client_id, redirect_uri = _seed_client(conn, label)
-    interaction_id = _start_interaction(
-        engine, label=label, client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri
-    )
+        client = _seed_client(conn, label)
+    interaction_id = _start_interaction(engine, client, code_challenge=f"challenge-{label}-{uuid4()}")
     _bind_browser(engine, interaction_id, identity.browser_identity_id)
     reservation_id = _allow_create(
         engine,
@@ -462,7 +467,7 @@ def _create_oauth_graph(
     graph = _exchange_create(
         engine,
         interaction_id=interaction_id,
-        client_software_id=client_software_id,
+        client_software_id=client.client_software_id,
         reservation_id=reservation_id,
         identity=identity,
     )
@@ -738,14 +743,9 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
         with engine.begin() as conn:
             identity = _seed_identity(conn, "interaction")
             other_identity = _seed_identity(conn, "interaction-attacker")
-            client_software_id, client_id, redirect_uri = _seed_client(conn, "interaction")
-        interaction_id = _start_interaction(
-            engine,
-            label="interaction",
-            client_software_id=client_software_id,
-            client_id=client_id,
-            redirect_uri=redirect_uri,
-        )
+            client = _seed_client(conn, "interaction")
+        challenge = f"challenge-{uuid4()}"
+        interaction_id = _start_interaction(engine, client, code_challenge=challenge)
 
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(
@@ -806,136 +806,30 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
                 {"interaction_id": interaction_id},
             )
 
-        duplicate_interaction_id = uuid4()
-        now = _now()
-        with engine.connect() as conn:
-            values = (
-                conn.execute(
-                    text(
-                        """
-                        SELECT client_id, redirect_uri, code_challenge
-                        FROM enrollment_interactions WHERE interaction_id = :interaction_id
-                        """
-                    ),
-                    {"interaction_id": interaction_id},
-                )
-                .mappings()
-                .one()
-            )
-        release_after = now + datetime.timedelta(hours=3)
-
-        def insert_duplicate_tuple() -> None:
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO enrollment_interactions (
-                            interaction_id, client_software_id, client_id, redirect_uri,
-                            code_challenge, requested_scopes, presentation_snapshot,
-                            upstream_authorization_url, phase, expires_at,
-                            correlation_release_after, browser_nonce_digest, created_at, updated_at
-                        ) VALUES (
-                            :new_id, :client_software_id, :client_id, :redirect_uri,
-                            :code_challenge, ARRAY['tools:call'], '{}'::jsonb,
-                            'https://auth.test/duplicate', 'awaiting_browser',
-                            :expires_at, :release_after, 'nonce'::bytea, :now, :now
-                        )
-                        """
-                    ),
-                    {
-                        "new_id": duplicate_interaction_id,
-                        "client_software_id": client_software_id,
-                        "client_id": values["client_id"],
-                        "redirect_uri": values["redirect_uri"],
-                        "code_challenge": values["code_challenge"],
-                        "expires_at": now + datetime.timedelta(minutes=10),
-                        "release_after": release_after,
-                        "now": now,
-                    },
-                )
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO enrollment_correlation_reservations (
-                            interaction_id, client_id, redirect_uri, code_challenge, release_after
-                        ) VALUES (
-                            :new_id, :client_id, :redirect_uri, :code_challenge, :release_after
-                        )
-                        """
-                    ),
-                    {
-                        "new_id": duplicate_interaction_id,
-                        "client_id": values["client_id"],
-                        "redirect_uri": values["redirect_uri"],
-                        "code_challenge": values["code_challenge"],
-                        "release_after": release_after,
-                    },
-                )
-
         with pytest.raises(IntegrityError):
-            insert_duplicate_tuple()
+            _start_interaction(engine, client, code_challenge=challenge)
 
-        released_interaction_id = uuid4()
+        delete_reservation = text(
+            "DELETE FROM enrollment_correlation_reservations WHERE interaction_id = :interaction_id"
+        )
+        # The interaction has expired, but its reservation must still prevent replay.
+        now = _now()
+        held_challenge = f"held-{uuid4()}"
+        held_id = _start_interaction(
+            engine, client, code_challenge=held_challenge, created_at=now - datetime.timedelta(hours=1)
+        )
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(delete_reservation, {"interaction_id": held_id})
+        with pytest.raises(IntegrityError):
+            _start_interaction(engine, client, code_challenge=held_challenge)
+
         released_challenge = f"released-{uuid4()}"
-        old_created_at = now - datetime.timedelta(hours=4)
-        old_expires_at = now - datetime.timedelta(hours=2)
-        old_release_after = now - datetime.timedelta(hours=1)
+        released_interaction_id = _start_interaction(
+            engine, client, code_challenge=released_challenge, created_at=now - datetime.timedelta(hours=4)
+        )
         with engine.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO enrollment_interactions (
-                        interaction_id, client_software_id, client_id, redirect_uri,
-                        code_challenge, requested_scopes, presentation_snapshot,
-                        upstream_authorization_url, phase, expires_at,
-                        correlation_release_after, browser_nonce_digest, created_at, updated_at
-                    ) VALUES (
-                        :interaction_id, :client_software_id, :client_id, :redirect_uri,
-                        :code_challenge, ARRAY['tools:call'], '{}'::jsonb,
-                        'https://auth.test/released', 'awaiting_browser', :expires_at,
-                        :release_after, 'nonce'::bytea, :created_at, :created_at
-                    )
-                    """
-                ),
-                {
-                    "interaction_id": released_interaction_id,
-                    "client_software_id": client_software_id,
-                    "client_id": values["client_id"],
-                    "redirect_uri": values["redirect_uri"],
-                    "code_challenge": released_challenge,
-                    "expires_at": old_expires_at,
-                    "release_after": old_release_after,
-                    "created_at": old_created_at,
-                },
-            )
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO enrollment_correlation_reservations (
-                        interaction_id, client_id, redirect_uri, code_challenge, release_after
-                    ) VALUES (
-                        :interaction_id, :client_id, :redirect_uri, :code_challenge, :release_after
-                    )
-                    """
-                ),
-                {
-                    "interaction_id": released_interaction_id,
-                    "client_id": values["client_id"],
-                    "redirect_uri": values["redirect_uri"],
-                    "code_challenge": released_challenge,
-                    "release_after": old_release_after,
-                },
-            )
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    DELETE FROM enrollment_correlation_reservations
-                    WHERE interaction_id = :interaction_id
-                    """
-                ),
-                {"interaction_id": released_interaction_id},
-            )
+            conn.execute(delete_reservation, {"interaction_id": released_interaction_id})
+        _start_interaction(engine, client, code_challenge=released_challenge)
         with engine.connect() as conn:
             audit_counts = (
                 conn.execute(
@@ -961,10 +855,8 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
         with engine.begin() as conn:
             owner = _seed_identity(conn, "grant-owner")
             attacker = _seed_identity(conn, "grant-attacker")
-            client_software_id, client_id, redirect_uri = _seed_client(conn, "grant")
-        interaction_id = _start_interaction(
-            engine, label="grant", client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri
-        )
+            client = _seed_client(conn, "grant")
+        interaction_id = _start_interaction(engine, client, code_challenge=f"challenge-grant-{uuid4()}")
         _bind_browser(engine, interaction_id, owner.browser_identity_id)
         reservation_id = _allow_create(
             engine, interaction_id, display_name="Grant Agent", display_name_key="grant agent"
@@ -974,7 +866,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
             _exchange_create(
                 engine,
                 interaction_id=interaction_id,
-                client_software_id=client_software_id,
+                client_software_id=client.client_software_id,
                 reservation_id=reservation_id,
                 identity=attacker,
             )
@@ -982,7 +874,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
             _exchange_create(
                 engine,
                 interaction_id=interaction_id,
-                client_software_id=client_software_id,
+                client_software_id=client.client_software_id,
                 reservation_id=reservation_id,
                 identity=owner,
                 allowed_scopes=["tools:call", "admin:everything"],
@@ -991,7 +883,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
         graph = _exchange_create(
             engine,
             interaction_id=interaction_id,
-            client_software_id=client_software_id,
+            client_software_id=client.client_software_id,
             reservation_id=reservation_id,
             identity=owner,
         )
