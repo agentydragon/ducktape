@@ -12,6 +12,8 @@ export interface ThreadGroup {
   sandboxName: string;
   /** The Sandbox's live view, or null once it no longer exists. */
   sandbox: EnvironmentDescriptor | null;
+  /** Historical rows are grouped only by retained History data and never attach to a live Sandbox. */
+  historical: boolean;
   /** Newest first, matching the API's own order. */
   threads: ThreadView[];
 }
@@ -31,18 +33,33 @@ export function groupThreads(
   const identity = (name: string, uid: string | undefined) => JSON.stringify([name, uid || null]);
   for (const thread of threads) {
     const threadId = thread.metadata.threadId;
-    const sandbox = thread.session ? sessionEnvironment(thread.session) : thread.summary.sandbox;
-    const sandboxName = sandbox?.name ?? "";
-    const sandboxUID = sandbox?.uid;
-    const key = identity(sandboxName, sandboxUID);
+    const historical = thread.historical === true;
+    const recordedSandbox = historical ? thread.summary.sandbox : undefined;
+    const sandbox = historical
+      ? undefined
+      : thread.session
+        ? sessionEnvironment(thread.session)
+        : thread.summary.sandbox;
+    const sandboxName = historical
+      ? recordedSandbox?.name
+        ? `Historical · ${recordedSandbox.name}`
+        : "Historical Threads"
+      : (sandbox?.name ?? "");
+    const sandboxUID = historical ? recordedSandbox?.uid : sandbox?.uid;
+    const key = historical
+      ? JSON.stringify(["historical", recordedSandbox?.name ?? null, recordedSandbox?.uid || null])
+      : identity(sandboxName, sandboxUID);
     if (!includeArchived && thread.metadata.archived && threadId !== openThreadId) continue;
     let group = groups.get(key);
     if (!group) {
-      const candidate = sandboxes[sandboxName] ?? null;
       group = {
         identity: key,
         sandboxName,
-        sandbox: sandboxUID && candidate?.target?.uid === sandboxUID ? candidate : null,
+        sandbox:
+          !historical && sandboxUID && sandboxes[sandboxName]?.target?.uid === sandboxUID
+            ? (sandboxes[sandboxName] ?? null)
+            : null,
+        historical,
         threads: [],
       };
       groups.set(key, group);
@@ -53,7 +70,7 @@ export function groupThreads(
     const { name, uid } = sandbox.target!;
     const key = identity(name, uid);
     if (!groups.has(key)) {
-      groups.set(key, { identity: key, sandboxName: name, sandbox, threads: [] });
+      groups.set(key, { identity: key, sandboxName: name, sandbox, historical: false, threads: [] });
     }
   }
   return [...groups.values()];

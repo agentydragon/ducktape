@@ -4,6 +4,7 @@ import { create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
+  archiveThread,
   batchGetDispatches,
   interruptTurn,
   setSessionAdmission,
@@ -16,9 +17,15 @@ import {
   threadNativeFrames,
   threadObservations,
   listThreadMetadata,
+  listHistoricalThreads,
   selectThreadWindow,
 } from "./client";
-import { SessionSchema, DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  HistoricalThreadSchema,
+  SessionSchema,
+  SessionStatusSchema,
+  DeliveryState,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   FeedStatus,
   EntityKeySchema,
@@ -52,7 +59,6 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     threadId: "thread-id",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Generated pair",
-    archived: false,
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "thread-id",
@@ -82,7 +88,23 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     new Map([["thread-id", summary]])
   );
 
-  expect(result.threads).toEqual([{ metadata, summary, session: watchedSession() }]);
+  expect(result.threads).toEqual([{ metadata: { ...metadata, archived: false }, summary, session: watchedSession() }]);
+});
+
+it("filters and counts archives from Dispatcher, not App metadata", () => {
+  const session = watchedSession();
+  session.status = create(SessionStatusSchema, { archived: true });
+  const metadata = create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt });
+  const rows = new Map([[session.sessionId, metadata]]);
+  const hidden = selectThreadWindow(listing, null, [session], rows, new Map());
+  expect(hidden.threads).toHaveLength(0);
+  expect(hidden.archived_count).toBe(1);
+  const shown = selectThreadWindow({ ...listing, includeArchived: true }, null, [session], rows, new Map());
+  expect(shown.threads[0]?.metadata.archived).toBe(true);
+  session.status.archived = false;
+  const unarchived = selectThreadWindow(listing, null, [session], rows, new Map());
+  expect(unarchived.threads[0]?.metadata.archived).toBe(false);
+  expect(unarchived.archived_count).toBe(0);
 });
 
 it("filters Sandbox membership from Dispatcher Sessions", () => {
@@ -101,7 +123,6 @@ it("reads App metadata without a Sandbox filter", async () => {
     return Promise.resolve(
       Response.json({
         threads: [{ threadId: "thread-id", createdAt: "2026-01-01T00:00:00Z", name: "Generated name" }],
-        archivedCount: 0,
       })
     );
   });
@@ -121,7 +142,6 @@ it.each([
   const metadata = create(ThreadMetadataSchema, {
     threadId: "archived-session",
     createdAt: timestampFromDate(new Date("2026-11-04T00:00:00Z")),
-    archived: true,
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
@@ -158,6 +178,89 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual([session.sessionId]);
   expect(result.threads[0]?.session).toEqual(session);
   expect(result.threads[0]?.summary.attached).toBeUndefined();
+});
+
+it("keeps historical catalog rows visible without App metadata or a History summary", () => {
+  const id = "10000000-0000-4000-8000-000000000009";
+  const record = create(HistoricalThreadSchema, { sessionId: id, archived: false });
+
+  const result = selectThreadWindow(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
+
+  expect(result.threads).toHaveLength(1);
+  expect(result.threads[0]).toMatchObject({
+    metadata: { threadId: id, archived: false },
+    summary: { sessionId: id },
+    historical: true,
+  });
+  expect(result.threads[0]?.session).toBeUndefined();
+});
+
+it("includes historical archives in search, count and filtering while live Sessions win duplicate IDs", () => {
+  const historicalId = "10000000-0000-4000-8000-000000000010";
+  const liveId = "10000000-0000-4000-8000-000000000011";
+  const archived = create(HistoricalThreadSchema, { sessionId: historicalId, archived: true });
+  const duplicate = create(HistoricalThreadSchema, { sessionId: liveId, archived: true });
+  const archivedMetadata = create(ThreadMetadataSchema, {
+    threadId: historicalId,
+    name: "Old investigation",
+    createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+  });
+  const live = watchedSession(liveId);
+  const liveMetadata = create(ThreadMetadataSchema, { threadId: liveId, createdAt: live.createdAt });
+  const historicalRows = new Map([
+    [historicalId, archived],
+    [liveId, duplicate],
+  ]);
+  const rows = new Map([
+    [historicalId, archivedMetadata],
+    [liveId, liveMetadata],
+  ]);
+
+  const filtered = selectThreadWindow({ ...listing, search: "old" }, null, [live], rows, new Map(), historicalRows);
+  expect(filtered.threads).toHaveLength(0);
+  expect(filtered.archived_count).toBe(1);
+  const shown = selectThreadWindow(
+    { ...listing, search: "old", includeArchived: true },
+    null,
+    [live],
+    rows,
+    new Map(),
+    historicalRows
+  );
+  expect(shown.threads.map((thread) => thread.metadata.threadId)).toEqual([historicalId]);
+  const liveWins = selectThreadWindow(
+    { ...listing, includeArchived: true },
+    null,
+    [live],
+    rows,
+    new Map(),
+    historicalRows
+  );
+  expect(liveWins.threads.find((thread) => thread.metadata.threadId === liveId)).toMatchObject({
+    session: live,
+    metadata: { archived: false },
+  });
+  expect(liveWins.threads.find((thread) => thread.metadata.threadId === liveId)?.historical).toBeUndefined();
+});
+
+it("reads every historical catalog page", async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    requests.push(request);
+    const page =
+      requests.length === 1
+        ? { threads: [{ sessionId: "first", archived: true }], nextPageToken: "next" }
+        : { threads: [{ sessionId: "second", archived: false }] };
+    return Promise.resolve(Response.json(page));
+  });
+
+  const rows = await listHistoricalThreads();
+
+  expect([...rows.keys()]).toEqual(["first", "second"]);
+  expect(new URL(requests[0]!.url).pathname).toBe("/upstream/dispatcher/v1/historicalThreads");
+  expect(new URL(requests[0]!.url).searchParams.get("limit")).toBe("100");
+  expect(new URL(requests[1]!.url).searchParams.get("page_token")).toBe("next");
 });
 
 it.each(["before", "after"] as const)("preserves %s archive cursors above JS integer precision", async (direction) => {
@@ -512,6 +615,31 @@ it("returns a durable Dispatch for an interrupt", async () => {
     commandId: "interrupt-id",
     turnId: "turn-id",
   });
+});
+
+it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(url, init));
+    return Response.json({});
+  });
+  await archiveThread("thread", archived);
+  expect(new URL(requests[0]!.url).pathname).toBe(
+    `/upstream/dispatcher/v1/sessions/thread:${archived ? "archive" : "unarchive"}`
+  );
+});
+
+it.each([true, false])("uses the historical archive route when archived=%s", async (archived) => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(url, init));
+    return Response.json({ thread: { sessionId: "thread", archived } });
+  });
+  const result = await archiveThread("thread", archived, true);
+  expect(new URL(requests[0]!.url).pathname).toBe(
+    `/upstream/dispatcher/v1/historicalThreads/thread:${archived ? "archive" : "unarchive"}`
+  );
+  expect(result).toMatchObject({ sessionId: "thread", archived });
 });
 
 it.each(["close", "reopen"] as const)(

@@ -84,10 +84,11 @@ describe("Dispatcher activity owns current Thread status", () => {
     expect(threadStatusFromSnapshot(mismatch, true).kind).toBe("unknown");
   });
 
-  it("keeps the App's archived state independent of host availability", () => {
+  it("shows archive only while Dispatcher state is current", () => {
     const value = hosted();
     value.metadata.archived = true;
-    expect(threadStatusFromSnapshot(value, false).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, true).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, false).kind).toBe("unknown");
   });
 
   it.each([TurnStatus.FAILED, TurnStatus.PROCESS_LOST])(
@@ -150,4 +151,22 @@ it.each([
 ])("allows archiving confirmed idle, dormant or down Sessions", (value) => {
   value.summary.attached!.activeTurnId = "stale-history-turn";
   expect(archiveBlockReason(value, true)).toBeNull();
+});
+
+it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
+  const historical = threadView({
+    metadata: { threadId: ID },
+    summary: { sandbox: undefined },
+    historical: true,
+    session: undefined,
+  });
+
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({
+    kind: "stopped",
+    label: "Historical Thread · read only",
+    tabLabel: "Historical",
+  });
+  expect(archiveBlockReason(historical, false)).toBeNull();
+  historical.metadata.archived = true;
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({ kind: "archived", tabLabel: "Archived history" });
 });

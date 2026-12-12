@@ -21,8 +21,6 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	server.RegisterRawRoute("GET /upstream/app/v1/threads", gateway, false)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}", gateway, false)
 	server.RegisterRawRoute("PATCH /upstream/app/v1/threads/{thread_id}", gateway, false)
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/archive", gateway, false)
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/unarchive", gateway, false)
 	// These preferences are shared between operator browsers. Workload credentials cannot
 	// inspect which notices the operator has read or suppress their display.
 	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)

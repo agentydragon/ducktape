@@ -59,7 +59,6 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     view = await client.wait_for_thread_projection(session_id, timeout_s=10)
     assert view.id == session_id
     assert view.name is None
-    assert not view.archived
     assert session_id in {thread.id async for thread in client.threads(sandbox_uid=sandbox.destination.target.uid)}
     # Client-side defaults must not create an App metadata row.
     assert (await http.get(f"/upstream/app/v1/threads/{session_id}")).status_code == 404

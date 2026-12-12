@@ -4,7 +4,9 @@ import { WatchSessionSummariesResponseSchema } from "../../../history_service/ap
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  HistoricalThreadSchema,
   SessionSchema,
+  WatchHistoricalThreadsResponseSchema,
   WatchSessionsResponseSchema,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
@@ -39,7 +41,9 @@ vi.mock("./client", async (importOriginal) => ({
   ...(await importOriginal<typeof ClientModule>()),
   listThreadMetadata: vi.fn(),
 }));
-vi.mock("../transport/session_dispatcher_client", () => ({ sessionDispatcherClient: { watchSessions: vi.fn() } }));
+vi.mock("../transport/session_dispatcher_client", () => ({
+  sessionDispatcherClient: { watchSessions: vi.fn(), watchHistoricalThreads: vi.fn() },
+}));
 vi.mock("../transport/watch_stream", () => ({ followWatch: vi.fn() }));
 
 afterEach(async () => {
@@ -53,12 +57,23 @@ afterEach(async () => {
  */
 async function liveThread(
   read: (live: ReturnType<typeof useThreadsLive>) => string,
-  options: { open?: boolean; detailed?: boolean } = {}
+  options: {
+    open?: boolean;
+    openId?: string;
+    detailed?: boolean;
+    includeArchived?: boolean;
+    historical?: Array<{ sessionId: string; archived: boolean }>;
+  } = {}
 ) {
   let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
+  let historical!: Parameters<typeof sessionDispatcherClient.watchHistoricalThreads>[0];
   const watches = new Map<string, WatchHandlers>();
   vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
     inventory = handlers;
+    return () => {};
+  });
+  vi.mocked(sessionDispatcherClient.watchHistoricalThreads).mockImplementation((handlers) => {
+    historical = handlers;
     return () => {};
   });
   vi.mocked(followWatch).mockImplementation((path, handlers) => {
@@ -67,11 +82,26 @@ async function liveThread(
   });
   const value = threadView();
   const observed = create(SessionSchema, { sessionId: value.metadata.threadId, createdAt: value.metadata.createdAt });
-  vi.mocked(listThreadMetadata).mockResolvedValue(new Map([[value.metadata.threadId, value.metadata]]));
-  const listing = { limit: 50, search: null, includeArchived: false };
+  const historicalMetadata = (options.historical ?? []).map((record) => {
+    const item = threadView({
+      metadata: { threadId: record.sessionId },
+      summary: { sandbox: undefined },
+      session: undefined,
+      historical: true,
+    });
+    return [record.sessionId, item.metadata] as const;
+  });
+  vi.mocked(listThreadMetadata).mockResolvedValue(
+    new Map([[value.metadata.threadId, value.metadata], ...historicalMetadata])
+  );
+  const listing = { limit: 50, search: null, includeArchived: options.includeArchived ?? false };
   function Probe(): JSX.Element {
     return (
-      <span>{read(useThreadsLive(listing, options.open ? value.metadata.threadId : null, options.detailed))}</span>
+      <span>
+        {read(
+          useThreadsLive(listing, options.openId ?? (options.open ? value.metadata.threadId : null), options.detailed)
+        )}
+      </span>
     );
   }
   const { container } = await mountWithMantine(<Probe />);
@@ -80,6 +110,15 @@ async function liveThread(
     inventory.onConnection({ phase: "live", since: 0 });
     inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "session", value: observed } }));
     inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    historical.onOpen(true);
+    historical.onConnection({ phase: "live", since: 0 });
+    for (const record of options.historical ?? [])
+      historical.onFrame(
+        create(WatchHistoricalThreadsResponseSchema, {
+          frame: { case: "thread", value: create(HistoricalThreadSchema, record) },
+        })
+      );
+    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     watches.get("/upstream/app/v1/threads:watch")!.onFrame({ changed: {}, updatesConnected: true });
   });
   const [selectedPath, selected] = [...watches.entries()].find(([key]) => key.includes("selected.session_ids="))!;
@@ -90,7 +129,7 @@ async function liveThread(
       )
     );
   await sendSummary({ case: "snapshot", value: { summaries: [value.summary] } });
-  return { probe: container.querySelector("span")!, inventory, sendSummary, value, selectedPath };
+  return { probe: container.querySelector("span")!, inventory, historical, sendSummary, value, selectedPath };
 }
 
 it("updates watched summaries without fetching metadata again", async () => {
@@ -100,6 +139,55 @@ it("updates watched summaries without fetching metadata again", async () => {
   await sendSummary({ case: "summary", value: { ...value.summary, projectionEpoch: "epoch-2" } });
   expect(probe.textContent).toBe("epoch-2");
   expect(listThreadMetadata).toHaveBeenCalledTimes(1);
+});
+
+it("joins historical catalog rows without requiring a Dispatcher Session", async () => {
+  const id = "10000000-0000-4000-8000-000000000012";
+  const { probe } = await liveThread(
+    (live) =>
+      live.snapshot?.threads
+        .map(
+          (thread) =>
+            thread.metadata.threadId + ":" + (thread.historical === true) + ":" + (thread.session !== undefined)
+        )
+        .join("|") ?? "loading",
+    { historical: [{ sessionId: id, archived: false }] }
+  );
+
+  expect(probe.textContent).toContain(id + ":true:false");
+});
+
+it("keeps the previous historical snapshot until a reconnect snapshot catches up", async () => {
+  const id = "10000000-0000-4000-8000-000000000013";
+  const { probe, historical } = await liveThread(
+    (live) =>
+      String(live.snapshot?.archived_count ?? "loading") + ":" + String(live.snapshot?.threads.length ?? "loading"),
+    { historical: [{ sessionId: id, archived: false }], includeArchived: true }
+  );
+  expect(probe.textContent).toBe("0:2");
+
+  await act(async () => {
+    historical.onConnection({ phase: "reconnecting", since: 1, attempt: 1, lastError: "disconnected" });
+    historical.onFrame(
+      create(WatchHistoricalThreadsResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
+    );
+    historical.onOpen(true);
+    historical.onConnection({ phase: "live", since: 2 });
+    historical.onFrame(
+      create(WatchHistoricalThreadsResponseSchema, {
+        frame: {
+          case: "thread",
+          value: create(HistoricalThreadSchema, { sessionId: id, archived: true }),
+        },
+      })
+    );
+  });
+  expect(probe.textContent).toBe("0:2");
+
+  await act(async () =>
+    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+  );
+  expect(probe.textContent).toBe("1:2");
 });
 
 it.each([
@@ -117,9 +205,14 @@ it.each([
 
 it("watches activity only for the open Thread and switches it when navigation changes", async () => {
   let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
+  let historical!: Parameters<typeof sessionDispatcherClient.watchHistoricalThreads>[0];
   const watches: { path: string; handlers: WatchHandlers; stopped: boolean }[] = [];
   vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
     inventory = handlers;
+    return () => {};
+  });
+  vi.mocked(sessionDispatcherClient.watchHistoricalThreads).mockImplementation((handlers) => {
+    historical = handlers;
     return () => {};
   });
   vi.mocked(followWatch).mockImplementation((path, handlers) => {
@@ -163,6 +256,9 @@ it("watches activity only for the open Thread and switches it when navigation ch
         })
       );
     inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    historical.onOpen(true);
+    historical.onConnection({ phase: "live", since: 0 });
+    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     watches
       .find((watch) => watch.path === "/upstream/app/v1/threads:watch")!
       .handlers.onFrame({ changed: {}, updatesConnected: true });

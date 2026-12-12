@@ -80,19 +80,21 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
         match request.url.path:
             case path if path == f"/upstream/dispatcher/v1/sessions/{session_id}":
                 return httpx.Response(
-                    200, json={"session": {"sessionId": str(session_id), "createdAt": "2026-11-01T00:00:00Z"}}
+                    200,
+                    json={
+                        "session": {
+                            "sessionId": str(session_id),
+                            "createdAt": "2026-11-01T00:00:00Z",
+                            "status": {"archived": True, "admission": "ADMISSION_CLOSED"},
+                        }
+                    },
                 )
             case path if path == f"/upstream/history/v1/sessions/{session_id}/summary":
                 return httpx.Response(200, json={"sessionId": str(session_id), "foldedThrough": "7"})
             case path if path == f"/upstream/app/v1/threads/{session_id}":
                 return httpx.Response(
                     200 if has_metadata else 404,
-                    json={
-                        "threadId": str(session_id),
-                        "createdAt": "2026-11-02T00:00:00Z",
-                        "name": "Test title",
-                        "archived": True,
-                    }
+                    json={"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
                     if has_metadata
                     else {},
                 )
@@ -105,7 +107,7 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
     assert view.created_at.isoformat() == "2026-11-01T00:00:00+00:00"
     assert view.last_cursor == 7
     assert view.name == ("Test title" if has_metadata else None)
-    assert view.archived is has_metadata
+    assert view.archived
 
 
 async def test_thread_projection_propagates_metadata_authorization_failure() -> None:

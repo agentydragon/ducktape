@@ -78,3 +78,35 @@ it.each([
     ["sb-a", currentSandbox, []],
   ]);
 });
+
+it("groups historical Threads by retained Sandbox facts without attaching them to a live Sandbox", () => {
+  const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
+  const retained = threadView({
+    metadata: { threadId: "historical" },
+    summary: { sandbox: { name: "sb-a", uid } },
+    historical: true,
+    session: undefined,
+  });
+  const currentSandbox = sandbox("sb-a");
+
+  const groups = groupThreads([retained], { "sb-a": currentSandbox }, false, null);
+
+  expect(groups.map((group) => [group.sandboxName, group.sandbox, group.historical, group.threads])).toEqual([
+    ["Historical · sb-a", null, true, [retained]],
+    ["sb-a", currentSandbox, false, []],
+  ]);
+});
+
+it("gives historical Threads without a summary an explicit ownerless group", () => {
+  const retained = threadView({
+    metadata: { threadId: "historical-without-summary" },
+    summary: { sandbox: undefined },
+    historical: true,
+  });
+
+  const groups = groupThreads([retained], { "sb-a": sandbox("sb-a") }, false, null);
+
+  expect(groups[0]).toMatchObject({ sandboxName: "Historical Threads", sandbox: null, historical: true });
+  expect(groups[0].threads).toEqual([retained]);
+  expect(groups[1]).toMatchObject({ sandboxName: "sb-a", historical: false, threads: [] });
+});

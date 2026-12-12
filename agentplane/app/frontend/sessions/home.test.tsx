@@ -84,6 +84,7 @@ async function render(): Promise<string[]> {
         return eventFetch(input, init);
       if (
         pathname !== "/upstream/dispatcher/v1/sessions:watch" &&
+        pathname !== "/upstream/dispatcher/v1/historicalThreads:watch" &&
         pathname !== "/upstream/app/v1/threads:watch" &&
         pathname !== "/upstream/history/v1/session-summaries:watch"
       ) {
@@ -95,6 +96,8 @@ async function render(): Promise<string[]> {
           if (candidate.session)
             watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
         watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+      } else if (pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+        watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
       } else if (pathname === "/upstream/app/v1/threads:watch") {
         watch.send({ changed: {}, updatesConnected: true });
       } else {

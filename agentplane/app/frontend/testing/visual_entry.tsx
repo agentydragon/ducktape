@@ -59,11 +59,15 @@ import {
 import {
   SessionActivitySchema,
   SessionSchema,
+  SessionStatus_Admission,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
+  HistoricalThreadSchema,
+  WatchHistoricalThreadsResponseSchema,
   WatchMailboxResponseSchema,
   WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
+  type HistoricalThread,
   type SessionActivity,
   type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -226,6 +230,8 @@ localStorage.clear();
 
 const mailboxStatusOverrides = new Map<string, JsonValue>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
+const historicalThreads = new Map<string, HistoricalThread>();
+const historicalSessionIds = new Set<string>();
 
 // The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
 // notice states the Notification Service fixtures below describe.
@@ -2304,16 +2310,13 @@ routes.push(
     /^\/upstream\/app\/v1\/threads$/,
     (_match, query) => {
       const all = THREADS_WITH_SANDBOXES.map(mapThread);
-      const archivedCount = all.filter((thread) => thread.metadata.archived).length;
-      const includeArchived = query.get("include_archived") === "true";
-      const listed = all.filter((thread) => includeArchived || !thread.metadata.archived);
+      const listed = all;
       const offset = Number(query.get("page_token") ?? "0");
       const limit = Number(query.get("limit") ?? "50");
       const threads = listed.slice(offset, offset + limit);
       return {
         threads: threads.map((thread) => toJson(ThreadMetadataSchema, thread.metadata)),
         nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
-        archivedCount,
       };
     },
   ],
@@ -2464,27 +2467,31 @@ const fixtureSessionCreatedAt = new Map(
   ])
 );
 function sessionInventoryFrames() {
-  const sessions = THREADS_WITH_SANDBOXES.map(mapThread).map((thread) =>
-    create(SessionSchema, {
-      sessionId: thread.metadata.threadId,
-      createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
-      placement: thread.summary.attached?.spec?.placement ?? {
-        kind: {
-          case: "environmentHosted",
-          value: {
-            environment: { name: thread.summary.sandbox?.name, uid: thread.summary.sandbox?.uid },
-            harness: Harness.CLAUDE,
+  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
+    .map(mapThread)
+    .map((thread) =>
+      create(SessionSchema, {
+        sessionId: thread.metadata.threadId,
+        createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
+        placement: thread.summary.attached?.spec?.placement ?? {
+          kind: {
+            case: "environmentHosted",
+            value: {
+              environment: { name: thread.summary.sandbox?.name, uid: thread.summary.sandbox?.uid },
+              harness: Harness.CLAUDE,
+            },
           },
         },
-      },
-      status: {
-        materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
-        requiredEnvironment:
-          requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
-        activity: defaultSessionActivity(thread.metadata.threadId),
-      },
-    })
-  );
+        status: {
+          materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
+          requiredEnvironment:
+            requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+          activity: defaultSessionActivity(thread.metadata.threadId),
+          archived: thread.metadata.archived,
+          admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
+        },
+      })
+    );
   return [
     ...[...sessions, ...unrecordedSessions.values()].map((session) =>
       toJson(
@@ -2505,10 +2512,42 @@ function sessionInventoryFrames() {
   ];
 }
 
+function historicalInventoryFrames(): unknown[] {
+  return [
+    ...[...historicalThreads.values()].map((thread) =>
+      toJson(
+        WatchHistoricalThreadsResponseSchema,
+        create(WatchHistoricalThreadsResponseSchema, {
+          frame: { case: "thread", value: thread },
+          resumeToken: "test-historical-snapshot",
+        })
+      )
+    ),
+    toJson(
+      WatchHistoricalThreadsResponseSchema,
+      create(WatchHistoricalThreadsResponseSchema, {
+        frame: { case: "caughtUp", value: {} },
+        resumeToken: "test-historical-caught-up",
+      })
+    ),
+  ];
+}
+
 // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
 const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
 
 routes.unshift(
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/historicalThreads:watch$/,
+    (_match, _query, signal) =>
+      liveNdjsonWatch(
+        "/upstream/dispatcher/v1/historicalThreads:watch",
+        historicalInventoryFrames(),
+        historicalInventoryFrames,
+        signal
+      ),
+  ],
   [
     "GET",
     /^\/upstream\/dispatcher\/v1\/sessions:watch$/,
@@ -3067,7 +3106,15 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.archived = archived;
-    publishStreams("/upstream/app/v1/threads:watch");
+    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+  },
+  setHistoricalThread(threadId: string, archived: boolean): void {
+    if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
+      throw new Error(`Missing thread fixture ${threadId}`);
+    historicalSessionIds.add(threadId);
+    historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
+    publishStreams("/upstream/dispatcher/v1/historicalThreads:watch");
+    publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
   setRequiredEnvironment(threadId: string, deleted: boolean): void {
     requiredEnvironmentOverrides.set(

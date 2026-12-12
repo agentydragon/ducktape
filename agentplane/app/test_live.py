@@ -263,26 +263,30 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     raise AssertionError("Dispatcher activity watch ended before confirming suspension")
             finally:
                 activity_watch.cancel()
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"] == []
             await store.rename(thread_id, "Added in another app replica")
             assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"][0]["threadId"] == str(thread_id)
             await store.rename(thread_id, "Renamed in another app replica")
             assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"][0]["name"] == "Renamed in another app replica"
             await store.archive(thread_id)
-            assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
-            assert page["threads"][0]["archived"] is True
-            assert page["archivedCount"] == 1
+            session = (await http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")).json()["session"]
+            assert session["status"]["archived"] is True
+            assert session["status"]["admission"] == "ADMISSION_CLOSED"
+            reopened = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+            assert reopened.status_code == 400, reopened.text
+            unarchived = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:unarchive", json={})
+            assert unarchived.status_code == 200, unarchived.text
+            session = unarchived.json()["session"]
+            assert not session["status"].get("archived", False)
+            assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_list_returns_newest_page_and_archived_count(
-    http: httpx.AsyncClient, store: ThreadHTTP
-) -> None:
+async def test_thread_metadata_list_returns_newest_page(http: httpx.AsyncClient, store: ThreadHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
@@ -290,7 +294,6 @@ async def test_thread_metadata_list_returns_newest_page_and_archived_count(
         await store.rename(thread_id, name)
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1})).json()
     assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(newest)], True)
-    assert page.get("archivedCount", 0) == 0
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()
     assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(middle)], True)
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()
