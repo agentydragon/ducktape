@@ -1422,6 +1422,7 @@ lean_library(
         ":operations_discover",
         ":operations_frame_map",
         ":operations_graph",
+        ":operations_graph_trace",
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
