@@ -75,38 +75,35 @@ VM_DIAGNOSTICS_OFF = {
 # runs it when its inputs change, and a pass caches.
 K3S_TAGS = ["requires-network"]
 
-K3S_BINARY = "@k3s_linux_amd64//file:k3s"
-
-K3S_BINARY_RLOCATION = "$(rlocationpath " + K3S_BINARY + ")"
+K3S_TOOL = {"K3S_BINARY_RLOCATION": "@k3s_linux_amd64//file:k3s"}
 
 _PKI_INSTALL_MANIFESTS = {
     "CERT_MANAGER_INSTALL_RLOCATION": "@cert_manager_v1_21_3_release//file",
     "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
 }
-_KUBEVIRT_INSTALL_MANIFESTS = {
+KUBEVIRT_INSTALL = {
     "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_operator_bundle//file",
     "KYVERNO_INSTALL_RLOCATION": "@kyverno_install//file",
 }
 
-def _runfiles(labels):
+def fixture_runfiles(labels):
+    """Declare each fixture input once by its runfiles environment variable."""
     return struct(
         data = labels.values(),
         env = {key: "$(rlocationpath {})".format(label) for key, label in labels.items()},
     )
 
-KUBEVIRT_INSTALL = _runfiles(_KUBEVIRT_INSTALL_MANIFESTS)
-RELEASE_MANIFESTS = _runfiles(_PKI_INSTALL_MANIFESTS | _KUBEVIRT_INSTALL_MANIFESTS)
+RELEASE_MANIFESTS = fixture_runfiles(_PKI_INSTALL_MANIFESTS | KUBEVIRT_INSTALL)
 
 def k3s_fixture(*, manifests, images, kubevirt = False):
     """Pair the rendered fixture with its image inventory for py_test.data and py_test.env."""
-    labels = _PKI_INSTALL_MANIFESTS | {
-        "K3S_BINARY_RLOCATION": K3S_BINARY,
+    labels = _PKI_INSTALL_MANIFESTS | K3S_TOOL | {
         "K3S_IMAGE_MANIFEST_RLOCATION": images,
         "K3S_FIXTURE_RLOCATION": manifests,
     }
     if kubevirt:
-        labels |= _KUBEVIRT_INSTALL_MANIFESTS
-    return _runfiles(labels)
+        labels |= KUBEVIRT_INSTALL
+    return fixture_runfiles(labels)
 
 # Each entry is an OCI image target mapped to the reference used when importing it into k3s.
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
