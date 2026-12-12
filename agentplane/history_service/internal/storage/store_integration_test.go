@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"sync"
@@ -542,6 +543,31 @@ func TestReopeningASealNeedsASnapshotThatReachesIt(t *testing.T) {
 	}
 	if readPage(t, store, sessionID, 0, 1).FeedState.GetSealed() != nil {
 		t.Fatal("the stored feed state keeps the seal")
+	}
+}
+
+func TestObservationWindowAccountsForRemovedPrefix(t *testing.T) {
+	db := testDB(t)
+	store := NewStore(db, Options{})
+	sessionID := opened(t, store)
+	appendEntries(t, store, sessionID, entries(1, 5)...)
+	removeEntries(t, db, sessionID, 1, 2, 5)
+	for _, tc := range []struct {
+		name          string
+		before, after *uint64
+		limit         int
+		want          []CursorRange
+	}{
+		{"short tail", nil, nil, 3, []CursorRange{{1, 2}, {5, 5}}},
+		{"full tail", nil, nil, 2, []CursorRange{{5, 5}}},
+		{"only removed", pointer(3), nil, 3, []CursorRange{{1, 2}}},
+		{"before history", pointer(0), nil, 3, nil},
+		{"past history", nil, pointer(math.MaxInt64), 3, nil},
+	} {
+		page := observationPage(t, store, sessionID, tc.before, tc.after, tc.limit)
+		if !reflect.DeepEqual(page.Settled, tc.want) {
+			t.Errorf("%s: reported gaps %v, want %v", tc.name, page.Settled, tc.want)
+		}
 	}
 }
 

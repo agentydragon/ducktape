@@ -981,16 +981,19 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
+		// Both queries use the same (lowCursor, highCursor] window.
 		lowCursor, highCursor := uint64(0), page.LastCursor
 		if after != nil {
 			lowCursor = *after
 		}
 		if before != nil {
 			if *before == 0 {
-				highCursor = 0
-			} else {
-				highCursor = min(highCursor, *before-1)
+				return nil
 			}
+			highCursor = min(highCursor, *before-1)
+		}
+		if lowCursor >= highCursor {
+			return nil
 		}
 		references, err := eventReferences(ctx, tx, sessionID, lowCursor, highCursor, nil, limit, after == nil)
 		if err != nil {
@@ -1002,33 +1005,23 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 		if after == nil {
 			slices.Reverse(page.Observations)
 		}
-		// The window runs from the requested bound to the far end of what was returned, or for a short
-		// page forward to the end of the prefix, where the last cursors may be removed ones. Signed
-		// because a window below the first cursor is empty rather than wrapped.
-		observations, last := page.Observations, int64(page.LastCursor)
-		var low, high int64
-		if after != nil {
-			low, high = int64(*after)+1, last
-			if len(observations) == limit {
-				high = int64(observations[limit-1].Cursor)
-			}
-		} else {
-			high = last
-			if before != nil {
-				high = min(last, int64(*before)-1)
-			}
-			low = high + 1
-			if len(observations) > 0 {
-				low = int64(observations[0].Cursor)
+		// Only a full page stops at the last observation reached in the
+		// requested direction. A short page also covers any leading or trailing
+		// gaps, even when every entry in the window was removed.
+		if len(page.Observations) == limit {
+			if after == nil {
+				lowCursor = page.Observations[0].Cursor - 1
+			} else {
+				highCursor = page.Observations[limit-1].Cursor
 			}
 		}
 		ranges, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
 				SELECT first_cursor, last_cursor FROM session_event_settled_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3
 				UNION ALL
 				SELECT first_cursor, last_cursor FROM session_event_removed_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3) ranges
-			ORDER BY first_cursor, last_cursor`, sessionID, high, low)
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3) ranges
+			ORDER BY first_cursor, last_cursor`, sessionID, highCursor, lowCursor)
 		page.Settled = ranges
 		return err
 	})
