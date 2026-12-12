@@ -581,12 +581,10 @@ resource "gitlab_branch_protection" "haku_state_main" {
   allow_force_push = false
 }
 
-# Reflector delivers each credential to its consumer namespace. Agentplane copies
-# its writer through ESO, so it has no Reflector target.
+# Reflector delivers each credential to its consumer namespace. Haku's own Git and API
+# access is haku-agent's token (`haku-gitlab` below).
 locals {
   haku_state_clients = {
-    runtime    = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
-    agentplane = { role = "developer", scope = "write_repository", namespace = null }
     flux-write = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
     flux-read  = { role = "reporter", scope = "read_repository", namespace = "flux-system" }
     claude     = { role = "reporter", scope = "read_repository", namespace = "claude-sandbox" }
@@ -609,14 +607,13 @@ resource "gitlab_project_access_token" "haku_state" {
   depends_on = [gitlab_branch_protection.haku_state_main]
 }
 
-# Consumers keep reading Forgejo until the cutover switches URL and credential together.
 resource "kubernetes_secret_v1" "haku_state" {
   for_each = gitlab_project_access_token.haku_state
 
   metadata {
     name      = each.value.name
     namespace = "gitlab"
-    annotations = local.haku_state_clients[each.key].namespace == null ? null : {
+    annotations = {
       "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
       "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = local.haku_state_clients[each.key].namespace
       "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
@@ -741,8 +738,8 @@ locals {
   gitlab_host = "gitlab.allegedly.works"
 }
 
-# Mirrors haku-forgejo-tea: `config.yml` is a glab config for
-# ~/.config/glab-cli/config.yml, the other keys serve raw API and Git use.
+# `config.yml` is a glab config for ~/.config/glab-cli/config.yml; the other keys serve
+# raw API and Git use (username + token as Basic auth).
 resource "kubernetes_secret_v1" "haku" {
   metadata {
     name      = "haku-gitlab"
