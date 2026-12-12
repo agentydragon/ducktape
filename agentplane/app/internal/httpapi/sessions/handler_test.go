@@ -86,3 +86,22 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 		t.Fatalf("unexpected Dispatcher error: %v", got)
 	}
 }
+
+func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
+	sandbox := &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Name: "sandbox", Uid: "current-uid"},
+		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
+	}
+	defaults, _, err := sessionDefaults(
+		map[string]settings.SandboxPreset{"work": {ThreadPreset: "central"}},
+		map[string]settings.ThreadPreset{"central": {Harness: "HARNESS_CENTRAL_SAMPLER"}},
+		sandbox, false, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if got.GetName() != "sandbox" || got.GetUid() != "current-uid" {
+		t.Fatalf("central sampler placement lost the Sandbox incarnation: %v", defaults.GetPlacement())
+	}
+}
