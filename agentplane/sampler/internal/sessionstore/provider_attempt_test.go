@@ -184,6 +184,50 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 	}
 }
 
+func TestReadAdvanceInterruptFencesDispatch(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "advance-interrupt", false)
+	step, err := store.ReadAdvance(t.Context(), owner, session.ID, true)
+	if err != nil || len(step.Interrupts) != 0 || step.Conversation == nil || step.Conversation.Transcript.RecordCount() == 0 {
+		t.Fatalf("ordinary advance step=%+v err=%v", step, err)
+	}
+
+	// An interrupt that commits after the snapshot still fences dispatch.
+	id, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if !errors.As(err, new(InterruptPendingError)) {
+		t.Fatalf("dispatch after interrupt: %v", err)
+	}
+	step, err = store.ReadAdvance(t.Context(), owner, session.ID, true)
+	if err != nil || len(step.Interrupts) != 1 || step.Interrupts[0] != id || step.Conversation != nil {
+		t.Fatalf("interrupted advance step=%+v err=%v", step, err)
+	}
+}
+
+func TestReadAdvanceDefersContextDuringRecovery(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "advance-recovery", false)
+	id, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := store.ReadAdvance(t.Context(), owner, session.ID, true)
+	if err != nil || step.Current == nil || step.Current.IntentID != id || step.Conversation != nil {
+		t.Fatalf("unresolved provider advance step=%+v err=%v", step, err)
+	}
+	interrupt, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err = store.ReadAdvance(t.Context(), owner, session.ID, true)
+	if err != nil || len(step.Interrupts) != 1 || step.Interrupts[0] != interrupt || step.Pending == nil || step.Pending.ID != id || step.Current != nil || step.Conversation != nil {
+		t.Fatalf("interrupt must precede provider recovery with the pending intent: step=%+v err=%v", step, err)
+	}
+}
+
 func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)

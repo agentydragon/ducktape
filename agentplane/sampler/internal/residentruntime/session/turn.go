@@ -17,12 +17,16 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return "", err
 	}
 	defer unsubscribe()
-	interrupts, err := r.store.PendingInterrupts(ctx, owner)
+	state, err := r.store.ReadAdvance(ctx, owner, session.ID, live != nil)
 	if err != nil {
+		var providerRead *sessionstore.ProviderAdvanceReadError
+		if errors.As(err, &providerRead) {
+			return "", &deferredProviderError{cause: providerRead.Cause}
+		}
 		return "", err
 	}
-	if len(interrupts) > 0 {
-		return r.applyInterrupt(ctx, owner, live, interrupts)
+	if len(state.Interrupts) > 0 {
+		return r.applyInterrupt(owner, live, state.Interrupts, state.Pending)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
 	observerCtx := samplermetrics.WithoutTurn(ctx)
@@ -32,7 +36,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 	}
 	completed := make(chan advanceResult, 1)
 	go func() {
-		result, err := r.advance(advanceCtx, owner, live, session)
+		result, err := r.advance(advanceCtx, owner, live, session, state)
 		completed <- advanceResult{result: result, err: err}
 	}()
 	var foreground <-chan struct{}
@@ -90,24 +94,16 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			cancel()
 			<-completed
 			joined = true
-			return r.applyInterrupt(ctx, owner, live, interrupts, conversation.Pending)
+			return r.applyInterrupt(owner, live, interrupts, conversation.Pending)
 		}
 	}
 }
 
-func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
-	state, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
-	if err != nil {
-		var providerRead *sessionstore.ProviderAdvanceReadError
-		if errors.As(err, &providerRead) {
-			return "", &deferredProviderError{cause: providerRead.Cause}
-		}
-		return "", err
-	}
+func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, state *sessionstore.Advance) (sessionstore.TurnResult, error) {
 	if state.Stopped && state.Pending == nil {
 		return sessionstore.TurnInterrupted, nil
 	}
-	frontier, err := r.providerFrontier(ctx, owner, session, state)
+	frontier, err := r.providerFrontier(ctx, owner, session, &state.ProviderAdvanceState)
 	if err != nil {
 		return "", err
 	}
@@ -139,18 +135,21 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return "", err
 		}
 	}
-	conversation, err := r.store.Read(ctx, owner)
-	if err != nil {
-		return "", err
-	}
-	if conversation.API != config.API {
-		return "", protocol.ErrPrecondition
-	}
-	if conversation.Pending != nil {
-		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
-	}
-	if conversation.Stopped {
-		return sessionstore.TurnInterrupted, nil
+	conversation := state.Conversation
+	if frontier != nil {
+		conversation, err = r.store.Read(ctx, owner)
+		if err != nil {
+			return "", err
+		}
+		if conversation.API != config.API {
+			return "", protocol.ErrPrecondition
+		}
+		if conversation.Pending != nil {
+			return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
+		}
+		if conversation.Stopped {
+			return sessionstore.TurnInterrupted, nil
+		}
 	}
 	calls, err := conversation.Transcript.PendingCalls()
 	if err != nil {
