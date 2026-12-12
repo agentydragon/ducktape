@@ -150,7 +150,7 @@ tests:
         exp_samples:
           - labels: buildbuddy_kvm:demand
             value: 2
-  - name: a second VM without a pod cannot trigger a third
+  - name: backlog can scale up while a requested VM has no pod
     interval: 1m
     input_series:
       - series: kube_customresource_kubevirt_vmpool_desired_replicas{namespace="buildbuddy-executor",name="buildbuddy-kvm-worker"}
@@ -170,7 +170,7 @@ tests:
         eval_time: 1m
         exp_samples:
           - labels: buildbuddy_kvm:demand
-            value: 2
+            value: 11
   - name: stale pool state returns no scaling recommendation
     interval: 1m
     input_series:
