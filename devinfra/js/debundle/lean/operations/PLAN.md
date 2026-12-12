@@ -1,5 +1,58 @@
 # Next operations CLI milestones
 
+## Hand-off (2026-12-11)
+
+Read this first; the 2026-12-06 status below predates the single-mode switch and is partly stale (Excalidraw no longer publishes).
+
+**Goal.** Excalidraw debundled by an authored spec, with every reordering proved to have the same outcome in every world, and no accepted verdict resting on a run the model could not finish. Owner decisions are in [SPEC](../SPEC.md) and under [Model stops](#model-stops).
+
+**Stack** (GitHub stack #23464, all draft, bottom first):
+
+| PR     | Content                                                          | CI as last observed                                             |
+| ------ | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| #23445 | Starting point                                                   | —                                                               |
+| #23450 | Renames in the replay-free mode                                  | —                                                               |
+| #23452 | One CLI mode; a verdict that needed a reference run is refused   | Red by decision: the backlog below                              |
+| #23453 | Equal-runs exchanges                                             | Backlog only                                                    |
+| #23456 | `OpenExchange.lean`                                              | Off the agreed path; close or delete                            |
+| #23457 | Excalidraw integration on the single mode; spec refused          | Lint green; Bazel runs disconnected, 15 backlog failures seen   |
+| #23460 | `retainedOwners` in startup plans                                | Backlog only (before rebase)                                    |
+| #23463 | Outcome contract in SPEC, model-stop inventory                   | Docs only                                                       |
+| #23466 | A `World` field with no answer is a `world` stop                 | Exactly the 29 backlog targets fail                             |
+| #23468 | Safety net: an intrinsic that gives up goes to the world         | Lint green; Bazel **not observed** (BuildBuddy disconnected ×2) |
+| next   | This hand-off and the [design review](../plans/design_review.md) | Docs only                                                       |
+
+"Backlog": 27 Operations tests plus `bounds_cache_write_test` and `roughjs_heritage_test` under `integration/excalidraw`. They ask for reorderings that are proved only up to a stop. They stay red until milestone 5 lands; do not skip or weaken them.
+
+**Unverified.** #23468 under Bazel. Locally Lake builds the `operations` closure and `PrimitiveMapTest` passes; the Node differential tests were not run against the net.
+
+**Next steps.**
+
+1. Get a Bazel result for #23468.
+2. Build the [spec ladder](#spec-ladder) and use it, not Excalidraw, to order the work.
+3. Continue [Model stops](#model-stops).
+4. Burn down the [design review](../plans/design_review.md); its first deletion (the replay design) is independent of 2 and 3.
+
+### Spec ladder
+
+Owner direction 2026-12-11: progress is measured on a sequence of small specs of growing complexity, not only on Excalidraw. Each rung is a checked-in bundle, spec and expected verdict under `operations/fixtures/` (or `integration/library_splits/` for rungs 8–9), with a near-miss that must be refused. A rung is done when it publishes with every reordering proved and no model stop possible. Proposed rungs. The red tests are matched to rungs by name from the backlog list; confirm each when building the rung.
+
+| Rung | Spec exercises                                                                  | State                                                                     |
+| ---- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 0    | Moves and renames that keep statement order                                     | Green (`ordered-links`)                                                   |
+| 1    | Reordering pure initializers                                                    | Green (`equal-runs`)                                                      |
+| 2    | Reordering across a call the model knows nothing about (`console.log`)          | Red: `effect_exchange_test` and peers                                     |
+| 3    | Branches on host observations (`"x" in window`, `typeof`)                       | Red: `host_profile_test`                                                  |
+| 4    | Built-ins on modeled objects in initializers (`Object.freeze`, `Map`, `Symbol`) | Red: `object_freeze_test`, `intrinsic_collection_test`, `symbol_*`        |
+| 5    | Classes, heritage, static members, computed keys                                | Red: `class_definitions_test`, `super_members_test`, `computed_keys_test` |
+| 6    | Callbacks handed to the host                                                    | Red: `opaque_initializer_test`, `closure_test`                            |
+| 7    | `import()`, `import.meta`, lazy modules                                         | Red: `dynamic_import*_test`, `module_url_test`                            |
+| 8    | Public libraries: Retrier, Acorn, semver, D3 Shape                              | Not run in the single mode                                                |
+| 9    | Excalidraw slices (one chunk, then `editor`, then all), then Tana               | Refused                                                                   |
+
+- [ ] Turn the table into fixtures with one test target per rung, and record per rung which model stops it reaches.
+- [ ] Rungs 2 and 3 first: they need only the world request for an unknown call and the case split on a world answer.
+
 ## Status (2026-12-06)
 
 **Where we are.**
@@ -208,8 +261,15 @@ touch; argue that at each site.
       `hostCall` (`hostCallExact`) stay exact: initializer lemmas pin their
       results.
 - [ ] Owner preference 2026-12-11: model built-ins precisely where that is
-      cheap, and leave the rest on the net. Candidates:
-      `Array.prototype.sort`, iteration and spread.
+      cheap, and leave the rest on the net. `Array.prototype.sort` stays on
+      the net: ECMA-262 leaves the comparison sequence to the implementation,
+      so the order of comparator calls is the host's. Candidates: iteration
+      and spread.
+- [ ] Recount after the net (2026-12-11, by file, not by reachability): 219
+      sites. 75 sit in `Runtime/ECMAScript` and are behind the net when
+      reached through a call. Outside it: `Eval.lean` 35,
+      `Runtime/Object` 33 (shared by syntax and intrinsics), `Runtime.lean`
+      25, `Runtime/Host` 15, `State.lean` 12, others 24.
 - [ ] Not on the net: `new` of a host value (`constructHost`), `Prim`
       operations, property access, the `hostCallExact` intrinsics, and
       symbols crossing to the world (`toW`).
