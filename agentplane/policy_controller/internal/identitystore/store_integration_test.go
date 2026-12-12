@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -124,7 +125,8 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 }
 
 func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
-	db := openMigrated(t).db
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
 	// Restore the v18 columns and checks so the upgrade runs with both kinds of document present.
 	postgres.Exec(t, db, `ALTER TABLE policy_object
 		DROP COLUMN binding_projection_supplied,
