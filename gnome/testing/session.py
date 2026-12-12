@@ -72,6 +72,8 @@ class GnomeSession:
     def start(self, *, environment: Mapping[str, str]) -> None:
         # Read final menu geometry after paint, even when toggling submenus.
         self.gsettings("set", "org.gnome.desktop.interface", "enable-animations", "false")
+        # The privileged-session notification can cover the preferences window.
+        self.gsettings("set", "org.gnome.desktop.notifications", "show-banners", "false")
         exports = " ".join(f"{key}={shlex.quote(value)}" for key, value in environment.items())
         self.exec(
             "gsettings set org.gnome.shell disable-user-extensions false; "
