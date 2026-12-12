@@ -104,17 +104,20 @@ The bundles also contain statements that assign to a top-level name (lodash 1, a
 
 ### Public bundle inputs
 
-From the repository root, set `out` to an absolute output directory and prepare
-the public bundles and their annotated ESTree:
+From the repository root, set `out` to an empty absolute output directory.
+Prepare the public bundles, then generate annotated ESTree with the Lean parser
+only for the footprint comparison:
 
 ```sh
 p=//devinfra/js/debundle/lean
 bb run "$p/integration/library_splits:prepare" -- "$out"
+for file in "$out"/*.mjs; do
+  bb run "$p/native_js:native_js" -- parse "$file" > "${file%.mjs}.json"
+done
+bb run "$p/lowering:compare_footprints" -- "$out/"*.json
 ```
 
-To run the same builder outside Bazel, copy `package.json.in` to `package.json` in [the fixture package](../integration/library_splits), run `npm ci` there, then `node prepare.mjs "$out"`. That package supplies its own Acorn and `eslint-scope`; `prepare.mjs` parses the source there and passes the existing parse to `dumpParsed`, so it does not require translation's npm install. Pass library variants after the output directory (for example, `semver zod.min`) to build a subset.
-
-Compare their footprints with `bb run "$p/lowering:compare_footprints" -- "$out/"*.json`.
+To run the same builder outside Bazel, copy `package.json.in` to `package.json` in [the fixture package](../integration/library_splits), run `npm ci` there, then `node prepare.mjs "$out"`. Pass library variants after the output directory (for example, `semver zod.min`) to build a subset. The comparison uses Acorn and `eslint-scope` as its independent reference.
 
 ## 7. Library placement experiments
 
