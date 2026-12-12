@@ -722,6 +722,110 @@ private theorem GraphState.init_installed {ps entry input state}
   cases initialized
   exact ‹LinkedInput.installTemplates _ _ = .ok _›
 
+private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
+    (h : x.mapError f = .ok v) : x = .ok v := by
+  cases x <;> cases h <;> rfl
+
+private theorem collectRows {α β γ : Type} {files : Array α} {initial final : β}
+    {step : α → β → Except String (ForInStep β)} (rows : β → List γ) (row : α → γ)
+    (one : ∀ x s, ∃ t, step x s = .ok (.yield t) ∧ rows t = rows s ++ [row x])
+    (done : forIn files initial step = .ok final) :
+    rows final = rows initial ++ files.toList.map row := by
+  rw [← Array.forIn_toList] at done
+  generalize files.toList = xs at *
+  induction xs generalizing initial with
+  | nil => cases done; simp
+  | cons x xs ih =>
+    obtain ⟨t, yieldStep, added⟩ := one x initial
+    simp only [List.forIn_cons, yieldStep, bind, Except.bind] at done
+    rw [ih done, added]
+    simp
+
+/-- Every file, including a selectively lowered helper, gets the flag
+computed from its discovery name. Keep the exact original module too. -/
+theorem GraphState.init_sources {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) :
+    state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      input.files.toList.map (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name)) := by
+  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rename_i loop _ _ _ _ _ _
+  exact collectRows (done := loop)
+    (fun s => s.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
+    (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name))
+    (fun x s => ⟨_, rfl, by simp⟩)
+
+/-- Full decoding appends a file and keeps the set of summarized providers. -/
+theorem GraphInput.push_sources {input next : GraphInput} {file}
+    (pushed : input.push file = .ok next) :
+    next.standIns = input.standIns ∧ ∃ original sites,
+      next.files = input.files.push (file, original, sites) := by
+  simp only [GraphInput.push, bind, Except.bind, pure, Except.pure] at pushed
+  repeat' first | contradiction | split at pushed
+  cases pushed
+  exact ⟨rfl, _, _, rfl⟩
+
+/-- The selective and whole-module paths both record the requested name. -/
+theorem GraphInput.pushStandIn_sources {input next : GraphInput} {name summary deps}
+    (pushed : input.pushStandIn name summary = .ok (next, deps)) :
+    next.standIns = input.standIns ++ [name] ∧ ∃ file original,
+      next.files = input.files.push (file, original, []) ∧ file.name = name := by
+  unfold GraphInput.pushStandIn at pushed
+  have result := of_mapError_ok pushed
+  simp only [bind, Except.bind, pure, Except.pure] at result
+  repeat' first | contradiction | split at result
+  cases result
+  refine ⟨rfl, _, _, rfl, ?_⟩
+  simp only [Option.getD]
+  split
+  · rename_i found
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at found
+    obtain ⟨_, _, _, _, _, fromAST, _, _, rfl⟩ := found
+    simp only [Except.toOption] at fromAST
+    split at fromAST <;> try contradiction
+    cases fromAST
+    rename_i decoded
+    simp only [GraphModule.fromAST, bind, Except.bind, pure, Except.pure] at decoded
+    repeat' first | contradiction | split at decoded
+    cases decoded
+    rfl
+  · rfl
+
+private theorem GraphInput.pushMany_keeps {input next : GraphInput} {files : List GraphModule}
+    (rest : files.foldlM GraphInput.push input = .ok next) :
+    next.standIns = input.standIns ∧ ∀ row ∈ input.files, row ∈ next.files := by
+  induction files generalizing input with
+  | nil => cases rest; simp
+  | cons file files ih =>
+    rw [List.foldlM_cons] at rest
+    cases step : input.push file with
+    | error why => rw [step] at rest; contradiction
+    | ok mid =>
+      rw [step] at rest
+      obtain ⟨flags, _, _, added⟩ := push_sources step
+      obtain ⟨same, kept⟩ := ih (input := mid) rest
+      refine ⟨same.trans flags, fun row mem => kept row ?_⟩
+      rw [added]
+      exact Array.mem_push.mpr (.inl mem)
+
+/-- A summarized provider survives subsequent full decodes and graph
+initialization even if its selected declarations contain no opaque unit. -/
+theorem GraphState.init_standIn {input preview discovered : GraphInput} {name summary deps}
+    {files : List GraphModule} {ps entry state}
+    (added : input.pushStandIn name summary = .ok (preview, deps))
+    (rest : files.foldlM GraphInput.push preview = .ok discovered)
+    (initialized : GraphState.init ps entry discovered = .ok state) :
+    ∃ part ∈ state.parts, part.file.name = name ∧ part.standIn = true := by
+  obtain ⟨flags, file, original, appended, named⟩ := GraphInput.pushStandIn_sources added
+  obtain ⟨same, kept⟩ := GraphInput.pushMany_keeps rest
+  have mem := kept (file, original, []) (by simp [appended])
+  have row : (name, original, true) ∈ state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+    rw [init_sources initialized]
+    exact List.mem_map.mpr ⟨(file, original, []), by simpa using mem, by simp [named, same, flags]⟩
+  obtain ⟨part, inside, eq⟩ := List.mem_map.mp row
+  exact ⟨part, by simpa using inside, (Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).2⟩
+
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
 each module once. -/
@@ -894,10 +998,6 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
       rw [beforeScopes, ha] at resolved
       cases resolved
       exact ⟨b, by rwa [afterScopes], same⟩ }
-
-private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
-    (h : x.mapError f = .ok v) : x = .ok v := by
-  cases x <;> cases h <;> rfl
 
 private theorem GraphState.check_installed {state : GraphState} {parts layout}
     (accepted : state.check parts = .ok layout) : ({ state with parts, layout } : GraphState).Installed := by

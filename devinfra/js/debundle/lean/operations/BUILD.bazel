@@ -1176,6 +1176,10 @@ lean_proof_test(
         "Operations.DeploymentStartup",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphInput.push_sources",
+        "EsmSplit.Approaches.Operations.GraphInput.pushStandIn_sources",
+        "EsmSplit.Approaches.Operations.GraphState.init_sources",
+        "EsmSplit.Approaches.Operations.GraphState.init_standIn",
         "EsmSplit.Approaches.Operations.GraphState.noStandIns_iff",
         "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
     ],
