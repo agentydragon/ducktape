@@ -14,23 +14,30 @@ import (
 
 type turnCheckpointKey struct{}
 
+// Publish the context and its source together so concurrent readers observe
+// the source of the exact snapshot they validated.
+type turnSnapshot struct {
+	conversation *Conversation
+	source       string
+}
+
 // WithTurnCheckpoint retains only the last committed result or input for this turn.
 // The interrupt watcher can read concurrently with the turn worker. Published
 // conversations are private to the store and readers clone their native contexts.
 func WithTurnCheckpoint(ctx context.Context) context.Context {
-	return context.WithValue(ctx, turnCheckpointKey{}, new(atomic.Pointer[Conversation]))
+	return context.WithValue(ctx, turnCheckpointKey{}, new(atomic.Pointer[turnSnapshot]))
 }
 
-func turnCheckpoint(ctx context.Context) *atomic.Pointer[Conversation] {
-	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*atomic.Pointer[Conversation])
+func turnCheckpoint(ctx context.Context) *atomic.Pointer[turnSnapshot] {
+	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*atomic.Pointer[turnSnapshot])
 	return checkpoint
 }
 
 // Publish only after commit. Without source writes a reload drops record
 // origins, so retain that behavior during a rollback of the record format.
-func (s *Store) publishTurnCheckpoint(ctx context.Context, conversation *Conversation) {
+func (s *Store) publishTurnCheckpoint(ctx context.Context, conversation *Conversation, source string) {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil && s.contextSourceWrites {
-		checkpoint.Store(conversation)
+		checkpoint.Store(&turnSnapshot{conversation: conversation, source: source})
 	}
 }
 

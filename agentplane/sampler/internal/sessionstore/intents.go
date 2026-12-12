@@ -221,7 +221,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		return nil
 	})
 	if err == nil {
-		s.publishTurnCheckpoint(ctx, settled)
+		s.publishTurnCheckpoint(ctx, settled, "settlement")
 	}
 	return err
 }

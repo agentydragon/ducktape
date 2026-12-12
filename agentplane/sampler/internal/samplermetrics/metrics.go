@@ -34,6 +34,7 @@ type instruments struct {
 	pending                                                             map[*Stream]int
 	sendPhase                                                           metric.Float64Histogram
 	sendJournal                                                         metric.Float64Histogram
+	lookups                                                             metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -53,6 +54,7 @@ func newInstruments(m metric.Meter) *instruments {
 		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
 		toRequest: seconds("handoff_to_request"),
+		lookups:   must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
 		pairs:     must(m.Int64Counter("sampler_handoff_pairs_total")),
 		batch:     must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
 		events:    must(m.Int64Counter("sampler_provider_events_total")),
@@ -365,6 +367,17 @@ func handoffPhaseLabels(direction, phase string) metric.MeasurementOption {
 
 func handoffGroupLabels(direction, group string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("direction", direction), attribute.String("operation_group", group))
+}
+
+// TurnCheckpointLookup counts decisions, including reloads that later fail.
+// Each lookup uses the last committed publisher, or "empty" before publication.
+func TurnCheckpointLookup(ctx context.Context, source string, reused bool) {
+	outcome := "reload"
+	if reused {
+		outcome = "reuse"
+	}
+	defaultMetrics().lookups.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("source", source), attribute.String("outcome", outcome)))
 }
 
 func operationGroup(operation string) string {

@@ -357,6 +357,27 @@ func TestRequestHandoffCoverage(t *testing.T) {
 	}
 }
 
+func TestTurnCheckpointLookups(t *testing.T) {
+	reader, _ := testInstruments(t)
+	TurnCheckpointLookup(t.Context(), "empty", false)
+	TurnCheckpointLookup(t.Context(), "steering", true)
+	TurnCheckpointLookup(t.Context(), "steering", true)
+	TurnCheckpointLookup(t.Context(), "notification", false)
+	got := collectMetrics(t, reader)["sampler_turn_checkpoint_lookups_total"].(metricdata.Sum[int64])
+	want := map[string]int64{"empty/reload": 1, "steering/reuse": 2, "notification/reload": 1}
+	for _, point := range got.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		key := labels["source"] + "/" + labels["outcome"]
+		if len(labels) != 2 || want[key] != point.Value {
+			t.Fatal(point)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}
+
 func TestSendTiming(t *testing.T) {
 	reader, _ := testInstruments(t)
 	base := time.Now()

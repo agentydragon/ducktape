@@ -279,7 +279,7 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 		return persistSession(ctx, tx, session)
 	})
 	if err == nil && updated != nil {
-		s.publishTurnCheckpoint(ctx, updated)
+		s.publishTurnCheckpoint(ctx, updated, "steering")
 	}
 	return updated != nil, err
 }
