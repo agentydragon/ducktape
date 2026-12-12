@@ -1321,13 +1321,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_cli_main",
-    testonly = False,
-    srcs = ["Operations/Cli.lean"],
-    deps = [":operations_main"],
-)
-
-lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
