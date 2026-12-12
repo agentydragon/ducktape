@@ -6,11 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 )
@@ -52,15 +50,9 @@ func runCompactJournal(ctx context.Context, args []string) error {
 	if _, err := eventblock.NewPacker(profile); err != nil {
 		return fmt.Errorf("invalid event block profile: %w", err)
 	}
-	databaseURL := os.Getenv(samplerDatabaseURLEnv)
-	if databaseURL == "" {
-		return fmt.Errorf("%s is required", samplerDatabaseURLEnv)
-	}
-	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	db, err := postgres.Open(connectCtx, databaseURL, 1, 1)
-	cancel()
+	db, err := openJournalDatabase(ctx)
 	if err != nil {
-		return fmt.Errorf("open sampler database: %v", safeErrorType(err))
+		return err
 	}
 	defer db.Close()
 	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{

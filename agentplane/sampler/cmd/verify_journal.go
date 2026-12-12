@@ -5,11 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
 
@@ -17,15 +14,9 @@ func runVerifyJournal(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("verify-journal does not accept arguments")
 	}
-	databaseURL := os.Getenv(samplerDatabaseURLEnv)
-	if databaseURL == "" {
-		return fmt.Errorf("%s is required", samplerDatabaseURLEnv)
-	}
-	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	db, err := postgres.Open(connectCtx, strings.Replace(databaseURL, "postgresql+asyncpg://", "postgresql://", 1), 1, 1)
-	cancel()
+	db, err := openJournalDatabase(ctx)
 	if err != nil {
-		return fmt.Errorf("open sampler database: %v", safeErrorType(err))
+		return err
 	}
 	defer db.Close()
 

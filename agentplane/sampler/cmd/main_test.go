@@ -158,3 +158,11 @@ func TestVerifyJournalRejectsArgumentsAndRequiresDatabaseURL(t *testing.T) {
 		t.Fatalf("verify-journal missing database error=%v", err)
 	}
 }
+
+func TestJournalDatabaseErrorOmitsConnectionString(t *testing.T) {
+	t.Setenv(samplerDatabaseURLEnv, "postgresql+asyncpg://user:secret@localhost/%zz")
+	err := runVerifyJournal(t.Context(), nil)
+	if err == nil || !strings.Contains(err.Error(), "open sampler database") || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("expected a redacted database connection error, got %v", err)
+	}
+}
