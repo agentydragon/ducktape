@@ -1,22 +1,25 @@
 # The pinned nixpkgs revision carries 1.7.2; Plaid Spend needs a newer Authlib.
 {
   lib,
-  fetchurl,
-  python3Packages,
+  buildPythonPackage,
+  fetchPypi,
+  setuptools,
+  cryptography,
+  joserfc,
 }:
-python3Packages.buildPythonPackage {
+buildPythonPackage rec {
   pname = "authlib";
   version = "1.9.10";
   pyproject = true;
 
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/a9/7c/e1963d10d1d7203ca913a20e377893ec27489db27f5115f25ff50ef7b5bd/authlib-1.9.10.tar.gz";
+  src = fetchPypi {
+    inherit pname version;
     hash = "sha256-90U8Sj9ZdflMxVIjxNSP+cfY07Tj1yftJUntrrm4XVA=";
   };
 
-  build-system = [ python3Packages.setuptools ];
+  build-system = [ setuptools ];
 
-  dependencies = with python3Packages; [
+  dependencies = [
     cryptography
     joserfc
   ];

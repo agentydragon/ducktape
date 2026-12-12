@@ -145,9 +145,7 @@ let
         inherit (callPackage ./httpx2.nix { }) httpx2 httpcore2;
         openapi-pydantic = callPackage ./openapi-pydantic.nix { };
         inherit (callPackage ./mcp.nix { }) mcp mcp-types;
-        authlib = pkgs.callPackage ./authlib.nix {
-          python3Packages = pyfinal;
-        };
+        authlib = callPackage ./authlib.nix { };
         inherit (callPackage ./fastmcp.nix { }) fastmcp fastmcp-slim;
         inherit (callPackage ./opentelemetry.nix { })
           opentelemetry-api
